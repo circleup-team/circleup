@@ -1,9 +1,11 @@
 syntax = "proto3";
 
-package circleup.group.v1;
+package circleup.group;
+
+import "google/protobuf/timestamp.proto";
 
 option java_multiple_files = true;
-option java_package = "com.circleup.proto.group.v1";
+option java_package = "com.circleup.proto.group";
 option java_outer_classname = "GroupProto";
 
 service GroupService {
@@ -39,25 +41,30 @@ message GetGroupRequest {
 
 message GetGroupResponse {
   string group_id = 1;
-  string name = 2;
+  string group_name = 2;
   string description = 3;
-  string created_by = 4;
+  string owner_id = 4;
   int32 member_count = 5;
+  google.protobuf.Timestamp created_at = 6;
 }
 
 message NotifyUsersRequest {
   repeated string user_ids = 1;
   string title = 2;
-  string body = 3;
-  string type = 4;
+  string message = 3;
+  string notification_type = 4;
+  // Optional key-value metadata payload (empty map if omitted).
+  map<string, string> data = 5;
 }
 
 message NotifyGroupRequest {
   string group_id = 1;
   string title = 2;
-  string body = 3;
-  string type = 4;
+  string message = 3;
+  string notification_type = 4;
   repeated string exclude_user_ids = 5;
+  // Optional key-value metadata payload (empty map if omitted).
+  map<string, string> data = 6;
 }
 
 message NotifyResponse {
@@ -66,7 +73,8 @@ message NotifyResponse {
 }
 
 message GetRulesRequest {
-  string group_id = 1;
+  string scope = 1;
+  string scope_id = 2;
 }
 
 message GetRulesResponse {
