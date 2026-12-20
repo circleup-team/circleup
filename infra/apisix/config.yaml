@@ -1,11 +1,28 @@
-# Apache APISIX configuration placeholder
-# Define gateway deployment, admin, and plugin settings here.
+# Apache APISIX gateway configuration for CircleUp (Task C-07, owner: Person C)
+# External traffic terminates TLS on HTTPS port 9443; HTTP port 9080 redirects to HTTPS.
 
 apisix:
-  node_listen: 9080
-  enable_admin: true
+  node_listen:
+    - 9080
+  enable_http2: true
+  ssl:
+    enable: true
+    listen:
+      - port: 9443
+    ssl_trusted_certificate: /etc/circleup/certs/ca/ca.crt
+    ssl_protocols: "TLSv1.2 TLSv1.3"
+
+plugin_attr:
+  redirect:
+    https_port: 9443
+
+nginx_config:
+  http_configuration_snippet: |
+    proxy_ssl_verify on;
+    proxy_ssl_verify_depth 2;
+    proxy_ssl_trusted_certificate /etc/circleup/certs/ca/ca.crt;
 
 deployment:
-  role: traditional
-  role_traditional:
+  role: data_plane
+  role_data_plane:
     config_provider: yaml

@@ -1,0 +1,92 @@
+# Call Service APISIX routes (Call Service ports: REST 8082 / HTTPS)
+upstreams:
+  - id: call-service-upstream
+    name: call-service
+    type: roundrobin
+    scheme: https
+    pass_host: node
+    nodes:
+      "call-service:8082": 1
+
+routes:
+  - id: call-group-scoped
+    name: call-group-scoped
+    uri: /api/v1/groups/*
+    vars:
+      - ["uri", "~~", "^/api/v1/groups/[^/]+/calls(/.*)?$"]
+    methods: ["GET", "POST", "OPTIONS"]
+    priority: 100
+    upstream_id: call-service-upstream
+    plugins:
+      forward-auth:
+        uri: https://auth-service:8081/api/v1/auth/verify
+        ssl_verify: true
+        request_headers:
+          - Authorization
+        upstream_headers:
+          - X-User-Id
+          - X-User-Role
+          - X-User-Region
+          - X-User-Org
+        client_headers:
+          - Content-Type
+          - WWW-Authenticate
+
+  - id: call-protected-user
+    name: call-protected-user
+    uris:
+      - /api/v1/calls/*
+      - /api/v1/call/rules/effective
+    methods: ["GET", "POST", "PATCH", "OPTIONS"]
+    priority: 40
+    upstream_id: call-service-upstream
+    plugins:
+      forward-auth:
+        uri: https://auth-service:8081/api/v1/auth/verify
+        ssl_verify: true
+        request_headers:
+          - Authorization
+        upstream_headers:
+          - X-User-Id
+          - X-User-Role
+          - X-User-Region
+          - X-User-Org
+        client_headers:
+          - Content-Type
+          - WWW-Authenticate
+
+  - id: call-admin
+    name: call-admin
+    uris:
+      - /api/v1/admin/calls/*
+      - /api/v1/admin/call/rules
+      - /api/v1/admin/call/rules/*
+    methods: ["GET", "PUT", "OPTIONS"]
+    priority: 80
+    upstream_id: call-service-upstream
+    plugins:
+      forward-auth:
+        uri: https://auth-service:8081/api/v1/auth/verify
+        ssl_verify: true
+        request_headers:
+          - Authorization
+        upstream_headers:
+          - X-User-Id
+          - X-User-Role
+          - X-User-Region
+          - X-User-Org
+        client_headers:
+          - Content-Type
+          - WWW-Authenticate
+      serverless-post-function:
+        phase: access
+        functions:
+          - |
+            return function(conf, ctx)
+                local core = require("apisix.core")
+                local role = core.request.header(ctx, "X-User-Role")
+                if not role or string.upper(role) ~= "ADMIN" then
+                    return 403, '{"error":"FORBIDDEN","message":"Admin role required"}'
+                end
+            end
+
