@@ -15,11 +15,13 @@ import com.circleup.auth.dto.LoginRequest;
 import com.circleup.auth.dto.LogoutRequest;
 import com.circleup.auth.dto.RefreshTokenRequest;
 import com.circleup.auth.dto.RegisterRequest;
+import com.circleup.auth.dto.VerifiedUserDto;
 import com.circleup.auth.entity.RefreshTokenEntity;
 import com.circleup.auth.entity.UserEntity;
 import com.circleup.auth.entity.UserRole;
 import com.circleup.auth.entity.UserStatus;
 import com.circleup.auth.exception.AccountBlockedException;
+import com.circleup.auth.exception.AccountLockedException;
 import com.circleup.auth.exception.AuthConflictException;
 import com.circleup.auth.exception.AuthRuleViolationException;
 import com.circleup.auth.exception.AuthUnauthorizedException;
@@ -27,6 +29,7 @@ import com.circleup.auth.repository.RefreshTokenRepository;
 import com.circleup.auth.repository.UserRepository;
 import com.circleup.auth.rules.AuthRuleService;
 import com.circleup.auth.rules.EffectiveAuthRulesResponse;
+import com.circleup.auth.service.AuthRedisSecurityStore;
 import com.circleup.auth.service.AuthService;
 import com.circleup.auth.service.TokenService;
 import java.security.SecureRandom;
@@ -43,6 +46,8 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
 
 class AuthServiceTest {
 
@@ -53,6 +58,8 @@ class AuthServiceTest {
     private AuthRuleService authRuleService;
     private PasswordEncoder passwordEncoder;
     private TokenService tokenService;
+    private JwtDecoder jwtDecoder;
+    private AuthRedisSecurityStore redisSecurityStore;
     private AuthService authService;
 
     @BeforeEach
@@ -60,6 +67,7 @@ class AuthServiceTest {
         userRepository = mock(UserRepository.class);
         refreshTokenRepository = mock(RefreshTokenRepository.class);
         authRuleService = mock(AuthRuleService.class);
+        redisSecurityStore = mock(AuthRedisSecurityStore.class);
 
         JwtProperties jwtProps = new JwtProperties(
                 "unit-kid", null, null, null, null,
@@ -68,6 +76,7 @@ class AuthServiceTest {
         KeyConfig keyConfig = new KeyConfig();
         passwordEncoder = keyConfig.passwordEncoder();
         var jwk = keyConfig.rsaSigningJwk(jwtProps);
+        jwtDecoder = keyConfig.jwtDecoder(jwk);
         tokenService = new TokenService(
                 keyConfig.jwtEncoder(jwk),
                 jwtProps,
@@ -81,6 +90,8 @@ class AuthServiceTest {
                 authRuleService,
                 passwordEncoder,
                 tokenService,
+                jwtDecoder,
+                redisSecurityStore,
                 Clock.fixed(FIXED_NOW, ZoneOffset.UTC)
         );
     }
@@ -236,6 +247,108 @@ class AuthServiceTest {
                 .thenReturn(Optional.of(refreshEntity(otherUserId, foreignHash, FIXED_NOW.plus(Duration.ofDays(5)), null)));
 
         assertThatThrownBy(() -> authService.logout(userId, new LogoutRequest(foreignRaw)))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void verifiesBearerWebSocketAndQueryTokensAndRejectsRevokedExpiredTamperedAndBlocked() {
+        AuthService liveClockService = new AuthService(
+                userRepository, refreshTokenRepository, authRuleService,
+                passwordEncoder, tokenService, jwtDecoder, redisSecurityStore, Clock.systemUTC()
+        );
+        UserEntity active = userEntity(UserStatus.ACTIVE, "GoodPass1");
+        active.setOrgId("org-1");
+        String accessToken = tokenService.issueAccessToken(active, Instant.now());
+        Jwt decoded = jwtDecoder.decode(accessToken);
+
+        when(redisSecurityStore.isAccessTokenBlacklisted(decoded.getId())).thenReturn(false);
+        when(userRepository.findById(active.getId())).thenReturn(Optional.of(active));
+
+        VerifiedUserDto viaBearer = liveClockService.verifyToken("Bearer " + accessToken, null, null);
+        assertThat(viaBearer.userId()).isEqualTo(active.getId());
+        assertThat(viaBearer.role()).isEqualTo("USER");
+        assertThat(viaBearer.region()).isEqualTo("in-south");
+        assertThat(viaBearer.orgId()).isEqualTo("org-1");
+
+        VerifiedUserDto viaWsProtocol = liveClockService.verifyToken(null, "bearer, " + accessToken, null);
+        assertThat(viaWsProtocol.userId()).isEqualTo(active.getId());
+
+        VerifiedUserDto viaQuery = liveClockService.verifyToken(null, null, "/ws/location?token=" + accessToken);
+        assertThat(viaQuery.userId()).isEqualTo(active.getId());
+
+        assertThatThrownBy(() -> liveClockService.verifyToken(null, null, null))
+                .isInstanceOf(AuthUnauthorizedException.class)
+                .extracting("code").isEqualTo(AuthService.CODE_INVALID_TOKEN);
+
+        assertThatThrownBy(() -> liveClockService.verifyToken("Bearer " + accessToken + "tamper", null, null))
+                .isInstanceOf(AuthUnauthorizedException.class)
+                .extracting("code").isEqualTo(AuthService.CODE_INVALID_TOKEN);
+
+        String expiredToken = tokenService.issueAccessToken(active, Instant.now().minus(Duration.ofMinutes(20)));
+        assertThatThrownBy(() -> liveClockService.verifyToken("Bearer " + expiredToken, null, null))
+                .isInstanceOf(AuthUnauthorizedException.class)
+                .extracting("code").isEqualTo(AuthService.CODE_INVALID_TOKEN);
+
+        when(redisSecurityStore.isAccessTokenBlacklisted(decoded.getId())).thenReturn(true);
+        assertThatThrownBy(() -> liveClockService.verifyToken("Bearer " + accessToken, null, null))
+                .isInstanceOf(AuthUnauthorizedException.class)
+                .extracting("code").isEqualTo(AuthService.CODE_TOKEN_REVOKED);
+
+        when(redisSecurityStore.isAccessTokenBlacklisted(decoded.getId())).thenReturn(false);
+        active.setStatus(UserStatus.BLOCKED);
+        assertThatThrownBy(() -> liveClockService.verifyToken("Bearer " + accessToken, null, null))
+                .isInstanceOf(AccountBlockedException.class)
+                .extracting("code").isEqualTo(AuthService.CODE_ACCOUNT_BLOCKED);
+    }
+
+    @Test
+    void enforcesFiveFailureLoginLockoutAndClearsAttemptsOnSuccess() {
+        UserEntity active = userEntity(UserStatus.ACTIVE, "GoodPass1");
+        when(userRepository.findByEmailIgnoreCase("user@example.com")).thenReturn(Optional.of(active));
+        when(refreshTokenRepository.saveAndFlush(any(RefreshTokenEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(redisSecurityStore.isLoginLocked("user@example.com")).thenReturn(false);
+        when(redisSecurityStore.recordFailedLoginAttempt("user@example.com")).thenReturn(1L, 2L, 3L, 4L, 5L);
+
+        for (int i = 0; i < 4; i++) {
+            assertThatThrownBy(() -> authService.login(new LoginRequest("user@example.com", "WrongPass9")))
+                    .isInstanceOf(AuthUnauthorizedException.class)
+                    .extracting("code").isEqualTo(AuthService.CODE_INVALID_CREDENTIALS);
+        }
+
+        assertThatThrownBy(() -> authService.login(new LoginRequest("User@Example.com", "WrongPass9")))
+                .isInstanceOf(AccountLockedException.class)
+                .extracting("code").isEqualTo(AuthService.CODE_ACCOUNT_LOCKED);
+
+        when(redisSecurityStore.isLoginLocked("user@example.com")).thenReturn(true);
+        assertThatThrownBy(() -> authService.login(new LoginRequest("user@example.com", "GoodPass1")))
+                .isInstanceOf(AccountLockedException.class)
+                .extracting("code").isEqualTo(AuthService.CODE_ACCOUNT_LOCKED);
+
+        when(redisSecurityStore.isLoginLocked("user@example.com")).thenReturn(false);
+        AuthResponse ok = authService.login(new LoginRequest("user@example.com", "GoodPass1"));
+        assertThat(ok.accessToken()).isNotBlank();
+        verify(redisSecurityStore).clearFailedLoginAttempts("user@example.com");
+    }
+
+    @Test
+    void logoutBlacklistsAccessTokenJtiAndRejectsForeignAccessToken() {
+        AuthService liveClockService = new AuthService(
+                userRepository, refreshTokenRepository, authRuleService,
+                passwordEncoder, tokenService, jwtDecoder, redisSecurityStore, Clock.systemUTC()
+        );
+        UserEntity caller = userEntity(UserStatus.ACTIVE, "GoodPass1");
+        String callerJwt = tokenService.issueAccessToken(caller, Instant.now());
+        Jwt decodedCaller = jwtDecoder.decode(callerJwt);
+
+        liveClockService.logout(caller.getId(), "Bearer " + callerJwt, null);
+        verify(redisSecurityStore).blacklistAccessToken(
+                eq(decodedCaller.getId()), eq(decodedCaller.getExpiresAt()), any(Instant.class)
+        );
+        verify(refreshTokenRepository).revokeAllActiveByUserId(eq(caller.getId()), any(Instant.class));
+
+        UserEntity other = userEntity(UserStatus.ACTIVE, "GoodPass1");
+        String otherJwt = tokenService.issueAccessToken(other, Instant.now());
+        assertThatThrownBy(() -> liveClockService.logout(caller.getId(), "Bearer " + otherJwt, null))
                 .isInstanceOf(AccessDeniedException.class);
     }
 
