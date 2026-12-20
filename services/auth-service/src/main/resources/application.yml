@@ -1,0 +1,42 @@
+spring:
+  application:
+    name: auth-service
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://${AUTH_DB_HOST:localhost}:${AUTH_DB_PORT:5432}/${AUTH_DB_NAME:auth_db}}
+    username: ${SPRING_DATASOURCE_USERNAME:${AUTH_DB_USER:auth_user}}
+    password: ${SPRING_DATASOURCE_PASSWORD:${AUTH_DB_PASSWORD:}}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:localhost}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+      password: ${SPRING_DATA_REDIS_PASSWORD:}
+
+server:
+  port: ${SERVER_PORT:8081}
+
+circleup:
+  grpc:
+    port: ${CIRCLEUP_GRPC_PORT:9081}
+  certs:
+    dir: ${CIRCLEUP_CERTS_DIR:/etc/circleup/certs}
+  auth:
+    rules:
+      cache-ttl: ${AUTH_RULES_CACHE_TTL:PT15M}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+

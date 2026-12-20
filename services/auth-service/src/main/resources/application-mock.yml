@@ -1,0 +1,15 @@
+# Mock profile overrides for standalone auth-service development (Auth calls no downstream gRPC services)
+spring:
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://${AUTH_DB_HOST:localhost}:${AUTH_DB_PORT:5432}/${AUTH_DB_NAME:auth_db}}
+    username: ${SPRING_DATASOURCE_USERNAME:${AUTH_DB_USER:auth_user}}
+    password: ${SPRING_DATASOURCE_PASSWORD:${AUTH_DB_PASSWORD:}}
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:localhost}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+
+logging:
+  level:
+    com.circleup.auth: INFO
+
