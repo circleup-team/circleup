@@ -12,12 +12,23 @@ import org.springframework.security.web.SecurityFilterChain;
 
 /**
  * Auth Service Spring Security configuration extending {@link SecurityConfigBase}.
- * Keeps gateway identity verification fail-closed until team-approved APISIX trust is configured.
+ * Exposes public authentication endpoints while keeping {@code /api/v1/auth/logout},
+ * rules endpoints, and {@code /api/v1/admin/**} protected and gateway trust fail-closed.
  */
 @Configuration
 @EnableWebSecurity
 @EnableMethodSecurity
 public class AuthSecurityConfig extends SecurityConfigBase {
+
+    @Override
+    protected String[] publicEndpoints() {
+        return new String[]{
+                "/api/v1/auth/register",
+                "/api/v1/auth/login",
+                "/api/v1/auth/refresh",
+                "/api/v1/auth/public-key"
+        };
+    }
 
     @Bean
     public GatewayHeaderFilter gatewayHeaderFilter(SecurityApiErrorHandlers errorHandlers) {
@@ -33,4 +44,3 @@ public class AuthSecurityConfig extends SecurityConfigBase {
         return buildSecurityFilterChain(http, gatewayHeaderFilter, errorHandlers, errorHandlers);
     }
 }
-

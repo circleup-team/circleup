@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
@@ -35,16 +36,55 @@ public class AuthExceptionHandler extends GlobalExceptionHandler {
             AuthRuleViolationException ex,
             HttpServletRequest request
     ) {
-        String path = request != null ? request.getRequestURI() : "";
-        ApiError body = new ApiError(
-                Instant.now(clock),
-                ex.getStatus().value(),
-                ex.getCode(),
-                ex.getMessage(),
-                path,
-                List.of()
+        return buildErrorResponse(ex.getStatus(), ex.getCode(), ex.getMessage(), request);
+    }
+
+    @ExceptionHandler(AuthConflictException.class)
+    public ResponseEntity<ApiError> handleConflict(
+            AuthConflictException ex,
+            HttpServletRequest request
+    ) {
+        return buildErrorResponse(HttpStatus.CONFLICT, ex.getCode(), ex.getMessage(), request);
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<ApiError> handleDataIntegrityViolation(
+            DataIntegrityViolationException ex,
+            HttpServletRequest request
+    ) {
+        Throwable mostSpecific = ex.getMostSpecificCause();
+        String detail = mostSpecific != null && mostSpecific.getMessage() != null
+                ? mostSpecific.getMessage().toLowerCase(java.util.Locale.ROOT)
+                : "";
+        if (detail.contains("uk_users_email")) {
+            return buildErrorResponse(HttpStatus.CONFLICT, "DUPLICATE_EMAIL", "Email is already registered", request);
+        }
+        if (detail.contains("uk_users_phone")) {
+            return buildErrorResponse(
+                    HttpStatus.CONFLICT, "DUPLICATE_PHONE", "Phone number is already registered", request);
+        }
+        return buildErrorResponse(
+                HttpStatus.CONFLICT,
+                "DUPLICATE_ACCOUNT",
+                "An account with this email or phone already exists",
+                request
         );
-        return ResponseEntity.status(ex.getStatus()).body(body);
+    }
+
+    @ExceptionHandler(AuthUnauthorizedException.class)
+    public ResponseEntity<ApiError> handleUnauthorized(
+            AuthUnauthorizedException ex,
+            HttpServletRequest request
+    ) {
+        return buildErrorResponse(HttpStatus.UNAUTHORIZED, ex.getCode(), ex.getMessage(), request);
+    }
+
+    @ExceptionHandler(AccountBlockedException.class)
+    public ResponseEntity<ApiError> handleAccountBlocked(
+            AccountBlockedException ex,
+            HttpServletRequest request
+    ) {
+        return buildErrorResponse(HttpStatus.FORBIDDEN, ex.getCode(), ex.getMessage(), request);
     }
 
     @ExceptionHandler(AccessDeniedException.class)
@@ -56,5 +96,22 @@ public class AuthExceptionHandler extends GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.FORBIDDEN)
                 .body(ApiError.of(Instant.now(clock), HttpStatus.FORBIDDEN, "Access denied", path));
     }
-}
 
+    private ResponseEntity<ApiError> buildErrorResponse(
+            HttpStatus status,
+            String code,
+            String message,
+            HttpServletRequest request
+    ) {
+        String path = request != null ? request.getRequestURI() : "";
+        ApiError body = new ApiError(
+                Instant.now(clock),
+                status.value(),
+                code,
+                message,
+                path,
+                List.of()
+        );
+        return ResponseEntity.status(status).body(body);
+    }
+}
