@@ -8,6 +8,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -17,12 +18,15 @@ import com.circleup.auth.dto.AuthResponse;
 import com.circleup.auth.dto.LogoutResponse;
 import com.circleup.auth.dto.PublicKeyResponse;
 import com.circleup.auth.dto.UserSummaryDto;
+import com.circleup.auth.dto.VerifiedUserDto;
 import com.circleup.auth.entity.UserRole;
 import com.circleup.auth.entity.UserStatus;
 import com.circleup.auth.exception.AccountBlockedException;
+import com.circleup.auth.exception.AccountLockedException;
 import com.circleup.auth.exception.AuthConflictException;
 import com.circleup.auth.exception.AuthExceptionHandler;
 import com.circleup.auth.exception.AuthRuleViolationException;
+import com.circleup.auth.exception.AuthUnauthorizedException;
 import com.circleup.auth.exception.SecurityApiErrorHandlers;
 import com.circleup.auth.service.AuthService;
 import com.circleup.common.security.CurrentUser;
@@ -36,6 +40,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -181,15 +186,63 @@ class AuthControllerTest {
                 null,
                 List.of(new SimpleGrantedAuthority("ROLE_USER"))
         );
-        when(authService.logout(eq(userId), any()))
+        when(authService.logout(eq(userId), eq("Bearer access.jwt.token"), any()))
                 .thenReturn(new LogoutResponse("Logged out", Instant.parse("2026-12-20T15:00:00Z")));
 
         mockMvc.perform(post("/api/v1/auth/logout")
                         .with(authentication(auth))
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer access.jwt.token")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"refreshToken\":\"some-refresh-token\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.message").value("Logged out"));
+    }
+
+    @Test
+    void verifiesTokensReturnsIdentityHeadersAndReturns429WhenLoginLocked() throws Exception {
+        UUID userId = UUID.randomUUID();
+        when(authService.verifyToken("Bearer valid.org.jwt", null, null))
+                .thenReturn(new VerifiedUserDto(userId, "USER", "in-south", "org-42"));
+        when(authService.verifyToken("Bearer valid.noorg.jwt", null, null))
+                .thenReturn(new VerifiedUserDto(userId, "ADMIN", "in-north", null));
+        when(authService.verifyToken("Bearer revoked.jwt", null, null))
+                .thenThrow(new AuthUnauthorizedException("TOKEN_REVOKED", "Access token has been revoked"));
+        when(authService.verifyToken("Bearer blocked.jwt", null, null))
+                .thenThrow(new AccountBlockedException("ACCOUNT_BLOCKED", "Account is blocked"));
+
+        mockMvc.perform(get("/api/v1/auth/verify")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer valid.org.jwt"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(GatewayHeaderFilter.HEADER_USER_ID, userId.toString()))
+                .andExpect(header().string(GatewayHeaderFilter.HEADER_USER_ROLE, "USER"))
+                .andExpect(header().string(GatewayHeaderFilter.HEADER_USER_REGION, "in-south"))
+                .andExpect(header().string(GatewayHeaderFilter.HEADER_USER_ORG, "org-42"));
+
+        mockMvc.perform(get("/api/v1/auth/verify")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer valid.noorg.jwt"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(GatewayHeaderFilter.HEADER_USER_ID, userId.toString()))
+                .andExpect(header().string(GatewayHeaderFilter.HEADER_USER_ROLE, "ADMIN"))
+                .andExpect(header().string(GatewayHeaderFilter.HEADER_USER_REGION, "in-north"))
+                .andExpect(header().doesNotExist(GatewayHeaderFilter.HEADER_USER_ORG));
+
+        mockMvc.perform(get("/api/v1/auth/verify")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer revoked.jwt"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error").value("TOKEN_REVOKED"));
+
+        mockMvc.perform(get("/api/v1/auth/verify")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer blocked.jwt"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error").value("ACCOUNT_BLOCKED"));
+
+        when(authService.login(any()))
+                .thenThrow(new AccountLockedException("ACCOUNT_LOCKED", "Account is locked for 15 minutes"));
+        mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"locked@example.com\",\"password\":\"Wrong123\"}"))
+                .andExpect(status().is(429))
+                .andExpect(jsonPath("$.error").value("ACCOUNT_LOCKED"));
     }
 }
 
