@@ -13,8 +13,11 @@ for required_file in "${CA_CERT}" "${APISIX_CERT}" "${APISIX_KEY}"; do
   fi
 done
 
-APISIX_TLS_CERT="$(cat "${APISIX_CERT}")"
-APISIX_TLS_KEY="$(cat "${APISIX_KEY}")"
+export APISIX_STAND_ALONE="${APISIX_STAND_ALONE:-true}"
+
+# Encode newlines as literal \n so double-quoted "${{APISIX_TLS_*}}" stays valid single-line YAML.
+APISIX_TLS_CERT="$(awk '{printf "%s\\n", $0}' "${APISIX_CERT}")"
+APISIX_TLS_KEY="$(awk '{printf "%s\\n", $0}' "${APISIX_KEY}")"
 export APISIX_TLS_CERT APISIX_TLS_KEY
 
 exec /docker-entrypoint.sh docker-start

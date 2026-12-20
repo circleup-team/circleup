@@ -69,10 +69,12 @@ def resolve_route(routes: list[dict], uri: str, method: str) -> dict | None:
 def main() -> int:
     config = yaml.safe_load(CONFIG_FILE.read_text(encoding="utf-8"))
     assert config["apisix"]["node_listen"] == [9080], "HTTP listener must be 9080"
+    assert config["apisix"]["enable_http2"] is True
+    assert "enable_admin" not in config["apisix"], "enable_admin is invalid under deployment.role: data_plane in APISIX 3.9"
     assert config["apisix"]["ssl"]["enable"] is True
-    assert config["apisix"]["ssl"]["listen"] == [{"port": 9443, "enable_http2": True}]
+    assert config["apisix"]["ssl"]["listen"] == [{"port": 9443}]
     assert config["apisix"]["ssl"]["ssl_trusted_certificate"] == "/etc/circleup/certs/ca/ca.crt"
-    assert set(config["apisix"]["ssl"]["ssl_protocols"]) == {"TLSv1.2", "TLSv1.3"}
+    assert set(config["apisix"]["ssl"]["ssl_protocols"].split()) == {"TLSv1.2", "TLSv1.3"}
     assert config["plugin_attr"]["redirect"]["https_port"] == 9443
     assert config["deployment"]["role"] == "data_plane"
     assert config["deployment"]["role_data_plane"]["config_provider"] == "yaml"

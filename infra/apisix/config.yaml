@@ -4,17 +4,13 @@
 apisix:
   node_listen:
     - 9080
-  enable_admin: false
   enable_http2: true
   ssl:
     enable: true
     listen:
       - port: 9443
-        enable_http2: true
     ssl_trusted_certificate: /etc/circleup/certs/ca/ca.crt
-    ssl_protocols:
-      - TLSv1.2
-      - TLSv1.3
+    ssl_protocols: "TLSv1.2 TLSv1.3"
 
 plugin_attr:
   redirect:

@@ -46,8 +46,11 @@ import javax.net.ssl.TrustManagerFactory;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.testcontainers.containers.BindMode;
 import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.containers.output.Slf4jLogConsumer;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.utility.DockerImageName;
 
@@ -63,6 +66,7 @@ import org.testcontainers.utility.DockerImageName;
 @ExtendWith(DockerRequiredInCiCondition.class)
 class ApisixGatewayIntegrationTest {
 
+    private static final Logger log = LoggerFactory.getLogger(ApisixGatewayIntegrationTest.class);
     private static final String VALID_USER_TOKEN = "valid-user-token";
     private static final String VALID_ADMIN_TOKEN = "valid-admin-token";
     private static final String REVOKED_TOKEN = "revoked-token";
@@ -150,7 +154,13 @@ class ApisixGatewayIntegrationTest {
                                 "group-service:host-gateway"
                         );
                     })
-                    .waitingFor(Wait.forListeningPorts(9080, 9443).withStartupTimeout(Duration.ofSeconds(90)))) {
+                    .withLogConsumer(new Slf4jLogConsumer(log).withPrefix("apisix"))
+                    .waitingFor(
+                            Wait.forHttp("/api/v1/auth/public-key")
+                                    .forPort(9080)
+                                    .forStatusCode(301)
+                                    .withStartupTimeout(Duration.ofSeconds(60))
+                    )) {
 
                 apisix.start();
 
