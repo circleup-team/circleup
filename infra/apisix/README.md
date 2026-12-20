@@ -10,9 +10,9 @@ Apache APISIX (`3.9.1-debian`) terminates external HTTPS traffic on **`https://l
 |---|---|
 | [`config.yaml`](config.yaml) | APISIX 3.9.1 data-plane YAML config: HTTPS port `9443` (TLSv1.2/TLSv1.3, HTTP/2), HTTP redirect listener `9080`, CA trust store `/etc/circleup/certs/ca/ca.crt`, `plugin_attr.redirect.https_port: 9443`. |
 | [`routes/`](routes/) | Per-service route & HTTPS upstream definitions (`auth.yaml`, `call.yaml`, `media.yaml`, `events.yaml`, `location.yaml`, `expense.yaml`, `group.yaml`). |
-| [`apisix.yaml`](apisix.yaml) | Assembled standalone APISIX config (`ssls`, `global_rules`, all `upstreams`, all `routes`, `#END`), referencing `${{APISIX_TLS_CERT}}` and `${{APISIX_TLS_KEY}}` env vars with zero committed private keys. |
+| [`apisix.yaml`](apisix.yaml) | Assembled standalone APISIX config (`ssls`, `global_rules`, all `upstreams`, all `routes`, `#END`), referencing space-free `${{CIRCLEUP_GATEWAY_CERT_BODY}}` / `${{CIRCLEUP_GATEWAY_KEY_BODY}}` env vars with zero committed private keys. |
 | [`build-apisix-yaml.py`](build-apisix-yaml.py) | Deterministic generator & `--check` validator keeping `apisix.yaml` synchronized with `routes/*.yaml`. |
-| [`docker-entrypoint.sh`](docker-entrypoint.sh) | Container entrypoint loading C-01 PEM cert/key from `/etc/circleup/certs/apisix/` into `APISIX_TLS_CERT`/`APISIX_TLS_KEY` before launching APISIX. |
+| [`docker-entrypoint.sh`](docker-entrypoint.sh) | Container entrypoint loading C-01 PEM cert/key from `/etc/circleup/certs/apisix/` into space-free `CIRCLEUP_GATEWAY_*` env vars before launching APISIX. |
 
 ---
 

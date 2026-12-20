@@ -7,8 +7,8 @@ ssls:
   - apisix
   - host.docker.internal
   - 127.0.0.1
-  cert: "${{APISIX_TLS_CERT}}"
-  key: "${{APISIX_TLS_KEY}}"
+  cert: "-----BEGIN ${{CIRCLEUP_PEM_CERT_LABEL}}-----\n${{CIRCLEUP_GATEWAY_CERT_BODY}}\n-----END ${{CIRCLEUP_PEM_CERT_LABEL}}-----\n"
+  key: "-----BEGIN ${{CIRCLEUP_PEM_KEY_LABEL}} KEY-----\n${{CIRCLEUP_GATEWAY_KEY_BODY}}\n-----END ${{CIRCLEUP_PEM_KEY_LABEL}} KEY-----\n"
 global_rules:
 - id: strip-untrusted-identity-headers
   plugins:

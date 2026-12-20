@@ -34,8 +34,8 @@ def build_base_config() -> dict:
                     "host.docker.internal",
                     "127.0.0.1",
                 ],
-                "cert": "${{APISIX_TLS_CERT}}",
-                "key": "${{APISIX_TLS_KEY}}",
+                "cert": "__CIRCLEUP_TLS_CERT_PLACEHOLDER__",
+                "key": "__CIRCLEUP_TLS_KEY_PLACEHOLDER__",
             }
         ],
         "global_rules": [
@@ -134,9 +134,16 @@ def render_yaml(data: dict) -> str:
         "# Do not embed literal private keys or certificates here.\n"
     )
     body = yaml.safe_dump(data, sort_keys=False, default_flow_style=False, width=4096)
-    # Quote APISIX env placeholders so multiline PEMs with escaped \n survive YAML parsing.
-    body = body.replace("cert: ${{APISIX_TLS_CERT}}", 'cert: "${{APISIX_TLS_CERT}}"')
-    body = body.replace("key: ${{APISIX_TLS_KEY}}", 'key: "${{APISIX_TLS_KEY}}"')
+    # Keep PEM headers/footers in YAML using space-free env vars so Nginx's `env` directive
+    # never sees whitespace and raw PEM markers are absent from apisix.yaml.
+    body = body.replace(
+        "cert: __CIRCLEUP_TLS_CERT_PLACEHOLDER__",
+        'cert: "-----BEGIN ${{CIRCLEUP_PEM_CERT_LABEL}}-----\\n${{CIRCLEUP_GATEWAY_CERT_BODY}}\\n-----END ${{CIRCLEUP_PEM_CERT_LABEL}}-----\\n"',
+    )
+    body = body.replace(
+        "key: __CIRCLEUP_TLS_KEY_PLACEHOLDER__",
+        'key: "-----BEGIN ${{CIRCLEUP_PEM_KEY_LABEL}} KEY-----\\n${{CIRCLEUP_GATEWAY_KEY_BODY}}\\n-----END ${{CIRCLEUP_PEM_KEY_LABEL}} KEY-----\\n"',
+    )
     return header + body + "#END\n"
 
 

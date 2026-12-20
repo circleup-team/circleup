@@ -86,8 +86,10 @@ def main() -> int:
 
     # Check SSLs
     ssl_cfg = apisix["ssls"][0]
-    assert ssl_cfg["cert"] == "${{APISIX_TLS_CERT}}"
-    assert ssl_cfg["key"] == "${{APISIX_TLS_KEY}}"
+    assert "${{CIRCLEUP_GATEWAY_CERT_BODY}}" in ssl_cfg["cert"]
+    assert "${{CIRCLEUP_PEM_CERT_LABEL}}" in ssl_cfg["cert"]
+    assert "${{CIRCLEUP_GATEWAY_KEY_BODY}}" in ssl_cfg["key"]
+    assert "${{CIRCLEUP_PEM_KEY_LABEL}}" in ssl_cfg["key"]
     assert "localhost" in ssl_cfg["snis"] and "apisix" in ssl_cfg["snis"]
 
     # Check C-01 cert script compatibility

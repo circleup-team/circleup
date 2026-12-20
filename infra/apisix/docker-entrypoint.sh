@@ -13,11 +13,13 @@ for required_file in "${CA_CERT}" "${APISIX_CERT}" "${APISIX_KEY}"; do
   fi
 done
 
-# Encode newlines as literal \n so double-quoted "${{APISIX_TLS_*}}" stays valid single-line YAML
-# while leaving read-only /usr/local/apisix/conf/config.yaml untouched (APISIX_STAND_ALONE must stay unset).
-APISIX_TLS_CERT="$(awk '{printf "%s\\n", $0}' "${APISIX_CERT}")"
-APISIX_TLS_KEY="$(awk '{printf "%s\\n", $0}' "${APISIX_KEY}")"
-export APISIX_TLS_CERT APISIX_TLS_KEY
+# Export only space-free env values so Nginx's `env` directive accepts them cleanly in APISIX 3.9.1
+# while config_yaml.lua reconstructs valid multi-line PEM blocks in standalone apisix.yaml.
+CIRCLEUP_PEM_CERT_LABEL="CERTIFICATE"
+CIRCLEUP_PEM_KEY_LABEL="PRIVATE"
+CIRCLEUP_GATEWAY_CERT_BODY="$(awk '!/^-----/ && NF {if (out != "") out = out "\\n"; out = out $0} END {printf "%s", out}' "${APISIX_CERT}")"
+CIRCLEUP_GATEWAY_KEY_BODY="$(awk '!/^-----/ && NF {if (out != "") out = out "\\n"; out = out $0} END {printf "%s", out}' "${APISIX_KEY}")"
+export CIRCLEUP_PEM_CERT_LABEL CIRCLEUP_PEM_KEY_LABEL CIRCLEUP_GATEWAY_CERT_BODY CIRCLEUP_GATEWAY_KEY_BODY
 
 exec /docker-entrypoint.sh docker-start
 
