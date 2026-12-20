@@ -1,0 +1,50 @@
+spring:
+  application:
+    name: auth-service
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://${AUTH_DB_HOST:localhost}:${AUTH_DB_PORT:5432}/${AUTH_DB_NAME:auth_db}}
+    username: ${SPRING_DATASOURCE_USERNAME:${AUTH_DB_USER:auth_user}}
+    password: ${SPRING_DATASOURCE_PASSWORD:${AUTH_DB_PASSWORD:}}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:localhost}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+      password: ${SPRING_DATA_REDIS_PASSWORD:}
+
+server:
+  port: ${SERVER_PORT:8081}
+
+circleup:
+  grpc:
+    port: ${CIRCLEUP_GRPC_PORT:9081}
+  certs:
+    dir: ${CIRCLEUP_CERTS_DIR:/etc/circleup/certs}
+  auth:
+    rules:
+      cache-ttl: ${AUTH_RULES_CACHE_TTL:PT15M}
+    jwt:
+      key-id: ${AUTH_JWT_KEY_ID:circleup-auth-rs256}
+      private-key-pem: ${AUTH_JWT_PRIVATE_KEY_PEM:}
+      public-key-pem: ${AUTH_JWT_PUBLIC_KEY_PEM:}
+      private-key-path: ${AUTH_JWT_PRIVATE_KEY_PATH:}
+      public-key-path: ${AUTH_JWT_PUBLIC_KEY_PATH:}
+      access-token-ttl: ${AUTH_JWT_ACCESS_TTL:PT15M}
+      refresh-token-ttl: ${AUTH_JWT_REFRESH_TTL:P7D}
+      allow-ephemeral-key-generation: ${AUTH_JWT_ALLOW_EPHEMERAL_KEYS:false}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
