@@ -9,7 +9,11 @@ spring:
       host: ${SPRING_DATA_REDIS_HOST:localhost}
       port: ${SPRING_DATA_REDIS_PORT:6379}
 
+circleup:
+  auth:
+    jwt:
+      allow-ephemeral-key-generation: ${AUTH_JWT_ALLOW_EPHEMERAL_KEYS:true}
+
 logging:
   level:
     com.circleup.auth: INFO
-
