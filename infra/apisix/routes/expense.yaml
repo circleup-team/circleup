@@ -1,0 +1,92 @@
+# Expense Service APISIX routes (Expense Service ports: REST 8086 / HTTPS)
+upstreams:
+  - id: expense-service-upstream
+    name: expense-service
+    type: roundrobin
+    scheme: https
+    tls:
+      verify: true
+    nodes:
+      "expense-service:8086": 1
+
+routes:
+  - id: expense-group-scoped
+    name: expense-group-scoped
+    uri: /api/v1/groups/*
+    vars:
+      - ["uri", "~~", "^/api/v1/groups/[^/]+/(expenses|balances|settlements)(/.*)?$"]
+    methods: ["GET", "POST", "OPTIONS"]
+    priority: 100
+    upstream_id: expense-service-upstream
+    plugins:
+      forward-auth:
+        uri: https://auth-service:8081/api/v1/auth/verify
+        ssl_verify: true
+        request_headers:
+          - Authorization
+        upstream_headers:
+          - X-User-Id
+          - X-User-Role
+          - X-User-Region
+          - X-User-Org
+        client_headers:
+          - Content-Type
+          - WWW-Authenticate
+
+  - id: expense-protected-user
+    name: expense-protected-user
+    uris:
+      - /api/v1/expenses/*
+      - /api/v1/expense/rules/effective
+    methods: ["GET", "PUT", "DELETE", "OPTIONS"]
+    priority: 40
+    upstream_id: expense-service-upstream
+    plugins:
+      forward-auth:
+        uri: https://auth-service:8081/api/v1/auth/verify
+        ssl_verify: true
+        request_headers:
+          - Authorization
+        upstream_headers:
+          - X-User-Id
+          - X-User-Role
+          - X-User-Region
+          - X-User-Org
+        client_headers:
+          - Content-Type
+          - WWW-Authenticate
+
+  - id: expense-admin
+    name: expense-admin
+    uris:
+      - /api/v1/admin/expense/rules
+      - /api/v1/admin/expense/rules/*
+    methods: ["GET", "PUT", "OPTIONS"]
+    priority: 80
+    upstream_id: expense-service-upstream
+    plugins:
+      forward-auth:
+        uri: https://auth-service:8081/api/v1/auth/verify
+        ssl_verify: true
+        request_headers:
+          - Authorization
+        upstream_headers:
+          - X-User-Id
+          - X-User-Role
+          - X-User-Region
+          - X-User-Org
+        client_headers:
+          - Content-Type
+          - WWW-Authenticate
+      serverless-post-function:
+        phase: access
+        functions:
+          - |
+            return function(conf, ctx)
+                local core = require("apisix.core")
+                local role = core.request.header(ctx, "X-User-Role")
+                if not role or string.upper(role) ~= "ADMIN" then
+                    return 403, '{"error":"FORBIDDEN","message":"Admin role required"}'
+                end
+            end
+

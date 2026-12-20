@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+CERTS_DIR="${CIRCLEUP_CERTS_DIR:-/etc/circleup/certs}"
+CA_CERT="${CERTS_DIR}/ca/ca.crt"
+APISIX_CERT="${CERTS_DIR}/apisix/apisix.crt"
+APISIX_KEY="${CERTS_DIR}/apisix/apisix.key"
+
+for required_file in "${CA_CERT}" "${APISIX_CERT}" "${APISIX_KEY}"; do
+  if [[ ! -r "${required_file}" ]]; then
+    echo "ERROR: Required TLS artifact missing or unreadable: ${required_file}" >&2
+    exit 1
+  fi
+done
+
+APISIX_TLS_CERT="$(cat "${APISIX_CERT}")"
+APISIX_TLS_KEY="$(cat "${APISIX_KEY}")"
+export APISIX_TLS_CERT APISIX_TLS_KEY
+
+exec /docker-entrypoint.sh docker-start
+

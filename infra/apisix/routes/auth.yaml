@@ -1,0 +1,98 @@
+# Auth Service APISIX routes (owner: Person C, ports: REST 8081 / HTTPS)
+upstreams:
+  - id: auth-service-upstream
+    name: auth-service
+    type: roundrobin
+    scheme: https
+    tls:
+      verify: true
+    nodes:
+      "auth-service:8081": 1
+
+routes:
+  - id: auth-verify-internal-deny
+    name: auth-verify-internal-deny
+    uris:
+      - /api/v1/auth/verify
+    priority: 200
+    plugins:
+      serverless-pre-function:
+        phase: rewrite
+        functions:
+          - |
+            return function(conf, ctx)
+                return 403, '{"error":"FORBIDDEN","message":"Internal verification endpoint cannot be accessed externally"}'
+            end
+
+  - id: auth-public-endpoints
+    name: auth-public-endpoints
+    uris:
+      - /api/v1/auth/register
+      - /api/v1/auth/login
+      - /api/v1/auth/refresh
+      - /api/v1/auth/public-key
+    methods: ["GET", "POST", "OPTIONS"]
+    priority: 50
+    upstream_id: auth-service-upstream
+
+  - id: auth-protected-user
+    name: auth-protected-user
+    uris:
+      - /api/v1/auth/logout
+      - /api/v1/auth/rules/effective
+      - /api/v1/users/me
+      - /api/v1/users/*
+    methods: ["GET", "POST", "PUT", "OPTIONS"]
+    priority: 40
+    upstream_id: auth-service-upstream
+    plugins:
+      forward-auth:
+        uri: https://auth-service:8081/api/v1/auth/verify
+        ssl_verify: true
+        request_headers:
+          - Authorization
+        upstream_headers:
+          - X-User-Id
+          - X-User-Role
+          - X-User-Region
+          - X-User-Org
+        client_headers:
+          - Content-Type
+          - WWW-Authenticate
+
+  - id: auth-admin
+    name: auth-admin
+    uris:
+      - /api/v1/admin/users
+      - /api/v1/admin/users/*
+      - /api/v1/admin/auth/rules
+      - /api/v1/admin/auth/rules/*
+    methods: ["GET", "PUT", "PATCH", "OPTIONS"]
+    priority: 80
+    upstream_id: auth-service-upstream
+    plugins:
+      forward-auth:
+        uri: https://auth-service:8081/api/v1/auth/verify
+        ssl_verify: true
+        request_headers:
+          - Authorization
+        upstream_headers:
+          - X-User-Id
+          - X-User-Role
+          - X-User-Region
+          - X-User-Org
+        client_headers:
+          - Content-Type
+          - WWW-Authenticate
+      serverless-post-function:
+        phase: access
+        functions:
+          - |
+            return function(conf, ctx)
+                local core = require("apisix.core")
+                local role = core.request.header(ctx, "X-User-Role")
+                if not role or string.upper(role) ~= "ADMIN" then
+                    return 403, '{"error":"FORBIDDEN","message":"Admin role required"}'
+                end
+            end
+
