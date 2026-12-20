@@ -13,9 +13,8 @@ for required_file in "${CA_CERT}" "${APISIX_CERT}" "${APISIX_KEY}"; do
   fi
 done
 
-export APISIX_STAND_ALONE="${APISIX_STAND_ALONE:-true}"
-
-# Encode newlines as literal \n so double-quoted "${{APISIX_TLS_*}}" stays valid single-line YAML.
+# Encode newlines as literal \n so double-quoted "${{APISIX_TLS_*}}" stays valid single-line YAML
+# while leaving read-only /usr/local/apisix/conf/config.yaml untouched (APISIX_STAND_ALONE must stay unset).
 APISIX_TLS_CERT="$(awk '{printf "%s\\n", $0}' "${APISIX_CERT}")"
 APISIX_TLS_KEY="$(awk '{printf "%s\\n", $0}' "${APISIX_KEY}")"
 export APISIX_TLS_CERT APISIX_TLS_KEY
