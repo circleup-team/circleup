@@ -15,9 +15,7 @@ global_rules:
     serverless-pre-function:
       phase: rewrite
       functions:
-      - "return function(conf, ctx)\n    local core = require(\"apisix.core\")\n    core.request.set_header(ctx, \"X-User-Id\"\
-        , nil)\n    core.request.set_header(ctx, \"X-User-Role\", nil)\n    core.request.set_header(ctx, \"X-User-Region\"\
-        , nil)\n    core.request.set_header(ctx, \"X-User-Org\", nil)\nend\n"
+      - "return function(conf, ctx)\n    local core = require(\"apisix.core\")\n    core.request.set_header(ctx, \"X-User-Id\", nil)\n    core.request.set_header(ctx, \"X-User-Role\", nil)\n    core.request.set_header(ctx, \"X-User-Region\", nil)\n    core.request.set_header(ctx, \"X-User-Org\", nil)\nend\n"
 - id: gateway-cors
   plugins:
     cors:
@@ -103,8 +101,7 @@ routes:
     serverless-pre-function:
       phase: rewrite
       functions:
-      - "return function(conf, ctx)\n    return 403, '{\"error\":\"FORBIDDEN\",\"message\":\"Internal verification endpoint\
-        \ cannot be accessed externally\"}'\nend\n"
+      - "return function(conf, ctx)\n    return 403, '{\"error\":\"FORBIDDEN\",\"message\":\"Internal verification endpoint cannot be accessed externally\"}'\nend\n"
 - id: auth-public-endpoints
   name: auth-public-endpoints
   uris:
@@ -177,9 +174,7 @@ routes:
     serverless-post-function:
       phase: access
       functions:
-      - "return function(conf, ctx)\n    local core = require(\"apisix.core\")\n    local role = core.request.header(ctx,\
-        \ \"X-User-Role\")\n    if not role or string.upper(role) ~= \"ADMIN\" then\n        return 403, '{\"error\":\"FORBIDDEN\"\
-        ,\"message\":\"Admin role required\"}'\n    end\nend\n"
+      - "return function(conf, ctx)\n    local core = require(\"apisix.core\")\n    local role = core.request.header(ctx, \"X-User-Role\")\n    if not role or string.upper(role) ~= \"ADMIN\" then\n        return 403, '{\"error\":\"FORBIDDEN\",\"message\":\"Admin role required\"}'\n    end\nend\n"
 - id: call-group-scoped
   name: call-group-scoped
   uri: /api/v1/groups/*
@@ -262,9 +257,7 @@ routes:
     serverless-post-function:
       phase: access
       functions:
-      - "return function(conf, ctx)\n    local core = require(\"apisix.core\")\n    local role = core.request.header(ctx,\
-        \ \"X-User-Role\")\n    if not role or string.upper(role) ~= \"ADMIN\" then\n        return 403, '{\"error\":\"FORBIDDEN\"\
-        ,\"message\":\"Admin role required\"}'\n    end\nend\n"
+      - "return function(conf, ctx)\n    local core = require(\"apisix.core\")\n    local role = core.request.header(ctx, \"X-User-Role\")\n    if not role or string.upper(role) ~= \"ADMIN\" then\n        return 403, '{\"error\":\"FORBIDDEN\",\"message\":\"Admin role required\"}'\n    end\nend\n"
 - id: media-group-scoped
   name: media-group-scoped
   uri: /api/v1/groups/*
@@ -350,9 +343,7 @@ routes:
     serverless-post-function:
       phase: access
       functions:
-      - "return function(conf, ctx)\n    local core = require(\"apisix.core\")\n    local role = core.request.header(ctx,\
-        \ \"X-User-Role\")\n    if not role or string.upper(role) ~= \"ADMIN\" then\n        return 403, '{\"error\":\"FORBIDDEN\"\
-        ,\"message\":\"Admin role required\"}'\n    end\nend\n"
+      - "return function(conf, ctx)\n    local core = require(\"apisix.core\")\n    local role = core.request.header(ctx, \"X-User-Role\")\n    if not role or string.upper(role) ~= \"ADMIN\" then\n        return 403, '{\"error\":\"FORBIDDEN\",\"message\":\"Admin role required\"}'\n    end\nend\n"
 - id: events-group-scoped
   name: events-group-scoped
   uri: /api/v1/groups/*
@@ -435,9 +426,7 @@ routes:
     serverless-post-function:
       phase: access
       functions:
-      - "return function(conf, ctx)\n    local core = require(\"apisix.core\")\n    local role = core.request.header(ctx,\
-        \ \"X-User-Role\")\n    if not role or string.upper(role) ~= \"ADMIN\" then\n        return 403, '{\"error\":\"FORBIDDEN\"\
-        ,\"message\":\"Admin role required\"}'\n    end\nend\n"
+      - "return function(conf, ctx)\n    local core = require(\"apisix.core\")\n    local role = core.request.header(ctx, \"X-User-Role\")\n    if not role or string.upper(role) ~= \"ADMIN\" then\n        return 403, '{\"error\":\"FORBIDDEN\",\"message\":\"Admin role required\"}'\n    end\nend\n"
 - id: location-group-scoped
   name: location-group-scoped
   uri: /api/v1/groups/*
@@ -544,9 +533,7 @@ routes:
     serverless-post-function:
       phase: access
       functions:
-      - "return function(conf, ctx)\n    local core = require(\"apisix.core\")\n    local role = core.request.header(ctx,\
-        \ \"X-User-Role\")\n    if not role or string.upper(role) ~= \"ADMIN\" then\n        return 403, '{\"error\":\"FORBIDDEN\"\
-        ,\"message\":\"Admin role required\"}'\n    end\nend\n"
+      - "return function(conf, ctx)\n    local core = require(\"apisix.core\")\n    local role = core.request.header(ctx, \"X-User-Role\")\n    if not role or string.upper(role) ~= \"ADMIN\" then\n        return 403, '{\"error\":\"FORBIDDEN\",\"message\":\"Admin role required\"}'\n    end\nend\n"
 - id: expense-group-scoped
   name: expense-group-scoped
   uri: /api/v1/groups/*
@@ -628,9 +615,7 @@ routes:
     serverless-post-function:
       phase: access
       functions:
-      - "return function(conf, ctx)\n    local core = require(\"apisix.core\")\n    local role = core.request.header(ctx,\
-        \ \"X-User-Role\")\n    if not role or string.upper(role) ~= \"ADMIN\" then\n        return 403, '{\"error\":\"FORBIDDEN\"\
-        ,\"message\":\"Admin role required\"}'\n    end\nend\n"
+      - "return function(conf, ctx)\n    local core = require(\"apisix.core\")\n    local role = core.request.header(ctx, \"X-User-Role\")\n    if not role or string.upper(role) ~= \"ADMIN\" then\n        return 403, '{\"error\":\"FORBIDDEN\",\"message\":\"Admin role required\"}'\n    end\nend\n"
 - id: group-protected-user
   name: group-protected-user
   uris:
@@ -724,7 +709,5 @@ routes:
     serverless-post-function:
       phase: access
       functions:
-      - "return function(conf, ctx)\n    local core = require(\"apisix.core\")\n    local role = core.request.header(ctx,\
-        \ \"X-User-Role\")\n    if not role or string.upper(role) ~= \"ADMIN\" then\n        return 403, '{\"error\":\"FORBIDDEN\"\
-        ,\"message\":\"Admin role required\"}'\n    end\nend\n"
+      - "return function(conf, ctx)\n    local core = require(\"apisix.core\")\n    local role = core.request.header(ctx, \"X-User-Role\")\n    if not role or string.upper(role) ~= \"ADMIN\" then\n        return 403, '{\"error\":\"FORBIDDEN\",\"message\":\"Admin role required\"}'\n    end\nend\n"
 #END

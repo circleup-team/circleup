@@ -133,7 +133,7 @@ def render_yaml(data: dict) -> str:
         "# Generated from infra/apisix/routes/*.yaml by build-apisix-yaml.py.\n"
         "# Do not embed literal private keys or certificates here.\n"
     )
-    body = yaml.safe_dump(data, sort_keys=False, default_flow_style=False, width=120)
+    body = yaml.safe_dump(data, sort_keys=False, default_flow_style=False, width=4096)
     # Quote APISIX env placeholders so multiline PEMs with escaped \n survive YAML parsing.
     body = body.replace("cert: ${{APISIX_TLS_CERT}}", 'cert: "${{APISIX_TLS_CERT}}"')
     body = body.replace("key: ${{APISIX_TLS_KEY}}", 'key: "${{APISIX_TLS_KEY}}"')
