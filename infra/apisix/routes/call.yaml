@@ -4,8 +4,7 @@ upstreams:
     name: call-service
     type: roundrobin
     scheme: https
-    tls:
-      verify: true
+    pass_host: node
     nodes:
       "call-service:8082": 1
 

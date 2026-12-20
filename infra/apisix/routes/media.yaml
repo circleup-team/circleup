@@ -4,8 +4,7 @@ upstreams:
     name: media-service
     type: roundrobin
     scheme: https
-    tls:
-      verify: true
+    pass_host: node
     nodes:
       "media-service:8083": 1
 

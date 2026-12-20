@@ -39,56 +39,49 @@ upstreams:
   name: auth-service
   type: roundrobin
   scheme: https
-  tls:
-    verify: true
+  pass_host: node
   nodes:
     auth-service:8081: 1
 - id: call-service-upstream
   name: call-service
   type: roundrobin
   scheme: https
-  tls:
-    verify: true
+  pass_host: node
   nodes:
     call-service:8082: 1
 - id: media-service-upstream
   name: media-service
   type: roundrobin
   scheme: https
-  tls:
-    verify: true
+  pass_host: node
   nodes:
     media-service:8083: 1
 - id: events-service-upstream
   name: events-service
   type: roundrobin
   scheme: https
-  tls:
-    verify: true
+  pass_host: node
   nodes:
     events-service:8084: 1
 - id: location-service-upstream
   name: location-service
   type: roundrobin
   scheme: https
-  tls:
-    verify: true
+  pass_host: node
   nodes:
     location-service:8085: 1
 - id: expense-service-upstream
   name: expense-service
   type: roundrobin
   scheme: https
-  tls:
-    verify: true
+  pass_host: node
   nodes:
     expense-service:8086: 1
 - id: group-service-upstream
   name: group-service
   type: roundrobin
   scheme: https
-  tls:
-    verify: true
+  pass_host: node
   nodes:
     group-service:8087: 1
 routes:

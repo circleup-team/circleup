@@ -76,6 +76,9 @@ def main() -> int:
     assert config["apisix"]["ssl"]["ssl_trusted_certificate"] == "/etc/circleup/certs/ca/ca.crt"
     assert set(config["apisix"]["ssl"]["ssl_protocols"].split()) == {"TLSv1.2", "TLSv1.3"}
     assert config["plugin_attr"]["redirect"]["https_port"] == 9443
+    http_snippet = config["nginx_config"]["http_configuration_snippet"]
+    assert "proxy_ssl_verify on;" in http_snippet
+    assert "proxy_ssl_trusted_certificate /etc/circleup/certs/ca/ca.crt;" in http_snippet
     assert config["deployment"]["role"] == "data_plane"
     assert config["deployment"]["role_data_plane"]["config_provider"] == "yaml"
 
@@ -117,7 +120,8 @@ def main() -> int:
     found_services = {}
     for u in apisix["upstreams"]:
         assert u["scheme"] == "https", f"Upstream {u['id']} must use HTTPS"
-        assert u["tls"]["verify"] is True, f"Upstream {u['id']} must verify TLS cert"
+        assert u.get("pass_host") == "node", f"Upstream {u['id']} must preserve node SNI/host"
+        assert "tls" not in u, f"Upstream {u['id']} must avoid APISIX 3.9.1 tls.client_cert nil bug"
         assert len(u["nodes"]) == 1
         node = next(iter(u["nodes"]))
         host, port_str = node.split(":")

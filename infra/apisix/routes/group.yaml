@@ -4,8 +4,7 @@ upstreams:
     name: group-service
     type: roundrobin
     scheme: https
-    tls:
-      verify: true
+    pass_host: node
     nodes:
       "group-service:8087": 1
 

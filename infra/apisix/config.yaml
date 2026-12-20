@@ -16,6 +16,12 @@ plugin_attr:
   redirect:
     https_port: 9443
 
+nginx_config:
+  http_configuration_snippet: |
+    proxy_ssl_verify on;
+    proxy_ssl_verify_depth 2;
+    proxy_ssl_trusted_certificate /etc/circleup/certs/ca/ca.crt;
+
 deployment:
   role: data_plane
   role_data_plane:

@@ -4,8 +4,7 @@ upstreams:
     name: location-service
     type: roundrobin
     scheme: https
-    tls:
-      verify: true
+    pass_host: node
     nodes:
       "location-service:8085": 1
 

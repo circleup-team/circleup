@@ -4,8 +4,7 @@ upstreams:
     name: auth-service
     type: roundrobin
     scheme: https
-    tls:
-      verify: true
+    pass_host: node
     nodes:
       "auth-service:8081": 1
 

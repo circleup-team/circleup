@@ -4,8 +4,7 @@ upstreams:
     name: expense-service
     type: roundrobin
     scheme: https
-    tls:
-      verify: true
+    pass_host: node
     nodes:
       "expense-service:8086": 1
 

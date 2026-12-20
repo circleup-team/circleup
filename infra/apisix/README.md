@@ -23,7 +23,7 @@ Apache APISIX (`3.9.1-debian`) terminates external HTTPS traffic on **`https://l
 3. **CORS (`global_rules`, `cors` priority `4000`):** Allows `localhost` / `127.0.0.1` / LAN Vite dev origins with `Authorization`, `Content-Type`, `Idempotency-Key`, and `Sec-WebSocket-Protocol` headers and `allow_credential: true`.
 4. **External Verification Blocking (`priority: 200`):** External requests to `/api/v1/auth/verify` are immediately rejected with `403`.
 5. **Public Auth Routes:** `POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `POST /api/v1/auth/refresh`, and `GET /api/v1/auth/public-key` route to `auth-service:8081` over HTTPS without `forward-auth`.
-6. **Protected Routes & WebSockets (`forward-auth` priority `2002`):** Calls `https://auth-service:8081/api/v1/auth/verify` (`ssl_verify: true`). On `200`, injects verified `X-User-Id`, `X-User-Role`, `X-User-Region`, `X-User-Org` headers and proxies over HTTPS (`tls.verify: true`). WebSocket routes (`/ws/location*`, `/ws/notifications*`) set `enable_websocket: true`.
+6. **Protected Routes & WebSockets (`forward-auth` priority `2002`):** Calls `https://auth-service:8081/api/v1/auth/verify` (`ssl_verify: true`). On `200`, injects verified `X-User-Id`, `X-User-Role`, `X-User-Region`, `X-User-Org` headers and proxies over HTTPS (`pass_host: node` with `proxy_ssl_verify on` against `ca.crt`). WebSocket routes (`/ws/location*`, `/ws/notifications*`) set `enable_websocket: true`.
 7. **Admin Authorization (`serverless-post-function` priority `-2000`):** All `/api/v1/admin/**` routes run `forward-auth` first and then enforce `X-User-Role == ADMIN` at the gateway (`403` otherwise), complementing `SecurityConfigBase` in each service.
 
 ---

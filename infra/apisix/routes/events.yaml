@@ -4,8 +4,7 @@ upstreams:
     name: events-service
     type: roundrobin
     scheme: https
-    tls:
-      verify: true
+    pass_host: node
     nodes:
       "events-service:8084": 1
 
