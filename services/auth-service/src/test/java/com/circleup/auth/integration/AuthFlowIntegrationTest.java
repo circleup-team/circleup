@@ -11,6 +11,7 @@ import com.circleup.auth.dto.LogoutRequest;
 import com.circleup.auth.entity.UserStatus;
 import com.circleup.auth.repository.RefreshTokenRepository;
 import com.circleup.auth.repository.UserRepository;
+import com.circleup.auth.service.AuthRedisSecurityStore;
 import com.circleup.auth.service.AuthService;
 import com.circleup.auth.service.TokenService;
 import io.restassured.RestAssured;
@@ -18,6 +19,7 @@ import io.restassured.http.ContentType;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.interfaces.RSAPublicKey;
+import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
@@ -32,6 +34,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
@@ -90,6 +93,9 @@ class AuthFlowIntegrationTest {
 
     @Autowired
     private AuthService authService;
+
+    @Autowired
+    private StringRedisTemplate stringRedisTemplate;
 
     @BeforeEach
     void setUp() {
@@ -155,6 +161,18 @@ class AuthFlowIntegrationTest {
         assertThat(jwt.getClaimAsString("orgId")).isEqualTo("org-it");
         assertThat(UUID.fromString(jwt.getId())).isNotNull();
 
+        // 1b. Forward-auth verify endpoint succeeds and emits X-User-* headers
+        given()
+                .header("Authorization", "Bearer " + accessToken)
+                .when()
+                .get("/api/v1/auth/verify")
+                .then()
+                .statusCode(200)
+                .header("X-User-Id", userId.toString())
+                .header("X-User-Role", "USER")
+                .header("X-User-Region", "in-south")
+                .header("X-User-Org", "org-it");
+
         // 2. Concurrent refresh-token reuse race against PostgreSQL row lock: 1 succeeds, 1 gets 401, only 1 new token
         long tokensBeforeRefreshRace = refreshTokenRepository.count();
         CountDownLatch ready = new CountDownLatch(2);
@@ -214,8 +232,20 @@ class AuthFlowIntegrationTest {
         assertThat(dupPhoneRace).containsExactlyInAnyOrder(201, 409);
         assertThat(userRepository.count()).isEqualTo(usersBeforeRace + 2);
 
-        // 4. Logout revokes active refresh token in Postgres; subsequent refresh returns 401
-        authService.logout(userId, new LogoutRequest(nextRefreshToken));
+        // 4. Logout revokes active refresh token in Postgres AND blacklists access token jti in Redis
+        authService.logout(userId, "Bearer " + accessToken, new LogoutRequest(nextRefreshToken));
+        assertThat(stringRedisTemplate.hasKey(AuthRedisSecurityStore.BLACKLIST_PREFIX + jwt.getId())).isTrue();
+        Long blacklistTtl = stringRedisTemplate.getExpire(AuthRedisSecurityStore.BLACKLIST_PREFIX + jwt.getId());
+        assertThat(blacklistTtl).isNotNull().isPositive();
+
+        given()
+                .header("Authorization", "Bearer " + accessToken)
+                .when()
+                .get("/api/v1/auth/verify")
+                .then()
+                .statusCode(401)
+                .body("error", equalTo("TOKEN_REVOKED"));
+
         given()
                 .contentType(ContentType.JSON)
                 .body("{\"refreshToken\":\"" + nextRefreshToken + "\"}")
@@ -224,6 +254,58 @@ class AuthFlowIntegrationTest {
                 .then()
                 .statusCode(401)
                 .body("error", equalTo("TOKEN_REVOKED"));
+
+        // 4b. TC-AUTH-03: 5 failed login attempts lock account in Redis for 15 minutes (429 ACCOUNT_LOCKED)
+        given()
+                .contentType(ContentType.JSON)
+                .body("""
+                        {
+                          "name":"Lockout User",
+                          "email":"lockout.it@example.com",
+                          "phone":"+919800000099",
+                          "password":"Password1",
+                          "dateOfBirth":"2001-02-02",
+                          "region":"in-south"
+                        }
+                        """)
+                .when()
+                .post("/api/v1/auth/register")
+                .then()
+                .statusCode(201);
+
+        for (int attempt = 1; attempt <= 4; attempt++) {
+            given()
+                    .contentType(ContentType.JSON)
+                    .body("{\"email\":\"lockout.it@example.com\",\"password\":\"WrongPass9\"}")
+                    .when()
+                    .post("/api/v1/auth/login")
+                    .then()
+                    .statusCode(401)
+                    .body("error", equalTo("INVALID_CREDENTIALS"));
+        }
+
+        given()
+                .contentType(ContentType.JSON)
+                .body("{\"email\":\"lockout.it@example.com\",\"password\":\"WrongPass9\"}")
+                .when()
+                .post("/api/v1/auth/login")
+                .then()
+                .statusCode(429)
+                .body("error", equalTo("ACCOUNT_LOCKED"));
+
+        String failKey = AuthRedisSecurityStore.LOGIN_FAIL_PREFIX + "lockout.it@example.com";
+        assertThat(stringRedisTemplate.opsForValue().get(failKey)).isEqualTo("5");
+        Long lockTtl = stringRedisTemplate.getExpire(failKey);
+        assertThat(lockTtl).isNotNull().isBetween(1L, Duration.ofMinutes(15).toSeconds());
+
+        given()
+                .contentType(ContentType.JSON)
+                .body("{\"email\":\"lockout.it@example.com\",\"password\":\"Password1\"}")
+                .when()
+                .post("/api/v1/auth/login")
+                .then()
+                .statusCode(429)
+                .body("error", equalTo("ACCOUNT_LOCKED"));
 
         // 5. TC-AUTH-07: blocked user cannot login or refresh even with an unexpired token
         var loginRes = given()

@@ -87,6 +87,14 @@ public class AuthExceptionHandler extends GlobalExceptionHandler {
         return buildErrorResponse(HttpStatus.FORBIDDEN, ex.getCode(), ex.getMessage(), request);
     }
 
+    @ExceptionHandler(AccountLockedException.class)
+    public ResponseEntity<ApiError> handleAccountLocked(
+            AccountLockedException ex,
+            HttpServletRequest request
+    ) {
+        return buildErrorResponse(HttpStatus.TOO_MANY_REQUESTS, ex.getCode(), ex.getMessage(), request);
+    }
+
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<ApiError> handleAccessDenied(
             AccessDeniedException ex,

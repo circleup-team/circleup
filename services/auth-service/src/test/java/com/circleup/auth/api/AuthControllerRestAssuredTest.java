@@ -13,6 +13,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.circleup.auth.AuthServiceApplication;
+import com.circleup.auth.dto.LogoutRequest;
 import com.circleup.auth.entity.AuthAuditLogEntity;
 import com.circleup.auth.entity.RefreshTokenEntity;
 import com.circleup.auth.entity.UserEntity;
@@ -22,6 +23,8 @@ import com.circleup.auth.repository.RefreshTokenRepository;
 import com.circleup.auth.repository.UserRepository;
 import com.circleup.auth.rules.AuthRuleEntity;
 import com.circleup.auth.rules.AuthRuleRepository;
+import com.circleup.auth.service.AuthRedisSecurityStore;
+import com.circleup.auth.service.AuthService;
 import com.circleup.common.rules.RuleScope;
 import io.restassured.RestAssured;
 import io.restassured.http.ContentType;
@@ -79,6 +82,9 @@ class AuthControllerRestAssuredTest {
     @Autowired
     private JwtDecoder jwtDecoder;
 
+    @Autowired
+    private AuthService authService;
+
     @MockitoBean
     private UserRepository userRepository;
 
@@ -98,6 +104,7 @@ class AuthControllerRestAssuredTest {
     private final Set<String> uniqueEmails = ConcurrentHashMap.newKeySet();
     private final Set<String> uniquePhones = ConcurrentHashMap.newKeySet();
     private final Map<String, RefreshTokenEntity> tokensByHash = new ConcurrentHashMap<>();
+    private final Map<String, String> redisStore = new ConcurrentHashMap<>();
     private AuthRuleEntity globalRule;
 
     @BeforeEach
@@ -108,6 +115,7 @@ class AuthControllerRestAssuredTest {
         uniqueEmails.clear();
         uniquePhones.clear();
         tokensByHash.clear();
+        redisStore.clear();
 
         globalRule = new AuthRuleEntity();
         globalRule.setId(UUID.randomUUID());
@@ -184,6 +192,24 @@ class AuthControllerRestAssuredTest {
 
         ValueOperations<String, String> ops = mock(ValueOperations.class);
         when(stringRedisTemplate.opsForValue()).thenReturn(ops);
+        when(ops.get(anyString())).thenAnswer(inv -> redisStore.get(inv.<String>getArgument(0)));
+        org.mockito.Mockito.doAnswer(inv -> {
+            redisStore.put(inv.getArgument(0), inv.getArgument(1));
+            return null;
+        }).when(ops).set(anyString(), anyString(), any(Duration.class));
+        when(ops.increment(anyString())).thenAnswer(inv -> {
+            String key = inv.getArgument(0);
+            String updated = redisStore.compute(key, (k, existing) -> {
+                long next = existing == null ? 1L : Long.parseLong(existing) + 1L;
+                return Long.toString(next);
+            });
+            return Long.parseLong(updated);
+        });
+        when(stringRedisTemplate.hasKey(anyString())).thenAnswer(inv -> redisStore.containsKey(inv.<String>getArgument(0)));
+        when(stringRedisTemplate.expire(anyString(), any(Duration.class))).thenAnswer(inv ->
+                redisStore.containsKey(inv.<String>getArgument(0)));
+        when(stringRedisTemplate.delete(anyString())).thenAnswer(inv ->
+                redisStore.remove(inv.<String>getArgument(0)) != null);
     }
 
     @Test
@@ -411,6 +437,102 @@ class AuthControllerRestAssuredTest {
         );
         assertThat(phoneRaceStatuses).containsExactlyInAnyOrder(201, 409);
         assertThat(usersById).hasSize(usersBefore + 2);
+    }
+
+    @Test
+    void verifiesTokensBlacklistsAccessJwtOnLogoutAndEnforcesFiveFailureLockout() {
+        var reg = given()
+                .contentType(ContentType.JSON)
+                .body("""
+                        {
+                          "name":"Verify Lockout User",
+                          "email":"verify.lock@example.com",
+                          "phone":"+919833333333",
+                          "password":"Password1",
+                          "dateOfBirth":"2001-01-01",
+                          "region":"in-south",
+                          "orgId":"org-ra"
+                        }
+                        """)
+                .when()
+                .post("/api/v1/auth/register")
+                .then()
+                .statusCode(201)
+                .extract();
+
+        UUID userId = UUID.fromString(reg.path("user.id"));
+        String accessToken = reg.path("accessToken");
+        String refreshToken = reg.path("refreshToken");
+        String jti = jwtDecoder.decode(accessToken).getId();
+
+        // /api/v1/auth/verify accepts Bearer and Sec-WebSocket-Protocol bearer tokens
+        given()
+                .header("Authorization", "Bearer " + accessToken)
+                .when()
+                .get("/api/v1/auth/verify")
+                .then()
+                .statusCode(200)
+                .header("X-User-Id", userId.toString())
+                .header("X-User-Role", "USER")
+                .header("X-User-Region", "in-south")
+                .header("X-User-Org", "org-ra");
+
+        given()
+                .header("Sec-WebSocket-Protocol", "bearer, " + accessToken)
+                .when()
+                .get("/api/v1/auth/verify")
+                .then()
+                .statusCode(200)
+                .header("X-User-Id", userId.toString());
+
+        given()
+                .when()
+                .get("/api/v1/auth/verify")
+                .then()
+                .statusCode(401)
+                .body("error", equalTo("INVALID_TOKEN"));
+
+        // Logout blacklists access token jti in Redis -> /verify returns 401 TOKEN_REVOKED
+        authService.logout(userId, "Bearer " + accessToken, new LogoutRequest(refreshToken));
+        assertThat(redisStore).containsKey(AuthRedisSecurityStore.BLACKLIST_PREFIX + jti);
+
+        given()
+                .header("Authorization", "Bearer " + accessToken)
+                .when()
+                .get("/api/v1/auth/verify")
+                .then()
+                .statusCode(401)
+                .body("error", equalTo("TOKEN_REVOKED"));
+
+        // 5 consecutive failed logins trigger 429 ACCOUNT_LOCKED for even a valid 6th attempt
+        for (int attempt = 1; attempt <= 4; attempt++) {
+            given()
+                    .contentType(ContentType.JSON)
+                    .body("{\"email\":\"verify.lock@example.com\",\"password\":\"WrongPass9\"}")
+                    .when()
+                    .post("/api/v1/auth/login")
+                    .then()
+                    .statusCode(401)
+                    .body("error", equalTo("INVALID_CREDENTIALS"));
+        }
+
+        given()
+                .contentType(ContentType.JSON)
+                .body("{\"email\":\"verify.lock@example.com\",\"password\":\"WrongPass9\"}")
+                .when()
+                .post("/api/v1/auth/login")
+                .then()
+                .statusCode(429)
+                .body("error", equalTo("ACCOUNT_LOCKED"));
+
+        given()
+                .contentType(ContentType.JSON)
+                .body("{\"email\":\"verify.lock@example.com\",\"password\":\"Password1\"}")
+                .when()
+                .post("/api/v1/auth/login")
+                .then()
+                .statusCode(429)
+                .body("error", equalTo("ACCOUNT_LOCKED"));
     }
 
     private List<Integer> runConcurrentRegistrations(String body1, String body2) throws Exception {
