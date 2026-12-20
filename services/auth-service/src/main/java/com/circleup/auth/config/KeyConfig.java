@@ -117,7 +117,7 @@ public class KeyConfig {
                         "RSA private key is required (set AUTH_JWT_PRIVATE_KEY_PEM or AUTH_JWT_PRIVATE_KEY_PATH)"
                 );
             }
-            log.warn("No AUTH_JWT_PRIVATE_KEY_* configured; generating ephemeral in-memory RSA-2048 keypair");
+            log.warn("No AUTH_JWT_PRIVATE_KEY_* configured; generating ephemeral in-memory RSA-3072 keypair");
             return generateEphemeralRsaKeyPair();
         }
 
@@ -183,7 +183,7 @@ public class KeyConfig {
     private static KeyPair generateEphemeralRsaKeyPair() {
         try {
             KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
-            generator.initialize(MIN_RSA_KEY_BITS);
+            generator.initialize(3072);
             return generator.generateKeyPair();
         } catch (NoSuchAlgorithmException ex) {
             throw new IllegalStateException("RSA KeyPairGenerator unavailable", ex);
