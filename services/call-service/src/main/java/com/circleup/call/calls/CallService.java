@@ -10,6 +10,7 @@ import com.circleup.call.livekit.LiveKitRoomClient;
 import com.circleup.call.rules.CallRuleService;
 import com.circleup.call.rules.EffectiveCallRules;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
@@ -50,6 +51,7 @@ public class CallService {
     private final GroupServiceClient groupService;
     private final LiveKitRoomClient liveKit;
     private final LiveKitProperties liveKitProperties;
+    private final CallPresence presence;
     private final Clock clock;
 
     @Autowired
@@ -58,9 +60,10 @@ public class CallService {
             CallRuleService ruleService,
             GroupServiceClient groupService,
             LiveKitRoomClient liveKit,
-            LiveKitProperties liveKitProperties
+            LiveKitProperties liveKitProperties,
+            CallPresence presence
     ) {
-        this(callRepository, ruleService, groupService, liveKit, liveKitProperties, Clock.systemUTC());
+        this(callRepository, ruleService, groupService, liveKit, liveKitProperties, presence, Clock.systemUTC());
     }
 
     public CallService(
@@ -69,6 +72,7 @@ public class CallService {
             GroupServiceClient groupService,
             LiveKitRoomClient liveKit,
             LiveKitProperties liveKitProperties,
+            CallPresence presence,
             Clock clock
     ) {
         this.callRepository = callRepository;
@@ -76,6 +80,7 @@ public class CallService {
         this.groupService = groupService;
         this.liveKit = liveKit;
         this.liveKitProperties = liveKitProperties;
+        this.presence = presence;
         this.clock = clock;
     }
 
@@ -118,6 +123,7 @@ public class CallService {
                 now()
         ));
         createRoom(call, rules.maxParticipants());
+        presence.callStarted(call.getId(), Duration.ofMinutes(rules.maxDurationMinutes()));
         ring(call);
 
         log.info("Call {} started in group {} by {} ({}, room {})",
@@ -126,12 +132,22 @@ public class CallService {
     }
 
     /**
-     * Returns the group's ringing or active call, if there is one.
+     * Returns the group's ringing or active call, if there is one, with who is in it now (from the
+     * Redis participant set).
      *
      * @throws CallException FORBIDDEN if the user is not a member, UNAVAILABLE if that cannot be checked
      */
-    public Optional<CallDto> getActiveCall(UUID groupId, UUID userId) {
+    public Optional<ActiveCallDto> getActiveCall(UUID groupId, UUID userId) {
         requireMember(groupId, userId);
+        return callRepository.findOpenCall(groupId)
+                .map(call -> ActiveCallDto.of(CallDto.from(call), presence.participantIds(call.getId())));
+    }
+
+    /**
+     * Returns the group's ringing or active call, if there is one, without checking who asks. Only
+     * for other services, over mTLS (the {@code GetActiveCall} gRPC method).
+     */
+    public Optional<CallDto> findOpenCall(UUID groupId) {
         return callRepository.findOpenCall(groupId).map(CallDto::from);
     }
 

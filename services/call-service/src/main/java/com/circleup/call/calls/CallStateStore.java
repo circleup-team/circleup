@@ -190,6 +190,27 @@ public class CallStateStore {
     }
 
     /**
+     * Ends the call for the auto-end job. A call that rang without an answer ends only if it is
+     * still ringing now that its row is locked: someone may have answered since the job looked.
+     *
+     * @param reason {@link CallEndReason#NO_ANSWER} or {@link CallEndReason#MAX_DURATION}
+     * @return changed is false if there was nothing to end
+     * @throws CallException NOT_FOUND
+     */
+    @Transactional
+    public Outcome endAutomatically(UUID callId, CallEndReason reason, Instant now) {
+        if (reason != CallEndReason.NO_ANSWER && reason != CallEndReason.MAX_DURATION) {
+            throw new IllegalArgumentException("Not a reason to end a call automatically: " + reason);
+        }
+        CallEntity call = lock(callId);
+        if (call.isEnded() || (reason == CallEndReason.NO_ANSWER && call.getStatus() != CallStatus.RINGING)) {
+            return new Outcome(call, false, false);
+        }
+        end(call, reason, null, now);
+        return new Outcome(call, true, true);
+    }
+
+    /**
      * Changes the user's microphone and camera state (FR-CALL-07). A null value is left as it is.
      *
      * @throws CallException NOT_FOUND, CONFLICT if the call has ended or the user is not in it,

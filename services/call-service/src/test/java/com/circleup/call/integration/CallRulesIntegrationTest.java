@@ -41,7 +41,10 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.NONE,
-        properties = "circleup.call.group-service.enabled=false")
+        properties = {
+                "circleup.call.group-service.enabled=false",
+                "circleup.grpc.enabled=false",
+                "circleup.call.auto-end.enabled=false"})
 @Testcontainers(disabledWithoutDocker = true)
 class CallRulesIntegrationTest {
 

@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.circleup.call.calls.ActiveCallDto;
 import com.circleup.call.calls.CallController;
 import com.circleup.call.calls.CallDto;
 import com.circleup.call.calls.CallService;
@@ -119,14 +120,18 @@ class CallControllerTest {
 
     @Test
     void returnsTheActiveCallOr204() throws Exception {
-        CallDto call = new CallDto(UUID.randomUUID(), GROUP, CallType.AUDIO, CallStatus.ACTIVE, UUID.randomUUID(),
-                null, Instant.now(), null, null);
+        UUID anna = UUID.randomUUID();
+        ActiveCallDto call = ActiveCallDto.of(new CallDto(UUID.randomUUID(), GROUP, CallType.AUDIO, CallStatus.ACTIVE,
+                UUID.randomUUID(), null, Instant.now(), null, null), List.of(USER_ID, anna));
         when(callService.getActiveCall(GROUP, USER_ID)).thenReturn(Optional.of(call));
 
         mockMvc.perform(get(CALLS + "/active").with(authentication(USER)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.callId").value(call.callId().toString()))
-                .andExpect(jsonPath("$.status").value("ACTIVE"));
+                .andExpect(jsonPath("$.status").value("ACTIVE"))
+                .andExpect(jsonPath("$.participantIds[0]").value(USER_ID.toString()))
+                .andExpect(jsonPath("$.participantIds[1]").value(anna.toString()))
+                .andExpect(jsonPath("$.call").doesNotExist());
 
         when(callService.getActiveCall(GROUP, USER_ID)).thenReturn(Optional.empty());
         mockMvc.perform(get(CALLS + "/active").with(authentication(USER)))

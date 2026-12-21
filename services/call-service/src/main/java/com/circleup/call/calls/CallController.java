@@ -38,9 +38,9 @@ public class CallController {
         return callService.startCall(StartCallCommand.byUser(user, groupId, request.type()));
     }
 
-    /** The group's ringing or active call; 204 if it has none. */
+    /** The group's ringing or active call, with who is in it now; 204 if it has none. */
     @GetMapping("/active")
-    public ResponseEntity<CallDto> getActiveCall(@AuthenticationPrincipal CurrentUser user, @PathVariable UUID groupId) {
+    public ResponseEntity<ActiveCallDto> getActiveCall(@AuthenticationPrincipal CurrentUser user, @PathVariable UUID groupId) {
         return callService.getActiveCall(groupId, user.userId())
                 .map(ResponseEntity::ok)
                 .orElseGet(() -> ResponseEntity.noContent().build());

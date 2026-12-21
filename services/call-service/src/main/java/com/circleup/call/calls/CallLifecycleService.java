@@ -33,9 +33,9 @@ import org.springframework.stereotype.Service;
  * their microphone and camera state (FR-CALL-07).
  *
  * <p>Group Service and LiveKit are called outside the database transactions of
- * {@link CallStateStore}. Once a call has ended in the database, closing its LiveKit room and
- * telling the members are best effort: LiveKit removes an empty room by itself, and the apps
- * also learn that the call ended from the room closing.
+ * {@link CallStateStore}. Once a call has ended in the database, {@link CallEndAnnouncer} closes
+ * its room and tells the members, best effort. The Redis participant set ({@link CallPresence})
+ * follows each join and leave after it has committed.
  */
 @Service
 public class CallLifecycleService {
@@ -43,7 +43,7 @@ public class CallLifecycleService {
     /** {@code notification_type} sent to the caller when a member declines. */
     public static final String DECLINED_NOTIFICATION_TYPE = "CALL_DECLINED";
     /** {@code notification_type} sent to the group when a call ends, so ringing phones stop. */
-    public static final String ENDED_NOTIFICATION_TYPE = "CALL_ENDED";
+    public static final String ENDED_NOTIFICATION_TYPE = CallEndAnnouncer.ENDED_NOTIFICATION_TYPE;
 
     /** Group roles, besides the caller, that may end a call for everyone. */
     static final Set<String> ROLES_THAT_MAY_END = Set.of("OWNER", "ADMIN");
@@ -63,6 +63,8 @@ public class CallLifecycleService {
     private final LiveKitRoomClient liveKit;
     private final LiveKitTokenSigner tokenSigner;
     private final LiveKitProperties liveKitProperties;
+    private final CallPresence presence;
+    private final CallEndAnnouncer endAnnouncer;
     private final Clock clock;
 
     @Autowired
@@ -73,10 +75,12 @@ public class CallLifecycleService {
             GroupServiceClient groupService,
             LiveKitRoomClient liveKit,
             LiveKitTokenSigner tokenSigner,
-            LiveKitProperties liveKitProperties
+            LiveKitProperties liveKitProperties,
+            CallPresence presence,
+            CallEndAnnouncer endAnnouncer
     ) {
         this(store, callRepository, ruleService, groupService, liveKit, tokenSigner, liveKitProperties,
-                Clock.systemUTC());
+                presence, endAnnouncer, Clock.systemUTC());
     }
 
     public CallLifecycleService(
@@ -87,6 +91,8 @@ public class CallLifecycleService {
             LiveKitRoomClient liveKit,
             LiveKitTokenSigner tokenSigner,
             LiveKitProperties liveKitProperties,
+            CallPresence presence,
+            CallEndAnnouncer endAnnouncer,
             Clock clock
     ) {
         this.store = store;
@@ -96,6 +102,8 @@ public class CallLifecycleService {
         this.liveKit = liveKit;
         this.tokenSigner = tokenSigner;
         this.liveKitProperties = liveKitProperties;
+        this.presence = presence;
+        this.endAnnouncer = endAnnouncer;
         this.clock = clock;
     }
 
@@ -137,6 +145,7 @@ public class CallLifecycleService {
         CallStateStore.Joined joined = store.join(callId, user.userId(),
                 request == null ? JoinCallRequest.DEFAULTS : request,
                 callRules.maxParticipants(), videoPermitted, now());
+        presence.joined(callId, user.userId());
 
         List<String> sources = new ArrayList<>(List.of(LiveKitTokenSigner.SOURCE_MICROPHONE));
         if (videoPermitted) {
@@ -180,7 +189,7 @@ public class CallLifecycleService {
                     "A member declined your call", data);
         }
         if (outcome.ended()) {
-            closeRoomAndAnnounceEnd(after, null);
+            endAnnouncer.callEnded(after, null);
         }
         return CallDto.from(after);
     }
@@ -204,8 +213,9 @@ public class CallLifecycleService {
 
         log.info("{} left call {}{}", userId, callId, outcome.ended() ? "; it has ended" : "");
         if (outcome.ended()) {
-            closeRoomAndAnnounceEnd(after, null);
+            endAnnouncer.callEnded(after, null);
         } else {
+            presence.left(callId, userId);
             try {
                 liveKit.removeParticipant(after.getRoomName(), userId.toString());
             } catch (LiveKitException ex) {
@@ -234,7 +244,7 @@ public class CallLifecycleService {
         CallStateStore.Outcome outcome = store.endByUser(callId, userId, now());
         if (outcome.ended()) {
             log.info("Call {} ended by {}", callId, userId);
-            closeRoomAndAnnounceEnd(outcome.call(), userId);
+            endAnnouncer.callEnded(outcome.call(), userId);
         }
         return CallDto.from(outcome.call());
     }
@@ -293,25 +303,6 @@ public class CallLifecycleService {
         } catch (GroupServiceException ex) {
             log.warn("Could not list the members of group {}", groupId, ex);
             return null;
-        }
-    }
-
-    /**
-     * @param endedBy left out of the notification, since they know; null to tell every member
-     */
-    private void closeRoomAndAnnounceEnd(CallEntity call, UUID endedBy) {
-        try {
-            liveKit.deleteRoom(call.getRoomName());
-        } catch (LiveKitException ex) {
-            log.warn("Could not close room {} of ended call {}", call.getRoomName(), call.getId(), ex);
-        }
-        Map<String, String> data = callData(call);
-        data.put("endReason", call.getEndReason().name());
-        try {
-            groupService.notifyGroup(call.getGroupId(), ENDED_NOTIFICATION_TYPE, "Call ended",
-                    "The group call has ended", endedBy == null ? List.of() : List.of(endedBy), data);
-        } catch (GroupServiceException ex) {
-            log.warn("Could not tell group {} that call {} ended", call.getGroupId(), call.getId(), ex);
         }
     }
 

@@ -11,5 +11,9 @@ public enum CallEndReason {
     /** Every member other than the caller declined while it rang (FR-CALL-04). */
     EVERYONE_DECLINED,
     /** LiveKit could not create the room, so nobody could have joined. */
-    ROOM_FAILED
+    ROOM_FAILED,
+    /** Nobody but the caller joined before the ring timed out (auto-end job). */
+    NO_ANSWER,
+    /** The call reached the max duration of its org and region, R-CALL-3 (auto-end job). */
+    MAX_DURATION
 }
