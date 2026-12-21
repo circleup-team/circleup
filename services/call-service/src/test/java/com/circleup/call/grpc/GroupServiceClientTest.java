@@ -1,0 +1,131 @@
+package com.circleup.call.grpc;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.circleup.call.grpc.client.GroupServiceClient;
+import com.circleup.call.grpc.client.GroupServiceClientProperties;
+import com.circleup.call.grpc.client.GroupServiceException;
+import com.circleup.proto.group.GroupServiceGrpc;
+import com.circleup.proto.group.IsMemberRequest;
+import com.circleup.proto.group.IsMemberResponse;
+import com.circleup.proto.group.NotifyGroupRequest;
+import com.circleup.proto.group.NotifyResponse;
+import io.grpc.ManagedChannel;
+import io.grpc.Server;
+import io.grpc.Status;
+import io.grpc.inprocess.InProcessChannelBuilder;
+import io.grpc.inprocess.InProcessServerBuilder;
+import io.grpc.stub.StreamObserver;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+class GroupServiceClientTest {
+
+    private static final UUID GROUP = UUID.randomUUID();
+    private static final UUID MEMBER = UUID.randomUUID();
+
+    private final AtomicReference<Status> failWith = new AtomicReference<>();
+    private final AtomicReference<NotifyGroupRequest> lastNotify = new AtomicReference<>();
+    private Server server;
+    private ManagedChannel channel;
+    private GroupServiceClient client;
+
+    @BeforeEach
+    void startFakeGroupService() throws Exception {
+        String name = InProcessServerBuilder.generateName();
+        server = InProcessServerBuilder.forName(name).directExecutor().addService(new GroupServiceGrpc.GroupServiceImplBase() {
+            @Override
+            public void isMember(IsMemberRequest request, StreamObserver<IsMemberResponse> observer) {
+                if (failWith.get() != null) {
+                    observer.onError(failWith.get().asRuntimeException());
+                    return;
+                }
+                boolean member = request.getGroupId().equals(GROUP.toString())
+                        && request.getUserId().equals(MEMBER.toString());
+                observer.onNext(IsMemberResponse.newBuilder().setIsMember(member).setRole("MEMBER").build());
+                observer.onCompleted();
+            }
+
+            @Override
+            public void notifyGroup(NotifyGroupRequest request, StreamObserver<NotifyResponse> observer) {
+                if (failWith.get() != null) {
+                    observer.onError(failWith.get().asRuntimeException());
+                    return;
+                }
+                lastNotify.set(request);
+                observer.onNext(NotifyResponse.newBuilder().setSuccess(true).setNotifiedCount(4).build());
+                observer.onCompleted();
+            }
+        }).build().start();
+        channel = InProcessChannelBuilder.forName(name).directExecutor().build();
+        client = new GroupServiceClient(GroupServiceGrpc.newBlockingStub(channel), Duration.ofSeconds(2));
+    }
+
+    @AfterEach
+    void stopFakeGroupService() {
+        channel.shutdownNow();
+        server.shutdownNow();
+    }
+
+    @Test
+    void asksWhetherAUserIsAMember() {
+        assertThat(client.isMember(GROUP, MEMBER)).isTrue();
+        assertThat(client.isMember(GROUP, UUID.randomUUID())).isFalse();
+    }
+
+    @Test
+    void aGroupThatDoesNotExistHasNoMembers() {
+        failWith.set(Status.NOT_FOUND.withDescription("group not found"));
+
+        assertThat(client.isMember(GROUP, MEMBER)).isFalse();
+    }
+
+    @Test
+    void anyOtherFailureIsAGroupServiceException() {
+        failWith.set(Status.UNAVAILABLE);
+        assertThatThrownBy(() -> client.isMember(GROUP, MEMBER))
+                .isInstanceOf(GroupServiceException.class)
+                .hasMessageContaining("IsMember").hasMessageContaining("UNAVAILABLE");
+
+        failWith.set(Status.PERMISSION_DENIED);
+        assertThatThrownBy(() -> client.notifyGroup(GROUP, "T", "t", "m", List.of(), Map.of()))
+                .isInstanceOf(GroupServiceException.class)
+                .hasMessageContaining("NotifyGroup");
+    }
+
+    @Test
+    void notifiesTheGroupExceptTheGivenUsers() {
+        int notified = client.notifyGroup(GROUP, "CALL_RINGING", "Incoming audio call", "Tap to join",
+                List.of(MEMBER), Map.of("callId", "c-1"));
+
+        assertThat(notified).isEqualTo(4);
+        NotifyGroupRequest request = lastNotify.get();
+        assertThat(request.getGroupId()).isEqualTo(GROUP.toString());
+        assertThat(request.getNotificationType()).isEqualTo("CALL_RINGING");
+        assertThat(request.getTitle()).isEqualTo("Incoming audio call");
+        assertThat(request.getMessage()).isEqualTo("Tap to join");
+        assertThat(request.getExcludeUserIdsList()).containsExactly(MEMBER.toString());
+        assertThat(request.getDataMap()).containsExactlyEntriesOf(Map.of("callId", "c-1"));
+    }
+
+    @Test
+    void propertiesHaveSafeDefaults() {
+        GroupServiceClientProperties defaults = new GroupServiceClientProperties(null, " ", null, null);
+
+        assertThat(defaults.enabled()).isTrue();
+        assertThat(defaults.host()).isEqualTo("localhost");
+        assertThat(defaults.port()).isEqualTo(9087);
+        assertThat(defaults.deadline()).isEqualTo(Duration.ofSeconds(2));
+        assertThatThrownBy(() -> new GroupServiceClientProperties(true, "h", 0, null))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new GroupServiceClientProperties(true, "h", 9087, Duration.ZERO))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+}
