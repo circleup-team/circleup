@@ -34,7 +34,8 @@ public record LiveKitProperties(
         }
         apiUrl = apiUrl.trim().replaceAll("/+$", "");
         if (wsUrl == null || !wsUrl.trim().matches("(?i)wss?://\\S+")) {
-            throw new IllegalArgumentException("circleup.call.livekit.ws-url must be a ws:// or wss:// address");
+            throw new IllegalArgumentException(
+                    "circleup.call.livekit.ws-url must be a WebSocket address (scheme wss, or ws on a laptop)");
         }
         wsUrl = wsUrl.trim().replaceAll("/+$", "");
         if (apiKey == null || apiKey.isBlank()) {
