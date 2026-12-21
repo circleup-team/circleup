@@ -30,3 +30,20 @@ End-to-end onboarding flow tested through the APISIX gateway (not directly again
 4. **Accept invite header note:**
    - `InviteController.acceptInvite` requires either `userAccountCreatedAt` in the request body or the `X-User-Created-At` header.
    - APISIX `forward-auth` currently forwards `X-User-Id`, `X-User-Role`, `X-User-Region`, and `X-User-Org` (not `X-User-Created-At`), so the smoke-test script sends `userAccountCreatedAt` in the JSON body from User B's auth response.
+
+## How to Run
+
+```powershell
+# Run unit tests for the CP1 smoke-test script (no Docker needed)
+node --test infra/scripts/cp1-smoke.test.mjs
+
+# Run live CP1 check once Docker Desktop, APISIX, auth-service, and group-service are up
+$env:GATEWAY_URL = "http://127.0.0.1:9080"
+node infra/scripts/cp1-smoke.mjs
+```
+
+## Run Status (2026-12-21)
+
+- `node --test infra/scripts/cp1-smoke.test.mjs`: **passed** (2/2 tests against local mock gateway).
+- Live APISIX run: **blocked** (Docker Desktop was not running locally, and `origin/main` is still missing `infra/compose/group.compose.yml`, `A-10`, `A-11`, and the `/api/v1` vs `/api` path alignment).
+
