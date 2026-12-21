@@ -1,0 +1,581 @@
+package com.circleup.group.invites;
+
+import com.circleup.group.group.GroupEntity;
+import com.circleup.group.group.GroupMemberEntity;
+import com.circleup.group.group.GroupMemberRepository;
+import com.circleup.group.group.GroupRepository;
+import com.circleup.group.group.GroupRole;
+import com.circleup.group.grpc.GroupMemberCache;
+import com.circleup.group.rules.RulesService;
+import io.grpc.Status;
+import java.security.SecureRandom;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Supplier;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Application service managing group invite creation, preview, listing, revocation,
+ * acceptance, and decline (FR-GRP-03 to FR-GRP-06).
+ */
+@Service
+public class InviteService {
+
+    static final Duration DEFAULT_INVITE_TTL = Duration.ofDays(7);
+    static final int MAX_INVITE_TTL_HOURS = 24 * 365;
+    private static final int TOKEN_BYTE_LENGTH = 24;
+    private static final Pattern EMAIL_PATTERN =
+            Pattern.compile("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$");
+    private static final Pattern PHONE_PATTERN = Pattern.compile("^\\+?[1-9]\\d{6,14}$");
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+
+    private final InviteRepository inviteRepository;
+    private final GroupRepository groupRepository;
+    private final GroupMemberRepository groupMemberRepository;
+    private final RulesService rulesService;
+    private final GroupMemberCache groupMemberCache;
+    private final Clock clock;
+    private final Supplier<String> tokenGenerator;
+
+    @Autowired
+    public InviteService(
+            InviteRepository inviteRepository,
+            GroupRepository groupRepository,
+            GroupMemberRepository groupMemberRepository,
+            RulesService rulesService,
+            GroupMemberCache groupMemberCache
+    ) {
+        this(
+                inviteRepository,
+                groupRepository,
+                groupMemberRepository,
+                rulesService,
+                groupMemberCache,
+                Clock.systemUTC(),
+                InviteService::generateSecureToken
+        );
+    }
+
+    public InviteService(
+            InviteRepository inviteRepository,
+            GroupRepository groupRepository,
+            GroupMemberRepository groupMemberRepository,
+            RulesService rulesService
+    ) {
+        this(
+                inviteRepository,
+                groupRepository,
+                groupMemberRepository,
+                rulesService,
+                null,
+                Clock.systemUTC(),
+                InviteService::generateSecureToken
+        );
+    }
+
+    InviteService(
+            InviteRepository inviteRepository,
+            GroupRepository groupRepository,
+            GroupMemberRepository groupMemberRepository,
+            RulesService rulesService,
+            Clock clock,
+            Supplier<String> tokenGenerator
+    ) {
+        this(
+                inviteRepository,
+                groupRepository,
+                groupMemberRepository,
+                rulesService,
+                null,
+                clock,
+                tokenGenerator
+        );
+    }
+
+    InviteService(
+            InviteRepository inviteRepository,
+            GroupRepository groupRepository,
+            GroupMemberRepository groupMemberRepository,
+            RulesService rulesService,
+            GroupMemberCache groupMemberCache,
+            Clock clock,
+            Supplier<String> tokenGenerator
+    ) {
+        this.inviteRepository = Objects.requireNonNull(inviteRepository, "inviteRepository must not be null");
+        this.groupRepository = Objects.requireNonNull(groupRepository, "groupRepository must not be null");
+        this.groupMemberRepository = Objects.requireNonNull(
+                groupMemberRepository,
+                "groupMemberRepository must not be null"
+        );
+        this.rulesService = Objects.requireNonNull(rulesService, "rulesService must not be null");
+        this.groupMemberCache = groupMemberCache;
+        this.clock = Objects.requireNonNull(clock, "clock must not be null");
+        this.tokenGenerator = Objects.requireNonNull(tokenGenerator, "tokenGenerator must not be null");
+    }
+
+    /**
+     * Creates a new invite by link, email, or phone for the target group after verifying owner or
+     * admin permissions.
+     */
+    @Transactional
+    public InviteResponse createInvite(UUID groupId, CreateInviteRequest request, UUID actorId) {
+        Objects.requireNonNull(groupId, "groupId must not be null");
+        Objects.requireNonNull(request, "request must not be null");
+        Objects.requireNonNull(actorId, "actorId must not be null");
+        if (request.channel() == null) {
+            throw new IllegalArgumentException("channel is required");
+        }
+
+        GroupEntity group = findGroupOrThrow(groupId);
+        requireOwnerOrAdmin(group, actorId, "create invites");
+
+        String normalizedContact = normalizeContact(request.channel(), request.contact(), request.inviteeUserId());
+        if (request.inviteeUserId() != null) {
+            if (request.inviteeUserId().equals(actorId)) {
+                throw new IllegalArgumentException("Cannot invite yourself");
+            }
+            if (groupMemberRepository.existsByGroupIdAndUserId(groupId, request.inviteeUserId())) {
+                throw Status.ALREADY_EXISTS
+                        .withDescription("User is already a member of group: " + groupId)
+                        .asRuntimeException();
+            }
+        }
+
+        Instant now = Instant.now(clock);
+        Instant expiresAt = resolveExpiration(request, now);
+        String token = requireNonBlankToken(tokenGenerator.get());
+
+        InviteEntity invite = new InviteEntity(
+                groupId,
+                actorId,
+                request.inviteeUserId(),
+                normalizedContact,
+                token,
+                InviteStatus.PENDING,
+                expiresAt
+        );
+        invite.setCreatedAt(now);
+
+        InviteEntity saved = inviteRepository.save(invite);
+        return InviteResponse.from(saved, group.getName(), now);
+    }
+
+    /**
+     * Returns a public-safe preview of an invite by its token without exposing inviter or
+     * invitee contact details.
+     */
+    @Transactional(readOnly = true)
+    public InvitePreviewResponse getInvitePreview(String token) {
+        String normalizedToken = requireNonBlankToken(token);
+        InviteEntity invite = inviteRepository.findByToken(normalizedToken)
+                .orElseThrow(() -> Status.NOT_FOUND
+                        .withDescription("Invite not found")
+                        .asRuntimeException());
+        GroupEntity group = findGroupOrThrow(invite.getGroupId());
+        long memberCount = groupMemberRepository.countByGroupId(group.getId());
+        Instant now = Instant.now(clock);
+
+        return new InvitePreviewResponse(
+                group.getId(),
+                group.getName(),
+                group.getDescription(),
+                memberCount,
+                invite.effectiveStatus(now),
+                invite.getExpiresAt()
+        );
+    }
+
+    /**
+     * Lists invites addressed to the authenticated user, optionally filtered by status.
+     */
+    @Transactional(readOnly = true)
+    public Page<InviteResponse> listMyInvites(UUID actorId, InviteStatus statusFilter, Pageable pageable) {
+        Objects.requireNonNull(actorId, "actorId must not be null");
+        Objects.requireNonNull(pageable, "pageable must not be null");
+
+        Instant now = Instant.now(clock);
+        Page<InviteEntity> page = findInviteePage(actorId, statusFilter, now, pageable);
+        List<InviteEntity> content = page.getContent();
+        if (content.isEmpty()) {
+            return page.map(invite -> InviteResponse.from(invite, "", now));
+        }
+
+        List<UUID> groupIds = content.stream().map(InviteEntity::getGroupId).distinct().toList();
+        Map<UUID, String> groupNames = groupRepository.findAllById(groupIds).stream()
+                .collect(Collectors.toMap(GroupEntity::getId, GroupEntity::getName));
+
+        return page.map(invite -> InviteResponse.from(
+                invite,
+                groupNames.getOrDefault(invite.getGroupId(), ""),
+                now
+        ));
+    }
+
+    /**
+     * Lists invites belonging to a group for an authorized group owner or admin.
+     */
+    @Transactional(readOnly = true)
+    public Page<InviteResponse> listGroupInvites(
+            UUID groupId,
+            UUID actorId,
+            InviteStatus statusFilter,
+            Pageable pageable
+    ) {
+        Objects.requireNonNull(groupId, "groupId must not be null");
+        Objects.requireNonNull(actorId, "actorId must not be null");
+        Objects.requireNonNull(pageable, "pageable must not be null");
+
+        GroupEntity group = findGroupOrThrow(groupId);
+        requireOwnerOrAdmin(group, actorId, "list invites");
+
+        Instant now = Instant.now(clock);
+        Page<InviteEntity> page = findGroupPage(groupId, statusFilter, now, pageable);
+        return page.map(invite -> InviteResponse.from(invite, group.getName(), now));
+    }
+
+    /**
+     * Cancels (revokes) an active pending invite after verifying group owner or admin permissions.
+     */
+    @Transactional
+    public InviteResponse cancelInvite(UUID groupId, UUID inviteId, UUID actorId) {
+        Objects.requireNonNull(groupId, "groupId must not be null");
+        Objects.requireNonNull(inviteId, "inviteId must not be null");
+        Objects.requireNonNull(actorId, "actorId must not be null");
+
+        GroupEntity group = findGroupOrThrow(groupId);
+        requireOwnerOrAdmin(group, actorId, "cancel invites");
+
+        InviteEntity invite = inviteRepository.findByIdAndGroupId(inviteId, groupId)
+                .orElseThrow(() -> Status.NOT_FOUND
+                        .withDescription("Invite not found: " + inviteId)
+                        .asRuntimeException());
+
+        Instant now = Instant.now(clock);
+        InviteStatus effectiveStatus = invite.effectiveStatus(now);
+        if (effectiveStatus != InviteStatus.PENDING) {
+            throw Status.FAILED_PRECONDITION
+                    .withDescription("Only pending invites can be revoked; current status is " + effectiveStatus)
+                    .asRuntimeException();
+        }
+
+        invite.setStatus(InviteStatus.REVOKED);
+        InviteEntity saved = inviteRepository.save(invite);
+        return InviteResponse.from(saved, group.getName(), now);
+    }
+
+    /**
+     * Accepts an active pending invite by ID or token after enforcing effective group rules from
+     * {@link RulesService}, then atomically updates the invite and inserts the new member.
+     */
+    @Transactional
+    public InviteResponse acceptInvite(String inviteIdOrToken, UUID userId, Instant userAccountCreatedAt) {
+        return acceptInvite(inviteIdOrToken, userId, userAccountCreatedAt, null, null);
+    }
+
+    /**
+     * Accepts an active pending invite by ID or token using caller org/region fallback context
+     * when the group metadata does not specify an organization or region.
+     */
+    @Transactional
+    public InviteResponse acceptInvite(
+            String inviteIdOrToken,
+            UUID userId,
+            Instant userAccountCreatedAt,
+            String callerOrgId,
+            String callerRegionId
+    ) {
+        Objects.requireNonNull(userId, "userId must not be null");
+        if (userAccountCreatedAt == null) {
+            throw new IllegalArgumentException("userAccountCreatedAt is required");
+        }
+
+        Instant now = Instant.now(clock);
+        if (userAccountCreatedAt.isAfter(now)) {
+            throw new IllegalArgumentException("userAccountCreatedAt must not be in the future");
+        }
+
+        InviteEntity invite = findInviteByIdOrToken(inviteIdOrToken);
+        requireIntendedRecipient(invite, userId, "accept");
+
+        InviteStatus effectiveStatus = invite.effectiveStatus(now);
+        if (effectiveStatus != InviteStatus.PENDING) {
+            throw Status.FAILED_PRECONDITION
+                    .withDescription("Invite cannot be accepted; current status is " + effectiveStatus)
+                    .asRuntimeException();
+        }
+
+        GroupEntity group = findGroupOrThrow(invite.getGroupId());
+        if (groupMemberRepository.existsByGroupIdAndUserId(group.getId(), userId)) {
+            throw Status.ALREADY_EXISTS
+                    .withDescription("User is already a member of group: " + group.getId())
+                    .asRuntimeException();
+        }
+
+        String effectiveOrgId = firstNonBlank(metadataString(group.getMetadata(), "orgId"), callerOrgId);
+        String effectiveRegionId = firstNonBlank(metadataString(group.getMetadata(), "region"), callerRegionId);
+        RulesService.GroupJoinRules rules = rulesService.getEffectiveJoinRules(effectiveOrgId, effectiveRegionId);
+
+        long memberCount = groupMemberRepository.countByGroupId(group.getId());
+        if (memberCount >= rules.maxGroupSize()) {
+            throw Status.FAILED_PRECONDITION
+                    .withDescription("Group has reached maximum size of " + rules.maxGroupSize())
+                    .asRuntimeException();
+        }
+
+        Duration accountAge = Duration.between(userAccountCreatedAt, now);
+        if (accountAge.compareTo(rules.minAccountAge()) < 0) {
+            throw Status.FAILED_PRECONDITION
+                    .withDescription("Account does not meet minimum join age of " + rules.minAccountAge())
+                    .asRuntimeException();
+        }
+
+        long userGroupCount = groupMemberRepository.countByUserId(userId);
+        if (userGroupCount >= rules.maxGroupsPerUser()) {
+            throw Status.FAILED_PRECONDITION
+                    .withDescription("User has reached maximum group limit of " + rules.maxGroupsPerUser())
+                    .asRuntimeException();
+        }
+
+        if (invite.getInviteeUserId() == null) {
+            invite.setInviteeUserId(userId);
+        }
+        invite.setStatus(InviteStatus.ACCEPTED);
+        InviteEntity savedInvite = inviteRepository.save(invite);
+
+        GroupMemberEntity member = new GroupMemberEntity(group.getId(), userId, GroupRole.MEMBER);
+        member.setJoinedAt(now);
+        groupMemberRepository.save(member);
+        if (groupMemberCache != null) {
+            groupMemberCache.addMember(group.getId(), userId);
+        }
+
+        return InviteResponse.from(savedInvite, group.getName(), now);
+    }
+
+    /**
+     * Declines an active pending invite by ID or token after validating state and ownership.
+     */
+    @Transactional
+    public InviteResponse declineInvite(String inviteIdOrToken, UUID userId) {
+        Objects.requireNonNull(userId, "userId must not be null");
+
+        InviteEntity invite = findInviteByIdOrToken(inviteIdOrToken);
+        requireIntendedRecipient(invite, userId, "decline");
+        if (invite.getInvitedBy().equals(userId)) {
+            throw Status.PERMISSION_DENIED
+                    .withDescription("Invite creator cannot decline their own invite; cancel it instead")
+                    .asRuntimeException();
+        }
+
+        Instant now = Instant.now(clock);
+        InviteStatus effectiveStatus = invite.effectiveStatus(now);
+        if (effectiveStatus != InviteStatus.PENDING) {
+            throw Status.FAILED_PRECONDITION
+                    .withDescription("Only pending invites can be declined; current status is " + effectiveStatus)
+                    .asRuntimeException();
+        }
+
+        GroupEntity group = findGroupOrThrow(invite.getGroupId());
+        invite.setStatus(InviteStatus.DECLINED);
+        InviteEntity saved = inviteRepository.save(invite);
+        return InviteResponse.from(saved, group.getName(), now);
+    }
+
+    private InviteEntity findInviteByIdOrToken(String inviteIdOrToken) {
+        String trimmed = requireNonBlankToken(inviteIdOrToken);
+        UUID parsedId = tryParseUuid(trimmed);
+        if (parsedId != null) {
+            Optional<InviteEntity> byId = inviteRepository.findById(parsedId);
+            if (byId.isPresent()) {
+                return byId.get();
+            }
+        }
+        return inviteRepository.findByToken(trimmed)
+                .orElseThrow(() -> Status.NOT_FOUND
+                        .withDescription("Invite not found")
+                        .asRuntimeException());
+    }
+
+    private static void requireIntendedRecipient(InviteEntity invite, UUID userId, String action) {
+        if (invite.getInviteeUserId() != null && !invite.getInviteeUserId().equals(userId)) {
+            throw Status.PERMISSION_DENIED
+                    .withDescription("Only the intended recipient can " + action + " this invite")
+                    .asRuntimeException();
+        }
+    }
+
+    private static UUID tryParseUuid(String value) {
+        try {
+            return UUID.fromString(value);
+        } catch (IllegalArgumentException ex) {
+            return null;
+        }
+    }
+
+    private static String metadataString(Map<String, Object> metadata, String key) {
+        if (metadata == null) {
+            return null;
+        }
+        Object raw = metadata.get(key);
+        if (raw == null) {
+            return null;
+        }
+        String str = raw.toString().trim();
+        return str.isEmpty() ? null : str;
+    }
+
+    private static String firstNonBlank(String primary, String fallback) {
+        if (primary != null && !primary.isBlank()) {
+            return primary.trim();
+        }
+        return (fallback == null || fallback.isBlank()) ? null : fallback.trim();
+    }
+
+    private Page<InviteEntity> findGroupPage(
+            UUID groupId,
+            InviteStatus statusFilter,
+            Instant now,
+            Pageable pageable
+    ) {
+        if (statusFilter == null) {
+            return inviteRepository.findByGroupId(groupId, pageable);
+        }
+        return switch (statusFilter) {
+            case PENDING -> inviteRepository.findByGroupIdAndStatusAndExpiresAtAfter(
+                    groupId,
+                    InviteStatus.PENDING,
+                    now,
+                    pageable
+            );
+            case EXPIRED -> inviteRepository.findExpiredByGroupId(groupId, now, pageable);
+            case ACCEPTED, DECLINED, REVOKED ->
+                    inviteRepository.findByGroupIdAndStatus(groupId, statusFilter, pageable);
+        };
+    }
+
+    private Page<InviteEntity> findInviteePage(
+            UUID inviteeUserId,
+            InviteStatus statusFilter,
+            Instant now,
+            Pageable pageable
+    ) {
+        if (statusFilter == null) {
+            return inviteRepository.findByInviteeUserId(inviteeUserId, pageable);
+        }
+        return switch (statusFilter) {
+            case PENDING -> inviteRepository.findByInviteeUserIdAndStatusAndExpiresAtAfter(
+                    inviteeUserId,
+                    InviteStatus.PENDING,
+                    now,
+                    pageable
+            );
+            case EXPIRED -> inviteRepository.findExpiredByInviteeUserId(inviteeUserId, now, pageable);
+            case ACCEPTED, DECLINED, REVOKED ->
+                    inviteRepository.findByInviteeUserIdAndStatus(inviteeUserId, statusFilter, pageable);
+        };
+    }
+
+    private GroupEntity findGroupOrThrow(UUID groupId) {
+        return groupRepository.findById(groupId)
+                .orElseThrow(() -> Status.NOT_FOUND
+                        .withDescription("Group not found: " + groupId)
+                        .asRuntimeException());
+    }
+
+    private void requireOwnerOrAdmin(GroupEntity group, UUID actorId, String action) {
+        if (group.getOwnerId().equals(actorId)) {
+            return;
+        }
+        boolean isPrivilegedMember = groupMemberRepository.findByGroupIdAndUserId(group.getId(), actorId)
+                .map(member -> member.getRole() == GroupRole.OWNER || member.getRole() == GroupRole.ADMIN)
+                .orElse(false);
+        if (!isPrivilegedMember) {
+            throw Status.PERMISSION_DENIED
+                    .withDescription("Only a group owner or admin can " + action)
+                    .asRuntimeException();
+        }
+    }
+
+    private static String normalizeContact(InviteChannel channel, String contact, UUID inviteeUserId) {
+        String trimmed = contact == null ? null : contact.trim();
+        return switch (channel) {
+            case LINK -> {
+                if (trimmed != null && !trimmed.isEmpty()) {
+                    throw new IllegalArgumentException("contact must be omitted for LINK invites");
+                }
+                if (inviteeUserId != null) {
+                    throw new IllegalArgumentException("inviteeUserId must be omitted for LINK invites");
+                }
+                yield null;
+            }
+            case EMAIL -> {
+                if (trimmed == null || trimmed.isEmpty()) {
+                    throw new IllegalArgumentException("contact email is required for EMAIL invites");
+                }
+                if (!EMAIL_PATTERN.matcher(trimmed).matches()) {
+                    throw new IllegalArgumentException("contact must be a valid email address");
+                }
+                yield trimmed.toLowerCase(Locale.ROOT);
+            }
+            case PHONE -> {
+                if (trimmed == null || trimmed.isEmpty()) {
+                    throw new IllegalArgumentException("contact phone number is required for PHONE invites");
+                }
+                String compact = trimmed.replaceAll("[\\s\\-()]+", "");
+                if (!PHONE_PATTERN.matcher(compact).matches()) {
+                    throw new IllegalArgumentException("contact must be a valid E.164 phone number");
+                }
+                yield compact;
+            }
+        };
+    }
+
+    private static Instant resolveExpiration(CreateInviteRequest request, Instant now) {
+        if (request.expiresAt() != null && request.expiresInHours() != null) {
+            throw new IllegalArgumentException("Specify either expiresAt or expiresInHours, not both");
+        }
+        if (request.expiresAt() != null) {
+            if (!request.expiresAt().isAfter(now)) {
+                throw new IllegalArgumentException("expiresAt must be in the future");
+            }
+            return request.expiresAt();
+        }
+        if (request.expiresInHours() != null) {
+            int hours = request.expiresInHours();
+            if (hours < 1 || hours > MAX_INVITE_TTL_HOURS) {
+                throw new IllegalArgumentException(
+                        "expiresInHours must be between 1 and " + MAX_INVITE_TTL_HOURS
+                );
+            }
+            return now.plus(Duration.ofHours(hours));
+        }
+        return now.plus(DEFAULT_INVITE_TTL);
+    }
+
+    private static String requireNonBlankToken(String token) {
+        if (token == null || token.isBlank()) {
+            throw new IllegalArgumentException("token must not be blank");
+        }
+        return token.trim();
+    }
+
+    private static String generateSecureToken() {
+        byte[] randomBytes = new byte[TOKEN_BYTE_LENGTH];
+        SECURE_RANDOM.nextBytes(randomBytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(randomBytes);
+    }
+}

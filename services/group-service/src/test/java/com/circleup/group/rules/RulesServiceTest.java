@@ -198,6 +198,29 @@ class RulesServiceTest {
         verify(cacheInvalidator, never()).invalidateScope(any(), any());
     }
 
+    @Test
+    void getEffectiveJoinRulesCombinesResolvedMaxGroupSizeWithJoinLimits() {
+        when(ruleRepository.findByScopeAndScopeIdIsNull(RuleScope.GLOBAL))
+                .thenReturn(Optional.of(new RuleEntity(RuleScope.GLOBAL, null, RuleSet.DEFAULT, 1, null)));
+        when(ruleRepository.findByScopeAndScopeId(RuleScope.ORG, "org-1"))
+                .thenReturn(Optional.of(new RuleEntity(RuleScope.ORG, "org-1", RuleSet.builder().maxGroupSize(15).build(), 1, null)));
+
+        RulesService customService = new RulesService(
+                ruleRepository,
+                auditLogRepository,
+                new RuleResolver((scope, scopeId) -> ruleRepository.findRule(scope, scopeId).map(RuleEntity::getRules)),
+                cacheInvalidator,
+                FIXED_CLOCK,
+                Duration.ofHours(48),
+                12
+        );
+
+        RulesService.GroupJoinRules joinRules = customService.getEffectiveJoinRules("org-1", null);
+        assertThat(joinRules.maxGroupSize()).isEqualTo(15);
+        assertThat(joinRules.minAccountAge()).isEqualTo(Duration.ofHours(48));
+        assertThat(joinRules.maxGroupsPerUser()).isEqualTo(12);
+    }
+
     @SuppressWarnings("unchecked")
     private static RedisRulesCache createInMemoryRedisCache(Duration ttl) {
         Map<String, String> store = new HashMap<>();

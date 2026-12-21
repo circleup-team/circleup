@@ -1,17 +1,18 @@
 import { AppRouteView } from './app/AppRouteView.tsx';
 import { RouterProvider } from './app/router.tsx';
 import { useRouter } from './app/routerContext.ts';
-import { findRoute, NAV_ITEMS } from './app/routes.tsx';
+import { matchRoute, NAV_ITEMS } from './app/routes.tsx';
 import { AppLayout } from './components/layout/index.ts';
+import { ToastProvider } from './components/ui/index.ts';
 import { AuthProvider } from './shared/auth/index.ts';
 
 function WebShell() {
   const { currentPath, navigate } = useRouter();
-  const activeRoute = findRoute(currentPath);
+  const matched = matchRoute(currentPath);
 
   return (
     <AppLayout
-      pageTitle={activeRoute?.label ?? 'Not found'}
+      pageTitle={matched?.route.label ?? 'Page not found'}
       currentPath={currentPath}
       navItems={NAV_ITEMS}
       onNavigate={navigate}
@@ -23,11 +24,13 @@ function WebShell() {
 
 export function App() {
   return (
-    <AuthProvider>
-      <RouterProvider>
-        <WebShell />
-      </RouterProvider>
-    </AuthProvider>
+    <ToastProvider>
+      <AuthProvider>
+        <RouterProvider>
+          <WebShell />
+        </RouterProvider>
+      </AuthProvider>
+    </ToastProvider>
   );
 }
 
