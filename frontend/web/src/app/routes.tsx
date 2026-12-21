@@ -8,8 +8,12 @@ import {
 } from '../features/auth/index.ts';
 import { FeaturePlaceholderPage, HomePage } from './FeaturePlaceholderPage.tsx';
 
+export type FeatureModuleId = 'groups' | 'calls' | 'events' | 'admin';
+
 export interface RouteRenderContext {
   navigate: (path: string) => void;
+  currentPath: string;
+  params: Record<string, string>;
 }
 
 export interface AppRouteDefinition {
@@ -20,7 +24,13 @@ export interface AppRouteDefinition {
   showInNav: boolean;
   requiresAuth: boolean;
   requiresAdmin?: boolean;
+  matchPrefix?: boolean;
   render: (ctx: RouteRenderContext) => ReactNode;
+}
+
+export interface RouteMatch {
+  route: AppRouteDefinition;
+  params: Record<string, string>;
 }
 
 const authRoutes: readonly AppRouteDefinition[] = AUTH_ROUTES.map((route) => {
@@ -70,86 +80,119 @@ const authRoutes: readonly AppRouteDefinition[] = AUTH_ROUTES.map((route) => {
 });
 
 /**
- * Declarative feature route registry. New feature modules (groups, calls, events, admin)
- * plug in by replacing the corresponding {@code render} implementation below.
+ * Modular feature route slots. Each domain team (groups, calls, events, admin) plugs in by
+ * replacing or extending its entry here without modifying the layout shell or router core.
  */
-export const APP_ROUTES: readonly AppRouteDefinition[] = [
-  {
-    id: 'home',
-    path: '/',
-    label: 'Home',
-    section: 'workspace',
-    showInNav: true,
-    requiresAuth: false,
-    render: ({ navigate }) => <HomePage onNavigate={navigate} />,
-  },
-  {
-    id: 'groups',
-    path: '/groups',
-    label: 'Groups',
-    section: 'workspace',
-    showInNav: true,
-    requiresAuth: true,
-    render: ({ navigate }) => (
-      <FeaturePlaceholderPage
-        title="Groups"
-        badgeText="Feature Slot"
-        description="Registered route for the Groups module (/groups). Feature views plug into APP_ROUTES without modifying the shell."
-        onBackHome={() => navigate('/')}
-      />
-    ),
-  },
-  {
-    id: 'calls',
-    path: '/calls',
-    label: 'Calls',
-    section: 'workspace',
-    showInNav: true,
-    requiresAuth: true,
-    render: ({ navigate }) => (
-      <FeaturePlaceholderPage
-        title="Calls"
-        badgeText="Feature Slot"
-        description="Registered route for the Calls module (/calls). Feature views plug into APP_ROUTES without modifying the shell."
-        onBackHome={() => navigate('/')}
-      />
-    ),
-  },
-  {
-    id: 'events',
-    path: '/events',
-    label: 'Events',
-    section: 'workspace',
-    showInNav: true,
-    requiresAuth: true,
-    render: ({ navigate }) => (
-      <FeaturePlaceholderPage
-        title="Events"
-        badgeText="Feature Slot"
-        description="Registered route for the Events module (/events). Feature views plug into APP_ROUTES without modifying the shell."
-        onBackHome={() => navigate('/')}
-      />
-    ),
-  },
-  {
-    id: 'admin',
-    path: '/admin',
-    label: 'Admin',
-    section: 'admin',
-    showInNav: true,
-    requiresAuth: true,
-    requiresAdmin: true,
-    render: ({ navigate }) => (
-      <FeaturePlaceholderPage
-        title="Admin"
-        badgeText="Admin Slot"
-        description="Registered route for the Admin module (/admin). Role-protected rules and moderation views plug into APP_ROUTES."
-        onBackHome={() => navigate('/')}
-      />
-    ),
-  },
-  ...authRoutes,
-];
+export const FEATURE_MODULE_ROUTES: Record<FeatureModuleId, readonly AppRouteDefinition[]> = {
+  groups: [
+    {
+      id: 'groups',
+      path: '/groups',
+      label: 'Groups',
+      section: 'workspace',
+      showInNav: true,
+      requiresAuth: true,
+      matchPrefix: true,
+      render: ({ navigate }) => (
+        <FeaturePlaceholderPage
+          title="Groups"
+          badgeText="Feature Slot"
+          description="Registered route for the Groups module (/groups). Feature views plug into FEATURE_MODULE_ROUTES without modifying the shell."
+          onBackHome={() => navigate('/')}
+        />
+      ),
+    },
+  ],
+  calls: [
+    {
+      id: 'calls',
+      path: '/calls',
+      label: 'Calls',
+      section: 'workspace',
+      showInNav: true,
+      requiresAuth: true,
+      matchPrefix: true,
+      render: ({ navigate }) => (
+        <FeaturePlaceholderPage
+          title="Calls"
+          badgeText="Feature Slot"
+          description="Registered route for the Calls module (/calls). Feature views plug into FEATURE_MODULE_ROUTES without modifying the shell."
+          onBackHome={() => navigate('/')}
+        />
+      ),
+    },
+  ],
+  events: [
+    {
+      id: 'events',
+      path: '/events',
+      label: 'Events',
+      section: 'workspace',
+      showInNav: true,
+      requiresAuth: true,
+      matchPrefix: true,
+      render: ({ navigate }) => (
+        <FeaturePlaceholderPage
+          title="Events"
+          badgeText="Feature Slot"
+          description="Registered route for the Events module (/events). Feature views plug into FEATURE_MODULE_ROUTES without modifying the shell."
+          onBackHome={() => navigate('/')}
+        />
+      ),
+    },
+  ],
+  admin: [
+    {
+      id: 'admin',
+      path: '/admin',
+      label: 'Admin',
+      section: 'admin',
+      showInNav: true,
+      requiresAuth: true,
+      requiresAdmin: true,
+      matchPrefix: true,
+      render: ({ navigate }) => (
+        <FeaturePlaceholderPage
+          title="Admin"
+          badgeText="Admin Slot"
+          description="Registered route for the Admin module (/admin). Role-protected rules and moderation views plug into FEATURE_MODULE_ROUTES."
+          onBackHome={() => navigate('/')}
+        />
+      ),
+    },
+  ],
+};
+
+/**
+ * Builds the flattened route table from core shell routes, feature modules, and auth routes.
+ */
+export function buildAppRoutes(
+  overrides: Partial<Record<FeatureModuleId, readonly AppRouteDefinition[]>> = {}
+): readonly AppRouteDefinition[] {
+  const modules: Record<FeatureModuleId, readonly AppRouteDefinition[]> = {
+    ...FEATURE_MODULE_ROUTES,
+    ...overrides,
+  };
+
+  return [
+    {
+      id: 'home',
+      path: '/',
+      label: 'Home',
+      section: 'workspace',
+      showInNav: true,
+      requiresAuth: false,
+      render: ({ navigate }) => <HomePage onNavigate={navigate} />,
+    },
+    ...modules.groups,
+    ...modules.calls,
+    ...modules.events,
+    ...modules.admin,
+    ...authRoutes,
+  ];
+}
+
+export const APP_ROUTES: readonly AppRouteDefinition[] = buildAppRoutes();
 
 export const NAV_ITEMS: readonly NavItem[] = APP_ROUTES.filter((route) => route.showInNav).map(
   (route) => ({
@@ -161,6 +204,77 @@ export const NAV_ITEMS: readonly NavItem[] = APP_ROUTES.filter((route) => route.
   })
 );
 
+function matchRoutePattern(
+  route: AppRouteDefinition,
+  actualPath: string
+): Record<string, string> | null {
+  if (route.path === actualPath) {
+    return {};
+  }
+
+  const patternSegments = route.path.split('/').filter(Boolean);
+  const actualSegments = actualPath.split('/').filter(Boolean);
+
+  if (route.path.endsWith('/*')) {
+    const baseSegments = patternSegments.slice(0, -1);
+    if (actualSegments.length < baseSegments.length) {
+      return null;
+    }
+    const matchesBase = baseSegments.every(
+      (segment, idx) => segment === actualSegments[idx]
+    );
+    return matchesBase ? {} : null;
+  }
+
+  if (patternSegments.length === actualSegments.length) {
+    const params: Record<string, string> = {};
+    for (let i = 0; i < patternSegments.length; i += 1) {
+      const expected = patternSegments[i]!;
+      const actual = actualSegments[i]!;
+      if (expected.startsWith(':') && expected.length > 1) {
+        params[expected.slice(1)] = decodeURIComponent(actual);
+      } else if (expected !== actual) {
+        return null;
+      }
+    }
+    return params;
+  }
+
+  if (route.matchPrefix && route.path !== '/' && actualPath.startsWith(`${route.path}/`)) {
+    return {};
+  }
+
+  return null;
+}
+
+export function matchRoute(
+  path: string,
+  routes: readonly AppRouteDefinition[] = APP_ROUTES
+): RouteMatch | undefined {
+  const exact = routes.find((route) => route.path === path);
+  if (exact) {
+    return { route: exact, params: {} };
+  }
+
+  for (const route of routes) {
+    if (!route.matchPrefix && !route.path.includes(':')) {
+      continue;
+    }
+    const params = matchRoutePattern(route, path);
+    if (params !== null) {
+      return { route, params };
+    }
+  }
+  return undefined;
+}
+
 export function findRoute(path: string): AppRouteDefinition | undefined {
-  return APP_ROUTES.find((route) => route.path === path);
+  return matchRoute(path)?.route;
+}
+
+export function isNavPathActive(currentPath: string, navPath: string): boolean {
+  if (navPath === '/') {
+    return currentPath === '/';
+  }
+  return currentPath === navPath || currentPath.startsWith(`${navPath}/`);
 }

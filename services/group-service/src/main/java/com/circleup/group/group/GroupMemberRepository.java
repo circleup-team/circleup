@@ -15,6 +15,8 @@ public interface GroupMemberRepository extends JpaRepository<GroupMemberEntity, 
 
     long countByGroupId(UUID groupId);
 
+    long countByUserId(UUID userId);
+
     Optional<GroupMemberEntity> findByGroupIdAndUserId(UUID groupId, UUID userId);
 
     boolean existsByGroupIdAndUserId(UUID groupId, UUID userId);

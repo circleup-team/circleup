@@ -8,7 +8,7 @@ import { createPool } from './db.js';
 const MIGRATION_FILE_RE = /^V(\d+)__([a-zA-Z0-9_]+)\.sql$/;
 
 function sha256(content) {
-  return createHash('sha256').update(content, 'utf8').digest('hex');
+  return createHash('sha256').update(content.replace(/\r\n/g, '\n'), 'utf8').digest('hex');
 }
 
 export async function runMigrations(pool, migrationsDir = config.migrationsDir) {

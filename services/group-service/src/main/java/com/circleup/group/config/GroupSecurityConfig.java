@@ -4,6 +4,7 @@ import com.circleup.common.security.GatewayHeaderFilter;
 import com.circleup.common.security.SecurityConfigBase;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AuthorizeHttpRequestsConfigurer;
@@ -35,6 +36,7 @@ public class GroupSecurityConfig extends SecurityConfigBase {
     protected void customizeAuthorization(
             AuthorizeHttpRequestsConfigurer<HttpSecurity>.AuthorizationManagerRequestMatcherRegistry auth
     ) {
+        auth.requestMatchers(HttpMethod.GET, "/api/invites/*").permitAll();
         auth.requestMatchers("/api/admin/**").hasRole("ADMIN");
     }
 }
