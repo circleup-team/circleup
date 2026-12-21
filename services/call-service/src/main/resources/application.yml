@@ -28,9 +28,26 @@ server:
 circleup:
   certs:
     dir: ${CIRCLEUP_CERTS_DIR:/etc/circleup/certs}
+  # StartCall, GetActiveCall and GetRules for other services, over mTLS with the call-service certificate.
+  grpc:
+    port: ${CALL_GRPC_PORT:9082}
+    enabled: ${CALL_GRPC_ENABLED:true}
+    shutdown-timeout: ${CALL_GRPC_SHUTDOWN_TIMEOUT:PT10S}
   call:
     rules:
       cache-ttl: ${CALL_RULES_CACHE_TTL:PT15M}
+    # Ends calls nobody answered and calls past their max duration (R-CALL-3). Safe on every instance.
+    auto-end:
+      enabled: ${CALL_AUTO_END_ENABLED:true}
+      interval: ${CALL_AUTO_END_INTERVAL:PT30S}
+      ring-timeout: ${CALL_RING_TIMEOUT:PT1M}
+      batch-size: ${CALL_AUTO_END_BATCH_SIZE:200}
+    # Redis set of who is in each open call (circleup:call:participants:<callId>).
+    presence:
+      # Kept this long past the call's max duration, by which time auto-end has deleted it.
+      grace: ${CALL_PRESENCE_GRACE:PT10M}
+      # Lifetime of a set rebuilt from the database after Redis lost it.
+      rebuild-ttl: ${CALL_PRESENCE_REBUILD_TTL:PT1M}
     # Membership checks and ringing (IsMember, NotifyGroup), over mTLS with the call-service certificate.
     group-service:
       host: ${GROUP_GRPC_HOST:localhost}
@@ -39,12 +56,17 @@ circleup:
     livekit:
       # HTTP address of LiveKit's server API (http://livekit:7880 inside Docker).
       api-url: ${LIVEKIT_API_URL:http://localhost:7880}
+      # Address apps and browsers connect to, handed out with each join token. Outside a laptop
+      # this is the public wss:// address of LiveKit, not the Docker-internal one.
+      ws-url: ${LIVEKIT_WS_URL:ws://localhost:7880}
       # Must match LIVEKIT_KEYS of the LiveKit container. The defaults are the local development
       # values of infra/compose/livekit.compose.yml; set real ones outside a laptop.
       api-key: ${LIVEKIT_API_KEY:devkey}
       api-secret: ${LIVEKIT_API_SECRET:circleup-local-dev-only-secret-0000}
       room-empty-timeout: ${LIVEKIT_ROOM_EMPTY_TIMEOUT:PT5M}
       request-timeout: ${LIVEKIT_REQUEST_TIMEOUT:PT3S}
+      # How long a join token can be used to connect. LiveKit renews it for a connected client.
+      join-token-ttl: ${LIVEKIT_JOIN_TOKEN_TTL:PT10M}
 
 management:
   endpoints:

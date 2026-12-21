@@ -4,8 +4,10 @@ import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Base64;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import javax.crypto.Mac;
@@ -17,6 +19,11 @@ import tools.jackson.databind.json.JsonMapper;
  * whose {@code video} claim lists what the bearer may do.
  */
 public class LiveKitTokenSigner {
+
+    /** LiveKit's name for the microphone in {@code canPublishSources}. */
+    public static final String SOURCE_MICROPHONE = "microphone";
+    /** LiveKit's name for the camera in {@code canPublishSources}. */
+    public static final String SOURCE_CAMERA = "camera";
 
     /** Allowance for clocks that are a little apart. */
     private static final long NOT_BEFORE_LEEWAY_SECONDS = 10;
@@ -39,16 +46,61 @@ public class LiveKitTokenSigner {
     }
 
     /**
+     * A join token with its expiry.
+     */
+    public record JoinToken(String token, Instant expiresAt) {
+
+        @Override
+        public String toString() {
+            return "JoinToken[token=<hidden>, expiresAt=" + expiresAt + "]";
+        }
+    }
+
+    /**
+     * A token that lets one user into one room (FR-CALL-03). The user may listen and watch, send
+     * data messages, and publish only the given sources: LiveKit refuses a camera track from someone
+     * whose token leaves it out, whatever their app does.
+     *
+     * @param identity       the user's ID; LiveKit lets one connection per identity into a room
+     * @param metadata       stored as JSON with the participant; everyone in the room can read it
+     * @param publishSources e.g. {@link #SOURCE_MICROPHONE} and {@link #SOURCE_CAMERA}
+     */
+    public JoinToken joinToken(String room, String identity, Map<String, String> metadata,
+                               List<String> publishSources, Duration ttl) {
+        Objects.requireNonNull(room, "room must not be null");
+        Objects.requireNonNull(identity, "identity must not be null");
+        Map<String, Object> video = new LinkedHashMap<>();
+        video.put("room", room);
+        video.put("roomJoin", true);
+        video.put("canSubscribe", true);
+        video.put("canPublish", !publishSources.isEmpty());
+        video.put("canPublishData", true);
+        video.put("canPublishSources", List.copyOf(publishSources));
+        video.put("canUpdateOwnMetadata", false);
+
+        Map<String, Object> extra = new LinkedHashMap<>();
+        if (metadata != null && !metadata.isEmpty()) {
+            extra.put("metadata", jsonMapper.writeValueAsString(metadata));
+        }
+        Instant now = clock.instant();
+        Instant expiresAt = Instant.ofEpochSecond(now.getEpochSecond() + ttl.toSeconds());
+        return new JoinToken(sign(identity, video, ttl, extra, now), expiresAt);
+    }
+
+    /**
      * A short-lived token for Call Service's own calls to the LiveKit server API.
      *
      * @param grants video grants, e.g. {@code roomCreate} or {@code roomList}
      */
     public String serviceToken(String... grants) {
-        Map<String, Object> video = new LinkedHashMap<>();
-        for (String grant : grants) {
-            video.put(grant, true);
-        }
-        return sign(null, video, Duration.ofMinutes(1));
+        return sign(null, grants(null, grants), Duration.ofMinutes(1));
+    }
+
+    /**
+     * A short-lived service token for one room, needed for {@code roomAdmin} requests.
+     */
+    public String serviceTokenForRoom(String room, String... grants) {
+        return sign(null, grants(Objects.requireNonNull(room, "room must not be null"), grants), Duration.ofMinutes(1));
     }
 
     /**
@@ -57,7 +109,12 @@ public class LiveKitTokenSigner {
      * @param ttl      how long the token is valid
      */
     public String sign(String identity, Map<String, Object> video, Duration ttl) {
-        long now = clock.instant().getEpochSecond();
+        return sign(identity, video, ttl, Map.of(), clock.instant());
+    }
+
+    private String sign(String identity, Map<String, Object> video, Duration ttl, Map<String, Object> extra,
+                        Instant at) {
+        long now = at.getEpochSecond();
         Map<String, Object> claims = new LinkedHashMap<>();
         claims.put("iss", apiKey);
         if (identity != null) {
@@ -65,10 +122,22 @@ public class LiveKitTokenSigner {
         }
         claims.put("nbf", now - NOT_BEFORE_LEEWAY_SECONDS);
         claims.put("exp", now + ttl.toSeconds());
+        claims.putAll(extra);
         claims.put("video", video);
 
         String signingInput = HEADER + "." + BASE64_URL.encodeToString(jsonMapper.writeValueAsBytes(claims));
         return signingInput + "." + BASE64_URL.encodeToString(hmac(signingInput));
+    }
+
+    private static Map<String, Object> grants(String room, String... grants) {
+        Map<String, Object> video = new LinkedHashMap<>();
+        if (room != null) {
+            video.put("room", room);
+        }
+        for (String grant : grants) {
+            video.put(grant, true);
+        }
+        return video;
     }
 
     private byte[] hmac(String signingInput) {

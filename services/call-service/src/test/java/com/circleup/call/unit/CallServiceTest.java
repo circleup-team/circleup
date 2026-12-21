@@ -16,7 +16,10 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.circleup.call.calls.CallDto;
+import com.circleup.call.calls.CallEndReason;
 import com.circleup.call.calls.CallEntity;
+import com.circleup.call.calls.CallPresence;
+import com.circleup.call.calls.ActiveCallDto;
 import com.circleup.call.calls.CallRepository;
 import com.circleup.call.calls.CallService;
 import com.circleup.call.calls.CallStatus;
@@ -56,14 +59,16 @@ class CallServiceTest {
     private final CallRuleService ruleService = mock(CallRuleService.class);
     private final GroupServiceClient groupService = mock(GroupServiceClient.class);
     private final LiveKitRoomClient liveKit = mock(LiveKitRoomClient.class);
+    private final CallPresence presence = mock(CallPresence.class);
     private final LiveKitProperties liveKitProperties = new LiveKitProperties(
-            "http://livekit:7880", "devkey", "x".repeat(32), Duration.ofMinutes(5), Duration.ofSeconds(3));
+            "http://livekit:7880", "ws://localhost:7880", "devkey", "x".repeat(32), Duration.ofMinutes(5),
+            Duration.ofSeconds(3), Duration.ofMinutes(10));
 
     private CallService callService;
 
     @BeforeEach
     void setUp() {
-        callService = new CallService(callRepository, ruleService, groupService, liveKit, liveKitProperties,
+        callService = new CallService(callRepository, ruleService, groupService, liveKit, liveKitProperties, presence,
                 Clock.fixed(NOW, ZoneOffset.UTC));
         when(ruleService.getEffectiveRules("org-1", "IN-KL")).thenReturn(DEFAULTS);
         when(groupService.isMember(GROUP, CALLER)).thenReturn(true);
@@ -101,12 +106,13 @@ class CallServiceTest {
                         "groupId", GROUP.toString(),
                         "callType", "VIDEO",
                         "startedBy", CALLER.toString()));
+        verify(presence).callStarted(call.callId(), Duration.ofMinutes(60));
     }
 
     @Test
     void keepsTheStartTimeToTheMicrosecondsThatPostgresStores() {
         Instant nanos = Instant.parse("2026-12-21T10:15:30.123456789Z");
-        callService = new CallService(callRepository, ruleService, groupService, liveKit, liveKitProperties,
+        callService = new CallService(callRepository, ruleService, groupService, liveKit, liveKitProperties, presence,
                 Clock.fixed(nanos, ZoneOffset.UTC));
 
         assertThat(callService.startCall(command(CallType.AUDIO)).startedAt())
@@ -208,7 +214,9 @@ class CallServiceTest {
         verify(callRepository).save(ended.capture());
         assertThat(ended.getValue().getStatus()).isEqualTo(CallStatus.ENDED);
         assertThat(ended.getValue().getEndedAt()).isEqualTo(NOW);
+        assertThat(ended.getValue().getEndReason()).isEqualTo(CallEndReason.ROOM_FAILED);
         verify(groupService, never()).notifyGroup(any(), any(), any(), any(), any(), any());
+        verifyNoInteractions(presence);
     }
 
     @Test
@@ -237,7 +245,12 @@ class CallServiceTest {
         CallEntity open = openCall();
         when(callRepository.findOpenCall(GROUP)).thenReturn(Optional.of(open));
 
-        assertThat(callService.getActiveCall(GROUP, CALLER)).contains(CallDto.from(open));
+        UUID anna = UUID.randomUUID();
+        when(presence.participantIds(open.getId())).thenReturn(List.of(CALLER, anna));
+
+        assertThat(callService.getActiveCall(GROUP, CALLER))
+                .contains(ActiveCallDto.of(CallDto.from(open), List.of(CALLER, anna)));
+        assertThat(callService.findOpenCall(GROUP)).contains(CallDto.from(open));
 
         UUID stranger = UUID.randomUUID();
         when(groupService.isMember(GROUP, stranger)).thenReturn(false);

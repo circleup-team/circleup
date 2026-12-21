@@ -3,6 +3,7 @@ package com.circleup.call.integration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
+import com.circleup.call.calls.ActiveCallDto;
 import com.circleup.call.calls.CallDto;
 import com.circleup.call.calls.CallService;
 import com.circleup.call.calls.CallStatus;
@@ -67,7 +68,10 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.NONE,
-        properties = "circleup.call.group-service.enabled=false")
+        properties = {
+                "circleup.call.group-service.enabled=false",
+                "circleup.grpc.enabled=false",
+                "circleup.call.auto-end.enabled=false"})
 @Testcontainers(disabledWithoutDocker = true)
 class StartCallIntegrationTest {
 
@@ -172,7 +176,7 @@ class StartCallIntegrationTest {
             assertThat(ring.getDataMap()).containsEntry("callId", call.callId().toString())
                     .containsEntry("callType", "VIDEO");
         });
-        assertThat(callService.getActiveCall(GROUP, CALLER)).contains(call);
+        assertThat(callService.getActiveCall(GROUP, CALLER)).map(ActiveCallDto::call).contains(call);
     }
 
     @Test
@@ -269,7 +273,7 @@ class StartCallIntegrationTest {
 
         CallDto call = callService.startCall(command(CALLER, CallType.AUDIO));
 
-        assertThat(callService.getActiveCall(GROUP, CALLER)).contains(call);
+        assertThat(callService.getActiveCall(GROUP, CALLER)).map(ActiveCallDto::call).contains(call);
     }
 
     private static StartCallCommand command(UUID caller, CallType type) {

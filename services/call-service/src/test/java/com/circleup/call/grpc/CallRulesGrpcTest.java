@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.circleup.call.calls.CallService;
 import com.circleup.call.grpc.server.CallGrpcService;
 import com.circleup.call.rules.CallRuleService;
 import com.circleup.call.rules.EffectiveCallRules;
@@ -32,7 +33,7 @@ class CallRulesGrpcTest {
     void startServer() throws Exception {
         String name = InProcessServerBuilder.generateName();
         server = InProcessServerBuilder.forName(name).directExecutor()
-                .addService(new CallGrpcService(ruleService)).build().start();
+                .addService(new CallGrpcService(ruleService, mock(CallService.class))).build().start();
         channel = InProcessChannelBuilder.forName(name).directExecutor().build();
         stub = CallServiceGrpc.newBlockingStub(channel);
     }
