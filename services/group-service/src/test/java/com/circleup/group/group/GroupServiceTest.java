@@ -1,0 +1,185 @@
+package com.circleup.group.group;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import io.grpc.Status;
+import io.grpc.StatusRuntimeException;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+
+class GroupServiceTest {
+
+    private static final Instant FIXED_INSTANT = Instant.parse("2026-12-21T09:00:00Z");
+    private static final Clock FIXED_CLOCK = Clock.fixed(FIXED_INSTANT, ZoneOffset.UTC);
+
+    private GroupRepository groupRepository;
+    private GroupMemberRepository groupMemberRepository;
+    private GroupService groupService;
+
+    @BeforeEach
+    void setUp() {
+        groupRepository = mock(GroupRepository.class);
+        groupMemberRepository = mock(GroupMemberRepository.class);
+        groupService = new GroupService(groupRepository, groupMemberRepository, FIXED_CLOCK);
+    }
+
+    @Test
+    void createGroupPersistsGroupAndAddsCreatorAsOwnerMember() {
+        UUID ownerId = UUID.randomUUID();
+        UUID groupId = UUID.randomUUID();
+        CreateGroupRequest request = new CreateGroupRequest(
+                "  Weekend Hikers  ",
+                "Trail planning",
+                Map.of("region", "EU")
+        );
+
+        when(groupRepository.save(any(GroupEntity.class))).thenAnswer(inv -> {
+            GroupEntity entity = inv.getArgument(0, GroupEntity.class);
+            entity.setId(groupId);
+            return entity;
+        });
+
+        GroupResponse response = groupService.createGroup(request, ownerId);
+
+        assertThat(response.id()).isEqualTo(groupId);
+        assertThat(response.name()).isEqualTo("Weekend Hikers");
+        assertThat(response.ownerId()).isEqualTo(ownerId);
+        assertThat(response.description()).isEqualTo("Trail planning");
+        assertThat(response.metadata()).containsEntry("region", "EU");
+        assertThat(response.memberCount()).isEqualTo(1L);
+
+        ArgumentCaptor<GroupMemberEntity> memberCaptor = ArgumentCaptor.forClass(GroupMemberEntity.class);
+        verify(groupMemberRepository).save(memberCaptor.capture());
+        GroupMemberEntity member = memberCaptor.getValue();
+        assertThat(member.getGroupId()).isEqualTo(groupId);
+        assertThat(member.getUserId()).isEqualTo(ownerId);
+        assertThat(member.getRole()).isEqualTo(GroupRole.OWNER);
+    }
+
+    @Test
+    void listGroupsReturnsPaginatedGroupsWithMemberCounts() {
+        UUID userId = UUID.randomUUID();
+        UUID group1Id = UUID.randomUUID();
+        UUID group2Id = UUID.randomUUID();
+
+        GroupEntity group1 = new GroupEntity("Alpha", userId, null, Map.of());
+        group1.setId(group1Id);
+        GroupEntity group2 = new GroupEntity("Beta", UUID.randomUUID(), "Desc", Map.of());
+        group2.setId(group2Id);
+
+        PageRequest pageable = PageRequest.of(0, 20);
+        when(groupRepository.findAllByMemberUserId(userId, pageable))
+                .thenReturn(new PageImpl<>(List.of(group1, group2), pageable, 2));
+        when(groupMemberRepository.countMembersByGroupIds(List.of(group1Id, group2Id)))
+                .thenReturn(List.of(
+                        countProjection(group1Id, 3L),
+                        countProjection(group2Id, 7L)
+                ));
+
+        Page<GroupResponse> page = groupService.listGroups(userId, pageable);
+
+        assertThat(page.getTotalElements()).isEqualTo(2);
+        assertThat(page.getContent()).extracting(GroupResponse::id).containsExactly(group1Id, group2Id);
+        assertThat(page.getContent()).extracting(GroupResponse::memberCount).containsExactly(3L, 7L);
+    }
+
+    @Test
+    void getGroupReturnsDetailsOrThrowsNotFound() {
+        UUID groupId = UUID.randomUUID();
+        UUID ownerId = UUID.randomUUID();
+        GroupEntity group = new GroupEntity("Book Club", ownerId, "Monthly reads", Map.of());
+        group.setId(groupId);
+
+        when(groupRepository.findById(groupId)).thenReturn(Optional.of(group));
+        when(groupMemberRepository.countByGroupId(groupId)).thenReturn(5L);
+
+        GroupResponse response = groupService.getGroup(groupId);
+        assertThat(response.id()).isEqualTo(groupId);
+        assertThat(response.memberCount()).isEqualTo(5L);
+
+        UUID missingId = UUID.randomUUID();
+        when(groupRepository.findById(missingId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> groupService.getGroup(missingId))
+                .isInstanceOf(StatusRuntimeException.class)
+                .extracting(ex -> ((StatusRuntimeException) ex).getStatus().getCode())
+                .isEqualTo(Status.Code.NOT_FOUND);
+    }
+
+    @Test
+    void updateGroupUpdatesFieldsForOwnerAndRejectsNonOwner() {
+        UUID ownerId = UUID.randomUUID();
+        UUID nonOwnerId = UUID.randomUUID();
+        UUID groupId = UUID.randomUUID();
+        GroupEntity group = new GroupEntity("Old Name", ownerId, "Old desc", Map.of("k", "v"));
+        group.setId(groupId);
+
+        when(groupRepository.findById(groupId)).thenReturn(Optional.of(group));
+        when(groupRepository.save(any(GroupEntity.class))).thenAnswer(inv -> inv.getArgument(0, GroupEntity.class));
+        when(groupMemberRepository.countByGroupId(groupId)).thenReturn(4L);
+
+        UpdateGroupRequest update = new UpdateGroupRequest("New Name", "New desc", Map.of("k", "v2"));
+        GroupResponse updated = groupService.updateGroup(groupId, update, ownerId);
+
+        assertThat(updated.name()).isEqualTo("New Name");
+        assertThat(updated.description()).isEqualTo("New desc");
+        assertThat(updated.metadata()).containsEntry("k", "v2");
+        assertThat(updated.memberCount()).isEqualTo(4L);
+
+        assertThatThrownBy(() -> groupService.updateGroup(groupId, update, nonOwnerId))
+                .isInstanceOf(StatusRuntimeException.class)
+                .extracting(ex -> ((StatusRuntimeException) ex).getStatus().getCode())
+                .isEqualTo(Status.Code.PERMISSION_DENIED);
+    }
+
+    @Test
+    void deleteGroupDeletesForOwnerAndRejectsNonOwner() {
+        UUID ownerId = UUID.randomUUID();
+        UUID nonOwnerId = UUID.randomUUID();
+        UUID groupId = UUID.randomUUID();
+        GroupEntity group = new GroupEntity("Temp", ownerId, null, Map.of());
+        group.setId(groupId);
+
+        when(groupRepository.findById(groupId)).thenReturn(Optional.of(group));
+
+        assertThatThrownBy(() -> groupService.deleteGroup(groupId, nonOwnerId))
+                .isInstanceOf(StatusRuntimeException.class)
+                .extracting(ex -> ((StatusRuntimeException) ex).getStatus().getCode())
+                .isEqualTo(Status.Code.PERMISSION_DENIED);
+        verify(groupRepository, never()).delete(any());
+
+        groupService.deleteGroup(groupId, ownerId);
+        verify(groupRepository).delete(group);
+    }
+
+    private static GroupMemberRepository.GroupMemberCount countProjection(UUID groupId, long count) {
+        return new GroupMemberRepository.GroupMemberCount() {
+            @Override
+            public UUID getGroupId() {
+                return groupId;
+            }
+
+            @Override
+            public long getMemberCount() {
+                return count;
+            }
+        };
+    }
+}
