@@ -26,6 +26,15 @@ export const config = {
       process.env.REDIS_URL ||
       `redis://${process.env.REDIS_HOST || 'localhost'}:${parsePositiveInt(process.env.REDIS_PORT, 6379)}`,
     rulesTtlSeconds: parsePositiveInt(process.env.MEDIA_RULES_CACHE_TTL_SECONDS, 900),
+    albumTtlSeconds: parsePositiveInt(process.env.MEDIA_ALBUM_CACHE_TTL_SECONDS, 300),
+  },
+  minio: {
+    endPoint: process.env.MINIO_ENDPOINT || 'localhost',
+    port: parsePositiveInt(process.env.MINIO_PORT, 9000),
+    useSSL: process.env.MINIO_USE_SSL === 'true',
+    accessKey: process.env.MINIO_ACCESS_KEY || process.env.MINIO_ROOT_USER || '',
+    secretKey: process.env.MINIO_SECRET_KEY || process.env.MINIO_ROOT_PASSWORD || '',
+    bucket: process.env.MINIO_BUCKET || 'circleup-media',
   },
   migrationsDir: path.join(serviceRoot, 'migrations'),
   protoPath: path.resolve(serviceRoot, '../../proto/src/main/proto/media.proto'),

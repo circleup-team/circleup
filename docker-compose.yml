@@ -78,7 +78,8 @@ services:
       - circleup-net
 
   minio:
-    image: minio/minio:latest
+    # minio/minio was removed from Docker Hub; Chainguard provides a maintained drop-in image.
+    image: cgr.dev/chainguard/minio:latest
     restart: unless-stopped
     command: server /data --console-address ":9001"
     ports:

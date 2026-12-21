@@ -2,6 +2,7 @@ import { createClient } from 'redis';
 import { config } from './config.js';
 
 export const RULES_KEY_PREFIX = 'circleup:media:rules';
+export const ALBUM_KEY_PREFIX = 'circleup:media:album';
 
 function encodeSegment(value) {
   if (!value) return '_';
@@ -10,6 +11,10 @@ function encodeSegment(value) {
 
 export function buildRulesCacheKey(orgId, region) {
   return `${RULES_KEY_PREFIX}:org:${encodeSegment(orgId)}:region:${encodeSegment(region)}`;
+}
+
+export function buildAlbumCacheKey(albumId) {
+  return `${ALBUM_KEY_PREFIX}:${encodeSegment(albumId)}`;
 }
 
 export async function connectRedis(url = config.redis.url) {
@@ -70,6 +75,39 @@ export function createRulesCache(redisClient, ttlSeconds = config.redis.rulesTtl
         }
       } catch (err) {
         console.warn('Redis rules cache invalidation failed:', err.message);
+      }
+    },
+  };
+}
+
+export function createAlbumCache(redisClient, ttlSeconds = config.redis.albumTtlSeconds) {
+  return {
+    async get(albumId) {
+      if (!redisClient) return null;
+      try {
+        const raw = await redisClient.get(buildAlbumCacheKey(albumId));
+        return raw ? JSON.parse(raw) : null;
+      } catch (err) {
+        console.warn('Redis album cache GET failed, falling back to DB:', err.message);
+        return null;
+      }
+    },
+
+    async set(albumId, album) {
+      if (!redisClient) return;
+      try {
+        await redisClient.set(buildAlbumCacheKey(albumId), JSON.stringify(album), { EX: ttlSeconds });
+      } catch (err) {
+        console.warn('Redis album cache SET failed:', err.message);
+      }
+    },
+
+    async invalidate(albumId) {
+      if (!redisClient) return;
+      try {
+        await redisClient.del(buildAlbumCacheKey(albumId));
+      } catch (err) {
+        console.warn('Redis album cache invalidation failed:', err.message);
       }
     },
   };
