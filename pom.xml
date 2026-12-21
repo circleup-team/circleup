@@ -31,7 +31,6 @@
         <module>services/auth-service</module>
         <module>services/location-service</module>
         <module>services/group-service</module>
-        <module>services/media-service</module>
         <module>services/expense-service</module>
         <module>services/call-service</module>
         <module>services/events-service</module>
