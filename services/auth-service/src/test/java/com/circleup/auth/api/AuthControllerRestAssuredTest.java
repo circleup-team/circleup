@@ -65,6 +65,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
         properties = {
                 "circleup.auth.jwt.allow-ephemeral-key-generation=true",
                 "circleup.auth.jwt.key-id=ra-test-kid",
+                "circleup.grpc.enabled=false",
                 "spring.autoconfigure.exclude="
                         + "org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration,"
                         + "org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration,"

@@ -7,8 +7,10 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.circleup.auth.grpc.server.AuthGrpcService;
+import com.circleup.auth.mapper.AuthProtoMapper;
 import com.circleup.auth.rules.AuthRuleService;
 import com.circleup.auth.rules.EffectiveAuthRulesResponse;
+import com.circleup.auth.service.AuthUserLookupService;
 import com.circleup.proto.auth.v1.AuthServiceGrpc;
 import com.circleup.proto.auth.v1.GetRulesRequest;
 import com.circleup.proto.auth.v1.GetRulesResponse;
@@ -33,10 +35,11 @@ class AuthRulesGrpcTest {
     @BeforeEach
     void setUp() throws Exception {
         authRuleService = mock(AuthRuleService.class);
+        AuthUserLookupService authUserLookupService = mock(AuthUserLookupService.class);
         String serverName = InProcessServerBuilder.generateName();
         server = InProcessServerBuilder.forName(serverName)
                 .directExecutor()
-                .addService(new AuthGrpcService(authRuleService))
+                .addService(new AuthGrpcService(authRuleService, authUserLookupService, new AuthProtoMapper()))
                 .build()
                 .start();
         channel = InProcessChannelBuilder.forName(serverName)

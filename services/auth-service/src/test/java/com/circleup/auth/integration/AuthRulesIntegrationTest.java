@@ -43,7 +43,10 @@ import org.testcontainers.utility.DockerImageName;
 
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = "circleup.auth.jwt.allow-ephemeral-key-generation=true"
+        properties = {
+                "circleup.auth.jwt.allow-ephemeral-key-generation=true",
+                "circleup.grpc.enabled=false"
+        }
 )
 @ExtendWith(DockerRequiredInCiCondition.class)
 @Testcontainers

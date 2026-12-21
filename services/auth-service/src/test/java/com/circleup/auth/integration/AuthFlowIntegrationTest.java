@@ -48,7 +48,10 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(
+        webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = "circleup.grpc.enabled=false"
+)
 @ExtendWith(DockerRequiredInCiCondition.class)
 @Testcontainers
 class AuthFlowIntegrationTest {
