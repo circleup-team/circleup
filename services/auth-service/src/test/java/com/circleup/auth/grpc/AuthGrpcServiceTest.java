@@ -34,6 +34,7 @@ import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import io.grpc.inprocess.InProcessChannelBuilder;
 import io.grpc.inprocess.InProcessServerBuilder;
+import io.grpc.stub.StreamObserver;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -192,6 +193,23 @@ class AuthGrpcServiceTest {
                     assertThat(sre.getStatus().getCode()).isEqualTo(Status.Code.INTERNAL);
                     assertThat(sre.getStatus().getDescription()).doesNotContain("SELECT * FROM users");
                 });
+    }
+
+    @Test
+    void rejectsNullRequestsWithInvalidArgumentStatus() {
+        AuthGrpcService service = new AuthGrpcService(
+                authRuleService, new AuthUserLookupService(userRepository, FIXED_UTC_CLOCK), new AuthProtoMapper());
+        @SuppressWarnings("unchecked")
+        StreamObserver<GetUserResponse> observer = mock(StreamObserver.class);
+
+        service.getUser(null, observer);
+
+        var captor = org.mockito.ArgumentCaptor.forClass(Throwable.class);
+        verify(observer).onError(captor.capture());
+        assertThat(captor.getValue())
+                .isInstanceOf(StatusRuntimeException.class)
+                .satisfies(ex -> assertThat(((StatusRuntimeException) ex).getStatus().getCode())
+                        .isEqualTo(Status.Code.INVALID_ARGUMENT));
     }
 
     @Test

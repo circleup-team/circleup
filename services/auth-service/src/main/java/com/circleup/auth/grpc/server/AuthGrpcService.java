@@ -56,7 +56,8 @@ public class AuthGrpcService extends AuthServiceGrpc.AuthServiceImplBase {
     @Override
     public void getUser(GetUserRequest request, StreamObserver<GetUserResponse> responseObserver) {
         executeUnary(responseObserver, "Unexpected failure executing GetUser over gRPC", () -> {
-            UserEntity user = authUserLookupService.getUser(request.getUserId());
+            GetUserRequest safeRequest = requireRequest(request);
+            UserEntity user = authUserLookupService.getUser(safeRequest.getUserId());
             return GetUserResponse.newBuilder()
                     .setUser(authProtoMapper.toUserSummary(user))
                     .build();
@@ -66,7 +67,8 @@ public class AuthGrpcService extends AuthServiceGrpc.AuthServiceImplBase {
     @Override
     public void getUsersByIds(GetUsersByIdsRequest request, StreamObserver<GetUsersByIdsResponse> responseObserver) {
         executeUnary(responseObserver, "Unexpected failure executing GetUsersByIds over gRPC", () -> {
-            BulkUserLookupResult result = authUserLookupService.getUsersByIds(request.getUserIdsList());
+            GetUsersByIdsRequest safeRequest = requireRequest(request);
+            BulkUserLookupResult result = authUserLookupService.getUsersByIds(safeRequest.getUserIdsList());
             GetUsersByIdsResponse.Builder builder = GetUsersByIdsResponse.newBuilder()
                     .addAllMissingUserIds(result.missingUserIds());
             for (UserEntity user : result.users()) {
@@ -79,7 +81,8 @@ public class AuthGrpcService extends AuthServiceGrpc.AuthServiceImplBase {
     @Override
     public void getUserAge(GetUserAgeRequest request, StreamObserver<GetUserAgeResponse> responseObserver) {
         executeUnary(responseObserver, "Unexpected failure executing GetUserAge over gRPC", () -> {
-            UserAgeResult result = authUserLookupService.getUserAge(request.getUserId());
+            GetUserAgeRequest safeRequest = requireRequest(request);
+            UserAgeResult result = authUserLookupService.getUserAge(safeRequest.getUserId());
             return GetUserAgeResponse.newBuilder()
                     .setUserId(result.userId().toString())
                     .setAgeYears(result.ageYears())
@@ -94,7 +97,8 @@ public class AuthGrpcService extends AuthServiceGrpc.AuthServiceImplBase {
             StreamObserver<FindByEmailOrPhoneResponse> responseObserver
     ) {
         executeUnary(responseObserver, "Unexpected failure executing FindByEmailOrPhone over gRPC", () -> {
-            UserEntity user = authUserLookupService.findByEmailOrPhone(request);
+            FindByEmailOrPhoneRequest safeRequest = requireRequest(request);
+            UserEntity user = authUserLookupService.findByEmailOrPhone(safeRequest);
             return FindByEmailOrPhoneResponse.newBuilder()
                     .setUser(authProtoMapper.toUserSummary(user))
                     .build();
@@ -104,8 +108,9 @@ public class AuthGrpcService extends AuthServiceGrpc.AuthServiceImplBase {
     @Override
     public void getRules(GetRulesRequest request, StreamObserver<GetRulesResponse> responseObserver) {
         executeUnary(responseObserver, "Unexpected failure resolving Auth rules over gRPC", () -> {
-            String region = request.hasRegion() ? request.getRegion() : null;
-            String orgId = request.hasOrgId() ? request.getOrgId() : null;
+            GetRulesRequest safeRequest = requireRequest(request);
+            String region = safeRequest.hasRegion() ? safeRequest.getRegion() : null;
+            String orgId = safeRequest.hasOrgId() ? safeRequest.getOrgId() : null;
 
             EffectiveAuthRulesResponse effective = authRuleService.getEffectiveRules(orgId, region);
             return GetRulesResponse.newBuilder()
@@ -114,6 +119,13 @@ public class AuthGrpcService extends AuthServiceGrpc.AuthServiceImplBase {
                     .setRegistrationEnabled(effective.registrationEnabled())
                     .build();
         });
+    }
+
+    private static <T> T requireRequest(T request) {
+        if (request == null) {
+            throw new IllegalArgumentException("Request must not be null");
+        }
+        return request;
     }
 
     private <T> void executeUnary(
