@@ -57,6 +57,8 @@ class AuthUserLookupServiceTest {
 
         assertThatThrownBy(() -> lookupService.getUser("not-a-uuid"))
                 .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> lookupService.getUser("1-2-3-4-5"))
+                .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> lookupService.getUser("  "))
                 .isInstanceOf(IllegalArgumentException.class);
     }
@@ -153,6 +155,12 @@ class AuthUserLookupServiceTest {
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> lookupService.findByEmailOrPhone(
                 FindByEmailOrPhoneRequest.newBuilder().setPhone("bad-phone").build()))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> lookupService.findByEmailOrPhone(
+                FindByEmailOrPhoneRequest.newBuilder().setPhone("0     ").build()))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> lookupService.findByEmailOrPhone(
+                FindByEmailOrPhoneRequest.newBuilder().setPhone("1()()()()").build()))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 

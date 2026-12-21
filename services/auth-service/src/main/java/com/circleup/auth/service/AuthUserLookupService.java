@@ -31,6 +31,9 @@ public class AuthUserLookupService {
 
     private static final int MAX_EMAIL_LENGTH = 255;
     private static final int MAX_PHONE_LENGTH = 32;
+    private static final int CANONICAL_UUID_LENGTH = 36;
+    private static final int MIN_PHONE_DIGITS = 6;
+    private static final int MAX_PHONE_DIGITS = 15;
     private static final Pattern EMAIL_PATTERN = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
     private static final Pattern PHONE_PATTERN = Pattern.compile("^\\+?[0-9][0-9\\-\\s()]{5,31}$");
 
@@ -131,8 +134,12 @@ public class AuthUserLookupService {
         if (rawValue == null || rawValue.isBlank()) {
             throw new IllegalArgumentException(fieldName + " must be a valid non-blank UUID");
         }
+        String trimmed = rawValue.trim();
+        if (trimmed.length() != CANONICAL_UUID_LENGTH) {
+            throw new IllegalArgumentException(fieldName + " must be a valid UUID");
+        }
         try {
-            return UUID.fromString(rawValue.trim());
+            return UUID.fromString(trimmed);
         } catch (IllegalArgumentException ex) {
             throw new IllegalArgumentException(fieldName + " must be a valid UUID", ex);
         }
@@ -154,7 +161,11 @@ public class AuthUserLookupService {
             throw new IllegalArgumentException("phone must not be blank");
         }
         String trimmed = rawPhone.trim();
-        if (trimmed.length() > MAX_PHONE_LENGTH || !PHONE_PATTERN.matcher(trimmed).matches()) {
+        long digitCount = trimmed.chars().filter(Character::isDigit).count();
+        if (trimmed.length() > MAX_PHONE_LENGTH
+                || digitCount < MIN_PHONE_DIGITS
+                || digitCount > MAX_PHONE_DIGITS
+                || !PHONE_PATTERN.matcher(trimmed).matches()) {
             throw new IllegalArgumentException("phone must be a valid phone number");
         }
         return trimmed;
