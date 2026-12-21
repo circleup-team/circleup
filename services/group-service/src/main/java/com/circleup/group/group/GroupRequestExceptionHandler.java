@@ -1,6 +1,7 @@
 package com.circleup.group.group;
 
 import com.circleup.common.error.ApiError;
+import com.circleup.group.invites.InviteController;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Clock;
 import java.time.Instant;
@@ -17,10 +18,11 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 
 /**
  * Translates Spring MVC request binding and deserialization errors for {@link GroupController}
- * into standard {@link ApiError} payloads alongside {@code GlobalExceptionHandler}.
+ * and {@link InviteController} into standard {@link ApiError} payloads alongside
+ * {@code GlobalExceptionHandler}.
  */
 @Order(Ordered.HIGHEST_PRECEDENCE)
-@RestControllerAdvice(assignableTypes = GroupController.class)
+@RestControllerAdvice(assignableTypes = {GroupController.class, InviteController.class})
 public class GroupRequestExceptionHandler {
 
     private final Clock clock;
@@ -29,7 +31,7 @@ public class GroupRequestExceptionHandler {
         this(Clock.systemUTC());
     }
 
-    GroupRequestExceptionHandler(Clock clock) {
+    public GroupRequestExceptionHandler(Clock clock) {
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
     }
 
