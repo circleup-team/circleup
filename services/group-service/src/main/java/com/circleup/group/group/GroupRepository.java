@@ -18,4 +18,16 @@ public interface GroupRepository extends JpaRepository<GroupEntity, UUID> {
             WHERE gm.userId = :userId
             """)
     Page<GroupEntity> findAllByMemberUserId(@Param("userId") UUID userId, Pageable pageable);
+
+    @Query("""
+            SELECT g FROM GroupEntity g
+            JOIN GroupMemberEntity gm ON gm.groupId = g.id
+            WHERE gm.userId = :userId
+              AND LOWER(g.name) LIKE :searchPattern ESCAPE '\\'
+            """)
+    Page<GroupEntity> findAllByMemberUserIdAndNameLike(
+            @Param("userId") UUID userId,
+            @Param("searchPattern") String searchPattern,
+            Pageable pageable
+    );
 }
