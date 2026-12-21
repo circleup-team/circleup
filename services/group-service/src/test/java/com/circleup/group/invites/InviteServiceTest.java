@@ -13,6 +13,7 @@ import com.circleup.group.group.GroupMemberEntity;
 import com.circleup.group.group.GroupMemberRepository;
 import com.circleup.group.group.GroupRepository;
 import com.circleup.group.group.GroupRole;
+import com.circleup.group.rules.RulesService;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import java.time.Clock;
@@ -38,6 +39,7 @@ class InviteServiceTest {
     private InviteRepository inviteRepository;
     private GroupRepository groupRepository;
     private GroupMemberRepository groupMemberRepository;
+    private RulesService rulesService;
     private InviteService inviteService;
 
     @BeforeEach
@@ -45,10 +47,12 @@ class InviteServiceTest {
         inviteRepository = mock(InviteRepository.class);
         groupRepository = mock(GroupRepository.class);
         groupMemberRepository = mock(GroupMemberRepository.class);
+        rulesService = mock(RulesService.class);
         inviteService = new InviteService(
                 inviteRepository,
                 groupRepository,
                 groupMemberRepository,
+                rulesService,
                 FIXED_CLOCK,
                 () -> FIXED_INVITE_CODE
         );

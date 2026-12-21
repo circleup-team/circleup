@@ -234,6 +234,109 @@ class InviteControllerTest {
                 .andExpect(jsonPath("$.status").value(400));
     }
 
+    @Test
+    void acceptInviteValidatesAuthAndInputAndDelegatesWithUserContext() throws Exception {
+        UUID groupId = UUID.randomUUID();
+        UUID inviteId = UUID.randomUUID();
+        Instant createdAt = Instant.parse("2026-12-01T00:00:00Z");
+
+        mockMvc.perform(post("/api/invites/{tokenOrId}/accept", "accept-code-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"userAccountCreatedAt\":\"2026-12-01T00:00:00Z\"}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401));
+
+        CurrentUser orgUser = new CurrentUser(USER_ID, "USER", "EU", "org-42");
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                orgUser,
+                null,
+                List.of(new SimpleGrantedAuthority("ROLE_USER"))
+        ));
+
+        InviteResponse accepted = new InviteResponse(
+                inviteId,
+                groupId,
+                "Weekend Hikers",
+                UUID.randomUUID(),
+                USER_ID,
+                null,
+                InviteChannel.LINK,
+                "accept-code-1",
+                InviteStatus.ACCEPTED,
+                FIXED_NOW.plusSeconds(3600),
+                FIXED_NOW.minusSeconds(60)
+        );
+        when(inviteService.acceptInvite("accept-code-1", USER_ID, createdAt, "org-42", "EU"))
+                .thenReturn(accepted);
+
+        mockMvc.perform(post("/api/invites/{tokenOrId}/accept", "accept-code-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"userAccountCreatedAt\":\"2026-12-01T00:00:00Z\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ACCEPTED"))
+                .andExpect(jsonPath("$.inviteeUserId").value(USER_ID.toString()));
+
+        mockMvc.perform(post("/api/invites/{tokenOrId}/accept", "accept-code-1")
+                        .header("X-User-Created-At", "2026-12-01T00:00:00Z"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ACCEPTED"));
+
+        mockMvc.perform(post("/api/invites/{tokenOrId}/accept", "accept-code-1"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value("userAccountCreatedAt is required"));
+
+        when(inviteService.acceptInvite("already-member", USER_ID, createdAt, "org-42", "EU"))
+                .thenThrow(Status.ALREADY_EXISTS
+                        .withDescription("User is already a member of group: " + groupId)
+                        .asRuntimeException());
+
+        mockMvc.perform(post("/api/invites/{tokenOrId}/accept", "already-member")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"userAccountCreatedAt\":\"2026-12-01T00:00:00Z\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409));
+    }
+
+    @Test
+    void declineInviteValidatesAuthAndReturnsDeclinedOrError() throws Exception {
+        UUID groupId = UUID.randomUUID();
+        UUID inviteId = UUID.randomUUID();
+
+        mockMvc.perform(post("/api/invites/{tokenOrId}/decline", inviteId))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401));
+
+        authenticate(USER_ID);
+        InviteResponse declined = new InviteResponse(
+                inviteId,
+                groupId,
+                "Book Club",
+                UUID.randomUUID(),
+                USER_ID,
+                "user@example.com",
+                InviteChannel.EMAIL,
+                "decline-code-1",
+                InviteStatus.DECLINED,
+                FIXED_NOW.plusSeconds(3600),
+                FIXED_NOW.minusSeconds(60)
+        );
+        when(inviteService.declineInvite(inviteId.toString(), USER_ID)).thenReturn(declined);
+
+        mockMvc.perform(post("/api/invites/{tokenOrId}/decline", inviteId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("DECLINED"));
+
+        when(inviteService.declineInvite("wrong-user", USER_ID))
+                .thenThrow(Status.PERMISSION_DENIED
+                        .withDescription("Only the intended recipient can decline this invite")
+                        .asRuntimeException());
+
+        mockMvc.perform(post("/api/invites/{tokenOrId}/decline", "wrong-user"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403));
+    }
+
     private static void authenticate(UUID userId) {
         CurrentUser principal = new CurrentUser(userId, "USER", "EU");
         var auth = new UsernamePasswordAuthenticationToken(
