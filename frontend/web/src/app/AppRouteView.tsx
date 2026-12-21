@@ -1,6 +1,7 @@
 import { Button, Card, EmptyState } from '../components/ui/index.ts';
 import { RequireAuth } from '../shared/auth/index.ts';
-import { findRoute } from './routes.tsx';
+import { NotFoundPage } from './NotFoundPage.tsx';
+import { matchRoute } from './routes.tsx';
 
 export interface AppRouteViewProps {
   currentPath: string;
@@ -8,36 +9,28 @@ export interface AppRouteViewProps {
 }
 
 export function AppRouteView({ currentPath, onNavigate }: AppRouteViewProps) {
-  const matched = findRoute(currentPath);
+  const matched = matchRoute(currentPath);
 
   if (!matched) {
-    return (
-      <Card title="Page not found">
-        <EmptyState
-          icon="?"
-          title="Route not found"
-          description={`No view is registered for "${currentPath}".`}
-          action={
-            <Button variant="primary" size="sm" onClick={() => onNavigate('/')}>
-              Go to Home
-            </Button>
-          }
-        />
-      </Card>
-    );
+    return <NotFoundPage currentPath={currentPath} onNavigate={onNavigate} />;
   }
 
-  const content = matched.render({ navigate: onNavigate });
+  const { route, params } = matched;
+  const content = route.render({
+    navigate: onNavigate,
+    currentPath,
+    params,
+  });
 
-  if (matched.requiresAuth) {
+  if (route.requiresAuth) {
     return (
       <RequireAuth
-        requireAdmin={Boolean(matched.requiresAdmin)}
+        requireAdmin={Boolean(route.requiresAdmin)}
         unauthenticatedFallback={
           <Card title="Authentication required">
             <EmptyState
               icon="!"
-              title={`Sign in to view ${matched.label}`}
+              title={`Sign in to view ${route.label}`}
               description="This section requires an active CircleUp session."
               action={
                 <Button variant="primary" size="sm" onClick={() => onNavigate('/login')}>
