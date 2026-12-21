@@ -358,15 +358,46 @@ class ApisixGatewayIntegrationTest {
             // Non-POSIX filesystem fallback
         }
 
-        ProcessBuilder pb = new ProcessBuilder("bash", copiedScript.toAbsolutePath().toString());
+        String bashExecutable = resolveBashExecutable();
+        ProcessBuilder pb = new ProcessBuilder(bashExecutable, copiedScript.toAbsolutePath().toString());
         pb.directory(targetDir.toFile());
         pb.environment().put("CERT_KEY_PERMS", "644");
+        configureWindowsGitUsrBinOnPath(pb.environment());
         pb.redirectErrorStream(true);
         Process process = pb.start();
         String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         int exit = process.waitFor();
         if (exit != 0) {
             throw new IllegalStateException("generate-certs.sh failed (" + exit + "): " + output);
+        }
+    }
+
+    private static String resolveBashExecutable() {
+        String osName = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+        if (!osName.contains("win")) {
+            return "bash";
+        }
+        List<Path> candidates = List.of(
+                Path.of("C:\\Program Files\\Git\\bin\\bash.exe"),
+                Path.of("C:\\Program Files\\Git\\usr\\bin\\bash.exe"),
+                Path.of("C:\\Program Files (x86)\\Git\\bin\\bash.exe")
+        );
+        return candidates.stream()
+                .filter(Files::isExecutable)
+                .map(Path::toString)
+                .findFirst()
+                .orElse("bash");
+    }
+
+    private static void configureWindowsGitUsrBinOnPath(Map<String, String> env) {
+        String osName = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+        if (!osName.contains("win")) {
+            return;
+        }
+        Path gitUsrBin = Path.of("C:\\Program Files\\Git\\usr\\bin");
+        if (Files.isDirectory(gitUsrBin)) {
+            String currentPath = env.getOrDefault("PATH", "");
+            env.put("PATH", gitUsrBin + ";" + currentPath);
         }
     }
 

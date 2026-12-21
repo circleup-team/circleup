@@ -1,0 +1,40 @@
+package com.circleup.group.config;
+
+import com.circleup.common.security.GatewayHeaderFilter;
+import com.circleup.common.security.SecurityConfigBase;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.config.annotation.web.configurers.AuthorizeHttpRequestsConfigurer;
+import org.springframework.security.web.SecurityFilterChain;
+
+/**
+ * Stateless security configuration for Group Service using {@link SecurityConfigBase} and
+ * restricting {@code /api/admin/**} endpoints to {@code ADMIN}.
+ */
+@Configuration
+@EnableWebSecurity
+public class GroupSecurityConfig extends SecurityConfigBase {
+
+    @Bean
+    public GatewayHeaderFilter gatewayHeaderFilter(GroupSecurityErrorHandlers errorHandlers) {
+        return new GatewayHeaderFilter(GatewayHeaderFilter.GatewayTrustVerifier.FAIL_CLOSED, errorHandlers);
+    }
+
+    @Bean
+    public SecurityFilterChain securityFilterChain(
+            HttpSecurity http,
+            GatewayHeaderFilter gatewayHeaderFilter,
+            GroupSecurityErrorHandlers errorHandlers
+    ) throws Exception {
+        return buildSecurityFilterChain(http, gatewayHeaderFilter, errorHandlers, errorHandlers);
+    }
+
+    @Override
+    protected void customizeAuthorization(
+            AuthorizeHttpRequestsConfigurer<HttpSecurity>.AuthorizationManagerRequestMatcherRegistry auth
+    ) {
+        auth.requestMatchers("/api/admin/**").hasRole("ADMIN");
+    }
+}
