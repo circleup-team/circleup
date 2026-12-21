@@ -53,6 +53,7 @@ function assertStatus(step, res, expectedStatus) {
 
 export async function runCp1Flow({
   gatewayUrl = process.env.GATEWAY_URL || 'http://127.0.0.1:9080',
+  userBCreatedAtOverride = process.env.USER_B_ACCOUNT_CREATED_AT || null,
   fetchImpl = globalThis.fetch,
   log = console.log,
 } = {}) {
@@ -81,14 +82,14 @@ export async function runCp1Flow({
 
   const tokenA = loginA.json?.accessToken;
   const tokenB = loginB.json?.accessToken;
-  const userBCreatedAt = loginB.json?.user?.createdAt || regB.json?.user?.createdAt;
+  const userBCreatedAt = userBCreatedAtOverride || loginB.json?.user?.createdAt || regB.json?.user?.createdAt;
   if (!tokenA || !tokenB || !userBCreatedAt) {
     throw new Error('Step 2 failed: missing accessToken or user.createdAt in login response');
   }
   log('[PASS] Step 2: logged in User A and User B');
 
   // Step 3: Create a group as User A via APISIX.
-  const groupRes = await sendJson(fetchImpl, `${base}/api/v1/groups`, {
+  const groupRes = await sendJson(fetchImpl, `${base}/api/groups`, {
     method: 'POST',
     token: tokenA,
     body: { name: 'CP1 Test Group', description: 'Checkpoint CP1 smoke test' },
@@ -101,7 +102,7 @@ export async function runCp1Flow({
   log('[PASS] Step 3: created group', { groupId });
 
   // Step 4: Create a LINK invite as User A via APISIX.
-  const inviteRes = await sendJson(fetchImpl, `${base}/api/v1/groups/${groupId}/invites`, {
+  const inviteRes = await sendJson(fetchImpl, `${base}/api/groups/${groupId}/invites`, {
     method: 'POST',
     token: tokenA,
     body: { channel: 'LINK' },
@@ -114,7 +115,7 @@ export async function runCp1Flow({
   log('[PASS] Step 4: created group invite', { inviteId: inviteRes.json?.id || null });
 
   // Step 5: Accept the invite as User B via APISIX.
-  const acceptRes = await sendJson(fetchImpl, `${base}/api/v1/invites/${inviteToken}/accept`, {
+  const acceptRes = await sendJson(fetchImpl, `${base}/api/invites/${inviteToken}/accept`, {
     method: 'POST',
     token: tokenB,
     body: { userAccountCreatedAt: userBCreatedAt },
