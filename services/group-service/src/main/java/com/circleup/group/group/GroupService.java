@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -23,6 +24,7 @@ public class GroupService {
     private final GroupMemberRepository groupMemberRepository;
     private final Clock clock;
 
+    @Autowired
     public GroupService(GroupRepository groupRepository, GroupMemberRepository groupMemberRepository) {
         this(groupRepository, groupMemberRepository, Clock.systemUTC());
     }

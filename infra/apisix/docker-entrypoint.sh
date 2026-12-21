@@ -17,8 +17,8 @@ done
 # while config_yaml.lua reconstructs valid multi-line PEM blocks in standalone apisix.yaml.
 CIRCLEUP_PEM_CERT_LABEL="CERTIFICATE"
 CIRCLEUP_PEM_KEY_LABEL="PRIVATE"
-CIRCLEUP_GATEWAY_CERT_BODY="$(awk '!/^-----/ && NF {if (out != "") out = out "\\n"; out = out $0} END {printf "%s", out}' "${APISIX_CERT}")"
-CIRCLEUP_GATEWAY_KEY_BODY="$(awk '!/^-----/ && NF {if (out != "") out = out "\\n"; out = out $0} END {printf "%s", out}' "${APISIX_KEY}")"
+CIRCLEUP_GATEWAY_CERT_BODY="$(tr -d '\r' < "${APISIX_CERT}" | awk '!/^-----/ && NF {if (out != "") out = out "\\n"; out = out $0} END {printf "%s", out}')"
+CIRCLEUP_GATEWAY_KEY_BODY="$(tr -d '\r' < "${APISIX_KEY}" | awk '!/^-----/ && NF {if (out != "") out = out "\\n"; out = out $0} END {printf "%s", out}')"
 export CIRCLEUP_PEM_CERT_LABEL CIRCLEUP_PEM_KEY_LABEL CIRCLEUP_GATEWAY_CERT_BODY CIRCLEUP_GATEWAY_KEY_BODY
 
 exec /docker-entrypoint.sh docker-start

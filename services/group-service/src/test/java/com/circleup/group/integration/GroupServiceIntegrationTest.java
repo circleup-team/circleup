@@ -1,0 +1,157 @@
+package com.circleup.group.integration;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.circleup.common.rules.RuleScope;
+import com.circleup.common.rules.RuleSet;
+import com.circleup.group.group.CreateGroupRequest;
+import com.circleup.group.group.GroupResponse;
+import com.circleup.group.group.GroupService;
+import com.circleup.group.group.UpdateGroupRequest;
+import com.circleup.group.rules.AuditLogEntity;
+import com.circleup.group.rules.AuditLogRepository;
+import com.circleup.group.rules.RuleResponse;
+import com.circleup.group.rules.RulesService;
+import io.grpc.Status;
+import io.grpc.StatusRuntimeException;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.redis.core.RedisCallback;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+
+/**
+ * Verifies Flyway {@code V1__init_group_schema.sql}, Hibernate {@code ddl-auto: validate},
+ * {@link RulesService} (PostgreSQL + Redis cache + {@code audit_log}), and {@link GroupService}
+ * end-to-end against real PostgreSQL 16 and Redis 7 containers.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
+@Testcontainers(disabledWithoutDocker = true)
+class GroupServiceIntegrationTest {
+
+    @Container
+    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:16-alpine");
+
+    @Container
+    static final GenericContainer<?> REDIS = new GenericContainer<>("redis:7-alpine").withExposedPorts(6379);
+
+    @DynamicPropertySource
+    static void containerProperties(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.datasource.username", POSTGRES::getUsername);
+        registry.add("spring.datasource.password", POSTGRES::getPassword);
+        registry.add("spring.data.redis.host", REDIS::getHost);
+        registry.add("spring.data.redis.port", () -> REDIS.getMappedPort(6379));
+    }
+
+    @Autowired
+    private RulesService rulesService;
+
+    @Autowired
+    private GroupService groupService;
+
+    @Autowired
+    private AuditLogRepository auditLogRepository;
+
+    @Autowired
+    private StringRedisTemplate redisTemplate;
+
+    @BeforeEach
+    void flushRedis() {
+        redisTemplate.execute((RedisCallback<Void>) connection -> {
+            connection.serverCommands().flushDb();
+            return null;
+        });
+    }
+
+    @Test
+    void rulesPrecedenceCachingAndAuditLogWorkEndToEnd() {
+        RuleResponse global = rulesService.getRules(RuleScope.GLOBAL, null);
+        assertThat(global.rules()).isEqualTo(RuleSet.DEFAULT);
+
+        UUID adminId = UUID.randomUUID();
+        rulesService.updateRules(
+                RuleScope.REGION,
+                "EU",
+                RuleSet.builder().minAge(16).maxImageMb(5).build(),
+                adminId
+        );
+        RuleResponse orgRule = rulesService.updateRules(
+                RuleScope.ORG,
+                "org-int-1",
+                RuleSet.builder().maxGroupSize(25).minAge(18).build(),
+                adminId
+        );
+
+        RuleSet effective = rulesService.getEffectiveRules("org-int-1", "EU");
+        assertThat(effective).isEqualTo(new RuleSet(2, 25, 18, 120, 5, 8));
+
+        // Update ORG rules -> invalidates Redis cache and records audit_log before/after state
+        rulesService.updateRules(
+                RuleScope.ORG,
+                "org-int-1",
+                RuleSet.builder().maxGroupSize(30).minAge(18).build(),
+                adminId
+        );
+
+        RuleSet refreshed = rulesService.getEffectiveRules("org-int-1", "EU");
+        assertThat(refreshed.maxGroupSize()).isEqualTo(30);
+
+        List<AuditLogEntity> auditEntries = auditLogRepository.findByEntityTypeAndEntityIdOrderByCreatedAtDesc(
+                "RULES",
+                orgRule.id()
+        );
+        assertThat(auditEntries).hasSize(2);
+        assertThat(auditEntries.get(0).getAction()).isEqualTo("RULE_UPDATED");
+        assertThat(auditEntries.get(0).getBeforeState()).containsEntry("version", 1);
+        assertThat(auditEntries.get(0).getAfterState()).containsEntry("version", 2);
+    }
+
+    @Test
+    void groupCrudAndOwnershipWorkEndToEnd() {
+        UUID ownerId = UUID.randomUUID();
+        UUID otherUserId = UUID.randomUUID();
+
+        GroupResponse created = groupService.createGroup(
+                new CreateGroupRequest("Integration Circle", "Desc", Map.of("region", "EU")),
+                ownerId
+        );
+        assertThat(created.memberCount()).isEqualTo(1L);
+
+        Page<GroupResponse> listed = groupService.listGroups(ownerId, PageRequest.of(0, 10));
+        assertThat(listed.getTotalElements()).isEqualTo(1L);
+        assertThat(listed.getContent().get(0).id()).isEqualTo(created.id());
+
+        GroupResponse updated = groupService.updateGroup(
+                created.id(),
+                new UpdateGroupRequest("Renamed Circle", null, null),
+                ownerId
+        );
+        assertThat(updated.name()).isEqualTo("Renamed Circle");
+
+        assertThatThrownBy(() -> groupService.deleteGroup(created.id(), otherUserId))
+                .isInstanceOf(StatusRuntimeException.class)
+                .extracting(ex -> ((StatusRuntimeException) ex).getStatus().getCode())
+                .isEqualTo(Status.Code.PERMISSION_DENIED);
+
+        groupService.deleteGroup(created.id(), ownerId);
+
+        assertThatThrownBy(() -> groupService.getGroup(created.id()))
+                .isInstanceOf(StatusRuntimeException.class)
+                .extracting(ex -> ((StatusRuntimeException) ex).getStatus().getCode())
+                .isEqualTo(Status.Code.NOT_FOUND);
+    }
+}
