@@ -6,6 +6,7 @@ import { createPool } from './db.js';
 import { createMediaGrpcServer, startGrpcServer } from './grpc/mediaGrpcServer.js';
 import { runMigrations } from './migrate.js';
 import { createMinioClient, createStorageHelper } from './minio.js';
+import { createPhotosService } from './photos/photosService.js';
 import { connectRedis, createAlbumCache, createRulesCache } from './redis.js';
 import { createRulesService } from './rules/rulesService.js';
 
@@ -45,8 +46,9 @@ async function main() {
   const albumCache = createAlbumCache(redisClient);
   const rulesService = createRulesService({ pool, cache: rulesCache });
   const albumsService = createAlbumsService({ pool, rulesService, storage, albumCache });
+  const photosService = createPhotosService({ pool, rulesService, storage, albumCache });
 
-  const app = createApp({ rulesService, albumsService });
+  const app = createApp({ rulesService, albumsService, photosService });
   const httpServer = http.createServer(app);
   httpServer.listen(config.port, () => {
     console.log(`media-service HTTP listening on port ${config.port}`);
