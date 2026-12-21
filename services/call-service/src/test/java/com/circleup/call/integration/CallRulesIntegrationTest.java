@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.circleup.call.entity.AuditLogEntity;
+import com.circleup.call.grpc.client.GroupServiceClient;
 import com.circleup.call.repository.AuditLogRepository;
 import com.circleup.call.rules.CallRuleCache;
 import com.circleup.call.rules.CallRuleDto;
@@ -26,6 +27,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.junit.jupiter.Container;
@@ -37,9 +39,15 @@ import tools.jackson.databind.json.JsonMapper;
  * Runs the V1 migration and the rules package against real PostgreSQL and Redis. That the context
  * starts also shows that the JPA entities match the migrated tables ({@code ddl-auto: validate}).
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
+@SpringBootTest(
+        webEnvironment = SpringBootTest.WebEnvironment.NONE,
+        properties = "circleup.call.group-service.enabled=false")
 @Testcontainers(disabledWithoutDocker = true)
 class CallRulesIntegrationTest {
+
+    /** Not used here; replaces the mTLS client, which needs certificates. */
+    @MockitoBean
+    private GroupServiceClient groupServiceClient;
 
     private static final EffectiveCallRules DEFAULTS = new EffectiveCallRules(true, 8, 60, true);
     private static final UUID ADMIN = UUID.randomUUID();

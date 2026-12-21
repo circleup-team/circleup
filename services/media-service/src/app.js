@@ -1,9 +1,10 @@
 import express from 'express';
 import { createAlbumsRouter } from './albums/albumsRoutes.js';
 import { HttpError } from './middleware/auth.js';
+import { createPhotosRouter } from './photos/photosRoutes.js';
 import { createRulesRouter } from './rules/rulesRoutes.js';
 
-export function createApp({ rulesService, albumsService = null }) {
+export function createApp({ rulesService, albumsService = null, photosService = null }) {
   const app = express();
   app.disable('x-powered-by');
   app.use(express.json({ limit: '100kb' }));
@@ -18,6 +19,9 @@ export function createApp({ rulesService, albumsService = null }) {
   app.use(createRulesRouter(rulesService));
   if (albumsService) {
     app.use(createAlbumsRouter(albumsService));
+  }
+  if (photosService) {
+    app.use(createPhotosRouter(photosService));
   }
 
   // 404 handler in CircleUp ApiError format.

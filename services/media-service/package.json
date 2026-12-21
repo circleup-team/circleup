@@ -23,7 +23,6 @@
     "redis": "^5.5.6"
   },
   "overrides": {
-    "decode-uri-component": "^0.5.1",
-    "stream-json": "^3.9.0"
+    "decode-uri-component": "^0.5.1"
   }
 }

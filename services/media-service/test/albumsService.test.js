@@ -58,16 +58,22 @@ describe('createStorageHelper (MinIO)', () => {
       async removeObjects(bucket, keys) {
         calls.push(['removeObjects', bucket, keys]);
       },
+      async statObject(bucket, key) {
+        calls.push(['statObject', bucket, key]);
+        return { size: 1234 };
+      },
     };
 
     const storage = createStorageHelper(fakeMinio, 'circleup-media');
     assert.equal(await storage.ensureBucket(), true);
     assert.equal(await storage.removeObjects(['g1/a1/p1.jpg']), 1);
     assert.equal(await storage.removeObjects([]), 0);
+    assert.deepEqual(await storage.statObject('g1/a1/p1.jpg'), { size: 1234 });
     assert.deepEqual(calls, [
       ['bucketExists', 'circleup-media'],
       ['makeBucket', 'circleup-media'],
       ['removeObjects', 'circleup-media', ['g1/a1/p1.jpg']],
+      ['statObject', 'circleup-media', 'g1/a1/p1.jpg'],
     ]);
   });
 
@@ -76,6 +82,7 @@ describe('createStorageHelper (MinIO)', () => {
     assert.equal(await storage.ensureBucket(), false);
     assert.equal(await storage.removeObjects(['k1']), 0);
     await assert.rejects(() => storage.presignedPutUrl('k1'));
+    await assert.rejects(() => storage.statObject('k1'));
   });
 });
 
@@ -165,7 +172,12 @@ describe('createAlbumsService rules, caching, authz, and MinIO cleanup', () => {
           async query(sql) {
             if (sql.includes('FOR UPDATE')) return { rows: [{ id: ALBUM_ID, created_by: OWNER_ID }] };
             if (sql.includes('SELECT object_key')) {
-              return { rows: [{ object_key: 'groups/g1/p1.jpg' }, { object_key: 'groups/g1/p2.jpg' }] };
+              return {
+                rows: [
+                  { object_key: 'groups/g1/p1.jpg', thumbnail_key: 'thumbs/g1/p1.jpg' },
+                  { object_key: 'groups/g1/p2.jpg', thumbnail_key: null },
+                ],
+              };
             }
             return { rows: [] };
           },
@@ -193,10 +205,10 @@ describe('createAlbumsService rules, caching, authz, and MinIO cleanup', () => {
       (err) => err.status === 403
     );
 
-    // Owner delete removes MinIO objects and clears cache
+    // Owner delete removes MinIO originals + thumbnails and clears cache
     const delRes = await service.deleteAlbum(ALBUM_ID, { userId: OWNER_ID, role: 'USER' });
-    assert.deepEqual(delRes, { deleted: true, albumId: ALBUM_ID, removedObjects: 2 });
-    assert.deepEqual(removedKeys, ['groups/g1/p1.jpg', 'groups/g1/p2.jpg']);
+    assert.deepEqual(delRes, { deleted: true, albumId: ALBUM_ID, removedObjects: 3 });
+    assert.deepEqual(removedKeys, ['groups/g1/p1.jpg', 'thumbs/g1/p1.jpg', 'groups/g1/p2.jpg']);
     assert.equal(cacheMap.size, 0);
   });
 });
