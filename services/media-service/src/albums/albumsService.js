@@ -172,7 +172,11 @@ export function createAlbumsService({ pool, rulesService, storage, albumCache })
         try {
           removedObjects = await storage.removeObjects(objectKeys);
         } catch (err) {
-          console.warn(`Failed to remove ${objectKeys.length} MinIO object(s) for album ${albumId}:`, err.message);
+          console.warn('Failed to remove MinIO object(s) for album', {
+            albumId,
+            count: objectKeys.length,
+            error: err.message,
+          });
         }
       }
 
