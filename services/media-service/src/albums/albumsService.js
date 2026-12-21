@@ -152,10 +152,16 @@ export function createAlbumsService({ pool, rulesService, storage, albumCache })
         }
 
         const keysRes = await client.query(
-          'SELECT object_key FROM media_items WHERE album_id = $1',
+          'SELECT object_key, thumbnail_key FROM media_items WHERE album_id = $1',
           [albumId]
         );
-        objectKeys = keysRes.rows.map((r) => r.object_key);
+        objectKeys = [];
+        for (const row of keysRes.rows) {
+          objectKeys.push(row.object_key);
+          if (row.thumbnail_key) {
+            objectKeys.push(row.thumbnail_key);
+          }
+        }
 
         // Cascade removes media_items rows in PostgreSQL.
         await client.query('DELETE FROM albums WHERE id = $1', [albumId]);
