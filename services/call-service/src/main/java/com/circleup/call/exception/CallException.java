@@ -12,7 +12,13 @@ public class CallException extends RuntimeException {
     public enum Reason {
         /** Not a member, calls are turned off, or video is not allowed. gRPC: PERMISSION_DENIED. */
         FORBIDDEN(HttpStatus.FORBIDDEN),
-        /** The group already has a call that has not ended. gRPC: ALREADY_EXISTS. */
+        /** There is no call with that ID. gRPC: NOT_FOUND. */
+        NOT_FOUND(HttpStatus.NOT_FOUND),
+        /**
+         * The group already has a call that has not ended, or the call is not in a state that allows
+         * the request (it has ended, is full, or the user is not in it). gRPC: ALREADY_EXISTS for
+         * StartCall, FAILED_PRECONDITION otherwise.
+         */
         CONFLICT(HttpStatus.CONFLICT),
         /** Group Service or LiveKit could not be reached. gRPC: UNAVAILABLE. */
         UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE);

@@ -57,7 +57,7 @@ class CallControllerTest {
     @Test
     void startsACallForTheCallerAndAnswers201() throws Exception {
         CallDto call = new CallDto(UUID.randomUUID(), GROUP, CallType.VIDEO, CallStatus.RINGING, USER_ID, null,
-                Instant.parse("2026-12-21T10:00:00Z"));
+                Instant.parse("2026-12-21T10:00:00Z"), null, null);
         when(callService.startCall(new StartCallCommand(GROUP, USER_ID, CallType.VIDEO, null, "IN-KL", "org-1")))
                 .thenReturn(call);
 
@@ -75,7 +75,8 @@ class CallControllerTest {
     @Test
     void aClientCannotStartACallForAnEvent() throws Exception {
         when(callService.startCall(any())).thenReturn(new CallDto(
-                UUID.randomUUID(), GROUP, CallType.AUDIO, CallStatus.RINGING, USER_ID, null, Instant.now()));
+                UUID.randomUUID(), GROUP, CallType.AUDIO, CallStatus.RINGING, USER_ID, null, Instant.now(),
+                null, null));
 
         mockMvc.perform(post(CALLS).with(authentication(USER)).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"type\":\"AUDIO\",\"eventId\":\"" + UUID.randomUUID() + "\"}"))
@@ -119,7 +120,7 @@ class CallControllerTest {
     @Test
     void returnsTheActiveCallOr204() throws Exception {
         CallDto call = new CallDto(UUID.randomUUID(), GROUP, CallType.AUDIO, CallStatus.ACTIVE, UUID.randomUUID(),
-                null, Instant.now());
+                null, Instant.now(), null, null);
         when(callService.getActiveCall(GROUP, USER_ID)).thenReturn(Optional.of(call));
 
         mockMvc.perform(get(CALLS + "/active").with(authentication(USER)))

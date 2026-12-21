@@ -16,6 +16,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.circleup.call.calls.CallDto;
+import com.circleup.call.calls.CallEndReason;
 import com.circleup.call.calls.CallEntity;
 import com.circleup.call.calls.CallRepository;
 import com.circleup.call.calls.CallService;
@@ -57,7 +58,8 @@ class CallServiceTest {
     private final GroupServiceClient groupService = mock(GroupServiceClient.class);
     private final LiveKitRoomClient liveKit = mock(LiveKitRoomClient.class);
     private final LiveKitProperties liveKitProperties = new LiveKitProperties(
-            "http://livekit:7880", "devkey", "x".repeat(32), Duration.ofMinutes(5), Duration.ofSeconds(3));
+            "http://livekit:7880", "ws://localhost:7880", "devkey", "x".repeat(32), Duration.ofMinutes(5),
+            Duration.ofSeconds(3), Duration.ofMinutes(10));
 
     private CallService callService;
 
@@ -208,6 +210,7 @@ class CallServiceTest {
         verify(callRepository).save(ended.capture());
         assertThat(ended.getValue().getStatus()).isEqualTo(CallStatus.ENDED);
         assertThat(ended.getValue().getEndedAt()).isEqualTo(NOW);
+        assertThat(ended.getValue().getEndReason()).isEqualTo(CallEndReason.ROOM_FAILED);
         verify(groupService, never()).notifyGroup(any(), any(), any(), any(), any(), any());
     }
 

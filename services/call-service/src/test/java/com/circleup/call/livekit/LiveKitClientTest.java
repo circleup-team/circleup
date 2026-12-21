@@ -12,6 +12,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Base64;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.crypto.Mac;
@@ -95,6 +96,87 @@ class LiveKitClientTest {
     }
 
     @Test
+    void aJoinTokenLetsOneUserIntoOneRoomWithTheGivenSources() {
+        LiveKitTokenSigner.JoinToken token = signer.joinToken("call-1", "user-1", Map.of("callId", "c-1"),
+                List.of(LiveKitTokenSigner.SOURCE_MICROPHONE), Duration.ofMinutes(10));
+
+        String[] parts = token.token().split("\\.");
+        assertThat(parts[2]).isEqualTo(hmac(parts[0] + "." + parts[1]));
+        assertThat(token.expiresAt()).isEqualTo(NOW.plus(Duration.ofMinutes(10)));
+        assertThat(token.toString()).doesNotContain(token.token());
+
+        JsonNode claims = decode(parts[1]);
+        assertThat(claims.get("sub").asString()).isEqualTo("user-1");
+        assertThat(claims.get("exp").asLong()).isEqualTo(NOW.getEpochSecond() + 600);
+        assertThat(jsonMapper.readTree(claims.get("metadata").asString()).get("callId").asString()).isEqualTo("c-1");
+        JsonNode video = claims.get("video");
+        assertThat(video.get("room").asString()).isEqualTo("call-1");
+        assertThat(video.get("roomJoin").asBoolean()).isTrue();
+        assertThat(video.get("canPublish").asBoolean()).isTrue();
+        assertThat(video.get("canSubscribe").asBoolean()).isTrue();
+        assertThat(video.get("canUpdateOwnMetadata").asBoolean()).isFalse();
+        assertThat(video.get("canPublishSources").valueStream().map(JsonNode::asString).toList())
+                .containsExactly("microphone");
+    }
+
+    @Test
+    void aJoinTokenWithoutSourcesCannotPublish() {
+        String token = signer.joinToken("call-1", "user-1", Map.of(), List.of(), Duration.ofMinutes(1)).token();
+
+        JsonNode claims = decode(token.split("\\.")[1]);
+        assertThat(claims.get("video").get("canPublish").asBoolean()).isFalse();
+        assertThat(claims.has("metadata")).isFalse();
+    }
+
+    @Test
+    void deletesARoom() {
+        client(Duration.ofSeconds(2)).deleteRoom("call-1");
+
+        assertThat(path.get()).isEqualTo("/twirp/livekit.RoomService/DeleteRoom");
+        assertThat(jwtVideo().get("roomCreate").asBoolean()).isTrue();
+        assertThat(jsonMapper.readTree(body.get()).get("room").asString()).isEqualTo("call-1");
+    }
+
+    @Test
+    void removesAParticipantWithAnAdminTokenForThatRoomOnly() {
+        client(Duration.ofSeconds(2)).removeParticipant("call-1", "user-1");
+
+        assertThat(path.get()).isEqualTo("/twirp/livekit.RoomService/RemoveParticipant");
+        JsonNode video = jwtVideo();
+        assertThat(video.get("roomAdmin").asBoolean()).isTrue();
+        assertThat(video.get("room").asString()).isEqualTo("call-1");
+        JsonNode request = jsonMapper.readTree(body.get());
+        assertThat(request.get("room").asString()).isEqualTo("call-1");
+        assertThat(request.get("identity").asString()).isEqualTo("user-1");
+    }
+
+    @Test
+    void aRoomOrParticipantThatIsAlreadyGoneIsNotAnErrorButARoomToCreateIs() {
+        responseStatus = 404;
+        LiveKitRoomClient client = client(Duration.ofSeconds(2));
+
+        client.deleteRoom("call-1");
+        client.removeParticipant("call-1", "user-1");
+        assertThatThrownBy(() -> client.createRoom("call-1", 8, Duration.ofMinutes(5), Map.of()))
+                .isInstanceOf(LiveKitException.class);
+    }
+
+    @Test
+    void wsUrlMustBeAWebSocketAddress() {
+        assertThatThrownBy(() -> new LiveKitProperties("http://lk", "http://lk", "devkey", SECRET, null, null, null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("ws-url");
+        assertThatThrownBy(() -> new LiveKitProperties("http://lk", "wss://lk", "devkey", SECRET, null, null,
+                Duration.ZERO))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("join-token-ttl");
+        LiveKitProperties properties = new LiveKitProperties("http://lk", " wss://lk.example.com/ ", "devkey", SECRET,
+                null, null, null);
+        assertThat(properties.wsUrl()).isEqualTo("wss://lk.example.com");
+        assertThat(properties.joinTokenTtl()).isEqualTo(Duration.ofMinutes(10));
+    }
+
+    @Test
     void aRefusalFromLiveKitIsALiveKitException() {
         responseStatus = 500;
 
@@ -117,11 +199,12 @@ class LiveKitClientTest {
 
     @Test
     void refusesASecretThatIsTooShortAndHidesItFromToString() {
-        assertThatThrownBy(() -> new LiveKitProperties("http://lk", "devkey", "short", null, null))
+        assertThatThrownBy(() -> new LiveKitProperties("http://lk", "ws://lk", "devkey", "short", null, null, null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("api-secret");
 
-        LiveKitProperties properties = new LiveKitProperties("http://lk/", "devkey", SECRET, null, null);
+        LiveKitProperties properties =
+                new LiveKitProperties("http://lk/", "ws://lk/", "devkey", SECRET, null, null, null);
         assertThat(properties.apiUrl()).isEqualTo("http://lk");
         assertThat(properties.roomEmptyTimeout()).isEqualTo(Duration.ofMinutes(5));
         assertThat(properties.toString()).doesNotContain(SECRET);
@@ -133,7 +216,12 @@ class LiveKitClientTest {
     }
 
     private static LiveKitProperties properties(String url, Duration timeout) {
-        return new LiveKitProperties(url, "devkey", SECRET, Duration.ofMinutes(5), timeout);
+        return new LiveKitProperties(url, "ws://lk", "devkey", SECRET, Duration.ofMinutes(5), timeout, null);
+    }
+
+    private JsonNode jwtVideo() {
+        assertThat(authorization.get()).startsWith("Bearer ");
+        return decode(authorization.get().substring("Bearer ".length()).split("\\.")[1]).get("video");
     }
 
     private JsonNode decode(String base64Url) {

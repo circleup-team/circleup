@@ -56,6 +56,14 @@ public class CallEntity {
     @Column(name = "ended_at")
     private Instant endedAt;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "end_reason", length = 32)
+    private CallEndReason endReason;
+
+    /** Set only when {@link #endReason} is {@link CallEndReason#ENDED_BY_USER}. */
+    @Column(name = "ended_by")
+    private UUID endedBy;
+
     protected CallEntity() {
         // For JPA.
     }
@@ -82,9 +90,32 @@ public class CallEntity {
         this.startedAt = startedAt;
     }
 
-    public void end(Instant now) {
+    public boolean isEnded() {
+        return status == CallStatus.ENDED;
+    }
+
+    /** Someone other than the caller joined. Does nothing unless the call is ringing. */
+    public void answer() {
+        if (status == CallStatus.RINGING) {
+            status = CallStatus.ACTIVE;
+        }
+    }
+
+    /**
+     * @param endedBy who pressed "end"; only for {@link CallEndReason#ENDED_BY_USER}, otherwise null
+     * @throws IllegalStateException if the call has already ended
+     */
+    public void end(Instant now, CallEndReason reason, UUID endedBy) {
+        if (isEnded()) {
+            throw new IllegalStateException("Call " + id + " has already ended");
+        }
+        if ((endedBy != null) != (reason == CallEndReason.ENDED_BY_USER)) {
+            throw new IllegalArgumentException("endedBy is set exactly when a user ended the call");
+        }
         status = CallStatus.ENDED;
         endedAt = now;
+        endReason = reason;
+        this.endedBy = endedBy;
     }
 
     public UUID getId() {
@@ -129,5 +160,13 @@ public class CallEntity {
 
     public Instant getEndedAt() {
         return endedAt;
+    }
+
+    public CallEndReason getEndReason() {
+        return endReason;
+    }
+
+    public UUID getEndedBy() {
+        return endedBy;
     }
 }

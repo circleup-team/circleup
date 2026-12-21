@@ -171,7 +171,7 @@ public class CallService {
         } catch (LiveKitException ex) {
             log.error("Could not create LiveKit room {} for call {}; ending the call", call.getRoomName(),
                     call.getId(), ex);
-            call.end(now());
+            call.end(now(), CallEndReason.ROOM_FAILED, null);
             callRepository.save(call);
             throw new CallException(Reason.UNAVAILABLE, MSG_LIVEKIT_UNAVAILABLE, ex);
         }

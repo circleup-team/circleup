@@ -39,12 +39,17 @@ circleup:
     livekit:
       # HTTP address of LiveKit's server API (http://livekit:7880 inside Docker).
       api-url: ${LIVEKIT_API_URL:http://localhost:7880}
+      # Address apps and browsers connect to, handed out with each join token. Outside a laptop
+      # this is the public wss:// address of LiveKit, not the Docker-internal one.
+      ws-url: ${LIVEKIT_WS_URL:ws://localhost:7880}
       # Must match LIVEKIT_KEYS of the LiveKit container. The defaults are the local development
       # values of infra/compose/livekit.compose.yml; set real ones outside a laptop.
       api-key: ${LIVEKIT_API_KEY:devkey}
       api-secret: ${LIVEKIT_API_SECRET:circleup-local-dev-only-secret-0000}
       room-empty-timeout: ${LIVEKIT_ROOM_EMPTY_TIMEOUT:PT5M}
       request-timeout: ${LIVEKIT_REQUEST_TIMEOUT:PT3S}
+      # How long a join token can be used to connect. LiveKit renews it for a connected client.
+      join-token-ttl: ${LIVEKIT_JOIN_TOKEN_TTL:PT10M}
 
 management:
   endpoints:

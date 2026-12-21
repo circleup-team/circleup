@@ -8,6 +8,7 @@ import java.util.Objects;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import tools.jackson.databind.json.JsonMapper;
@@ -53,18 +54,46 @@ public class LiveKitRoomClient {
         body.put("empty_timeout", emptyTimeout.toSeconds());
         body.put("max_participants", maxParticipants);
         body.put("metadata", jsonMapper.writeValueAsString(metadata));
-        post("CreateRoom", body, "roomCreate");
+        post("CreateRoom", body, signer.serviceToken("roomCreate"), false);
     }
 
-    private void post(String method, Map<String, Object> body, String grant) {
+    /**
+     * Closes a room and disconnects everyone in it. A room that is already gone is not an error.
+     *
+     * @throws LiveKitException if LiveKit cannot be reached or refuses
+     */
+    public void deleteRoom(String name) {
+        post("DeleteRoom", Map.of("room", name), signer.serviceToken("roomCreate"), true);
+    }
+
+    /**
+     * Disconnects one user from a room. A user who is not connected is not an error.
+     *
+     * @throws LiveKitException if LiveKit cannot be reached or refuses
+     */
+    public void removeParticipant(String room, String identity) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("room", room);
+        body.put("identity", identity);
+        post("RemoveParticipant", body, signer.serviceTokenForRoom(room, "roomAdmin"), true);
+    }
+
+    /**
+     * @param notFoundIsDone true when "not found" means there is nothing left to do
+     */
+    private void post(String method, Map<String, Object> body, String token, boolean notFoundIsDone) {
         try {
             http.post()
                     .uri(method)
-                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + signer.serviceToken(grant))
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(jsonMapper.writeValueAsString(body))
                     .retrieve()
                     .toBodilessEntity();
+        } catch (HttpClientErrorException.NotFound ex) {
+            if (!notFoundIsDone) {
+                throw new LiveKitException("LiveKit " + method + " failed: " + ex.getMessage(), ex);
+            }
         } catch (RestClientException ex) {
             throw new LiveKitException("LiveKit " + method + " failed: " + ex.getMessage(), ex);
         }
