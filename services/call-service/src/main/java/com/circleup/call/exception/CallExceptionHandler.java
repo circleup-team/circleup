@@ -8,6 +8,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 /**
  * Activates the shared {@link GlobalExceptionHandler} in Call Service and adds to it.
@@ -23,5 +24,21 @@ public class CallExceptionHandler extends GlobalExceptionHandler {
     ) {
         return ResponseEntity.badRequest().body(
                 ApiError.of(HttpStatus.BAD_REQUEST, "Request body is missing or not valid", request.getRequestURI()));
+    }
+
+    /** A path variable such as {@code groupId} that is not a valid value. The shared handler would answer 500. */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ApiError> handleTypeMismatch(
+            MethodArgumentTypeMismatchException ex,
+            HttpServletRequest request
+    ) {
+        return ResponseEntity.badRequest().body(
+                ApiError.of(HttpStatus.BAD_REQUEST, ex.getName() + " is not valid", request.getRequestURI()));
+    }
+
+    @ExceptionHandler(CallException.class)
+    public ResponseEntity<ApiError> handleCallException(CallException ex, HttpServletRequest request) {
+        HttpStatus status = ex.getReason().httpStatus();
+        return ResponseEntity.status(status).body(ApiError.of(status, ex.getMessage(), request.getRequestURI()));
     }
 }
