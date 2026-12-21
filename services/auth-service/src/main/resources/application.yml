@@ -28,6 +28,8 @@ server:
 circleup:
   grpc:
     port: ${CIRCLEUP_GRPC_PORT:9081}
+    enabled: ${CIRCLEUP_GRPC_ENABLED:true}
+    shutdown-timeout: ${CIRCLEUP_GRPC_SHUTDOWN_TIMEOUT:PT10S}
   certs:
     dir: ${CIRCLEUP_CERTS_DIR:/etc/circleup/certs}
   auth:
