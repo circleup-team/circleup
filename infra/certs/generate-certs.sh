@@ -5,6 +5,9 @@
 
 set -euo pipefail
 
+# Prevent Git Bash / MSYS2 on Windows from rewriting OpenSSL subject arguments.
+export MSYS_NO_PATHCONV=1
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CA_DIR="${SCRIPT_DIR}/ca"
 
