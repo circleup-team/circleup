@@ -1,0 +1,178 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import { useAuth } from '../../shared/auth/index.ts';
+import { Badge, Button } from '../ui/index.ts';
+import './AppLayout.css';
+
+export type NavSection = 'workspace' | 'admin' | 'account';
+
+export interface NavItem {
+  id: string;
+  path: string;
+  label: string;
+  section: NavSection;
+  requiresAdmin?: boolean;
+}
+
+export interface AppLayoutProps {
+  pageTitle: string;
+  currentPath: string;
+  navItems: readonly NavItem[];
+  onNavigate: (path: string) => void;
+  children: ReactNode;
+}
+
+const SECTION_LABELS: Record<NavSection, string> = {
+  workspace: 'Workspace',
+  admin: 'Administration',
+  account: 'Account',
+};
+
+const SECTION_ORDER: readonly NavSection[] = ['workspace', 'admin', 'account'];
+
+export function AppLayout({
+  pageTitle,
+  currentPath,
+  navItems,
+  onNavigate,
+  children,
+}: AppLayoutProps) {
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const { isAuthenticated, isAdmin, user } = useAuth();
+
+  useEffect(() => {
+    if (!sidebarOpen) {
+      return;
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setSidebarOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [sidebarOpen]);
+
+  const visibleNavItems = navItems.filter((item) => !item.requiresAdmin || isAdmin);
+
+  function handleNavClick(path: string) {
+    setSidebarOpen(false);
+    onNavigate(path);
+  }
+
+  return (
+    <div className="cu-shell">
+      <header className="cu-header">
+        <div className="cu-header-left">
+          <button
+            type="button"
+            className="cu-menu-toggle"
+            aria-label="Toggle navigation menu"
+            aria-expanded={sidebarOpen}
+            aria-controls="cu-app-sidebar"
+            onClick={() => setSidebarOpen((open) => !open)}
+          >
+            ☰
+          </button>
+          <button
+            type="button"
+            className="cu-brand"
+            onClick={() => handleNavClick('/')}
+          >
+            <span className="cu-brand-mark" aria-hidden="true">C</span>
+            <span>CircleUp</span>
+          </button>
+          <span className="cu-header-divider" aria-hidden="true" />
+          <h1 className="cu-header-title">{pageTitle}</h1>
+        </div>
+
+        <div className="cu-header-right">
+          {isAuthenticated && user ? (
+            <>
+              <Badge tone={isAdmin ? 'accent' : 'neutral'}>
+                {user.role} · {user.region}
+              </Badge>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => handleNavClick('/account')}
+              >
+                Account
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => handleNavClick('/login')}
+              >
+                Sign in
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => handleNavClick('/register')}
+              >
+                Get started
+              </Button>
+            </>
+          )}
+        </div>
+      </header>
+
+      <div className="cu-body">
+        {sidebarOpen && (
+          <div
+            className="cu-backdrop"
+            aria-hidden="true"
+            onClick={() => setSidebarOpen(false)}
+          />
+        )}
+
+        <aside
+          id="cu-app-sidebar"
+          className={['cu-sidebar', sidebarOpen ? 'cu-sidebar-open' : '']
+            .filter(Boolean)
+            .join(' ')}
+          aria-label="Primary navigation"
+        >
+          {SECTION_ORDER.map((section) => {
+            const sectionItems = visibleNavItems.filter((item) => item.section === section);
+            if (sectionItems.length === 0) {
+              return null;
+            }
+            return (
+              <div key={section}>
+                <div className="cu-nav-group-label">{SECTION_LABELS[section]}</div>
+                <ul className="cu-nav-list">
+                  {sectionItems.map((item) => {
+                    const active = currentPath === item.path;
+                    return (
+                      <li key={item.id}>
+                        <button
+                          type="button"
+                          className={['cu-nav-link', active ? 'cu-nav-link-active' : '']
+                            .filter(Boolean)
+                            .join(' ')}
+                          aria-current={active ? 'page' : undefined}
+                          onClick={() => handleNavClick(item.path)}
+                        >
+                          <span>{item.label}</span>
+                          {item.requiresAdmin && <Badge tone="accent">Admin</Badge>}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            );
+          })}
+        </aside>
+
+        <main className="cu-main">
+          <div className="cu-main-inner">{children}</div>
+        </main>
+      </div>
+    </div>
+  );
+}

@@ -4,10 +4,12 @@ import io.grpc.Status;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -23,6 +25,7 @@ public class GroupService {
     private final GroupMemberRepository groupMemberRepository;
     private final Clock clock;
 
+    @Autowired
     public GroupService(GroupRepository groupRepository, GroupMemberRepository groupMemberRepository) {
         this(groupRepository, groupMemberRepository, Clock.systemUTC());
     }
@@ -68,10 +71,33 @@ public class GroupService {
      */
     @Transactional(readOnly = true)
     public Page<GroupResponse> listGroups(UUID actorId, Pageable pageable) {
+        return listGroups(actorId, null, pageable);
+    }
+
+    /**
+     * Lists groups that the given user belongs to, optionally filtered by a case-insensitive
+     * substring match against group name, paginated, with member counts.
+     */
+    @Transactional(readOnly = true)
+    public Page<GroupResponse> listGroups(UUID actorId, String search, Pageable pageable) {
         Objects.requireNonNull(actorId, "actorId must not be null");
         Objects.requireNonNull(pageable, "pageable must not be null");
 
-        Page<GroupEntity> page = groupRepository.findAllByMemberUserId(actorId, pageable);
+        Page<GroupEntity> page;
+        if (search == null || search.isBlank()) {
+            page = groupRepository.findAllByMemberUserId(actorId, pageable);
+        } else {
+            String trimmedSearch = search.trim();
+            if (trimmedSearch.length() > 120) {
+                throw new IllegalArgumentException("search must not exceed 120 characters");
+            }
+            page = groupRepository.findAllByMemberUserIdAndNameLike(
+                    actorId,
+                    toLikePattern(trimmedSearch),
+                    pageable
+            );
+        }
+
         List<GroupEntity> groups = page.getContent();
         if (groups.isEmpty()) {
             return page.map(group -> GroupResponse.from(group, 0L));
@@ -85,6 +111,14 @@ public class GroupService {
                 ));
 
         return page.map(group -> GroupResponse.from(group, countsByGroupId.getOrDefault(group.getId(), 0L)));
+    }
+
+    private static String toLikePattern(String search) {
+        String escaped = search.toLowerCase(Locale.ROOT)
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_");
+        return "%" + escaped + "%";
     }
 
     /**
