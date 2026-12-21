@@ -38,7 +38,10 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
  * {@link RulesService} (PostgreSQL + Redis cache + {@code audit_log}), and {@link GroupService}
  * end-to-end against real PostgreSQL 16 and Redis 7 containers.
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
+@SpringBootTest(
+        webEnvironment = SpringBootTest.WebEnvironment.NONE,
+        properties = "circleup.grpc.enabled=false"
+)
 @Testcontainers(disabledWithoutDocker = true)
 class GroupServiceIntegrationTest {
 
