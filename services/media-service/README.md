@@ -1,10 +1,10 @@
 # media-service (Node.js + Express)
 
-CircleUp Media Service — Tasks **B-04** (V1 schema + rules `R-MED-1` to `R-MED-4`) and **B-05** (MinIO client config + albums CRUD `FR-MED-01`). Owner: Person B.
+CircleUp Media Service — Tasks **B-04** (V1 schema + rules `R-MED-1` to `R-MED-4`), **B-05** (MinIO client config + albums CRUD `FR-MED-01`), and **B-06 Part 1** (V2 `thumbnail_key` column + presigned upload URL). Owner: Person B.
 
 ## Tech Stack
 - **Express 5** (HTTP REST on port `8083`)
-- **PostgreSQL** (`pg` + versioned SQL runner `src/migrate.js` for `migrations/V1__init.sql`)
+- **PostgreSQL** (`pg` + versioned SQL runner `src/migrate.js` for `migrations/V1__init.sql`, `migrations/V2__add_thumbnail_key.sql`)
 - **Redis** (`redis` cache for `circleup:media:rules:...` and `circleup:media:album:<albumId>`)
 - **MinIO** (`minio` S3-compatible client targeting bucket `circleup-media`)
 - **gRPC** (`@grpc/grpc-js` + `@grpc/proto-loader` loading `proto/src/main/proto/media.proto` on port `9083`)
@@ -22,6 +22,7 @@ CircleUp Media Service — Tasks **B-04** (V1 schema + rules `R-MED-1` to `R-MED
 | `GET` | `/api/v1/albums/:albumId` | Authenticated (`X-User-Id`) | Gets album metadata (cached in Redis) |
 | `PUT` | `/api/v1/albums/:albumId` | Creator or `ADMIN` | Updates album `name` / `description`, invalidates cache |
 | `DELETE` | `/api/v1/albums/:albumId` | Creator or `ADMIN` | Deletes album, removes MinIO objects for its items, invalidates cache |
+| `POST` | `/api/v1/groups/:groupId/photos/upload-url` | Authenticated (`X-User-Id`) | Checks `R-MED-1`, `R-MED-2`, `R-MED-4`, and image MIME type; returns MinIO presigned `PUT` URL |
 
 **gRPC RPCs implemented:** `GetRules`, `GetAlbum`, `ListGroupAlbums` (`GetGroupStorageUsage` and `DeleteGroupMedia` planned for B-06+).
 
