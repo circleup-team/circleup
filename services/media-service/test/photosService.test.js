@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import { createPhotosService } from '../src/photos/photosService.js';
 import {
   getExtensionForContentType,
+  validateConfirmPhotoBody,
   validateUploadUrlBody,
 } from '../src/photos/photosValidation.js';
 
@@ -224,5 +225,197 @@ describe('photosService.createUploadUrl', () => {
     assert.equal(signedKey, result.objectKey);
     assert.equal(signedExpiry, 600);
     assert.ok(result.uploadUrl.startsWith('http://minio.local/circleup-media/'));
+  });
+});
+
+describe('validateConfirmPhotoBody', () => {
+  it('validates albumId, objectKey, and contentType', () => {
+    const objectKey = `groups/${GROUP_ID}/albums/${ALBUM_ID}/photo.jpg`;
+    assert.deepEqual(
+      validateConfirmPhotoBody({ albumId: ALBUM_ID, objectKey, contentType: 'IMAGE/JPEG' }),
+      { albumId: ALBUM_ID, objectKey, contentType: 'image/jpeg' }
+    );
+
+    assert.throws(
+      () => validateConfirmPhotoBody({ albumId: 'bad', objectKey: '../secret', contentType: 'text/plain' }),
+      (err) => err.status === 400 && err.fieldErrors.length === 3
+    );
+  });
+});
+
+describe('photosService.confirmUpload', () => {
+  const validKey = `groups/${GROUP_ID}/albums/${ALBUM_ID}/44444444-4444-4444-4444-444444444444.jpg`;
+
+  function makeTxPool({ albumRow = { id: ALBUM_ID, group_id: GROUP_ID }, itemCount = 0, insertErr = null } = {}) {
+    const client = {
+      async query(sql, params) {
+        if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'ROLLBACK' || sql.includes('advisory')) {
+          return { rows: [] };
+        }
+        if (sql.includes('FROM albums')) {
+          return { rows: albumRow ? [albumRow] : [] };
+        }
+        if (sql.includes('COUNT(*)')) {
+          return { rows: [{ item_count: itemCount }] };
+        }
+        if (sql.startsWith('INSERT INTO media_items')) {
+          if (insertErr) throw insertErr;
+          return {
+            rows: [{
+              id: '55555555-5555-5555-5555-555555555555',
+              album_id: params[0],
+              group_id: params[1],
+              uploaded_by: params[2],
+              object_key: params[3],
+              thumbnail_key: null,
+              content_type: params[4],
+              size_bytes: params[5],
+              created_at: new Date('2026-12-21T00:00:00.000Z'),
+            }],
+          };
+        }
+        throw new Error(`Unexpected SQL: ${sql}`);
+      },
+      release() {},
+    };
+    return { async connect() { return client; } };
+  }
+
+  it('rejects objectKey from another group, album, or extension', async () => {
+    const service = createPhotosService({
+      pool: makeTxPool(),
+      rulesService: makeFakeRulesService(),
+      storage: { async statObject() { return { size: 1024 }; } },
+    });
+
+    await assert.rejects(
+      () => service.confirmUpload({
+        groupId: GROUP_ID,
+        actor: ACTOR,
+        albumId: ALBUM_ID,
+        objectKey: `groups/${OTHER_GROUP_ID}/albums/${ALBUM_ID}/p.jpg`,
+        contentType: 'image/jpeg',
+      }),
+      (err) => err.status === 400
+    );
+
+    await assert.rejects(
+      () => service.confirmUpload({
+        groupId: GROUP_ID,
+        actor: ACTOR,
+        albumId: ALBUM_ID,
+        objectKey: `groups/${GROUP_ID}/albums/${ALBUM_ID}/p.png`,
+        contentType: 'image/jpeg',
+      }),
+      (err) => err.status === 400
+    );
+  });
+
+  it('returns 404 when the file does not exist in MinIO', async () => {
+    const service = createPhotosService({
+      pool: makeTxPool(),
+      rulesService: makeFakeRulesService(),
+      storage: {
+        async statObject() {
+          const err = new Error('Not found');
+          err.code = 'NotFound';
+          throw err;
+        },
+      },
+    });
+
+    await assert.rejects(
+      () => service.confirmUpload({
+        groupId: GROUP_ID,
+        actor: ACTOR,
+        albumId: ALBUM_ID,
+        objectKey: validKey,
+        contentType: 'image/jpeg',
+      }),
+      (err) => err.status === 404
+    );
+  });
+
+  it('returns 400 when real MinIO file exceeds maxFileSizeMb (R-MED-2)', async () => {
+    const service = createPhotosService({
+      pool: makeTxPool(),
+      rulesService: makeFakeRulesService({ maxFileSizeMb: 5 }),
+      storage: { async statObject() { return { size: 5 * 1024 * 1024 + 1 }; } },
+    });
+
+    await assert.rejects(
+      () => service.confirmUpload({
+        groupId: GROUP_ID,
+        actor: ACTOR,
+        albumId: ALBUM_ID,
+        objectKey: validKey,
+        contentType: 'image/jpeg',
+      }),
+      (err) => err.status === 400 && err.message.includes('R-MED-2')
+    );
+  });
+
+  it('returns 409 on R-MED-4 limit or duplicate confirm', async () => {
+    const fullService = createPhotosService({
+      pool: makeTxPool({ itemCount: 2 }),
+      rulesService: makeFakeRulesService({ maxItemsPerAlbum: 2 }),
+      storage: { async statObject() { return { size: 1024 }; } },
+    });
+    await assert.rejects(
+      () => fullService.confirmUpload({
+        groupId: GROUP_ID,
+        actor: ACTOR,
+        albumId: ALBUM_ID,
+        objectKey: validKey,
+        contentType: 'image/jpeg',
+      }),
+      (err) => err.status === 409 && err.message.includes('R-MED-4')
+    );
+
+    const dupErr = new Error('duplicate key');
+    dupErr.code = '23505';
+    const dupService = createPhotosService({
+      pool: makeTxPool({ insertErr: dupErr }),
+      rulesService: makeFakeRulesService(),
+      storage: { async statObject() { return { size: 1024 }; } },
+    });
+    await assert.rejects(
+      () => dupService.confirmUpload({
+        groupId: GROUP_ID,
+        actor: ACTOR,
+        albumId: ALBUM_ID,
+        objectKey: validKey,
+        contentType: 'image/jpeg',
+      }),
+      (err) => err.status === 409
+    );
+  });
+
+  it('saves photo metadata and invalidates album cache', async () => {
+    let invalidatedAlbumId = null;
+    const service = createPhotosService({
+      pool: makeTxPool(),
+      rulesService: makeFakeRulesService(),
+      storage: { async statObject() { return { size: 2048 }; } },
+      albumCache: {
+        async invalidate(id) { invalidatedAlbumId = id; },
+      },
+    });
+
+    const saved = await service.confirmUpload({
+      groupId: GROUP_ID,
+      actor: ACTOR,
+      albumId: ALBUM_ID,
+      objectKey: validKey,
+      contentType: 'image/jpeg',
+    });
+
+    assert.equal(saved.albumId, ALBUM_ID);
+    assert.equal(saved.groupId, GROUP_ID);
+    assert.equal(saved.uploadedBy, ACTOR.userId);
+    assert.equal(saved.objectKey, validKey);
+    assert.equal(saved.thumbnailKey, null);
+    assert.equal(saved.sizeBytes, 2048);
+    assert.equal(invalidatedAlbumId, ALBUM_ID);
   });
 });

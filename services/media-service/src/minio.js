@@ -45,5 +45,12 @@ export function createStorageHelper(client, bucket = config.minio.bucket) {
       }
       return client.presignedGetObject(bucket, objectKey, expirySeconds);
     },
+
+    async statObject(objectKey) {
+      if (!client) {
+        throw new Error('MinIO storage client is not configured');
+      }
+      return client.statObject(bucket, objectKey);
+    },
   };
 }
