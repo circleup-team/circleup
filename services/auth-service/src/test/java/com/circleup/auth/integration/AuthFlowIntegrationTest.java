@@ -48,7 +48,10 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(
+        webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = "circleup.grpc.enabled=false"
+)
 @ExtendWith(DockerRequiredInCiCondition.class)
 @Testcontainers
 class AuthFlowIntegrationTest {
@@ -306,6 +309,49 @@ class AuthFlowIntegrationTest {
                 .then()
                 .statusCode(429)
                 .body("error", equalTo("ACCOUNT_LOCKED"));
+
+        // 4c. Lockout expiry restores login, forward-auth omits X-User-Org when absent, and success resets partial failures
+        assertThat(stringRedisTemplate.delete(failKey)).isTrue();
+        String unlockedAccessToken = given()
+                .contentType(ContentType.JSON)
+                .body("{\"email\":\"lockout.it@example.com\",\"password\":\"Password1\"}")
+                .when()
+                .post("/api/v1/auth/login")
+                .then()
+                .statusCode(200)
+                .extract()
+                .path("accessToken");
+
+        given()
+                .header("Authorization", "Bearer " + unlockedAccessToken)
+                .when()
+                .get("/api/v1/auth/verify")
+                .then()
+                .statusCode(200)
+                .header("X-User-Role", "USER")
+                .header("X-User-Region", "in-south")
+                .header("X-User-Org", nullValue());
+
+        for (int attempt = 1; attempt <= 2; attempt++) {
+            given()
+                    .contentType(ContentType.JSON)
+                    .body("{\"email\":\"lockout.it@example.com\",\"password\":\"WrongPass9\"}")
+                    .when()
+                    .post("/api/v1/auth/login")
+                    .then()
+                    .statusCode(401)
+                    .body("error", equalTo("INVALID_CREDENTIALS"));
+        }
+        assertThat(stringRedisTemplate.opsForValue().get(failKey)).isEqualTo("2");
+
+        given()
+                .contentType(ContentType.JSON)
+                .body("{\"email\":\"lockout.it@example.com\",\"password\":\"Password1\"}")
+                .when()
+                .post("/api/v1/auth/login")
+                .then()
+                .statusCode(200);
+        assertThat(stringRedisTemplate.hasKey(failKey)).isFalse();
 
         // 5. TC-AUTH-07: blocked user cannot login or refresh even with an unexpired token
         var loginRes = given()
