@@ -1,0 +1,153 @@
+import { useId, useState, type FormEvent } from 'react';
+import {
+  presentAuthError,
+  useAuth,
+  validateLoginInput,
+  type AuthSession,
+  type LoginFieldName,
+} from '../../shared/auth/index.ts';
+import './auth.css';
+
+export interface LoginPageProps {
+  /** Invoked after successful authentication so router can navigate cleanly. */
+  onSuccess?: (session: AuthSession) => void;
+  /** Invoked when user clicks Create account. */
+  onNavigateRegister?: () => void;
+  /** Optional notice shown above form (e.g. after sign-out or expired session). */
+  notice?: string;
+}
+
+/**
+ * Login page authenticating email and password via {@code POST /api/v1/auth/login}.
+ */
+export function LoginPage({ onSuccess, onNavigateRegister, notice }: LoginPageProps) {
+  const { login } = useAuth();
+  const baseId = useId();
+
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<LoginFieldName, string>>>({});
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSubmitError(null);
+
+    const validation = validateLoginInput({ email, password });
+    if (!validation.isValid) {
+      setFieldErrors(validation.fieldErrors);
+      return;
+    }
+
+    setFieldErrors({});
+    setIsSubmitting(true);
+    try {
+      const session = await login({ email: email.trim(), password });
+      onSuccess?.(session);
+    } catch (err) {
+      const presented = presentAuthError(err, 'Unable to sign in. Check your credentials and try again.');
+      setSubmitError(presented.summary);
+      if (presented.fieldErrors.email || presented.fieldErrors.password) {
+        setFieldErrors({
+          email: presented.fieldErrors.email,
+          password: presented.fieldErrors.password,
+        });
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  return (
+    <main className="cu-auth-page">
+      <section className="cu-auth-card" aria-labelledby={`${baseId}-title`}>
+        <header className="cu-auth-header">
+          <h1 id={`${baseId}-title`} className="cu-auth-title">
+            Sign in to CircleUp
+          </h1>
+          <p className="cu-auth-subtitle">Enter your account email and password to continue.</p>
+        </header>
+
+        <form className="cu-auth-form" onSubmit={handleSubmit} noValidate>
+          {notice && (
+            <div className="cu-auth-banner cu-auth-banner-info" role="status">
+              {notice}
+            </div>
+          )}
+
+          {submitError && (
+            <div className="cu-auth-banner cu-auth-banner-error" role="alert">
+              {submitError}
+            </div>
+          )}
+
+          <div className="cu-auth-field">
+            <label className="cu-auth-label" htmlFor={`${baseId}-email`}>
+              Email
+            </label>
+            <input
+              id={`${baseId}-email`}
+              name="email"
+              type="email"
+              autoComplete="email"
+              required
+              disabled={isSubmitting}
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              aria-invalid={Boolean(fieldErrors.email)}
+              className={`cu-auth-input${fieldErrors.email ? ' cu-auth-input-invalid' : ''}`}
+              placeholder="alex@example.com"
+            />
+            {fieldErrors.email && (
+              <span className="cu-auth-field-error" role="alert">
+                {fieldErrors.email}
+              </span>
+            )}
+          </div>
+
+          <div className="cu-auth-field">
+            <label className="cu-auth-label" htmlFor={`${baseId}-password`}>
+              Password
+            </label>
+            <input
+              id={`${baseId}-password`}
+              name="password"
+              type="password"
+              autoComplete="current-password"
+              required
+              disabled={isSubmitting}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              aria-invalid={Boolean(fieldErrors.password)}
+              className={`cu-auth-input${fieldErrors.password ? ' cu-auth-input-invalid' : ''}`}
+              placeholder="Your password"
+            />
+            {fieldErrors.password && (
+              <span className="cu-auth-field-error" role="alert">
+                {fieldErrors.password}
+              </span>
+            )}
+          </div>
+
+          <button type="submit" className="cu-auth-button cu-auth-button-primary" disabled={isSubmitting}>
+            {isSubmitting ? 'Signing in...' : 'Sign in'}
+          </button>
+        </form>
+
+        <footer className="cu-auth-footer">
+          <span>New to CircleUp?</span>
+          <button
+            type="button"
+            className="cu-auth-link-button"
+            disabled={isSubmitting}
+            onClick={onNavigateRegister}
+          >
+            Create an account
+          </button>
+        </footer>
+      </section>
+    </main>
+  );
+}
+

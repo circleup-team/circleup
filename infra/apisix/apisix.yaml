@@ -1,0 +1,706 @@
+# Generated from infra/apisix/routes/*.yaml by build-apisix-yaml.py.
+# Do not embed literal private keys or certificates here.
+ssls:
+- id: circleup-gateway-tls
+  snis:
+  - localhost
+  - apisix
+  - host.docker.internal
+  - 127.0.0.1
+  cert: "-----BEGIN ${{CIRCLEUP_PEM_CERT_LABEL}}-----\n${{CIRCLEUP_GATEWAY_CERT_BODY}}\n-----END ${{CIRCLEUP_PEM_CERT_LABEL}}-----\n"
+  key: "-----BEGIN ${{CIRCLEUP_PEM_KEY_LABEL}} KEY-----\n${{CIRCLEUP_GATEWAY_KEY_BODY}}\n-----END ${{CIRCLEUP_PEM_KEY_LABEL}} KEY-----\n"
+global_rules:
+- id: strip-untrusted-identity-headers
+  plugins:
+    serverless-pre-function:
+      phase: rewrite
+      functions:
+      - "return function(conf, ctx)\n    local core = require(\"apisix.core\")\n    core.request.set_header(ctx, \"X-User-Id\", nil)\n    core.request.set_header(ctx, \"X-User-Role\", nil)\n    core.request.set_header(ctx, \"X-User-Region\", nil)\n    core.request.set_header(ctx, \"X-User-Org\", nil)\nend\n"
+- id: gateway-cors
+  plugins:
+    cors:
+      allow_origins: https://localhost:9443,http://localhost:5173,https://localhost:5173,http://127.0.0.1:5173,https://127.0.0.1:5173
+      allow_origins_by_regex:
+      - ^https?://(localhost|127\.0\.0\.1)(:[0-9]+)?$
+      - ^https://192\.168\.[0-9]{1,3}\.[0-9]{1,3}(:[0-9]+)?$
+      - ^https://10\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}(:[0-9]+)?$
+      allow_methods: GET,POST,PUT,PATCH,DELETE,OPTIONS
+      allow_headers: Authorization,Content-Type,Idempotency-Key,X-Requested-With,Sec-WebSocket-Protocol
+      expose_headers: Content-Length,Content-Type
+      allow_credential: true
+      max_age: 3600
+- id: enforce-https-redirect
+  plugins:
+    redirect:
+      http_to_https: true
+      ret_code: 301
+upstreams:
+- id: auth-service-upstream
+  name: auth-service
+  type: roundrobin
+  scheme: https
+  pass_host: node
+  nodes:
+    auth-service:8081: 1
+- id: call-service-upstream
+  name: call-service
+  type: roundrobin
+  scheme: https
+  pass_host: node
+  nodes:
+    call-service:8082: 1
+- id: media-service-upstream
+  name: media-service
+  type: roundrobin
+  scheme: https
+  pass_host: node
+  nodes:
+    media-service:8083: 1
+- id: events-service-upstream
+  name: events-service
+  type: roundrobin
+  scheme: https
+  pass_host: node
+  nodes:
+    events-service:8084: 1
+- id: location-service-upstream
+  name: location-service
+  type: roundrobin
+  scheme: https
+  pass_host: node
+  nodes:
+    location-service:8085: 1
+- id: expense-service-upstream
+  name: expense-service
+  type: roundrobin
+  scheme: https
+  pass_host: node
+  nodes:
+    expense-service:8086: 1
+- id: group-service-upstream
+  name: group-service
+  type: roundrobin
+  scheme: https
+  pass_host: node
+  nodes:
+    group-service:8087: 1
+routes:
+- id: auth-verify-internal-deny
+  name: auth-verify-internal-deny
+  uris:
+  - /api/v1/auth/verify
+  priority: 200
+  plugins:
+    serverless-pre-function:
+      phase: rewrite
+      functions:
+      - "return function(conf, ctx)\n    return 403, '{\"error\":\"FORBIDDEN\",\"message\":\"Internal verification endpoint cannot be accessed externally\"}'\nend\n"
+- id: auth-public-endpoints
+  name: auth-public-endpoints
+  uris:
+  - /api/v1/auth/register
+  - /api/v1/auth/login
+  - /api/v1/auth/refresh
+  - /api/v1/auth/public-key
+  methods:
+  - GET
+  - POST
+  - OPTIONS
+  priority: 50
+  upstream_id: auth-service-upstream
+- id: auth-protected-user
+  name: auth-protected-user
+  uris:
+  - /api/v1/auth/logout
+  - /api/v1/auth/rules/effective
+  - /api/v1/users/me
+  - /api/v1/users/*
+  methods:
+  - GET
+  - POST
+  - PUT
+  - OPTIONS
+  priority: 40
+  upstream_id: auth-service-upstream
+  plugins:
+    forward-auth:
+      uri: https://auth-service:8081/api/v1/auth/verify
+      ssl_verify: true
+      request_headers:
+      - Authorization
+      upstream_headers:
+      - X-User-Id
+      - X-User-Role
+      - X-User-Region
+      - X-User-Org
+      client_headers:
+      - Content-Type
+      - WWW-Authenticate
+- id: auth-admin
+  name: auth-admin
+  uris:
+  - /api/v1/admin/users
+  - /api/v1/admin/users/*
+  - /api/v1/admin/auth/rules
+  - /api/v1/admin/auth/rules/*
+  methods:
+  - GET
+  - PUT
+  - PATCH
+  - OPTIONS
+  priority: 80
+  upstream_id: auth-service-upstream
+  plugins:
+    forward-auth:
+      uri: https://auth-service:8081/api/v1/auth/verify
+      ssl_verify: true
+      request_headers:
+      - Authorization
+      upstream_headers:
+      - X-User-Id
+      - X-User-Role
+      - X-User-Region
+      - X-User-Org
+      client_headers:
+      - Content-Type
+      - WWW-Authenticate
+    serverless-post-function:
+      phase: access
+      functions:
+      - "return function(conf, ctx)\n    local core = require(\"apisix.core\")\n    local role = core.request.header(ctx, \"X-User-Role\")\n    if not role or string.upper(role) ~= \"ADMIN\" then\n        return 403, '{\"error\":\"FORBIDDEN\",\"message\":\"Admin role required\"}'\n    end\nend\n"
+- id: call-group-scoped
+  name: call-group-scoped
+  uri: /api/v1/groups/*
+  vars:
+  - - uri
+    - ~~
+    - ^/api/v1/groups/[^/]+/calls(/.*)?$
+  methods:
+  - GET
+  - POST
+  - OPTIONS
+  priority: 100
+  upstream_id: call-service-upstream
+  plugins:
+    forward-auth:
+      uri: https://auth-service:8081/api/v1/auth/verify
+      ssl_verify: true
+      request_headers:
+      - Authorization
+      upstream_headers:
+      - X-User-Id
+      - X-User-Role
+      - X-User-Region
+      - X-User-Org
+      client_headers:
+      - Content-Type
+      - WWW-Authenticate
+- id: call-protected-user
+  name: call-protected-user
+  uris:
+  - /api/v1/calls/*
+  - /api/v1/call/rules/effective
+  methods:
+  - GET
+  - POST
+  - PATCH
+  - OPTIONS
+  priority: 40
+  upstream_id: call-service-upstream
+  plugins:
+    forward-auth:
+      uri: https://auth-service:8081/api/v1/auth/verify
+      ssl_verify: true
+      request_headers:
+      - Authorization
+      upstream_headers:
+      - X-User-Id
+      - X-User-Role
+      - X-User-Region
+      - X-User-Org
+      client_headers:
+      - Content-Type
+      - WWW-Authenticate
+- id: call-admin
+  name: call-admin
+  uris:
+  - /api/v1/admin/calls/*
+  - /api/v1/admin/call/rules
+  - /api/v1/admin/call/rules/*
+  methods:
+  - GET
+  - PUT
+  - OPTIONS
+  priority: 80
+  upstream_id: call-service-upstream
+  plugins:
+    forward-auth:
+      uri: https://auth-service:8081/api/v1/auth/verify
+      ssl_verify: true
+      request_headers:
+      - Authorization
+      upstream_headers:
+      - X-User-Id
+      - X-User-Role
+      - X-User-Region
+      - X-User-Org
+      client_headers:
+      - Content-Type
+      - WWW-Authenticate
+    serverless-post-function:
+      phase: access
+      functions:
+      - "return function(conf, ctx)\n    local core = require(\"apisix.core\")\n    local role = core.request.header(ctx, \"X-User-Role\")\n    if not role or string.upper(role) ~= \"ADMIN\" then\n        return 403, '{\"error\":\"FORBIDDEN\",\"message\":\"Admin role required\"}'\n    end\nend\n"
+- id: media-group-scoped
+  name: media-group-scoped
+  uri: /api/v1/groups/*
+  vars:
+  - - uri
+    - ~~
+    - ^/api/v1/groups/[^/]+/(albums|photos|storage)(/.*)?$
+  methods:
+  - GET
+  - POST
+  - OPTIONS
+  priority: 100
+  upstream_id: media-service-upstream
+  plugins:
+    forward-auth:
+      uri: https://auth-service:8081/api/v1/auth/verify
+      ssl_verify: true
+      request_headers:
+      - Authorization
+      upstream_headers:
+      - X-User-Id
+      - X-User-Role
+      - X-User-Region
+      - X-User-Org
+      client_headers:
+      - Content-Type
+      - WWW-Authenticate
+- id: media-protected-user
+  name: media-protected-user
+  uris:
+  - /api/v1/albums/*
+  - /api/v1/photos/*
+  - /api/v1/media/rules/effective
+  methods:
+  - GET
+  - POST
+  - PUT
+  - DELETE
+  - OPTIONS
+  priority: 40
+  upstream_id: media-service-upstream
+  plugins:
+    forward-auth:
+      uri: https://auth-service:8081/api/v1/auth/verify
+      ssl_verify: true
+      request_headers:
+      - Authorization
+      upstream_headers:
+      - X-User-Id
+      - X-User-Role
+      - X-User-Region
+      - X-User-Org
+      client_headers:
+      - Content-Type
+      - WWW-Authenticate
+- id: media-admin
+  name: media-admin
+  uris:
+  - /api/v1/admin/photos/*
+  - /api/v1/admin/media/rules
+  - /api/v1/admin/media/rules/*
+  methods:
+  - GET
+  - PUT
+  - DELETE
+  - OPTIONS
+  priority: 80
+  upstream_id: media-service-upstream
+  plugins:
+    forward-auth:
+      uri: https://auth-service:8081/api/v1/auth/verify
+      ssl_verify: true
+      request_headers:
+      - Authorization
+      upstream_headers:
+      - X-User-Id
+      - X-User-Role
+      - X-User-Region
+      - X-User-Org
+      client_headers:
+      - Content-Type
+      - WWW-Authenticate
+    serverless-post-function:
+      phase: access
+      functions:
+      - "return function(conf, ctx)\n    local core = require(\"apisix.core\")\n    local role = core.request.header(ctx, \"X-User-Role\")\n    if not role or string.upper(role) ~= \"ADMIN\" then\n        return 403, '{\"error\":\"FORBIDDEN\",\"message\":\"Admin role required\"}'\n    end\nend\n"
+- id: events-group-scoped
+  name: events-group-scoped
+  uri: /api/v1/groups/*
+  vars:
+  - - uri
+    - ~~
+    - ^/api/v1/groups/[^/]+/events(/.*)?$
+  methods:
+  - GET
+  - POST
+  - OPTIONS
+  priority: 100
+  upstream_id: events-service-upstream
+  plugins:
+    forward-auth:
+      uri: https://auth-service:8081/api/v1/auth/verify
+      ssl_verify: true
+      request_headers:
+      - Authorization
+      upstream_headers:
+      - X-User-Id
+      - X-User-Role
+      - X-User-Region
+      - X-User-Org
+      client_headers:
+      - Content-Type
+      - WWW-Authenticate
+- id: events-protected-user
+  name: events-protected-user
+  uris:
+  - /api/v1/events/me/upcoming
+  - /api/v1/events/*
+  methods:
+  - GET
+  - POST
+  - PUT
+  - DELETE
+  - OPTIONS
+  priority: 40
+  upstream_id: events-service-upstream
+  plugins:
+    forward-auth:
+      uri: https://auth-service:8081/api/v1/auth/verify
+      ssl_verify: true
+      request_headers:
+      - Authorization
+      upstream_headers:
+      - X-User-Id
+      - X-User-Role
+      - X-User-Region
+      - X-User-Org
+      client_headers:
+      - Content-Type
+      - WWW-Authenticate
+- id: events-admin
+  name: events-admin
+  uris:
+  - /api/v1/admin/events/rules
+  - /api/v1/admin/events/rules/*
+  methods:
+  - GET
+  - PUT
+  - OPTIONS
+  priority: 80
+  upstream_id: events-service-upstream
+  plugins:
+    forward-auth:
+      uri: https://auth-service:8081/api/v1/auth/verify
+      ssl_verify: true
+      request_headers:
+      - Authorization
+      upstream_headers:
+      - X-User-Id
+      - X-User-Role
+      - X-User-Region
+      - X-User-Org
+      client_headers:
+      - Content-Type
+      - WWW-Authenticate
+    serverless-post-function:
+      phase: access
+      functions:
+      - "return function(conf, ctx)\n    local core = require(\"apisix.core\")\n    local role = core.request.header(ctx, \"X-User-Role\")\n    if not role or string.upper(role) ~= \"ADMIN\" then\n        return 403, '{\"error\":\"FORBIDDEN\",\"message\":\"Admin role required\"}'\n    end\nend\n"
+- id: location-group-scoped
+  name: location-group-scoped
+  uri: /api/v1/groups/*
+  vars:
+  - - uri
+    - ~~
+    - ^/api/v1/groups/[^/]+/location(/.*)?$
+  methods:
+  - GET
+  - POST
+  - OPTIONS
+  priority: 100
+  upstream_id: location-service-upstream
+  plugins:
+    forward-auth:
+      uri: https://auth-service:8081/api/v1/auth/verify
+      ssl_verify: true
+      request_headers:
+      - Authorization
+      upstream_headers:
+      - X-User-Id
+      - X-User-Role
+      - X-User-Region
+      - X-User-Org
+      client_headers:
+      - Content-Type
+      - WWW-Authenticate
+- id: location-protected-user
+  name: location-protected-user
+  uris:
+  - /api/v1/location/*
+  methods:
+  - GET
+  - PUT
+  - DELETE
+  - OPTIONS
+  priority: 40
+  upstream_id: location-service-upstream
+  plugins:
+    forward-auth:
+      uri: https://auth-service:8081/api/v1/auth/verify
+      ssl_verify: true
+      request_headers:
+      - Authorization
+      upstream_headers:
+      - X-User-Id
+      - X-User-Role
+      - X-User-Region
+      - X-User-Org
+      client_headers:
+      - Content-Type
+      - WWW-Authenticate
+- id: location-websocket
+  name: location-websocket
+  uris:
+  - /ws/location
+  - /ws/location/*
+  methods:
+  - GET
+  - OPTIONS
+  enable_websocket: true
+  priority: 60
+  upstream_id: location-service-upstream
+  plugins:
+    forward-auth:
+      uri: https://auth-service:8081/api/v1/auth/verify
+      ssl_verify: true
+      request_headers:
+      - Authorization
+      - Sec-WebSocket-Protocol
+      upstream_headers:
+      - X-User-Id
+      - X-User-Role
+      - X-User-Region
+      - X-User-Org
+      client_headers:
+      - Content-Type
+      - WWW-Authenticate
+- id: location-admin
+  name: location-admin
+  uris:
+  - /api/v1/admin/location/rules
+  - /api/v1/admin/location/rules/*
+  methods:
+  - GET
+  - PUT
+  - OPTIONS
+  priority: 80
+  upstream_id: location-service-upstream
+  plugins:
+    forward-auth:
+      uri: https://auth-service:8081/api/v1/auth/verify
+      ssl_verify: true
+      request_headers:
+      - Authorization
+      upstream_headers:
+      - X-User-Id
+      - X-User-Role
+      - X-User-Region
+      - X-User-Org
+      client_headers:
+      - Content-Type
+      - WWW-Authenticate
+    serverless-post-function:
+      phase: access
+      functions:
+      - "return function(conf, ctx)\n    local core = require(\"apisix.core\")\n    local role = core.request.header(ctx, \"X-User-Role\")\n    if not role or string.upper(role) ~= \"ADMIN\" then\n        return 403, '{\"error\":\"FORBIDDEN\",\"message\":\"Admin role required\"}'\n    end\nend\n"
+- id: expense-group-scoped
+  name: expense-group-scoped
+  uri: /api/v1/groups/*
+  vars:
+  - - uri
+    - ~~
+    - ^/api/v1/groups/[^/]+/(expenses|balances|settlements)(/.*)?$
+  methods:
+  - GET
+  - POST
+  - OPTIONS
+  priority: 100
+  upstream_id: expense-service-upstream
+  plugins:
+    forward-auth:
+      uri: https://auth-service:8081/api/v1/auth/verify
+      ssl_verify: true
+      request_headers:
+      - Authorization
+      upstream_headers:
+      - X-User-Id
+      - X-User-Role
+      - X-User-Region
+      - X-User-Org
+      client_headers:
+      - Content-Type
+      - WWW-Authenticate
+- id: expense-protected-user
+  name: expense-protected-user
+  uris:
+  - /api/v1/expenses/*
+  - /api/v1/expense/rules/effective
+  methods:
+  - GET
+  - PUT
+  - DELETE
+  - OPTIONS
+  priority: 40
+  upstream_id: expense-service-upstream
+  plugins:
+    forward-auth:
+      uri: https://auth-service:8081/api/v1/auth/verify
+      ssl_verify: true
+      request_headers:
+      - Authorization
+      upstream_headers:
+      - X-User-Id
+      - X-User-Role
+      - X-User-Region
+      - X-User-Org
+      client_headers:
+      - Content-Type
+      - WWW-Authenticate
+- id: expense-admin
+  name: expense-admin
+  uris:
+  - /api/v1/admin/expense/rules
+  - /api/v1/admin/expense/rules/*
+  methods:
+  - GET
+  - PUT
+  - OPTIONS
+  priority: 80
+  upstream_id: expense-service-upstream
+  plugins:
+    forward-auth:
+      uri: https://auth-service:8081/api/v1/auth/verify
+      ssl_verify: true
+      request_headers:
+      - Authorization
+      upstream_headers:
+      - X-User-Id
+      - X-User-Role
+      - X-User-Region
+      - X-User-Org
+      client_headers:
+      - Content-Type
+      - WWW-Authenticate
+    serverless-post-function:
+      phase: access
+      functions:
+      - "return function(conf, ctx)\n    local core = require(\"apisix.core\")\n    local role = core.request.header(ctx, \"X-User-Role\")\n    if not role or string.upper(role) ~= \"ADMIN\" then\n        return 403, '{\"error\":\"FORBIDDEN\",\"message\":\"Admin role required\"}'\n    end\nend\n"
+- id: group-protected-user
+  name: group-protected-user
+  uris:
+  - /api/v1/groups
+  - /api/v1/groups/*
+  - /api/v1/invites/*
+  - /api/v1/notifications
+  - /api/v1/notifications/*
+  - /api/v1/reports
+  - /api/v1/group/rules/effective
+  methods:
+  - GET
+  - POST
+  - PUT
+  - PATCH
+  - DELETE
+  - OPTIONS
+  priority: 10
+  upstream_id: group-service-upstream
+  plugins:
+    forward-auth:
+      uri: https://auth-service:8081/api/v1/auth/verify
+      ssl_verify: true
+      request_headers:
+      - Authorization
+      upstream_headers:
+      - X-User-Id
+      - X-User-Role
+      - X-User-Region
+      - X-User-Org
+      client_headers:
+      - Content-Type
+      - WWW-Authenticate
+- id: group-notifications-websocket
+  name: group-notifications-websocket
+  uris:
+  - /ws/notifications
+  - /ws/notifications/*
+  methods:
+  - GET
+  - OPTIONS
+  enable_websocket: true
+  priority: 60
+  upstream_id: group-service-upstream
+  plugins:
+    forward-auth:
+      uri: https://auth-service:8081/api/v1/auth/verify
+      ssl_verify: true
+      request_headers:
+      - Authorization
+      - Sec-WebSocket-Protocol
+      upstream_headers:
+      - X-User-Id
+      - X-User-Role
+      - X-User-Region
+      - X-User-Org
+      client_headers:
+      - Content-Type
+      - WWW-Authenticate
+- id: group-admin
+  name: group-admin
+  uris:
+  - /api/v1/admin/groups
+  - /api/v1/admin/groups/*
+  - /api/v1/admin/reports
+  - /api/v1/admin/reports/*
+  - /api/v1/admin/group/rules
+  - /api/v1/admin/group/rules/*
+  methods:
+  - GET
+  - PUT
+  - PATCH
+  - DELETE
+  - OPTIONS
+  priority: 80
+  upstream_id: group-service-upstream
+  plugins:
+    forward-auth:
+      uri: https://auth-service:8081/api/v1/auth/verify
+      ssl_verify: true
+      request_headers:
+      - Authorization
+      upstream_headers:
+      - X-User-Id
+      - X-User-Role
+      - X-User-Region
+      - X-User-Org
+      client_headers:
+      - Content-Type
+      - WWW-Authenticate
+    serverless-post-function:
+      phase: access
+      functions:
+      - "return function(conf, ctx)\n    local core = require(\"apisix.core\")\n    local role = core.request.header(ctx, \"X-User-Role\")\n    if not role or string.upper(role) ~= \"ADMIN\" then\n        return 403, '{\"error\":\"FORBIDDEN\",\"message\":\"Admin role required\"}'\n    end\nend\n"
+#END

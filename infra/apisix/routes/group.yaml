@@ -1,0 +1,102 @@
+# Group Service APISIX routes (Group Service ports: REST/WS 8087 / HTTPS)
+upstreams:
+  - id: group-service-upstream
+    name: group-service
+    type: roundrobin
+    scheme: https
+    pass_host: node
+    nodes:
+      "group-service:8087": 1
+
+routes:
+  - id: group-protected-user
+    name: group-protected-user
+    uris:
+      - /api/v1/groups
+      - /api/v1/groups/*
+      - /api/v1/invites/*
+      - /api/v1/notifications
+      - /api/v1/notifications/*
+      - /api/v1/reports
+      - /api/v1/group/rules/effective
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
+    priority: 10
+    upstream_id: group-service-upstream
+    plugins:
+      forward-auth:
+        uri: https://auth-service:8081/api/v1/auth/verify
+        ssl_verify: true
+        request_headers:
+          - Authorization
+        upstream_headers:
+          - X-User-Id
+          - X-User-Role
+          - X-User-Region
+          - X-User-Org
+        client_headers:
+          - Content-Type
+          - WWW-Authenticate
+
+  - id: group-notifications-websocket
+    name: group-notifications-websocket
+    uris:
+      - /ws/notifications
+      - /ws/notifications/*
+    methods: ["GET", "OPTIONS"]
+    enable_websocket: true
+    priority: 60
+    upstream_id: group-service-upstream
+    plugins:
+      forward-auth:
+        uri: https://auth-service:8081/api/v1/auth/verify
+        ssl_verify: true
+        request_headers:
+          - Authorization
+          - Sec-WebSocket-Protocol
+        upstream_headers:
+          - X-User-Id
+          - X-User-Role
+          - X-User-Region
+          - X-User-Org
+        client_headers:
+          - Content-Type
+          - WWW-Authenticate
+
+  - id: group-admin
+    name: group-admin
+    uris:
+      - /api/v1/admin/groups
+      - /api/v1/admin/groups/*
+      - /api/v1/admin/reports
+      - /api/v1/admin/reports/*
+      - /api/v1/admin/group/rules
+      - /api/v1/admin/group/rules/*
+    methods: ["GET", "PUT", "PATCH", "DELETE", "OPTIONS"]
+    priority: 80
+    upstream_id: group-service-upstream
+    plugins:
+      forward-auth:
+        uri: https://auth-service:8081/api/v1/auth/verify
+        ssl_verify: true
+        request_headers:
+          - Authorization
+        upstream_headers:
+          - X-User-Id
+          - X-User-Role
+          - X-User-Region
+          - X-User-Org
+        client_headers:
+          - Content-Type
+          - WWW-Authenticate
+      serverless-post-function:
+        phase: access
+        functions:
+          - |
+            return function(conf, ctx)
+                local core = require("apisix.core")
+                local role = core.request.header(ctx, "X-User-Role")
+                if not role or string.upper(role) ~= "ADMIN" then
+                    return 403, '{"error":"FORBIDDEN","message":"Admin role required"}'
+                end
+            end
+

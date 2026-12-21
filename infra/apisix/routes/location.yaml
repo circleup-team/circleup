@@ -1,0 +1,115 @@
+# Location Service APISIX routes (owner: Person C, ports: REST/WS 8085 / HTTPS)
+upstreams:
+  - id: location-service-upstream
+    name: location-service
+    type: roundrobin
+    scheme: https
+    pass_host: node
+    nodes:
+      "location-service:8085": 1
+
+routes:
+  - id: location-group-scoped
+    name: location-group-scoped
+    uri: /api/v1/groups/*
+    vars:
+      - ["uri", "~~", "^/api/v1/groups/[^/]+/location(/.*)?$"]
+    methods: ["GET", "POST", "OPTIONS"]
+    priority: 100
+    upstream_id: location-service-upstream
+    plugins:
+      forward-auth:
+        uri: https://auth-service:8081/api/v1/auth/verify
+        ssl_verify: true
+        request_headers:
+          - Authorization
+        upstream_headers:
+          - X-User-Id
+          - X-User-Role
+          - X-User-Region
+          - X-User-Org
+        client_headers:
+          - Content-Type
+          - WWW-Authenticate
+
+  - id: location-protected-user
+    name: location-protected-user
+    uris:
+      - /api/v1/location/*
+    methods: ["GET", "PUT", "DELETE", "OPTIONS"]
+    priority: 40
+    upstream_id: location-service-upstream
+    plugins:
+      forward-auth:
+        uri: https://auth-service:8081/api/v1/auth/verify
+        ssl_verify: true
+        request_headers:
+          - Authorization
+        upstream_headers:
+          - X-User-Id
+          - X-User-Role
+          - X-User-Region
+          - X-User-Org
+        client_headers:
+          - Content-Type
+          - WWW-Authenticate
+
+  - id: location-websocket
+    name: location-websocket
+    uris:
+      - /ws/location
+      - /ws/location/*
+    methods: ["GET", "OPTIONS"]
+    enable_websocket: true
+    priority: 60
+    upstream_id: location-service-upstream
+    plugins:
+      forward-auth:
+        uri: https://auth-service:8081/api/v1/auth/verify
+        ssl_verify: true
+        request_headers:
+          - Authorization
+          - Sec-WebSocket-Protocol
+        upstream_headers:
+          - X-User-Id
+          - X-User-Role
+          - X-User-Region
+          - X-User-Org
+        client_headers:
+          - Content-Type
+          - WWW-Authenticate
+
+  - id: location-admin
+    name: location-admin
+    uris:
+      - /api/v1/admin/location/rules
+      - /api/v1/admin/location/rules/*
+    methods: ["GET", "PUT", "OPTIONS"]
+    priority: 80
+    upstream_id: location-service-upstream
+    plugins:
+      forward-auth:
+        uri: https://auth-service:8081/api/v1/auth/verify
+        ssl_verify: true
+        request_headers:
+          - Authorization
+        upstream_headers:
+          - X-User-Id
+          - X-User-Role
+          - X-User-Region
+          - X-User-Org
+        client_headers:
+          - Content-Type
+          - WWW-Authenticate
+      serverless-post-function:
+        phase: access
+        functions:
+          - |
+            return function(conf, ctx)
+                local core = require("apisix.core")
+                local role = core.request.header(ctx, "X-User-Role")
+                if not role or string.upper(role) ~= "ADMIN" then
+                    return 403, '{"error":"FORBIDDEN","message":"Admin role required"}'
+                end
+            end
+
