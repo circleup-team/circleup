@@ -37,7 +37,7 @@ routes:
     uris:
       - /api/v1/expenses/*
       - /api/v1/expense/rules/effective
-    methods: ["GET", "PUT", "DELETE", "OPTIONS"]
+    methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"]
     priority: 40
     upstream_id: expense-service-upstream
     plugins:

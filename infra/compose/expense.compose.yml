@@ -1,0 +1,31 @@
+# Expense Service Docker Compose definition (owner: Person B, Task B-14).
+# Uses the shared circleup-net network; external traffic enters via APISIX.
+networks:
+  circleup-net:
+    driver: bridge
+
+services:
+  expense-service:
+    build:
+      context: ../..
+      dockerfile: services/expense-service/Dockerfile
+    restart: unless-stopped
+    expose:
+      - "8086"
+      - "9086"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      PORT: 8086
+      GRPC_PORT: 9086
+      EXPENSE_DB_HOST: postgres
+      EXPENSE_DB_PORT: 5432
+      EXPENSE_DB_NAME: ${EXPENSE_DB_NAME:-expense_db}
+      EXPENSE_DB_USER: ${EXPENSE_DB_USER:-expense_user}
+      EXPENSE_DB_PASSWORD: ${EXPENSE_DB_PASSWORD:-expense_pass}
+      REDIS_URL: redis://redis:6379
+    networks:
+      - circleup-net
