@@ -26,9 +26,25 @@ server:
   port: ${SERVER_PORT:8082}
 
 circleup:
+  certs:
+    dir: ${CIRCLEUP_CERTS_DIR:/etc/circleup/certs}
   call:
     rules:
       cache-ttl: ${CALL_RULES_CACHE_TTL:PT15M}
+    # Membership checks and ringing (IsMember, NotifyGroup), over mTLS with the call-service certificate.
+    group-service:
+      host: ${GROUP_GRPC_HOST:localhost}
+      port: ${GROUP_GRPC_PORT:9087}
+      deadline: ${GROUP_GRPC_DEADLINE:PT2S}
+    livekit:
+      # HTTP address of LiveKit's server API (http://livekit:7880 inside Docker).
+      api-url: ${LIVEKIT_API_URL:http://localhost:7880}
+      # Must match LIVEKIT_KEYS of the LiveKit container. The defaults are the local development
+      # values of infra/compose/livekit.compose.yml; set real ones outside a laptop.
+      api-key: ${LIVEKIT_API_KEY:devkey}
+      api-secret: ${LIVEKIT_API_SECRET:circleup-local-dev-only-secret-0000}
+      room-empty-timeout: ${LIVEKIT_ROOM_EMPTY_TIMEOUT:PT5M}
+      request-timeout: ${LIVEKIT_REQUEST_TIMEOUT:PT3S}
 
 management:
   endpoints:
