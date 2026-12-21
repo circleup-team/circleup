@@ -1,6 +1,6 @@
 # media-service (Node.js + Express)
 
-CircleUp Media Service — Tasks **B-04** (V1 schema + rules `R-MED-1` to `R-MED-4`), **B-05** (MinIO client config + albums CRUD `FR-MED-01`), and **B-06 Parts 1–2** (V2 `thumbnail_key` column, presigned upload URL, confirm upload, thumbnail cleanup on album delete). Owner: Person B.
+CircleUp Media Service — Tasks **B-04** (V1 schema + rules `R-MED-1` to `R-MED-4`), **B-05** (MinIO client config + albums CRUD `FR-MED-01`), and **B-06** (V2 `thumbnail_key` column, presigned upload URL, confirm upload, 300 px thumbnail generation with `sharp`, thumbnail cleanup on album delete). Owner: Person B.
 
 ## Tech Stack
 - **Express 5** (HTTP REST on port `8083`)
@@ -23,7 +23,7 @@ CircleUp Media Service — Tasks **B-04** (V1 schema + rules `R-MED-1` to `R-MED
 | `PUT` | `/api/v1/albums/:albumId` | Creator or `ADMIN` | Updates album `name` / `description`, invalidates cache |
 | `DELETE` | `/api/v1/albums/:albumId` | Creator or `ADMIN` | Deletes album, removes MinIO original and thumbnail objects, invalidates cache |
 | `POST` | `/api/v1/groups/:groupId/photos/upload-url` | Authenticated (`X-User-Id`) | Checks `R-MED-1`, `R-MED-2`, `R-MED-4`, and image MIME type; returns MinIO presigned `PUT` URL |
-| `POST` | `/api/v1/groups/:groupId/photos/confirm` | Authenticated (`X-User-Id`) | Verifies file in MinIO (`statObject`), checks `R-MED-1`, `R-MED-2`, `R-MED-4`, saves `media_items` row, invalidates album cache |
+| `POST` | `/api/v1/groups/:groupId/photos/confirm` | Authenticated (`X-User-Id`) | Verifies file in MinIO (`statObject`), checks `R-MED-1`, `R-MED-2`, `R-MED-4`, saves `media_items` row, creates 300 px thumbnail (`thumbs/...`), invalidates album cache |
 
 **gRPC RPCs implemented:** `GetRules`, `GetAlbum`, `ListGroupAlbums` (`GetGroupStorageUsage` and `DeleteGroupMedia` planned for B-06+).
 
