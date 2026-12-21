@@ -1,0 +1,98 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { createExpensesService } from '../src/expenses/expensesService.js';
+import { computeSplits } from '../src/expenses/splitEngine.js';
+
+const EXPENSE_ID = '22222222-2222-2222-2222-222222222222';
+const U1 = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+const U2 = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+
+describe('TC-EXP-02 to TC-EXP-06 edge cases', () => {
+  it('TC-EXP-02: EQUAL split with a single participant gives full amount and no leftover', () => {
+    const res = computeSplits({
+      amount: 75.5,
+      splitType: 'EQUAL',
+      participants: [{ userId: U1 }],
+    });
+    assert.equal(res.leftoverDistributed, 0);
+    assert.deepEqual(res.splits.map((s) => s.share), [75.5]);
+  });
+
+  it('TC-EXP-03: AMOUNT split allows 0.00 share and rejects negative share', () => {
+    const ok = computeSplits({
+      amount: 50,
+      splitType: 'AMOUNT',
+      participants: [
+        { userId: U1, amount: 50 },
+        { userId: U2, amount: 0 },
+      ],
+    });
+    assert.deepEqual(ok.splits.map((s) => s.share), [50, 0]);
+
+    assert.throws(
+      () =>
+        computeSplits({
+          amount: 50,
+          splitType: 'AMOUNT',
+          participants: [
+            { userId: U1, amount: 60 },
+            { userId: U2, amount: -10 },
+          ],
+        }),
+      (err) => err.status === 400
+    );
+  });
+
+  it('TC-EXP-04: PERCENT split rejects totals just under 100%', () => {
+    assert.throws(
+      () =>
+        computeSplits({
+          amount: 100,
+          splitType: 'PERCENT',
+          participants: [
+            { userId: U1, percent: 50 },
+            { userId: U2, percent: 49.99 },
+          ],
+        }),
+      (err) => err.status === 400
+    );
+  });
+
+  it('TC-EXP-06: cancelExpense allows ADMIN and returns 404 when missing', async () => {
+    const missingPool = { async query() { return { rows: [] }; } };
+    const missingSvc = createExpensesService({ pool: missingPool, rulesService: {} });
+    await assert.rejects(
+      () => missingSvc.cancelExpense(EXPENSE_ID, { userId: U1, role: 'ADMIN' }),
+      (err) => err.status === 404
+    );
+
+    const adminPool = {
+      async query(sql) {
+        if (sql.startsWith('SELECT id, paid_by')) {
+          return { rows: [{ id: EXPENSE_ID, paid_by: U1 }] };
+        }
+        if (sql.startsWith('UPDATE expenses')) {
+          return {
+            rows: [{
+              id: EXPENSE_ID,
+              group_id: '11111111-1111-1111-1111-111111111111',
+              paid_by: U1,
+              title: 'Dinner',
+              description: null,
+              amount_cents: '10000',
+              currency: 'INR',
+              status: 'CANCELLED',
+              created_at: new Date('2026-12-21T00:00:00.000Z'),
+              updated_at: new Date('2026-12-21T00:00:00.000Z'),
+            }],
+          };
+        }
+        return { rows: [] };
+      },
+    };
+    const adminSvc = createExpensesService({ pool: adminPool, rulesService: {} });
+    const cancelled = await adminSvc.cancelExpense(EXPENSE_ID, { userId: U2, role: 'ADMIN' });
+    assert.equal(cancelled.status, 'CANCELLED');
+    assert.equal(cancelled.amount, 100);
+  });
+});
