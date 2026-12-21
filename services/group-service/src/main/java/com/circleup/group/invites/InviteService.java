@@ -5,6 +5,7 @@ import com.circleup.group.group.GroupMemberEntity;
 import com.circleup.group.group.GroupMemberRepository;
 import com.circleup.group.group.GroupRepository;
 import com.circleup.group.group.GroupRole;
+import com.circleup.group.grpc.GroupMemberCache;
 import com.circleup.group.rules.RulesService;
 import io.grpc.Status;
 import java.security.SecureRandom;
@@ -46,10 +47,29 @@ public class InviteService {
     private final GroupRepository groupRepository;
     private final GroupMemberRepository groupMemberRepository;
     private final RulesService rulesService;
+    private final GroupMemberCache groupMemberCache;
     private final Clock clock;
     private final Supplier<String> tokenGenerator;
 
     @Autowired
+    public InviteService(
+            InviteRepository inviteRepository,
+            GroupRepository groupRepository,
+            GroupMemberRepository groupMemberRepository,
+            RulesService rulesService,
+            GroupMemberCache groupMemberCache
+    ) {
+        this(
+                inviteRepository,
+                groupRepository,
+                groupMemberRepository,
+                rulesService,
+                groupMemberCache,
+                Clock.systemUTC(),
+                InviteService::generateSecureToken
+        );
+    }
+
     public InviteService(
             InviteRepository inviteRepository,
             GroupRepository groupRepository,
@@ -61,6 +81,7 @@ public class InviteService {
                 groupRepository,
                 groupMemberRepository,
                 rulesService,
+                null,
                 Clock.systemUTC(),
                 InviteService::generateSecureToken
         );
@@ -74,6 +95,26 @@ public class InviteService {
             Clock clock,
             Supplier<String> tokenGenerator
     ) {
+        this(
+                inviteRepository,
+                groupRepository,
+                groupMemberRepository,
+                rulesService,
+                null,
+                clock,
+                tokenGenerator
+        );
+    }
+
+    InviteService(
+            InviteRepository inviteRepository,
+            GroupRepository groupRepository,
+            GroupMemberRepository groupMemberRepository,
+            RulesService rulesService,
+            GroupMemberCache groupMemberCache,
+            Clock clock,
+            Supplier<String> tokenGenerator
+    ) {
         this.inviteRepository = Objects.requireNonNull(inviteRepository, "inviteRepository must not be null");
         this.groupRepository = Objects.requireNonNull(groupRepository, "groupRepository must not be null");
         this.groupMemberRepository = Objects.requireNonNull(
@@ -81,6 +122,7 @@ public class InviteService {
                 "groupMemberRepository must not be null"
         );
         this.rulesService = Objects.requireNonNull(rulesService, "rulesService must not be null");
+        this.groupMemberCache = groupMemberCache;
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
         this.tokenGenerator = Objects.requireNonNull(tokenGenerator, "tokenGenerator must not be null");
     }
@@ -317,6 +359,9 @@ public class InviteService {
         GroupMemberEntity member = new GroupMemberEntity(group.getId(), userId, GroupRole.MEMBER);
         member.setJoinedAt(now);
         groupMemberRepository.save(member);
+        if (groupMemberCache != null) {
+            groupMemberCache.addMember(group.getId(), userId);
+        }
 
         return InviteResponse.from(savedInvite, group.getName(), now);
     }

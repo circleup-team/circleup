@@ -1,5 +1,6 @@
 package com.circleup.group.group;
 
+import com.circleup.group.grpc.GroupMemberCache;
 import io.grpc.Status;
 import java.time.Clock;
 import java.time.Instant;
@@ -23,11 +24,20 @@ public class GroupService {
 
     private final GroupRepository groupRepository;
     private final GroupMemberRepository groupMemberRepository;
+    private final GroupMemberCache groupMemberCache;
     private final Clock clock;
 
     @Autowired
+    public GroupService(
+            GroupRepository groupRepository,
+            GroupMemberRepository groupMemberRepository,
+            GroupMemberCache groupMemberCache
+    ) {
+        this(groupRepository, groupMemberRepository, groupMemberCache, Clock.systemUTC());
+    }
+
     public GroupService(GroupRepository groupRepository, GroupMemberRepository groupMemberRepository) {
-        this(groupRepository, groupMemberRepository, Clock.systemUTC());
+        this(groupRepository, groupMemberRepository, null, Clock.systemUTC());
     }
 
     public GroupService(
@@ -35,11 +45,21 @@ public class GroupService {
             GroupMemberRepository groupMemberRepository,
             Clock clock
     ) {
+        this(groupRepository, groupMemberRepository, null, clock);
+    }
+
+    GroupService(
+            GroupRepository groupRepository,
+            GroupMemberRepository groupMemberRepository,
+            GroupMemberCache groupMemberCache,
+            Clock clock
+    ) {
         this.groupRepository = Objects.requireNonNull(groupRepository, "groupRepository must not be null");
         this.groupMemberRepository = Objects.requireNonNull(
                 groupMemberRepository,
                 "groupMemberRepository must not be null"
         );
+        this.groupMemberCache = groupMemberCache;
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
     }
 
@@ -175,6 +195,9 @@ public class GroupService {
         GroupEntity group = findGroupOrThrow(groupId);
         requireOwner(group, actorId, "delete");
         groupRepository.delete(group);
+        if (groupMemberCache != null) {
+            groupMemberCache.invalidate(groupId);
+        }
     }
 
     private GroupEntity findGroupOrThrow(UUID groupId) {
