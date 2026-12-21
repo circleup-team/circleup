@@ -2,6 +2,7 @@ import http from 'node:http';
 import { createApp } from './app.js';
 import { config } from './config.js';
 import { createPool } from './db.js';
+import { createExpensesService } from './expenses/expensesService.js';
 import { createExpenseGrpcServer, startGrpcServer } from './grpc/expenseGrpcServer.js';
 import { runMigrations } from './migrate.js';
 import { connectRedis, createRulesCache } from './redis.js';
@@ -26,8 +27,9 @@ async function main() {
 
   const cache = createRulesCache(redisClient);
   const rulesService = createRulesService({ pool, cache });
+  const expensesService = createExpensesService({ pool, rulesService });
 
-  const app = createApp({ rulesService });
+  const app = createApp({ rulesService, expensesService });
   const httpServer = http.createServer(app);
   httpServer.listen(config.port, () => {
     console.log(`expense-service HTTP listening on port ${config.port}`);

@@ -1,0 +1,39 @@
+# Media Service Docker Compose definition (owner: Person B, Task B-14).
+# Uses the shared circleup-net network; external traffic enters via APISIX.
+networks:
+  circleup-net:
+    driver: bridge
+
+services:
+  media-service:
+    build:
+      context: ../..
+      dockerfile: services/media-service/Dockerfile
+    restart: unless-stopped
+    expose:
+      - "8083"
+      - "9083"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_started
+    environment:
+      PORT: 8083
+      GRPC_PORT: 9083
+      MEDIA_DB_HOST: postgres
+      MEDIA_DB_PORT: 5432
+      MEDIA_DB_NAME: ${MEDIA_DB_NAME:-media_db}
+      MEDIA_DB_USER: ${MEDIA_DB_USER:-media_user}
+      MEDIA_DB_PASSWORD: ${MEDIA_DB_PASSWORD:-media_pass}
+      REDIS_URL: redis://redis:6379
+      MINIO_ENDPOINT: minio
+      MINIO_PORT: ${MINIO_PORT:-9000}
+      MINIO_USE_SSL: "false"
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin123}
+      MINIO_BUCKET: ${MINIO_BUCKET:-circleup-media}
+    networks:
+      - circleup-net

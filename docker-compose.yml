@@ -1,5 +1,7 @@
 include:
   - infra/compose/livekit.compose.yml
+  - infra/compose/media.compose.yml
+  - infra/compose/expense.compose.yml
 
 networks:
   circleup-net:

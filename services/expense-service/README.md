@@ -1,12 +1,16 @@
 # expense-service (Node.js + Express)
 
-CircleUp Expense Service — Task **B-09**: V1 PostgreSQL schema migration (`expenses`, `expense_splits`, `settlements`, `rules`, `audit_log`) and rules package (`R-EXP-1` to `R-EXP-3`). Owner: Person B.
+CircleUp Expense Service — Tasks **B-09** (V1 schema + rules `R-EXP-1` to `R-EXP-3`) and **B-10** (rupee split engine: `EQUAL`, `AMOUNT`, `PERCENT` with leftover distribution, `FR-EXP-02` to `05`). Owner: Person B.
 
 ## Tech Stack
 - **Express 5** (HTTP REST on port `8086`)
-- **PostgreSQL** (`pg` + versioned SQL runner `src/migrate.js` for `migrations/V1__init.sql`)
+- **PostgreSQL** (`pg` + checksum-verified SQL runner `src/migrate.js` for `migrations/V1__init.sql`)
 - **Redis** (`redis` cache using `circleup:expense:rules:org:<orgId|_>:region:<regionCode|_>`)
 - **gRPC** (`@grpc/grpc-js` + `@grpc/proto-loader` loading `proto/src/main/proto/expense.proto` on port `9086`)
+
+## Currency Format (Rupees With Decimals)
+All REST inputs and outputs use **decimal rupees** (up to 2 decimal places, e.g., `100`, `33.34`, `33.33`).
+Internally, `splitEngine.js` converts to exact integer hundredths to avoid JavaScript floating-point rounding drift and persists cleanly into the existing `V1__init.sql` columns (`amount_cents`, `share_cents`).
 
 ## API Endpoints
 
@@ -16,23 +20,13 @@ CircleUp Expense Service — Task **B-09**: V1 PostgreSQL schema migration (`exp
 | `GET` | `/api/v1/expense/rules/effective` | Authenticated (`X-User-Id`) | Returns effective rules (`ORG > REGION > GLOBAL`) |
 | `GET` | `/api/v1/admin/expense/rules` | Admin (`X-User-Role: ADMIN`) | Lists all `rules` rows |
 | `PUT` | `/api/v1/admin/expense/rules/:scope/:scopeId` | Admin (`X-User-Role: ADMIN`) | Creates/replaces a rule row, writes `audit_log`, invalidates Redis cache |
+| `POST` | `/api/v1/expenses/preview-split` | Authenticated (`X-User-Id`) | Previews `EQUAL` / `AMOUNT` / `PERCENT` rupee splits without saving |
+| `POST` | `/api/v1/groups/:groupId/expenses` | Authenticated (`X-User-Id`) | Creates expense + splits (enforces `R-EXP-1` to `R-EXP-3`) |
+| `GET` | `/api/v1/groups/:groupId/expenses` | Authenticated (`X-User-Id`) | Lists group expenses with rupee splits |
+| `GET` | `/api/v1/expenses/:expenseId` | Authenticated (`X-User-Id`) | Gets one expense with rupee splits |
+| `DELETE` | `/api/v1/expenses/:expenseId` | Payer or `ADMIN` | Marks expense `CANCELLED` |
 
-**gRPC RPC implemented:** `circleup.expense.v1.ExpenseService/GetRules` (other RPCs planned for B-10+).
-
-## Environment Variables
-
-| Variable | Default | Notes |
-|---|---|---|
-| `PORT` | `8086` | Matches `infra/apisix/routes/expense.yaml` |
-| `GRPC_PORT` | `9086` | gRPC listen port (local dev uses insecure credentials until mTLS setup) |
-| `DATABASE_URL` | *(unset)* | Optional full connection string (overrides `EXPENSE_DB_*`) |
-| `EXPENSE_DB_HOST` | `localhost` | Use `postgres` inside Docker |
-| `EXPENSE_DB_PORT` | `5432` | PostgreSQL port |
-| `EXPENSE_DB_NAME` | `expense_db` | Created by `infra/postgres/init.sql` |
-| `EXPENSE_DB_USER` | `expense_user` | Created by `infra/postgres/init.sql` |
-| `EXPENSE_DB_PASSWORD` | `""` | Set from `.env` (never commit real secrets) |
-| `REDIS_URL` | `redis://localhost:6379` | Use `redis://redis:6379` inside Docker |
-| `EXPENSE_RULES_CACHE_TTL_SECONDS` | `900` | Default `15m` TTL |
+**gRPC RPC implemented:** `circleup.expense.v1.ExpenseService/GetRules` (other RPCs planned for B-11+).
 
 ## Run & Test Locally
 

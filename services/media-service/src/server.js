@@ -46,7 +46,7 @@ async function main() {
   const albumCache = createAlbumCache(redisClient);
   const rulesService = createRulesService({ pool, cache: rulesCache });
   const albumsService = createAlbumsService({ pool, rulesService, storage, albumCache });
-  const photosService = createPhotosService({ pool, rulesService, storage });
+  const photosService = createPhotosService({ pool, rulesService, storage, albumCache });
 
   const app = createApp({ rulesService, albumsService, photosService });
   const httpServer = http.createServer(app);

@@ -27,6 +27,20 @@ describe('media-service photos REST API', () => {
           expiresInSeconds: 600,
         };
       },
+      async confirmUpload(args) {
+        lastCall = args;
+        return {
+          id: MEDIA_ID,
+          albumId: args.albumId,
+          groupId: args.groupId,
+          uploadedBy: args.actor.userId,
+          objectKey: args.objectKey,
+          thumbnailKey: null,
+          contentType: args.contentType,
+          sizeBytes: 2048,
+          createdAt: '2026-12-21T00:00:00.000Z',
+        };
+      },
     };
 
     const app = createApp({ rulesService: {}, photosService: fakePhotosService });
@@ -89,5 +103,41 @@ describe('media-service photos REST API', () => {
     assert.equal(lastCall.actor.userId, USER_ID);
     assert.equal(lastCall.actor.orgId, 'college-a');
     assert.equal(lastCall.actor.region, 'IN');
+  });
+
+  it('requires authentication and validates confirm payload', async () => {
+    const objectKey = `groups/${GROUP_ID}/albums/${ALBUM_ID}/${MEDIA_ID}.jpg`;
+
+    const unauth = await fetch(`${baseUrl}/api/v1/groups/${GROUP_ID}/photos/confirm`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ albumId: ALBUM_ID, objectKey, contentType: 'image/jpeg' }),
+    });
+    assert.equal(unauth.status, 401);
+
+    const badPayload = await fetch(`${baseUrl}/api/v1/groups/${GROUP_ID}/photos/confirm`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({ albumId: ALBUM_ID, objectKey: '../bad', contentType: 'image/jpeg' }),
+    });
+    assert.equal(badPayload.status, 400);
+    assert.equal((await badPayload.json()).fieldErrors[0].field, 'objectKey');
+  });
+
+  it('returns 201 when confirming a valid uploaded photo', async () => {
+    const objectKey = `groups/${GROUP_ID}/albums/${ALBUM_ID}/${MEDIA_ID}.jpg`;
+    const res = await fetch(`${baseUrl}/api/v1/groups/${GROUP_ID}/photos/confirm`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({ albumId: ALBUM_ID, objectKey, contentType: 'image/jpeg' }),
+    });
+
+    assert.equal(res.status, 201);
+    const body = await res.json();
+    assert.equal(body.id, MEDIA_ID);
+    assert.equal(body.objectKey, objectKey);
+    assert.equal(body.thumbnailKey, null);
+    assert.equal(body.sizeBytes, 2048);
+    assert.equal(lastCall.actor.userId, USER_ID);
   });
 });
