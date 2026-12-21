@@ -6,6 +6,7 @@ import com.circleup.common.rules.RuleScope;
 import com.circleup.common.rules.RuleSet;
 import io.grpc.Status;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -13,6 +14,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,21 +28,52 @@ public class RulesService {
     static final String ENTITY_TYPE_RULES = "RULES";
     static final String ACTION_RULE_CREATED = "RULE_CREATED";
     static final String ACTION_RULE_UPDATED = "RULE_UPDATED";
+    public static final Duration DEFAULT_MIN_ACCOUNT_AGE = Duration.ofHours(24);
+    public static final int DEFAULT_MAX_GROUPS_PER_USER = 20;
 
     private final RuleRepository ruleRepository;
     private final AuditLogRepository auditLogRepository;
     private final RuleResolver ruleResolver;
     private final RulesCacheInvalidator cacheInvalidator;
     private final Clock clock;
+    private final Duration minAccountAge;
+    private final int maxGroupsPerUser;
 
     @Autowired
     public RulesService(
             RuleRepository ruleRepository,
             AuditLogRepository auditLogRepository,
             RuleResolver ruleResolver,
+            RulesCacheInvalidator cacheInvalidator,
+            @Value("${circleup.rules.min-account-age:PT24H}") Duration minAccountAge,
+            @Value("${circleup.rules.max-groups-per-user:20}") int maxGroupsPerUser
+    ) {
+        this(
+                ruleRepository,
+                auditLogRepository,
+                ruleResolver,
+                cacheInvalidator,
+                Clock.systemUTC(),
+                minAccountAge,
+                maxGroupsPerUser
+        );
+    }
+
+    public RulesService(
+            RuleRepository ruleRepository,
+            AuditLogRepository auditLogRepository,
+            RuleResolver ruleResolver,
             RulesCacheInvalidator cacheInvalidator
     ) {
-        this(ruleRepository, auditLogRepository, ruleResolver, cacheInvalidator, Clock.systemUTC());
+        this(
+                ruleRepository,
+                auditLogRepository,
+                ruleResolver,
+                cacheInvalidator,
+                Clock.systemUTC(),
+                DEFAULT_MIN_ACCOUNT_AGE,
+                DEFAULT_MAX_GROUPS_PER_USER
+        );
     }
 
     public RulesService(
@@ -50,11 +83,39 @@ public class RulesService {
             RulesCacheInvalidator cacheInvalidator,
             Clock clock
     ) {
+        this(
+                ruleRepository,
+                auditLogRepository,
+                ruleResolver,
+                cacheInvalidator,
+                clock,
+                DEFAULT_MIN_ACCOUNT_AGE,
+                DEFAULT_MAX_GROUPS_PER_USER
+        );
+    }
+
+    public RulesService(
+            RuleRepository ruleRepository,
+            AuditLogRepository auditLogRepository,
+            RuleResolver ruleResolver,
+            RulesCacheInvalidator cacheInvalidator,
+            Clock clock,
+            Duration minAccountAge,
+            int maxGroupsPerUser
+    ) {
         this.ruleRepository = Objects.requireNonNull(ruleRepository, "ruleRepository must not be null");
         this.auditLogRepository = Objects.requireNonNull(auditLogRepository, "auditLogRepository must not be null");
         this.ruleResolver = Objects.requireNonNull(ruleResolver, "ruleResolver must not be null");
         this.cacheInvalidator = Objects.requireNonNull(cacheInvalidator, "cacheInvalidator must not be null");
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
+        this.minAccountAge = Objects.requireNonNull(minAccountAge, "minAccountAge must not be null");
+        if (minAccountAge.isNegative()) {
+            throw new IllegalArgumentException("minAccountAge must not be negative");
+        }
+        if (maxGroupsPerUser < 1) {
+            throw new IllegalArgumentException("maxGroupsPerUser must be >= 1");
+        }
+        this.maxGroupsPerUser = maxGroupsPerUser;
     }
 
     /**
@@ -86,6 +147,25 @@ public class RulesService {
     @Transactional(readOnly = true)
     public RuleSet getEffectiveRules(String orgId, String regionId) {
         return ruleResolver.resolve(RuleContext.of(orgId, regionId));
+    }
+
+    /**
+     * Resolves effective group join eligibility rules combining {@link #getEffectiveRules(String, String)}
+     * ({@code maxGroupSize}) with configured account-age and per-user group limits.
+     */
+    @Transactional(readOnly = true)
+    public GroupJoinRules getEffectiveJoinRules(String orgId, String regionId) {
+        RuleSet effective = getEffectiveRules(orgId, regionId);
+        int maxGroupSize = effective.maxGroupSize() != null
+                ? effective.maxGroupSize()
+                : RuleSet.DEFAULT.maxGroupSize();
+        return new GroupJoinRules(maxGroupSize, minAccountAge, maxGroupsPerUser);
+    }
+
+    /**
+     * Effective join eligibility constraints evaluated when accepting a group invite.
+     */
+    public record GroupJoinRules(int maxGroupSize, Duration minAccountAge, int maxGroupsPerUser) {
     }
 
     /**
