@@ -1,0 +1,18 @@
+.cu-page-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.cu-page-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 16px;
+}
+
+.cu-feature-desc {
+  margin: 0 0 14px;
+  font-size: 0.92rem;
+  color: var(--text);
+  line-height: 1.5;
+}
