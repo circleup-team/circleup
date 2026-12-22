@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { validateUuid } from '../albums/albumsValidation.js';
-import { requireUser } from '../middleware/auth.js';
+import { requireAdmin, requireUser } from '../middleware/auth.js';
 import { validateConfirmPhotoBody, validateUploadUrlBody } from './photosValidation.js';
 
 export function createPhotosRouter(photosService) {
@@ -28,6 +28,41 @@ export function createPhotosRouter(photosService) {
       ...body,
     });
     res.status(201).json(saved);
+  });
+
+  // List photos in an album (FR-MED-04).
+  router.get('/api/v1/albums/:albumId/photos', requireUser, async (req, res) => {
+    const albumId = validateUuid(req.params.albumId, 'albumId');
+    const result = await photosService.listAlbumPhotos(albumId);
+    res.json(result);
+  });
+
+  // Generate a presigned MinIO GET URL for downloading a photo (FR-MED-04).
+  router.get('/api/v1/photos/:photoId/download-url', requireUser, async (req, res) => {
+    const photoId = validateUuid(req.params.photoId, 'photoId');
+    const result = await photosService.getDownloadUrl(photoId);
+    res.json(result);
+  });
+
+  // Delete a photo (uploader or ADMIN, FR-MED-05).
+  router.delete('/api/v1/photos/:photoId', requireUser, async (req, res) => {
+    const photoId = validateUuid(req.params.photoId, 'photoId');
+    const result = await photosService.deletePhoto(photoId, req.currentUser);
+    res.json(result);
+  });
+
+  // Admin remove photo with audit log (FR-MED-06).
+  router.delete('/api/v1/admin/photos/:photoId', requireAdmin, async (req, res) => {
+    const photoId = validateUuid(req.params.photoId, 'photoId');
+    const result = await photosService.deletePhoto(photoId, req.currentUser, { isAdminAction: true });
+    res.json(result);
+  });
+
+  // Get aggregate album/item/bytes storage usage for a group.
+  router.get('/api/v1/groups/:groupId/storage', requireUser, async (req, res) => {
+    const groupId = validateUuid(req.params.groupId, 'groupId');
+    const usage = await photosService.getGroupStorageUsage(groupId);
+    res.json(usage);
   });
 
   return router;

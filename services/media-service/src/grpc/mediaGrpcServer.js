@@ -36,7 +36,12 @@ function toProtoAlbum(album) {
   };
 }
 
-export function createMediaGrpcServer(rulesService, protoPath = config.protoPath, albumsService = null) {
+export function createMediaGrpcServer(
+  rulesService,
+  protoPath = config.protoPath,
+  albumsService = null,
+  photosService = null
+) {
   const serviceDef = loadMediaServiceDefinition(protoPath);
   const server = new grpc.Server();
 
@@ -108,8 +113,49 @@ export function createMediaGrpcServer(rulesService, protoPath = config.protoPath
       }
     },
 
-    GetGroupStorageUsage: notImplemented,
-    DeleteGroupMedia: notImplemented,
+    async GetGroupStorageUsage(call, callback) {
+      if (!photosService) {
+        notImplemented(call, callback);
+        return;
+      }
+      const groupId = call.request?.group_id?.trim() || '';
+      if (!groupId) {
+        callback({ code: grpc.status.INVALID_ARGUMENT, message: 'group_id is required' });
+        return;
+      }
+      try {
+        const usage = await photosService.getGroupStorageUsage(groupId);
+        callback(null, {
+          group_id: usage.groupId,
+          album_count: usage.albumCount,
+          item_count: usage.itemCount,
+          total_bytes: usage.totalBytes,
+        });
+      } catch (_err) {
+        callback({ code: grpc.status.INTERNAL, message: 'Failed to load group storage usage' });
+      }
+    },
+
+    async DeleteGroupMedia(call, callback) {
+      if (!photosService) {
+        notImplemented(call, callback);
+        return;
+      }
+      const groupId = call.request?.group_id?.trim() || '';
+      if (!groupId) {
+        callback({ code: grpc.status.INVALID_ARGUMENT, message: 'group_id is required' });
+        return;
+      }
+      try {
+        const res = await photosService.deleteGroupMedia(groupId);
+        callback(null, {
+          deleted_albums_count: res.deletedAlbumsCount,
+          deleted_items_count: res.deletedItemsCount,
+        });
+      } catch (_err) {
+        callback({ code: grpc.status.INTERNAL, message: 'Failed to delete group media' });
+      }
+    },
   });
 
   return server;

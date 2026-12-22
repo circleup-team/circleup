@@ -41,6 +41,46 @@ describe('media-service photos REST API', () => {
           createdAt: '2026-12-21T00:00:00.000Z',
         };
       },
+      async listAlbumPhotos(albumId) {
+        lastCall = { albumId };
+        return {
+          items: [{
+            id: MEDIA_ID,
+            albumId,
+            groupId: GROUP_ID,
+            uploadedBy: USER_ID,
+            objectKey: `groups/${GROUP_ID}/albums/${albumId}/${MEDIA_ID}.jpg`,
+            thumbnailKey: `thumbs/${GROUP_ID}/albums/${albumId}/${MEDIA_ID}.jpg`,
+            thumbnailUrl: 'http://minio.local/presigned-thumb',
+            contentType: 'image/jpeg',
+            sizeBytes: 2048,
+            createdAt: '2026-12-22T00:00:00.000Z',
+          }],
+          total: 1,
+        };
+      },
+      async getDownloadUrl(photoId) {
+        lastCall = { photoId };
+        return {
+          photoId,
+          albumId: ALBUM_ID,
+          groupId: GROUP_ID,
+          objectKey: `groups/${GROUP_ID}/albums/${ALBUM_ID}/${photoId}.jpg`,
+          contentType: 'image/jpeg',
+          sizeBytes: 2048,
+          downloadUrl: 'http://minio.local/presigned-get',
+          thumbnailUrl: 'http://minio.local/presigned-thumb',
+          expiresInSeconds: 600,
+        };
+      },
+      async deletePhoto(photoId, actor, opts = {}) {
+        lastCall = { photoId, actor, opts };
+        return { deleted: true, photoId, albumId: ALBUM_ID, removedObjects: 2 };
+      },
+      async getGroupStorageUsage(groupId) {
+        lastCall = { groupId };
+        return { groupId, albumCount: 2, itemCount: 5, totalBytes: 123456 };
+      },
     };
 
     const app = createApp({ rulesService: {}, photosService: fakePhotosService });
@@ -139,5 +179,62 @@ describe('media-service photos REST API', () => {
     assert.equal(body.thumbnailKey, null);
     assert.equal(body.sizeBytes, 2048);
     assert.equal(lastCall.actor.userId, USER_ID);
+  });
+
+  it('lists album photos, gets download URL, deletes photo, and gets storage usage', async () => {
+    const listRes = await fetch(`${baseUrl}/api/v1/albums/${ALBUM_ID}/photos`, {
+      headers: authHeaders,
+    });
+    assert.equal(listRes.status, 200);
+    const listBody = await listRes.json();
+    assert.equal(listBody.total, 1);
+    assert.equal(listBody.items[0].thumbnailUrl, 'http://minio.local/presigned-thumb');
+
+    const dlRes = await fetch(`${baseUrl}/api/v1/photos/${MEDIA_ID}/download-url`, {
+      headers: authHeaders,
+    });
+    assert.equal(dlRes.status, 200);
+    const dlBody = await dlRes.json();
+    assert.equal(dlBody.downloadUrl, 'http://minio.local/presigned-get');
+    assert.equal(dlBody.expiresInSeconds, 600);
+
+    const delRes = await fetch(`${baseUrl}/api/v1/photos/${MEDIA_ID}`, {
+      method: 'DELETE',
+      headers: authHeaders,
+    });
+    assert.equal(delRes.status, 200);
+    assert.deepEqual(await delRes.json(), {
+      deleted: true,
+      photoId: MEDIA_ID,
+      albumId: ALBUM_ID,
+      removedObjects: 2,
+    });
+    assert.equal(lastCall.opts.isAdminAction, undefined);
+
+    const storageRes = await fetch(`${baseUrl}/api/v1/groups/${GROUP_ID}/storage`, {
+      headers: authHeaders,
+    });
+    assert.equal(storageRes.status, 200);
+    assert.deepEqual(await storageRes.json(), {
+      groupId: GROUP_ID,
+      albumCount: 2,
+      itemCount: 5,
+      totalBytes: 123456,
+    });
+  });
+
+  it('restricts admin photo delete to ADMIN role', async () => {
+    const forbidden = await fetch(`${baseUrl}/api/v1/admin/photos/${MEDIA_ID}`, {
+      method: 'DELETE',
+      headers: authHeaders,
+    });
+    assert.equal(forbidden.status, 403);
+
+    const adminRes = await fetch(`${baseUrl}/api/v1/admin/photos/${MEDIA_ID}`, {
+      method: 'DELETE',
+      headers: { ...authHeaders, 'X-User-Role': 'ADMIN' },
+    });
+    assert.equal(adminRes.status, 200);
+    assert.equal(lastCall.opts.isAdminAction, true);
   });
 });
