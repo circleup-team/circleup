@@ -169,6 +169,44 @@ class GroupServiceTest {
         verify(groupRepository).delete(group);
     }
 
+    @Test
+    void listMembersReturnsMembersForMemberAndRejectsNonMemberOrMissingGroup() {
+        UUID groupId = UUID.randomUUID();
+        UUID ownerId = UUID.randomUUID();
+        UUID memberId = UUID.randomUUID();
+        UUID outsiderId = UUID.randomUUID();
+        GroupEntity group = new GroupEntity("Hikers", ownerId, null, Map.of());
+        group.setId(groupId);
+
+        GroupMemberEntity ownerMember = new GroupMemberEntity(groupId, ownerId, GroupRole.OWNER);
+        ownerMember.setJoinedAt(FIXED_INSTANT);
+        GroupMemberEntity regularMember = new GroupMemberEntity(groupId, memberId, GroupRole.MEMBER);
+        regularMember.setJoinedAt(FIXED_INSTANT.plusSeconds(60));
+
+        when(groupRepository.findById(groupId)).thenReturn(Optional.of(group));
+        when(groupMemberRepository.existsByGroupIdAndUserId(groupId, memberId)).thenReturn(true);
+        when(groupMemberRepository.existsByGroupIdAndUserId(groupId, outsiderId)).thenReturn(false);
+        when(groupMemberRepository.findByGroupId(groupId)).thenReturn(List.of(ownerMember, regularMember));
+
+        List<GroupMemberResponse> members = groupService.listMembers(groupId, memberId);
+        assertThat(members).containsExactly(
+                new GroupMemberResponse(groupId, ownerId, GroupRole.OWNER, FIXED_INSTANT),
+                new GroupMemberResponse(groupId, memberId, GroupRole.MEMBER, FIXED_INSTANT.plusSeconds(60))
+        );
+
+        assertThatThrownBy(() -> groupService.listMembers(groupId, outsiderId))
+                .isInstanceOf(StatusRuntimeException.class)
+                .extracting(ex -> ((StatusRuntimeException) ex).getStatus().getCode())
+                .isEqualTo(Status.Code.PERMISSION_DENIED);
+
+        UUID missingGroupId = UUID.randomUUID();
+        when(groupRepository.findById(missingGroupId)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> groupService.listMembers(missingGroupId, memberId))
+                .isInstanceOf(StatusRuntimeException.class)
+                .extracting(ex -> ((StatusRuntimeException) ex).getStatus().getCode())
+                .isEqualTo(Status.Code.NOT_FOUND);
+    }
+
     private static GroupMemberRepository.GroupMemberCount countProjection(UUID groupId, long count) {
         return new GroupMemberRepository.GroupMemberCount() {
             @Override

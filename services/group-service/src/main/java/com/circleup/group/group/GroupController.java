@@ -3,6 +3,7 @@ package com.circleup.group.group;
 import com.circleup.common.security.CurrentUser;
 import io.grpc.Status;
 import jakarta.validation.Valid;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
@@ -90,6 +91,14 @@ public class GroupController {
     @GetMapping("/{groupId}")
     public GroupResponse getGroup(@PathVariable UUID groupId) {
         return groupService.getGroup(groupId);
+    }
+
+    @GetMapping("/{groupId}/members")
+    public List<GroupMemberResponse> listMembers(
+            @PathVariable UUID groupId,
+            @AuthenticationPrincipal CurrentUser currentUser
+    ) {
+        return groupService.listMembers(groupId, requireActorId(currentUser));
     }
 
     @PutMapping("/{groupId}")
