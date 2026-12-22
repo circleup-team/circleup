@@ -26,9 +26,17 @@ server:
   port: ${SERVER_PORT:8084}
 
 circleup:
+  certs:
+    dir: ${CIRCLEUP_CERTS_DIR:/etc/circleup/certs}
   events:
     rules:
       cache-ttl: ${EVENTS_RULES_CACHE_TTL:PT15M}
+    # Membership checks and event notifications (IsMember, NotifyGroup), over mTLS with the
+    # events-service certificate.
+    group-service:
+      host: ${GROUP_GRPC_HOST:localhost}
+      port: ${GROUP_GRPC_PORT:9087}
+      deadline: ${GROUP_GRPC_DEADLINE:PT2S}
 
 management:
   endpoints:

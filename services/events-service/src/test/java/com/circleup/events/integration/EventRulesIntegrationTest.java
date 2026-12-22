@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.circleup.common.rules.RuleScope;
 import com.circleup.events.entity.AuditLogEntity;
+import com.circleup.events.grpc.client.GroupServiceClient;
 import com.circleup.events.repository.AuditLogRepository;
 import com.circleup.events.rules.EffectiveEventRules;
 import com.circleup.events.rules.EventRuleCache;
@@ -26,6 +27,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.junit.jupiter.Container;
@@ -37,7 +39,9 @@ import tools.jackson.databind.json.JsonMapper;
  * Runs the V1 migration and the rules package against real PostgreSQL and Redis. That the context
  * starts also shows that the JPA entities match the migrated tables ({@code ddl-auto: validate}).
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
+@SpringBootTest(
+        webEnvironment = SpringBootTest.WebEnvironment.NONE,
+        properties = "circleup.events.group-service.enabled=false")
 @Testcontainers(disabledWithoutDocker = true)
 class EventRulesIntegrationTest {
 
@@ -58,6 +62,10 @@ class EventRulesIntegrationTest {
         registry.add("spring.data.redis.host", REDIS::getHost);
         registry.add("spring.data.redis.port", () -> REDIS.getMappedPort(6379));
     }
+
+    /** No certificates here; events themselves are covered by EventsIntegrationTest. */
+    @MockitoBean
+    private GroupServiceClient groupServiceClient;
 
     @Autowired
     private EventRuleService ruleService;
