@@ -5,6 +5,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import com.circleup.common.security.CurrentUser;
+import com.circleup.events.events.EventCallMode;
+import com.circleup.events.events.EventCallRequest;
+import com.circleup.events.events.EventCallResponse;
+import com.circleup.events.events.EventCallService;
 import com.circleup.events.events.EventDto;
 import com.circleup.events.events.EventListResponse;
 import com.circleup.events.events.EventRequest;
@@ -15,9 +19,16 @@ import com.circleup.events.events.RsvpCounts;
 import com.circleup.events.events.RsvpResponse;
 import com.circleup.events.exception.EventException;
 import com.circleup.events.exception.EventException.Reason;
+import com.circleup.events.grpc.client.CallServiceClient;
 import com.circleup.events.grpc.client.GroupServiceClient;
+import com.circleup.events.reminders.ReminderQueue;
 import com.circleup.events.rules.EventRuleService;
 import com.circleup.events.rules.UpdateEventRulesRequest;
+import com.circleup.proto.call.v1.Call;
+import com.circleup.proto.call.v1.CallServiceGrpc;
+import com.circleup.proto.call.v1.CallStatus;
+import com.circleup.proto.call.v1.StartCallRequest;
+import com.circleup.proto.call.v1.StartCallResponse;
 import com.circleup.proto.group.GroupServiceGrpc;
 import com.circleup.proto.group.IsMemberRequest;
 import com.circleup.proto.group.IsMemberResponse;
@@ -44,6 +55,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -62,14 +74,17 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
- * Events, RSVPs and their counts against real PostgreSQL and Redis. Group Service is an in-process
- * gRPC fake, reached through the real {@link GroupServiceClient}.
+ * Events, RSVPs and their counts, calling a group (FR-EVT-06) and CancelGroupEvents, against real
+ * PostgreSQL and Redis. Group Service and Call Service are in-process gRPC fakes, reached through the
+ * real {@link GroupServiceClient} and {@link CallServiceClient}.
  */
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.NONE,
         properties = {
                 "circleup.events.group-service.enabled=false",
-                "circleup.events.reminders.enabled=false"
+                "circleup.events.call-service.enabled=false",
+                "circleup.events.reminders.enabled=false",
+                "circleup.grpc.enabled=false"
         })
 @Testcontainers(disabledWithoutDocker = true)
 class EventsIntegrationTest {
@@ -89,6 +104,8 @@ class EventsIntegrationTest {
 
     static final FakeGroupService GROUPS = new FakeGroupService();
     static final Server GROUP_SERVER = startGroupServer();
+    static final FakeCallService CALLS = new FakeCallService();
+    static final Server CALL_SERVER = startCallServer();
 
     @DynamicPropertySource
     static void containerProperties(DynamicPropertyRegistry registry) {
@@ -107,10 +124,19 @@ class EventsIntegrationTest {
                     GroupServiceGrpc.newBlockingStub(InProcessChannelBuilder.forName("events-it-groups").build()),
                     Duration.ofSeconds(2));
         }
+
+        @Bean
+        CallServiceClient callServiceClient() {
+            return new CallServiceClient(
+                    CallServiceGrpc.newBlockingStub(InProcessChannelBuilder.forName("events-it-calls").build()),
+                    Duration.ofSeconds(2));
+        }
     }
 
     @Autowired
     private EventService eventService;
+    @Autowired
+    private EventCallService eventCallService;
     @Autowired
     private EventRuleService ruleService;
     @Autowired
@@ -121,6 +147,7 @@ class EventsIntegrationTest {
     @AfterAll
     static void stopGroupServer() {
         GROUP_SERVER.shutdownNow();
+        CALL_SERVER.shutdownNow();
     }
 
     @BeforeEach
@@ -134,6 +161,7 @@ class EventsIntegrationTest {
             return null;
         });
         GROUPS.reset();
+        CALLS.reset();
         GROUPS.join(GROUP, ORGANISER, "MEMBER");
         GROUPS.join(GROUP, MEMBER, "MEMBER");
         GROUPS.join(GROUP, GROUP_ADMIN, "ADMIN");
@@ -478,6 +506,133 @@ class EventsIntegrationTest {
         assertThat(mine.total()).isEqualTo(3);
     }
 
+    // --- FR-EVT-06: call the group ---
+
+    @Test
+    void theOrganiserStartsTheEventsCallThroughCallService() {
+        EventDto event = create(ORGANISER, request("Stand-up", inDays(1)));
+        GROUPS.notifications.clear();
+
+        EventCallResponse response = eventCallService.callGroup(user(ORGANISER), event.eventId(),
+                new EventCallRequest(EventCallMode.CALL, EventCallRequest.CallType.VIDEO));
+
+        assertThat(response.mode()).isEqualTo(EventCallMode.CALL);
+        assertThat(response.call().groupId()).isEqualTo(GROUP);
+        assertThat(response.call().status()).isEqualTo("RINGING");
+        assertThat(response.call().type()).isEqualTo("VIDEO");
+        assertThat(CALLS.requests).singleElement().satisfies(start -> {
+            assertThat(start.getGroupId()).isEqualTo(GROUP.toString());
+            assertThat(start.getStartedBy()).isEqualTo(ORGANISER.toString());
+            assertThat(start.getEventId()).isEqualTo(event.eventId().toString());
+            assertThat(start.getRegion()).isEqualTo("IN-KL");
+            assertThat(start.getOrgId()).isEqualTo("org-1");
+        });
+        assertThat(GROUPS.notifications).as("Call Service rings the members").isEmpty();
+    }
+
+    @Test
+    void notifyTellsTheOtherMembersToJoin() {
+        EventDto event = create(ORGANISER, request("Book club", inDays(1)));
+        GROUPS.notifications.clear();
+
+        EventCallResponse response = eventCallService.callGroup(user(GROUP_ADMIN), event.eventId(),
+                new EventCallRequest(EventCallMode.NOTIFY, null));
+
+        assertThat(response.notifiedCount()).isEqualTo(2);
+        assertThat(response.call()).isNull();
+        assertThat(GROUPS.notifications).singleElement().satisfies(note -> {
+            assertThat(note.getNotificationType()).isEqualTo(EventCallService.NOTIFY_CALL);
+            assertThat(note.getMessage()).isEqualTo("Join now: Book club");
+            assertThat(note.getExcludeUserIdsList()).containsExactly(GROUP_ADMIN.toString());
+            assertThat(note.getDataMap()).containsEntry("eventId", event.eventId().toString())
+                    .containsEntry("calledBy", GROUP_ADMIN.toString());
+        });
+        assertThat(CALLS.requests).isEmpty();
+    }
+
+    @Test
+    void callingTheGroupIsForTheOrganiserOrAdminsOfAnEventThatIsStillOn() {
+        EventDto event = create(ORGANISER, request("Run", inDays(1)));
+        EventCallRequest call = new EventCallRequest(EventCallMode.CALL, null);
+
+        assertThat(reason(() -> eventCallService.callGroup(user(MEMBER), event.eventId(), call)))
+                .isEqualTo(Reason.FORBIDDEN);
+        assertThat(reason(() -> eventCallService.callGroup(user(OUTSIDER), event.eventId(), call)))
+                .isEqualTo(Reason.NOT_FOUND);
+        UUID over = insertEvent(GROUP, Instant.now().minus(1, ChronoUnit.DAYS), "SCHEDULED");
+        assertThat(reason(() -> eventCallService.callGroup(user(ORGANISER), over, call))).isEqualTo(Reason.CONFLICT);
+        eventService.cancelEvent(event.eventId(), ORGANISER);
+        assertThat(reason(() -> eventCallService.callGroup(user(ORGANISER), event.eventId(), call)))
+                .isEqualTo(Reason.CONFLICT);
+        assertThat(CALLS.requests).isEmpty();
+    }
+
+    @Test
+    void aGroupThatAlreadyHasACallIsAConflict() {
+        EventDto event = create(ORGANISER, request("Jam", inDays(1)));
+        CALLS.failWith.set(Status.ALREADY_EXISTS.withDescription("This group already has a call in progress"));
+
+        EventException ex = catchThrowableOfType(EventException.class, () -> eventCallService.callGroup(
+                user(ORGANISER), event.eventId(), new EventCallRequest(EventCallMode.CALL, null)));
+
+        assertThat(ex.getReason()).isEqualTo(Reason.CONFLICT);
+        assertThat(ex.getMessage()).isEqualTo("This group already has a call in progress");
+    }
+
+    // --- CancelGroupEvents ---
+
+    @Test
+    void cancelGroupEventsCancelsWhatIsStillOnAndDropsPendingReminders() {
+        EventDto soon = create(ORGANISER, request("Soon", inDays(1)));
+        EventDto later = create(ORGANISER, request("Later", inDays(3)));
+        UUID ongoing = insertEvent(GROUP, Instant.now().minusSeconds(600), Instant.now().plusSeconds(3600));
+        UUID past = insertEvent(GROUP, Instant.now().minus(2, ChronoUnit.DAYS), "SCHEDULED");
+        EventDto alreadyCancelled = create(ORGANISER, request("Off", inDays(2)));
+        eventService.cancelEvent(alreadyCancelled.eventId(), ORGANISER);
+        GROUPS.join(OTHER_GROUP, ORGANISER, "MEMBER");
+        UUID elsewhere = eventService.createEvent(user(ORGANISER), OTHER_GROUP, request("Elsewhere", inDays(1)))
+                .eventId();
+        eventService.answer(soon.eventId(), MEMBER, RsvpResponse.GOING);
+        UUID pending = eventService.addReminder(user(ORGANISER), soon.eventId(), 60).reminderId();
+        eventService.addReminder(user(ORGANISER), later.eventId(), 30);
+        insertReminder(later.eventId(), 2880, Instant.now().minusSeconds(60), Instant.now());
+        UUID otherGroupReminder = eventService.addReminder(user(ORGANISER), elsewhere, 120).reminderId();
+        assertThat(redis.opsForZSet().size(ReminderQueue.KEY)).isEqualTo(3);
+        GROUPS.notifications.clear();
+
+        assertThat(eventService.cancelGroupEvents(GROUP)).isEqualTo(3);
+
+        assertThat(jdbc.queryForList("SELECT id FROM events WHERE status = 'CANCELLED' AND group_id = ?",
+                UUID.class, GROUP))
+                .containsExactlyInAnyOrder(soon.eventId(), later.eventId(), ongoing, alreadyCancelled.eventId());
+        assertThat(jdbc.queryForObject("SELECT status FROM events WHERE id = ?", String.class, past))
+                .isEqualTo("SCHEDULED");
+        assertThat(jdbc.queryForObject("SELECT status FROM events WHERE id = ?", String.class, elsewhere))
+                .isEqualTo("SCHEDULED");
+        assertThat(jdbc.queryForList("SELECT offset_minutes FROM event_reminders WHERE event_id IN (?, ?)",
+                Integer.class, soon.eventId(), later.eventId())).as("only the one already sent").containsExactly(2880);
+        assertThat(redis.opsForZSet().range(ReminderQueue.KEY, 0, -1))
+                .containsExactly(otherGroupReminder.toString())
+                .doesNotContain(pending.toString());
+        assertThat(eventService.getEvent(soon.eventId(), MEMBER).rsvpCounts()).isEqualTo(new RsvpCounts(2, 0, 0));
+        assertThat(GROUPS.notifications).as("Group Service tells the members itself").isEmpty();
+
+        assertThat(eventService.cancelGroupEvents(GROUP)).as("a repeat").isZero();
+        assertThat(eventService.cancelGroupEvents(UUID.randomUUID())).isZero();
+    }
+
+    @Test
+    void aGroupWhoseEventsWereCancelledCanNoLongerUseThem() {
+        EventDto event = create(ORGANISER, request("Trip", inDays(1)));
+
+        eventService.cancelGroupEvents(GROUP);
+
+        assertThat(reason(() -> eventService.answer(event.eventId(), MEMBER, RsvpResponse.GOING)))
+                .isEqualTo(Reason.CONFLICT);
+        assertThat(reason(() -> eventCallService.callGroup(user(ORGANISER), event.eventId(),
+                new EventCallRequest(EventCallMode.NOTIFY, null)))).isEqualTo(Reason.CONFLICT);
+    }
+
     // --- Group Service ---
 
     @Test
@@ -502,6 +657,10 @@ class EventsIntegrationTest {
 
     private EventDto create(UUID userId, EventRequest request) {
         return eventService.createEvent(new CurrentUser(userId, "USER", "IN-KL", "org-1"), GROUP, request);
+    }
+
+    private static CurrentUser user(UUID userId) {
+        return new CurrentUser(userId, "USER", "IN-KL", "org-1");
     }
 
     private static EventRequest request(String title, Instant startsAt) {
@@ -550,6 +709,47 @@ class EventsIntegrationTest {
             return InProcessServerBuilder.forName("events-it-groups").addService(GROUPS).build().start();
         } catch (IOException ex) {
             throw new IllegalStateException(ex);
+        }
+    }
+
+    private static Server startCallServer() {
+        try {
+            return InProcessServerBuilder.forName("events-it-calls").addService(CALLS).build().start();
+        } catch (IOException ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+
+    /** Call Service's StartCall: answers with a ringing call, or fails as told. */
+    static class FakeCallService extends CallServiceGrpc.CallServiceImplBase {
+
+        final List<StartCallRequest> requests = new CopyOnWriteArrayList<>();
+        final AtomicReference<Status> failWith = new AtomicReference<>();
+
+        void reset() {
+            requests.clear();
+            failWith.set(null);
+        }
+
+        @Override
+        public void startCall(StartCallRequest request, StreamObserver<StartCallResponse> observer) {
+            if (failWith.get() != null) {
+                observer.onError(failWith.get().asRuntimeException());
+                return;
+            }
+            requests.add(request);
+            Instant now = Instant.now();
+            observer.onNext(StartCallResponse.newBuilder().setCall(Call.newBuilder()
+                    .setCallId(UUID.randomUUID().toString())
+                    .setGroupId(request.getGroupId())
+                    .setType(request.getType())
+                    .setStatus(CallStatus.CALL_STATUS_RINGING)
+                    .setStartedBy(request.getStartedBy())
+                    .setEventId(request.getEventId())
+                    .setStartedAt(com.google.protobuf.Timestamp.newBuilder()
+                            .setSeconds(now.getEpochSecond()).setNanos(now.getNano()).build())
+                    .build()).build());
+            observer.onCompleted();
         }
     }
 

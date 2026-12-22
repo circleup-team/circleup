@@ -2,6 +2,8 @@ package com.circleup.events.events;
 
 import jakarta.persistence.LockModeType;
 import java.time.Instant;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
@@ -26,6 +28,20 @@ public interface EventRepository extends JpaRepository<EventEntity, UUID> {
     @Lock(LockModeType.PESSIMISTIC_READ)
     @Query("select e from EventEntity e where e.id = :id")
     Optional<EventEntity> findByIdForShare(@Param("id") UUID id);
+
+    /**
+     * The group's scheduled events that have not ended, locked until the transaction ends, in ID
+     * order so that two callers lock them in the same order: for CancelGroupEvents.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select e from EventEntity e
+            where e.groupId = :groupId
+              and e.status = com.circleup.events.events.EventStatus.SCHEDULED
+              and coalesce(e.endsAt, e.startsAt) > :now
+            order by e.id
+            """)
+    List<EventEntity> findNotOverForUpdate(@Param("groupId") UUID groupId, @Param("now") Instant now);
 
     /** R-EVT-2: the group's scheduled events that have not started yet. */
     @Query("""
@@ -92,4 +108,14 @@ public interface EventRepository extends JpaRepository<EventEntity, UUID> {
     @Modifying
     @Query(value = "DELETE FROM event_reminders WHERE event_id = :eventId AND sent_at IS NULL", nativeQuery = true)
     int deleteUnsentReminders(@Param("eventId") UUID eventId);
+
+    /** The IDs of the reminders of these events that have not gone out yet. */
+    @Query(value = "SELECT CAST(id AS VARCHAR) FROM event_reminders WHERE event_id IN (:eventIds) AND sent_at IS NULL",
+            nativeQuery = true)
+    List<String> findUnsentReminderIds(@Param("eventIds") Collection<UUID> eventIds);
+
+    /** Drops the reminders of these events that have not gone out yet. */
+    @Modifying
+    @Query(value = "DELETE FROM event_reminders WHERE event_id IN (:eventIds) AND sent_at IS NULL", nativeQuery = true)
+    int deleteUnsentRemindersOfEvents(@Param("eventIds") Collection<UUID> eventIds);
 }

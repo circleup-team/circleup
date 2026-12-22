@@ -6,6 +6,7 @@ import com.circleup.events.reminders.EventReminderEntity;
 import com.circleup.events.reminders.EventReminderRepository;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -106,6 +107,41 @@ public class EventStore {
         event.cancel(now);
         eventRepository.deleteUnsentReminders(eventId);
         return event;
+    }
+
+    /**
+     * The events a group lost and the reminders they no longer have.
+     *
+     * @param reminderIds the reminders that had not gone out, now deleted
+     */
+    public record GroupCancellation(List<UUID> eventIds, List<UUID> reminderIds) {
+
+        static final GroupCancellation NONE = new GroupCancellation(List.of(), List.of());
+    }
+
+    /**
+     * Cancels every event of the group that is scheduled and has not ended, and drops their pending
+     * reminders. Answers are kept. Takes the group's turn as {@link #create} does, so that an event
+     * created meanwhile is either cancelled too or not created.
+     *
+     * @return what was cancelled; nothing if the group had no such event (a repeat call)
+     */
+    @Transactional
+    public GroupCancellation cancelGroupEvents(UUID groupId, Instant now) {
+        lockGroup(groupId);
+        List<EventEntity> events = eventRepository.findNotOverForUpdate(groupId, now);
+        if (events.isEmpty()) {
+            return GroupCancellation.NONE;
+        }
+        List<UUID> eventIds = events.stream().map(EventEntity::getId).toList();
+        List<UUID> reminderIds = eventRepository.findUnsentReminderIds(eventIds).stream().map(UUID::fromString)
+                .toList();
+        for (EventEntity event : events) {
+            event.cancel(now);
+        }
+        eventRepository.flush();
+        eventRepository.deleteUnsentRemindersOfEvents(eventIds);
+        return new GroupCancellation(eventIds, reminderIds);
     }
 
     /**

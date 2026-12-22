@@ -11,6 +11,7 @@ import com.circleup.events.events.EventService;
 import com.circleup.events.events.RsvpResponse;
 import com.circleup.events.exception.EventException;
 import com.circleup.events.exception.EventException.Reason;
+import com.circleup.events.grpc.client.CallServiceClient;
 import com.circleup.events.grpc.client.GroupServiceClient;
 import com.circleup.events.reminders.EventReminderRepository;
 import com.circleup.events.reminders.ReminderDispatcher;
@@ -20,6 +21,7 @@ import com.circleup.events.reminders.ReminderQueue;
 import com.circleup.events.reminders.ReminderStore;
 import com.circleup.events.rules.EventRuleService;
 import com.circleup.events.rules.UpdateEventRulesRequest;
+import com.circleup.proto.call.v1.CallServiceGrpc;
 import com.circleup.proto.group.GetMemberIdsRequest;
 import com.circleup.proto.group.GetMemberIdsResponse;
 import com.circleup.proto.group.GroupServiceGrpc;
@@ -77,7 +79,9 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
         webEnvironment = SpringBootTest.WebEnvironment.NONE,
         properties = {
                 "circleup.events.group-service.enabled=false",
-                "circleup.events.reminders.enabled=false"
+                "circleup.events.call-service.enabled=false",
+                "circleup.events.reminders.enabled=false",
+                "circleup.grpc.enabled=false"
         })
 @Testcontainers(disabledWithoutDocker = true)
 class EventRemindersIntegrationTest {
@@ -113,6 +117,14 @@ class EventRemindersIntegrationTest {
         GroupServiceClient groupServiceClient() {
             return new GroupServiceClient(
                     GroupServiceGrpc.newBlockingStub(InProcessChannelBuilder.forName(SERVER_NAME).build()),
+                    Duration.ofSeconds(2));
+        }
+
+        /** Not used here: calling a group is covered by EventsIntegrationTest. */
+        @Bean
+        CallServiceClient callServiceClient() {
+            return new CallServiceClient(
+                    CallServiceGrpc.newBlockingStub(InProcessChannelBuilder.forName(SERVER_NAME + "-calls").build()),
                     Duration.ofSeconds(2));
         }
     }
