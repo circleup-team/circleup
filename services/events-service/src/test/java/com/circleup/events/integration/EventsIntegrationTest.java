@@ -67,7 +67,10 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
  */
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.NONE,
-        properties = "circleup.events.group-service.enabled=false")
+        properties = {
+                "circleup.events.group-service.enabled=false",
+                "circleup.events.reminders.enabled=false"
+        })
 @Testcontainers(disabledWithoutDocker = true)
 class EventsIntegrationTest {
 

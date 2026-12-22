@@ -5,11 +5,17 @@ import com.circleup.events.exception.EventException;
 import com.circleup.events.exception.EventException.Reason;
 import com.circleup.events.grpc.client.GroupServiceClient;
 import com.circleup.events.grpc.client.GroupServiceException;
+import com.circleup.events.reminders.EventReminderEntity;
+import com.circleup.events.reminders.EventReminderRepository;
+import com.circleup.events.reminders.EventRemindersResponse;
+import com.circleup.events.reminders.ReminderDto;
+import com.circleup.events.reminders.ReminderQueue;
 import com.circleup.events.rules.EffectiveEventRules;
 import com.circleup.events.rules.EventRuleService;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -27,15 +33,18 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 
 /**
- * Group events: create, read, edit, cancel and delete (FR-EVT-01 to FR-EVT-03), RSVPs (FR-EVT-04)
- * and their counts (FR-EVT-07).
+ * Group events: create, read, edit, cancel and delete (FR-EVT-01 to FR-EVT-03), RSVPs (FR-EVT-04),
+ * reminders (FR-EVT-05) and RSVP counts (FR-EVT-07).
  *
  * <ul>
  *   <li>Every member of a group sees its events and may answer them.</li>
- *   <li>Only the organiser or a group owner or admin may edit, cancel or delete an event.</li>
+ *   <li>Only the organiser or a group owner or admin may edit, cancel or delete an event, or
+ *       add or remove its reminders.</li>
  *   <li>To someone outside the group an event does not exist: they get 404, not 403.</li>
  *   <li>Members are told of new, changed and cancelled events through Group Service. That is
  *       best effort, after the change is committed: a failed notification does not undo it.</li>
+ *   <li>Every change to reminders is followed by one to their Redis schedule ({@link ReminderQueue}),
+ *       also after the commit and best effort: the reminder job repairs the schedule.</li>
  * </ul>
  */
 @Service
@@ -53,12 +62,15 @@ public class EventService {
     static final String MSG_GROUP_UNAVAILABLE = "Could not reach Group Service. Try again";
     static final String MSG_STARTS_IN_PAST = "startsAt must be in the future";
     static final String MSG_ENDS_BEFORE_START = "endsAt must be after startsAt";
+    static final String MSG_REMINDERS_DISABLED = "Reminders are turned off";
 
     private static final Set<String> MANAGER_ROLES = Set.of("OWNER", "ADMIN");
     private static final Logger log = LoggerFactory.getLogger(EventService.class);
 
     private final EventRepository eventRepository;
     private final EventRsvpRepository rsvpRepository;
+    private final EventReminderRepository reminderRepository;
+    private final ReminderQueue reminderQueue;
     private final EventStore store;
     private final EventRuleService ruleService;
     private final GroupServiceClient groupService;
@@ -68,16 +80,21 @@ public class EventService {
     public EventService(
             EventRepository eventRepository,
             EventRsvpRepository rsvpRepository,
+            EventReminderRepository reminderRepository,
+            ReminderQueue reminderQueue,
             EventStore store,
             EventRuleService ruleService,
             GroupServiceClient groupService
     ) {
-        this(eventRepository, rsvpRepository, store, ruleService, groupService, Clock.systemUTC());
+        this(eventRepository, rsvpRepository, reminderRepository, reminderQueue, store, ruleService, groupService,
+                Clock.systemUTC());
     }
 
     public EventService(
             EventRepository eventRepository,
             EventRsvpRepository rsvpRepository,
+            EventReminderRepository reminderRepository,
+            ReminderQueue reminderQueue,
             EventStore store,
             EventRuleService ruleService,
             GroupServiceClient groupService,
@@ -85,6 +102,8 @@ public class EventService {
     ) {
         this.eventRepository = eventRepository;
         this.rsvpRepository = rsvpRepository;
+        this.reminderRepository = reminderRepository;
+        this.reminderQueue = reminderQueue;
         this.store = store;
         this.ruleService = ruleService;
         this.groupService = groupService;
@@ -173,6 +192,7 @@ public class EventService {
 
         EventEntity event = store.update(eventId, details, now);
         log.info("Event {} updated by {}", eventId, userId);
+        rescheduleReminders(eventId);
         notifyMembers(event, NOTIFY_UPDATED, "Event updated", event.getTitle() + " was updated", userId);
         return toDto(event, userId);
     }
@@ -186,8 +206,12 @@ public class EventService {
     public EventDto cancelEvent(UUID eventId, UUID userId) {
         requireManager(loadForMember(eventId, userId), userId);
 
+        // Read first: the cancel deletes the pending ones. A reminder added in between is dropped
+        // from the schedule when it comes due.
+        List<UUID> reminderIds = reminderRepository.findIdsByEventId(eventId);
         EventEntity event = store.cancel(eventId, now());
         log.info("Event {} cancelled by {}", eventId, userId);
+        reminderQueue.unschedule(reminderIds);
         notifyCancelled(event, userId);
         return toDto(event, userId);
     }
@@ -202,8 +226,10 @@ public class EventService {
         requireManager(loadForMember(eventId, userId), userId);
 
         Instant now = now();
+        List<UUID> reminderIds = reminderRepository.findIdsByEventId(eventId);
         EventEntity event = store.delete(eventId);
         log.info("Event {} deleted by {}", eventId, userId);
+        reminderQueue.unschedule(reminderIds);
         if (event.isScheduledAndNotOver(now)) {
             notifyCancelled(event, userId);
         }
@@ -248,6 +274,67 @@ public class EventService {
             counts = counts.plus(item.response(), 1);
         }
         return new EventRsvpsResponse(eventId, counts, items);
+    }
+
+    // --- FR-EVT-05: reminders ---
+
+    /**
+     * The event's reminders, the earliest first. Any member may see them.
+     *
+     * @throws EventException NOT_FOUND or UNAVAILABLE
+     */
+    public EventRemindersResponse listReminders(UUID eventId, UUID userId) {
+        loadForMember(eventId, userId);
+        return new EventRemindersResponse(eventId, reminderRepository.findByEventIdOrderByRemindAtAscIdAsc(eventId)
+                .stream()
+                .map(ReminderDto::from)
+                .toList());
+    }
+
+    /**
+     * Adds a reminder {@code offsetMinutes} before the event starts, for the members going or maybe
+     * going. The event may have at most R-EVT-3 reminders, as the rules of the user adding it say;
+     * 0 turns reminders off for them.
+     *
+     * @throws IllegalArgumentException if that time has already passed
+     * @throws EventException FORBIDDEN, NOT_FOUND, CONFLICT or UNAVAILABLE
+     */
+    public ReminderDto addReminder(CurrentUser user, UUID eventId, int offsetMinutes) {
+        EffectiveEventRules rules = ruleService.getEffectiveRules(user.orgId(), user.region());
+        if (rules.maxRemindersPerEvent() <= 0) {
+            throw new EventException(Reason.FORBIDDEN, MSG_REMINDERS_DISABLED);
+        }
+        requireManager(loadForMember(eventId, user.userId()), user.userId());
+
+        EventReminderEntity reminder = store.addReminder(eventId, offsetMinutes, rules.maxRemindersPerEvent(), now());
+        log.info("Reminder {} added to event {} by {}, {} minutes before", reminder.getId(), eventId,
+                user.userId(), offsetMinutes);
+        reminderQueue.schedule(reminder.getId(), reminder.getRemindAt());
+        return ReminderDto.from(reminder);
+    }
+
+    /**
+     * @throws EventException NOT_FOUND, FORBIDDEN, CONFLICT or UNAVAILABLE
+     */
+    public void deleteReminder(UUID eventId, UUID reminderId, UUID userId) {
+        requireManager(loadForMember(eventId, userId), userId);
+
+        store.deleteReminder(eventId, reminderId, now());
+        log.info("Reminder {} of event {} deleted by {}", reminderId, eventId, userId);
+        reminderQueue.unschedule(List.of(reminderId));
+    }
+
+    /** Puts the event's pending reminders on the schedule at their new times, and takes sent ones off. */
+    private void rescheduleReminders(UUID eventId) {
+        List<UUID> sent = new ArrayList<>();
+        for (EventReminderEntity reminder : reminderRepository.findByEventIdOrderByRemindAtAscIdAsc(eventId)) {
+            if (reminder.isSent()) {
+                sent.add(reminder.getId());
+            } else {
+                reminderQueue.schedule(reminder.getId(), reminder.getRemindAt());
+            }
+        }
+        reminderQueue.unschedule(sent);
     }
 
     // --- Checks ---

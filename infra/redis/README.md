@@ -62,7 +62,7 @@ circleup:<domain-or-service>:<entity>:<identifier>[:<sub-key>]
 | `circleup:call:room:<callId>` | Person D (`call-service`) | LiveKit room metadata cache | Call duration |
 | `circleup:call:participants:<callId>` | Person D (`call-service`) | Set of user IDs in an open call (plus marker `_`); rebuilt from `call_participants` if missing | Max duration (R-CALL-3) + `10m`; `1m` when rebuilt |
 | `circleup:events:upcoming:<groupId>` | Person D (`events-service`) | Cached upcoming group events list | `5m` (invalidate on write) |
-| `circleup:events:reminder:<eventId>:<offset>` | Person D (`events-service`) | Reminder idempotency / dedup markers | Until after event ends |
+| `circleup:events:reminders:due` | Person D (`events-service`) | Sorted set of pending reminders: member = reminder ID, score = due time in epoch ms (FR-EVT-05). Postgres `event_reminders` is the record; the set is rebuilt from it at startup and every `10m` | None: not a cache, so it must not be evicted (`volatile-lru` only evicts keys with a TTL) |
 | `circleup:events:rules:<GLOBAL\|REGION\|ORG>:<scopeId>` | Person D (`events-service`) | Event rules (`R-EVT-1`..`3`) set at one scope, combined on read; `scopeId` URL-encoded | `15m` (`900s`); replaced on admin update |
 
 ### Pub/Sub Channels

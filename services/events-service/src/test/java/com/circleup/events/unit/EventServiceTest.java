@@ -10,6 +10,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -29,6 +30,10 @@ import com.circleup.events.exception.EventException;
 import com.circleup.events.exception.EventException.Reason;
 import com.circleup.events.grpc.client.GroupServiceClient;
 import com.circleup.events.grpc.client.GroupServiceException;
+import com.circleup.events.reminders.EventReminderEntity;
+import com.circleup.events.reminders.EventReminderRepository;
+import com.circleup.events.reminders.ReminderDto;
+import com.circleup.events.reminders.ReminderQueue;
 import com.circleup.events.rules.EffectiveEventRules;
 import com.circleup.events.rules.EventRuleService;
 import io.grpc.Status;
@@ -59,11 +64,13 @@ class EventServiceTest {
 
     private final EventRepository eventRepository = mock(EventRepository.class);
     private final EventRsvpRepository rsvpRepository = mock(EventRsvpRepository.class);
+    private final EventReminderRepository reminderRepository = mock(EventReminderRepository.class);
+    private final ReminderQueue reminderQueue = mock(ReminderQueue.class);
     private final EventStore store = mock(EventStore.class);
     private final EventRuleService ruleService = mock(EventRuleService.class);
     private final GroupServiceClient groupService = mock(GroupServiceClient.class);
-    private final EventService service = new EventService(eventRepository, rsvpRepository, store, ruleService,
-            groupService, Clock.fixed(NOW, ZoneOffset.UTC));
+    private final EventService service = new EventService(eventRepository, rsvpRepository, reminderRepository,
+            reminderQueue, store, ruleService, groupService, Clock.fixed(NOW, ZoneOffset.UTC));
 
     @BeforeEach
     void defaults() {
@@ -275,7 +282,114 @@ class EventServiceTest {
         verify(store).answer(event.getId(), MEMBER, RsvpResponse.MAYBE, NOW_MICROS);
     }
 
+    // --- FR-EVT-05: reminders ---
+
+    @Test
+    void theOrganiserAddsAReminderUnderTheirOwnLimitAndItIsScheduled() {
+        when(ruleService.getEffectiveRules("org-1", "IN-KL")).thenReturn(new EffectiveEventRules(true, 20, 5));
+        EventEntity event = event(ORGANISER, TOMORROW);
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+        EventReminderEntity saved = reminder(event.getId(), 60, TOMORROW.minus(60, ChronoUnit.MINUTES), null);
+        when(store.addReminder(event.getId(), 60, 5, NOW_MICROS)).thenReturn(saved);
+
+        ReminderDto dto = service.addReminder(USER, event.getId(), 60);
+
+        assertThat(dto).isEqualTo(new ReminderDto(saved.getId(), event.getId(), 60,
+                TOMORROW.minus(60, ChronoUnit.MINUTES), null));
+        verify(reminderQueue).schedule(saved.getId(), TOMORROW.minus(60, ChronoUnit.MINUTES));
+    }
+
+    @Test
+    void remindersCanBeTurnedOffByTheRules() {
+        when(ruleService.getEffectiveRules("org-1", "IN-KL")).thenReturn(new EffectiveEventRules(true, 20, 0));
+
+        EventException ex = catchThrowableOfType(EventException.class,
+                () -> service.addReminder(USER, UUID.randomUUID(), 60));
+
+        assertThat(ex.getReason()).isEqualTo(Reason.FORBIDDEN);
+        assertThat(ex.getMessage()).isEqualTo("Reminders are turned off");
+        verifyNoInteractions(store, reminderQueue, groupService);
+    }
+
+    @Test
+    void aPlainMemberMaySeeButNotChangeReminders() {
+        EventEntity event = event(ORGANISER, TOMORROW);
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+        EventReminderEntity reminder = reminder(event.getId(), 30, TOMORROW.minus(30, ChronoUnit.MINUTES), null);
+        when(reminderRepository.findByEventIdOrderByRemindAtAscIdAsc(event.getId())).thenReturn(List.of(reminder));
+        CurrentUser member = new CurrentUser(MEMBER, "USER", "IN-KL", "org-1");
+
+        assertThat(service.listReminders(event.getId(), MEMBER).items()).extracting(ReminderDto::reminderId)
+                .containsExactly(reminder.getId());
+        assertThat(catchThrowableOfType(EventException.class,
+                () -> service.addReminder(member, event.getId(), 15)).getReason()).isEqualTo(Reason.FORBIDDEN);
+        assertThat(catchThrowableOfType(EventException.class,
+                () -> service.deleteReminder(event.getId(), reminder.getId(), MEMBER)).getReason())
+                .isEqualTo(Reason.FORBIDDEN);
+        verifyNoInteractions(store, reminderQueue);
+    }
+
+    @Test
+    void anOutsiderCannotSeeReminders() {
+        EventEntity event = event(ORGANISER, TOMORROW);
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+        UUID outsider = UUID.randomUUID();
+        when(groupService.memberRole(GROUP, outsider)).thenReturn(Optional.empty());
+
+        assertThat(catchThrowableOfType(EventException.class,
+                () -> service.listReminders(event.getId(), outsider)).getReason()).isEqualTo(Reason.NOT_FOUND);
+    }
+
+    @Test
+    void deletingAReminderTakesItOffTheSchedule() {
+        EventEntity event = event(ORGANISER, TOMORROW);
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+        UUID reminderId = UUID.randomUUID();
+
+        service.deleteReminder(event.getId(), reminderId, ORGANISER);
+
+        verify(store).deleteReminder(event.getId(), reminderId, NOW_MICROS);
+        verify(reminderQueue).unschedule(List.of(reminderId));
+    }
+
+    @Test
+    void editingAnEventMovesPendingRemindersOnTheSchedule() {
+        EventEntity event = event(ORGANISER, TOMORROW);
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+        when(store.update(eq(event.getId()), any(), eq(NOW_MICROS))).thenReturn(event);
+        EventReminderEntity pending = reminder(event.getId(), 60, TOMORROW.minus(60, ChronoUnit.MINUTES), null);
+        EventReminderEntity sent = reminder(event.getId(), 1440, TOMORROW.minus(1, ChronoUnit.DAYS), NOW_MICROS);
+        when(reminderRepository.findByEventIdOrderByRemindAtAscIdAsc(event.getId())).thenReturn(List.of(sent, pending));
+
+        service.updateEvent(event.getId(), ORGANISER, request(TOMORROW));
+
+        verify(reminderQueue).schedule(pending.getId(), pending.getRemindAt());
+        verify(reminderQueue).unschedule(List.of(sent.getId()));
+    }
+
+    @Test
+    void cancellingOrDeletingAnEventTakesItsRemindersOffTheSchedule() {
+        EventEntity event = event(ORGANISER, TOMORROW);
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+        when(store.cancel(event.getId(), NOW_MICROS)).thenReturn(event);
+        when(store.delete(event.getId())).thenReturn(event);
+        List<UUID> reminderIds = List.of(UUID.randomUUID(), UUID.randomUUID());
+        when(reminderRepository.findIdsByEventId(event.getId())).thenReturn(reminderIds);
+
+        service.cancelEvent(event.getId(), ORGANISER);
+        service.deleteEvent(event.getId(), ORGANISER);
+
+        verify(reminderQueue, times(2)).unschedule(reminderIds);
+    }
+
     // --- Helpers ---
+
+    private static EventReminderEntity reminder(UUID eventId, int offsetMinutes, Instant remindAt, Instant sentAt) {
+        EventReminderEntity reminder = new EventReminderEntity(eventId, offsetMinutes, remindAt);
+        ReflectionTestUtils.setField(reminder, "id", UUID.randomUUID());
+        ReflectionTestUtils.setField(reminder, "sentAt", sentAt);
+        return reminder;
+    }
 
     private static EventRequest request(Instant startsAt) {
         return new EventRequest("Picnic", null, null, startsAt, null);

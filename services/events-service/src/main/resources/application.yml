@@ -37,6 +37,14 @@ circleup:
       host: ${GROUP_GRPC_HOST:localhost}
       port: ${GROUP_GRPC_PORT:9087}
       deadline: ${GROUP_GRPC_DEADLINE:PT2S}
+    # FR-EVT-05: the job that sends due reminders. Due reminders are kept in the Redis sorted set
+    # circleup:events:reminders:due, rebuilt from event_reminders at startup and every resync-interval.
+    reminders:
+      enabled: ${EVENTS_REMINDERS_ENABLED:true}
+      interval: ${EVENTS_REMINDERS_INTERVAL:PT30S}
+      resync-interval: ${EVENTS_REMINDERS_RESYNC_INTERVAL:PT10M}
+      batch-size: ${EVENTS_REMINDERS_BATCH_SIZE:200}
+      max-lateness: ${EVENTS_REMINDERS_MAX_LATENESS:PT30M}
 
 management:
   endpoints:

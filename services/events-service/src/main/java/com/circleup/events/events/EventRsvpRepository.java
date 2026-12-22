@@ -42,6 +42,16 @@ public interface EventRsvpRepository extends JpaRepository<EventRsvpEntity, Even
 
     List<EventRsvpEntity> findByEventIdOrderByRespondedAtAscUserIdAsc(UUID eventId);
 
+    /** The members who answered GOING or MAYBE: those who get the event's reminders. */
+    @Query("""
+            select r.userId from EventRsvpEntity r
+            where r.eventId = :eventId
+              and r.response in (com.circleup.events.events.RsvpResponse.GOING,
+                                 com.circleup.events.events.RsvpResponse.MAYBE)
+            order by r.userId
+            """)
+    List<UUID> findAttendeeIds(@Param("eventId") UUID eventId);
+
     interface RsvpCountRow {
         UUID getEventId();
 
