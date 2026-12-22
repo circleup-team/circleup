@@ -48,7 +48,7 @@ public class GroupService {
         this(groupRepository, groupMemberRepository, null, clock);
     }
 
-    GroupService(
+    public GroupService(
             GroupRepository groupRepository,
             GroupMemberRepository groupMemberRepository,
             GroupMemberCache groupMemberCache,
@@ -200,11 +200,134 @@ public class GroupService {
         }
     }
 
+    /**
+     * Removes a non-owner member from the group after verifying the actor is the owner or an admin
+     * (FR-GRP-07), and updates the Redis membership cache.
+     */
+    @Transactional
+    public void removeMember(UUID groupId, UUID targetUserId, UUID actorId) {
+        Objects.requireNonNull(groupId, "groupId must not be null");
+        Objects.requireNonNull(targetUserId, "targetUserId must not be null");
+        Objects.requireNonNull(actorId, "actorId must not be null");
+
+        GroupEntity group = findGroupOrThrow(groupId);
+        requireOwnerOrAdmin(group, actorId, "remove members from this group");
+
+        if (group.getOwnerId().equals(targetUserId)) {
+            throw Status.FAILED_PRECONDITION
+                    .withDescription("Cannot remove the group owner; transfer ownership first")
+                    .asRuntimeException();
+        }
+
+        GroupMemberEntity targetMembership = groupMemberRepository.findByGroupIdAndUserId(groupId, targetUserId)
+                .orElseThrow(() -> Status.NOT_FOUND
+                        .withDescription("Target user is not a member of group: " + groupId)
+                        .asRuntimeException());
+
+        if (targetMembership.getRole() == GroupRole.OWNER) {
+            throw Status.FAILED_PRECONDITION
+                    .withDescription("Cannot remove the group owner; transfer ownership first")
+                    .asRuntimeException();
+        }
+
+        groupMemberRepository.delete(targetMembership);
+        if (groupMemberCache != null) {
+            groupMemberCache.removeMember(groupId, targetUserId);
+        }
+    }
+
+    /**
+     * Atomically transfers group ownership from the current owner to another existing group member
+     * (FR-GRP-08), updating both membership roles and {@code groups.owner_id}.
+     */
+    @Transactional
+    public GroupResponse transferOwnership(UUID groupId, UUID newOwnerId, UUID actorId) {
+        Objects.requireNonNull(groupId, "groupId must not be null");
+        Objects.requireNonNull(newOwnerId, "newOwnerId must not be null");
+        Objects.requireNonNull(actorId, "actorId must not be null");
+
+        GroupEntity group = findGroupOrThrow(groupId);
+        requireOwner(group, actorId, "transfer ownership of");
+
+        if (newOwnerId.equals(actorId)) {
+            throw Status.ABORTED
+                    .withDescription("Target user is already the group owner")
+                    .asRuntimeException();
+        }
+
+        GroupMemberEntity newOwnerMembership = groupMemberRepository.findByGroupIdAndUserId(groupId, newOwnerId)
+                .orElseThrow(() -> Status.NOT_FOUND
+                        .withDescription("Target user is not a member of group: " + groupId)
+                        .asRuntimeException());
+
+        groupMemberRepository.findByGroupIdAndUserId(groupId, actorId).ifPresent(currentOwnerMembership -> {
+            currentOwnerMembership.setRole(GroupRole.ADMIN);
+            groupMemberRepository.save(currentOwnerMembership);
+        });
+
+        newOwnerMembership.setRole(GroupRole.OWNER);
+        groupMemberRepository.save(newOwnerMembership);
+
+        group.setOwnerId(newOwnerId);
+        group.setUpdatedAt(Instant.now(clock));
+        GroupEntity savedGroup = groupRepository.save(group);
+
+        long memberCount = groupMemberRepository.countByGroupId(groupId);
+        return GroupResponse.from(savedGroup, memberCount);
+    }
+
+    /**
+     * Allows a non-owner member to leave the group (FR-GRP-09) and updates the Redis membership
+     * cache, rejecting owner leave until ownership has been transferred.
+     */
+    @Transactional
+    public void leaveGroup(UUID groupId, UUID actorId) {
+        Objects.requireNonNull(groupId, "groupId must not be null");
+        Objects.requireNonNull(actorId, "actorId must not be null");
+
+        GroupEntity group = findGroupOrThrow(groupId);
+        if (group.getOwnerId().equals(actorId)) {
+            throw Status.FAILED_PRECONDITION
+                    .withDescription("Group owner cannot leave the group; transfer ownership first")
+                    .asRuntimeException();
+        }
+
+        GroupMemberEntity membership = groupMemberRepository.findByGroupIdAndUserId(groupId, actorId)
+                .orElseThrow(() -> Status.NOT_FOUND
+                        .withDescription("User is not a member of group: " + groupId)
+                        .asRuntimeException());
+
+        if (membership.getRole() == GroupRole.OWNER) {
+            throw Status.FAILED_PRECONDITION
+                    .withDescription("Group owner cannot leave the group; transfer ownership first")
+                    .asRuntimeException();
+        }
+
+        groupMemberRepository.delete(membership);
+        if (groupMemberCache != null) {
+            groupMemberCache.removeMember(groupId, actorId);
+        }
+    }
+
     private GroupEntity findGroupOrThrow(UUID groupId) {
         return groupRepository.findById(groupId)
                 .orElseThrow(() -> Status.NOT_FOUND
                         .withDescription("Group not found: " + groupId)
                         .asRuntimeException());
+    }
+
+    private void requireOwnerOrAdmin(GroupEntity group, UUID actorId, String action) {
+        if (group.getOwnerId().equals(actorId)) {
+            return;
+        }
+        boolean isPrivilegedMember = groupMemberRepository.findByGroupIdAndUserId(group.getId(), actorId)
+                .map(member -> member.getRole() == GroupRole.OWNER || member.getRole() == GroupRole.ADMIN)
+                .orElse(false);
+        if (!isPrivilegedMember) {
+            throw Status.PERMISSION_DENIED
+                    .withDescription("Only a group owner or admin can " + action)
+                    .asRuntimeException();
+        }
     }
 
     private static void requireOwner(GroupEntity group, UUID actorId, String action) {

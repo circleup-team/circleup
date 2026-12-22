@@ -122,6 +122,34 @@ public class GroupController {
         groupService.deleteGroup(groupId, requireActorId(currentUser));
     }
 
+    @DeleteMapping("/{groupId}/members/{userId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void removeMember(
+            @PathVariable UUID groupId,
+            @PathVariable UUID userId,
+            @AuthenticationPrincipal CurrentUser currentUser
+    ) {
+        groupService.removeMember(groupId, userId, requireActorId(currentUser));
+    }
+
+    @PostMapping("/{groupId}/transfer")
+    public GroupResponse transferOwnership(
+            @PathVariable UUID groupId,
+            @Valid @RequestBody TransferOwnershipRequest request,
+            @AuthenticationPrincipal CurrentUser currentUser
+    ) {
+        return groupService.transferOwnership(groupId, request.newOwnerId(), requireActorId(currentUser));
+    }
+
+    @PostMapping("/{groupId}/leave")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void leaveGroup(
+            @PathVariable UUID groupId,
+            @AuthenticationPrincipal CurrentUser currentUser
+    ) {
+        groupService.leaveGroup(groupId, requireActorId(currentUser));
+    }
+
     private static String resolveSortField(String sortBy) {
         if (sortBy == null || sortBy.isBlank()) {
             throw new IllegalArgumentException("sortBy must not be blank");
