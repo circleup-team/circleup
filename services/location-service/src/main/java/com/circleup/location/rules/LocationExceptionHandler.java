@@ -45,12 +45,19 @@ public class LocationExceptionHandler extends GlobalExceptionHandler implements 
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ApiError> invalidBody(HttpServletRequest req) {
-        return error(HttpStatus.BAD_REQUEST, "Invalid location rule payload", req);
+        return error(HttpStatus.BAD_REQUEST, "Invalid location payload", req);
     }
 
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<ApiError> forbidden(HttpServletRequest req) {
         return error(HttpStatus.FORBIDDEN, "Access denied", req);
+    }
+
+    @ExceptionHandler(org.springframework.web.server.ResponseStatusException.class)
+    public ResponseEntity<ApiError> lifecycle(org.springframework.web.server.ResponseStatusException ex,
+                                              HttpServletRequest req) {
+        var status = HttpStatus.valueOf(ex.getStatusCode().value());
+        return error(status, status.getReasonPhrase(), req);
     }
 
     private ResponseEntity<ApiError> error(HttpStatus status, String message, HttpServletRequest req) {

@@ -79,6 +79,71 @@ class LocationIntegrationTest {
     @Autowired JdbcTemplate sql;
     @Autowired TransactionTemplate tx;
 
+    @Autowired com.circleup.location.service.ShareService lifecycle;
+    @Autowired com.circleup.location.scheduler.ShareExpiryJob job;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    com.circleup.location.grpc.client.GroupClient groups;
+
+    @Test
+    void ownershipExpiryAndCache() {
+        var user = new CurrentUser(actor, "USER", "south");
+        var other = new CurrentUser(UUID.randomUUID(), "USER", "south");
+        UUID group = UUID.randomUUID();
+        org.mockito.Mockito.when(groups.isMember(group, actor)).thenReturn(true);
+        var live = lifecycle.start(user, group, 15);
+        String key = "location:share:" + live.id();
+        assertThat(redis.getExpire(key)).isBetween(1L, 900L);
+        var pin = lifecycle.pin(user, group, 1, 2, "sample");
+        assertThat(pins.existsById(pin.id())).isTrue();
+        assertThatThrownBy(() -> lifecycle.stop(other, live.id(), ShareType.LIVE))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        assertThatThrownBy(() -> lifecycle.stop(other, pin.id(), ShareType.PIN))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        sql.update("UPDATE location_shares SET started_at=now()-interval '2 minutes', expires_at=now()-interval '1 minute' WHERE id=?", live.id());
+        assertThat(lifecycle.mine(user)).extracting(row -> row.id()).containsExactly(pin.id());
+        job.run();
+        job.run();
+        assertThat(shares.findById(live.id()).orElseThrow().getStoppedAt()).isNotNull();
+        assertThat(redis.hasKey(key)).isFalse();
+        assertThat(pins.existsById(pin.id())).isTrue();
+        lifecycle.stop(user, pin.id(), ShareType.PIN);
+        assertThat(pins.existsById(pin.id())).isFalse();
+        var replacement = lifecycle.start(user, group, 60);
+        lifecycle.stop(user, replacement.id(), ShareType.LIVE);
+        lifecycle.stop(user, replacement.id(), ShareType.LIVE);
+        assertThat(redis.hasKey("location:share:" + replacement.id())).isFalse();
+    }
+
+    @Test
+    void concurrentStartAndStop() throws Exception {
+        var user = new CurrentUser(actor, "USER", "south");
+        UUID group = UUID.randomUUID();
+        org.mockito.Mockito.when(groups.isMember(group, actor)).thenReturn(true);
+        var barrier = new CyclicBarrier(2);
+        Callable<Integer> start = () -> {
+            barrier.await(10, TimeUnit.SECONDS);
+            try {
+                lifecycle.start(user, group, 480);
+                return 201;
+            } catch (org.springframework.web.server.ResponseStatusException conflict) {
+                return conflict.getStatusCode().value();
+            }
+        };
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var first = pool.submit(start);
+            var second = pool.submit(start);
+            assertThat(java.util.List.of(first.get(), second.get())).containsExactlyInAnyOrder(201, 409);
+            var id = lifecycle.mine(user).getFirst().id();
+            sql.update("UPDATE location_shares SET started_at=now()-interval '2 minutes', expires_at=now()-interval '1 minute' WHERE id=?", id);
+            var manual = pool.submit(() -> lifecycle.stop(user, id, ShareType.LIVE));
+            var scheduled = pool.submit(job::run);
+            manual.get();
+            scheduled.get();
+            assertThat(shares.findById(id).orElseThrow().isActive()).isFalse();
+            assertThat(redis.hasKey("location:share:" + id)).isFalse();
+        }
+    }
+
     @AfterEach
     void resetIsolatedFixtures() {
         sql.update("DELETE FROM audit_log");
