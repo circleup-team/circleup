@@ -77,6 +77,9 @@ def main() -> int:
     assert set(config["apisix"]["ssl"]["ssl_protocols"].split()) == {"TLSv1.2", "TLSv1.3"}
     assert config["plugin_attr"]["redirect"]["https_port"] == 9443
     http_snippet = config["nginx_config"]["http_configuration_snippet"]
+    assert config["nginx_config"]["http"]["proxy_ssl_server_name"] is True
+    assert "proxy_ssl_certificate /etc/circleup/certs/apisix/apisix.crt;" in http_snippet
+    assert "proxy_ssl_certificate_key /etc/circleup/certs/apisix/apisix.key;" in http_snippet
     assert "proxy_ssl_verify on;" in http_snippet
     assert "proxy_ssl_trusted_certificate /etc/circleup/certs/ca/ca.crt;" in http_snippet
     assert config["deployment"]["role"] == "data_plane"
@@ -104,6 +107,8 @@ def main() -> int:
     globals_by_id = {g["id"]: g["plugins"] for g in apisix["global_rules"]}
     pre_fn = globals_by_id["strip-untrusted-identity-headers"]["serverless-pre-function"]
     assert pre_fn["phase"] == "rewrite"
+    assert 'ngx.req.get_headers(0)' in pre_fn["functions"][0]
+    assert 'string.sub(string.lower(name), 1, 7) == "x-user-"' in pre_fn["functions"][0]
     for h in EXPECTED_USER_HEADERS:
         assert h in pre_fn["functions"][0], f"Header {h} not stripped in global rule"
 

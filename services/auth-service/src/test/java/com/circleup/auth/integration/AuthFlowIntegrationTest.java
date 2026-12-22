@@ -1,6 +1,5 @@
 package com.circleup.auth.integration;
 
-import static io.restassured.RestAssured.given;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.equalTo;
@@ -54,7 +53,7 @@ import org.testcontainers.utility.DockerImageName;
 )
 @ExtendWith(DockerRequiredInCiCondition.class)
 @Testcontainers
-class AuthFlowIntegrationTest {
+class AuthFlowIntegrationTest extends com.circleup.auth.grpc.AuthHttpsFixture {
 
     private static final KeyPair TEST_RSA_PAIR = generateRsaKeyPair();
 

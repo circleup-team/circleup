@@ -50,7 +50,7 @@ import org.testcontainers.utility.DockerImageName;
 )
 @ExtendWith(DockerRequiredInCiCondition.class)
 @Testcontainers
-class AuthRulesIntegrationTest {
+class AuthRulesIntegrationTest extends com.circleup.auth.grpc.AuthHttpsFixture {
 
     @Container
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer(DockerImageName.parse("postgres:16-alpine"))

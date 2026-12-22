@@ -45,7 +45,7 @@ import org.testcontainers.utility.DockerImageName;
 )
 @ExtendWith(DockerRequiredInCiCondition.class)
 @Testcontainers
-class UserProfileAndAdminIntegrationTest {
+class UserProfileAndAdminIntegrationTest extends com.circleup.auth.grpc.AuthHttpsFixture {
 
     private static final KeyPair TEST_RSA_PAIR = generateRsaKeyPair();
 

@@ -24,6 +24,13 @@ spring:
 
 server:
   port: ${SERVER_PORT:8081}
+  forward-headers-strategy: none
+  ssl:
+    enabled: true
+    certificate: file:${circleup.certs.dir}/auth-service/auth-service.crt
+    certificate-private-key: file:${circleup.certs.dir}/auth-service/auth-service.key
+    trust-certificate: file:${circleup.certs.dir}/ca/ca.crt
+    client-auth: want
 
 circleup:
   grpc:

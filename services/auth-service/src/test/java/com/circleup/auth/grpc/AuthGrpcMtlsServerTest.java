@@ -82,6 +82,11 @@ class AuthGrpcMtlsServerTest {
         }
     }
 
+    @org.junit.jupiter.api.BeforeAll
+    static void issueGatewayCerts() throws Exception {
+        TestMtlsCertSupport.issueGatewayFixtures(TEMP_CERT_DIR);
+    }
+
     @DynamicPropertySource
     static void registerProperties(DynamicPropertyRegistry registry) {
         registry.add("circleup.certs.dir", () -> CERT_BUNDLE.certsRoot().toString());
@@ -90,6 +95,62 @@ class AuthGrpcMtlsServerTest {
     @AfterAll
     static void cleanUpTempCerts() {
         TestMtlsCertSupport.deleteRecursively(TEMP_CERT_DIR);
+    }
+
+    @Test
+    void checksRealTlsPeerBeforeTrustingIdentity() throws Exception {
+        Path root = CERT_BUNDLE.certsRoot();
+        var uri = URI.create("https://localhost:" + httpPort + "/api/v1/admin/users");
+        var request = HttpRequest.newBuilder(uri)
+                .header("X-User-Id", UUID.randomUUID().toString())
+                .header("X-User-Region", "south").header("X-User-Role", "USER")
+                .header("X-Forwarded-Client-Cert", "apisix").build();
+        var body = HttpResponse.BodyHandlers.discarding();
+        // A client configured with a different CA cannot authenticate this HTTPS upstream.
+        try (var wrongTrust = AuthHttpsFixture.client(AuthHttpsFixture.ROOT, null)) {
+            assertThatThrownBy(() -> wrongTrust.send(request, body))
+                    .isInstanceOf(javax.net.ssl.SSLHandshakeException.class);
+        }
+        try (var anonymous = AuthHttpsFixture.client(root, null);
+             var group = AuthHttpsFixture.client(root, "group-service");
+             var gateway = AuthHttpsFixture.client(root, "apisix");
+             var other = AuthHttpsFixture.client(root, "wrong")) {
+            assertThat(anonymous.send(request, body).statusCode()).isEqualTo(401);
+            assertThat(group.send(request, body).statusCode()).isEqualTo(401);
+            assertThat(other.send(request, body).statusCode()).isEqualTo(401);
+            assertThat(gateway.send(HttpRequest.newBuilder(uri).build(), body).statusCode()).isEqualTo(401);
+            assertThat(gateway.send(request, body).statusCode()).isEqualTo(403);
+            var duplicate = HttpRequest.newBuilder(request, (k, v) -> true).header("X-User-Role", "ADMIN").build();
+            assertThat(gateway.send(duplicate, body).statusCode()).isEqualTo(401);
+            var profile = HttpRequest.newBuilder(request, (k, v) -> true)
+                    .uri(uri.resolve("/api/v1/users/me")).build();
+            var ops = org.mockito.Mockito.mock(org.springframework.data.redis.core.ValueOperations.class);
+            org.mockito.Mockito.doReturn(ops).when(stringRedisTemplate).opsForValue();
+            // Authenticated request reaches the controller and the empty test repository.
+            assertThat(gateway.send(profile, body).statusCode()).isEqualTo(404);
+        }
+    }
+
+    @Test
+    void certificatePolicyRequiresSecureTransportAndDirectGatewayLeaf() throws Exception {
+        var root = CERT_BUNDLE.certsRoot();
+        var verifier = com.circleup.common.security.ApisixGatewayTrustVerifier.fromDirectory(root);
+        var request = new org.springframework.mock.web.MockHttpServletRequest();
+        String attr = "jakarta.servlet.request.X509Certificate";
+        request.addHeader(attr, "apisix");
+        request.setSecure(true);
+        assertThat(verifier.isTrusted(request)).isFalse();
+        request.setAttribute(attr, new java.security.cert.X509Certificate[0]);
+        assertThat(verifier.isTrusted(request)).isFalse();
+        for (String name : List.of("wrong", "group-service", "rogueGateway", "expired", "serveronly", "apisix")) {
+            request.setAttribute(attr, new java.security.cert.X509Certificate[]{
+                    AuthHttpsFixture.cert(root.resolve(name).resolve(name + ".crt"))});
+            assertThat(verifier.isTrusted(request)).as(name).isEqualTo(name.equals("apisix"));
+        }
+        request.setSecure(false);
+        assertThat(verifier.isTrusted(request)).isFalse();
+        assertThat(com.circleup.common.security.ApisixGatewayTrustVerifier.fromDirectory(root.resolve("missing")))
+                .isSameAs(com.circleup.common.security.GatewayHeaderFilter.GatewayTrustVerifier.FAIL_CLOSED);
     }
 
     @LocalServerPort
@@ -120,8 +181,8 @@ class AuthGrpcMtlsServerTest {
         assertThat(grpcPort).isPositive();
         assertThat(httpPort).isPositive().isNotEqualTo(grpcPort);
 
-        HttpResponse<String> pubKeyRes = HttpClient.newHttpClient().send(
-                HttpRequest.newBuilder(URI.create("http://localhost:" + httpPort + "/api/v1/auth/public-key"))
+        HttpResponse<String> pubKeyRes = AuthHttpsFixture.client(CERT_BUNDLE.certsRoot(), null).send(
+                HttpRequest.newBuilder(URI.create("https://localhost:" + httpPort + "/api/v1/auth/public-key"))
                         .GET()
                         .build(),
                 HttpResponse.BodyHandlers.ofString()
