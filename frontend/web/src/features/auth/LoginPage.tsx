@@ -1,4 +1,5 @@
-import { useId, useState, type FormEvent } from 'react';
+import { RouterContext } from '../../app/routerContext.ts';
+import { useContext, useId, useRef, useState, type FormEvent } from 'react';
 import {
   presentAuthError,
   useAuth,
@@ -21,7 +22,9 @@ export interface LoginPageProps {
  * Login page authenticating email and password via {@code POST /api/v1/auth/login}.
  */
 export function LoginPage({ onSuccess, onNavigateRegister, notice }: LoginPageProps) {
-  const { login } = useAuth();
+  const { login, takeDestination } = useAuth();
+  const router = useContext(RouterContext);
+  const submitting = useRef(false);
   const baseId = useId();
 
   const [email, setEmail] = useState('');
@@ -32,6 +35,7 @@ export function LoginPage({ onSuccess, onNavigateRegister, notice }: LoginPagePr
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submitting.current) return;
     setSubmitError(null);
 
     const validation = validateLoginInput({ email, password });
@@ -41,10 +45,13 @@ export function LoginPage({ onSuccess, onNavigateRegister, notice }: LoginPagePr
     }
 
     setFieldErrors({});
+    submitting.current = true;
     setIsSubmitting(true);
     try {
       const session = await login({ email: email.trim(), password });
-      onSuccess?.(session);
+      const destination = takeDestination();
+      if (router && destination) router.navigate(destination, { replace: true });
+      else onSuccess?.(session);
     } catch (err) {
       const presented = presentAuthError(err, 'Unable to sign in. Check your credentials and try again.');
       setSubmitError(presented.summary);
@@ -55,6 +62,7 @@ export function LoginPage({ onSuccess, onNavigateRegister, notice }: LoginPagePr
         });
       }
     } finally {
+      submitting.current = false;
       setIsSubmitting(false);
     }
   }

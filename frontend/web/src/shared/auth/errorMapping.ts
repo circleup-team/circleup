@@ -17,6 +17,19 @@ export interface FormValidationResult<K extends string> {
 }
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export function validPhone(phone: string) {
+  return /^\+?[0-9][0-9 ()-]{5,31}$/.test(phone) && /^[0-9]{6,15}$/.test(phone.replace(/\D/g, ''));
+}
+
+export function passwordProblem(current: string, next: string, confirmation: string) {
+  if (!current.trim()) return 'Enter your current password.';
+  if (next.length < 8 || next.length > 128 || !/\d/.test(next)) return 'Use 8 to 128 characters including a number.';
+  if (new TextEncoder().encode(next).length > 72) return 'Use at most 72 UTF-8 bytes.';
+  if (current === next) return 'Choose a different password.';
+  if (next !== confirmation) return 'The new passwords do not match.';
+  return '';
+}
+
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const CONTAINS_DIGIT_PATTERN = /\d/;
 
@@ -50,6 +63,8 @@ export function validateRegisterInput(
   const phone = input.phone.trim();
   if (!phone) {
     fieldErrors.phone = 'Phone number is required.';
+  } else if (!validPhone(phone)) {
+    fieldErrors.phone = 'Enter a phone number with 6 to 15 digits.';
   } else if (phone.length > 32) {
     fieldErrors.phone = 'Phone number must not exceed 32 characters.';
   }
@@ -121,7 +136,7 @@ export interface PresentedAuthError {
 export function presentAuthError(error: unknown, fallback = 'Authentication request failed.'): PresentedAuthError {
   if (!(error instanceof AuthApiError)) {
     return {
-      summary: error instanceof Error && error.message ? error.message : fallback,
+      summary: fallback,
       fieldErrors: {},
       shouldClearSession: false,
     };
@@ -138,7 +153,7 @@ export function presentAuthError(error: unknown, fallback = 'Authentication requ
       fe.field === 'region' ||
       fe.field === 'orgId'
     ) {
-      fieldErrors[fe.field] = fe.message;
+      fieldErrors[fe.field] = 'Check this field and try again.';
     }
   }
 
@@ -152,32 +167,34 @@ export function presentAuthError(error: unknown, fallback = 'Authentication requ
 
   switch (error.code) {
     case 'AGE_NOT_ALLOWED': {
-      const msg = error.message || 'Your age does not meet the registration age requirement for your region or organization.';
+      const msg = 'Your age does not meet the registration age requirement for your region or organization.';
       fieldErrors.dateOfBirth = fieldErrors.dateOfBirth ?? msg;
       return { summary: msg, fieldErrors, shouldClearSession: false };
     }
     case 'FEATURE_DISABLED':
       return {
-        summary: error.message || 'New account registration is currently disabled for your region or organization.',
+        summary: 'New account registration is currently disabled for your region or organization.',
         fieldErrors,
         shouldClearSession: false,
       };
     case 'DUPLICATE_EMAIL': {
-      const msg = error.message || 'This email address is already registered.';
+      const msg = 'This email address is already registered.';
       fieldErrors.email = fieldErrors.email ?? msg;
       return { summary: msg, fieldErrors, shouldClearSession: false };
     }
     case 'DUPLICATE_PHONE': {
-      const msg = error.message || 'This phone number is already registered.';
+      const msg = 'This phone number is already registered.';
       fieldErrors.phone = fieldErrors.phone ?? msg;
       return { summary: msg, fieldErrors, shouldClearSession: false };
     }
     case 'DUPLICATE_ACCOUNT':
       return {
-        summary: error.message || 'An account with this email or phone number already exists.',
+        summary: 'An account with this email or phone number already exists.',
         fieldErrors,
         shouldClearSession: false,
       };
+    case 'INVALID_CURRENT_PASSWORD':
+      return { summary: 'Your current password is incorrect.', fieldErrors, shouldClearSession: false };
     case 'INVALID_CREDENTIALS':
       return {
         summary: 'Invalid email address or password.',
@@ -186,7 +203,7 @@ export function presentAuthError(error: unknown, fallback = 'Authentication requ
       };
     case 'ACCOUNT_LOCKED':
       return {
-        summary: error.message || 'Too many failed login attempts. Your account is locked for 15 minutes.',
+        summary: 'Too many failed login attempts. Your account is locked for 15 minutes.',
         fieldErrors,
         shouldClearSession: false,
       };
@@ -206,7 +223,7 @@ export function presentAuthError(error: unknown, fallback = 'Authentication requ
       };
     default:
       return {
-        summary: error.message || fallback,
+        summary: fallback,
         fieldErrors,
         shouldClearSession: error.status === 401,
       };

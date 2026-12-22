@@ -27,13 +27,14 @@ export function RequireAuth({
   forbiddenFallback,
   onUnauthenticated,
 }: RequireAuthProps) {
-  const { isAuthenticated, isAdmin, isInitializing } = useAuth();
+  const { isAuthenticated, isAdmin, isInitializing, rememberDestination } = useAuth();
 
   useEffect(() => {
-    if (!isInitializing && !isAuthenticated && onUnauthenticated) {
-      onUnauthenticated();
+    if (!isInitializing && !isAuthenticated) {
+      rememberDestination(typeof window === 'undefined' ? '' : window.location.pathname);
+      onUnauthenticated?.();
     }
-  }, [isInitializing, isAuthenticated, onUnauthenticated]);
+  }, [isInitializing, isAuthenticated, onUnauthenticated, rememberDestination]);
 
   if (isInitializing) {
     return (
