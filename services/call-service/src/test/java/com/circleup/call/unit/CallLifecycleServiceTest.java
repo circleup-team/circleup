@@ -18,9 +18,11 @@ import static org.mockito.Mockito.when;
 import com.circleup.call.calls.CallDetailsDto;
 import com.circleup.call.calls.CallDto;
 import com.circleup.call.calls.CallEndReason;
+import com.circleup.call.calls.CallEndAnnouncer;
 import com.circleup.call.calls.CallEntity;
 import com.circleup.call.calls.CallLifecycleService;
 import com.circleup.call.calls.CallParticipantEntity;
+import com.circleup.call.calls.CallPresence;
 import com.circleup.call.calls.CallRepository;
 import com.circleup.call.calls.CallStateStore;
 import com.circleup.call.calls.CallStatus;
@@ -75,6 +77,7 @@ class CallLifecycleServiceTest {
     private final CallRuleService ruleService = mock(CallRuleService.class);
     private final GroupServiceClient groupService = mock(GroupServiceClient.class);
     private final LiveKitRoomClient liveKit = mock(LiveKitRoomClient.class);
+    private final CallPresence presence = mock(CallPresence.class);
     private final LiveKitTokenSigner signer = new LiveKitTokenSigner("devkey", "x".repeat(32), jsonMapper,
             Clock.fixed(NOW, ZoneOffset.UTC));
     private final LiveKitProperties liveKitProperties = new LiveKitProperties("http://livekit:7880",
@@ -87,7 +90,8 @@ class CallLifecycleServiceTest {
     @BeforeEach
     void setUp() {
         lifecycle = new CallLifecycleService(store, callRepository, ruleService, groupService, liveKit, signer,
-                liveKitProperties, Clock.fixed(NOW, ZoneOffset.UTC));
+                liveKitProperties, presence, new CallEndAnnouncer(liveKit, groupService, presence),
+                Clock.fixed(NOW, ZoneOffset.UTC));
         call = call(CallType.VIDEO);
         when(callRepository.findById(call.getId())).thenReturn(Optional.of(call));
         when(groupService.memberRole(GROUP, MEMBER_ID)).thenReturn(Optional.of("MEMBER"));
@@ -128,6 +132,7 @@ class CallLifecycleServiceTest {
         assertThat(sources(video)).containsExactly("microphone", "camera");
         JsonNode metadata = jsonMapper.readTree(claims.get("metadata").asString());
         assertThat(metadata.get("callId").asString()).isEqualTo(call.getId().toString());
+        verify(presence).joined(call.getId(), MEMBER_ID);
     }
 
     @Test
@@ -185,7 +190,7 @@ class CallLifecycleServiceTest {
                 "You are not a member of this group");
         assertRefused(() -> lifecycle.getCall(call.getId(), MEMBER_ID), Reason.FORBIDDEN,
                 "You are not a member of this group");
-        verifyNoInteractions(store);
+        verifyNoInteractions(store, presence);
     }
 
     @Test
@@ -302,6 +307,8 @@ class CallLifecycleServiceTest {
         assertThat(lifecycle.leave(call.getId(), MEMBER_ID).status()).isEqualTo(CallStatus.ACTIVE);
 
         verify(liveKit).removeParticipant(call.getRoomName(), MEMBER_ID.toString());
+        verify(presence).left(call.getId(), MEMBER_ID);
+        verify(presence, never()).callEnded(any());
         verify(liveKit, never()).deleteRoom(any());
         verify(groupService, never()).notifyGroup(any(), any(), any(), any(), any(), any());
     }
@@ -320,6 +327,8 @@ class CallLifecycleServiceTest {
         verify(liveKit).deleteRoom(call.getRoomName());
         verify(groupService).notifyGroup(eq(GROUP), eq(CallLifecycleService.ENDED_NOTIFICATION_TYPE), any(), any(),
                 eq(List.of()), any());
+        verify(presence).callEnded(call.getId());
+        verify(presence, never()).left(any(), any());
     }
 
     @Test
@@ -338,7 +347,7 @@ class CallLifecycleServiceTest {
 
         assertRefused(() -> lifecycle.leave(call.getId(), stranger), Reason.FORBIDDEN,
                 "You are not a member of this group");
-        verifyNoInteractions(liveKit);
+        verifyNoInteractions(liveKit, presence);
     }
 
     @Test
@@ -370,6 +379,7 @@ class CallLifecycleServiceTest {
                         "callId", call.getId().toString(),
                         "groupId", GROUP.toString(),
                         "endReason", "ENDED_BY_USER"));
+        verify(presence).callEnded(call.getId());
     }
 
     @ParameterizedTest
@@ -408,7 +418,7 @@ class CallLifecycleServiceTest {
         CallDto result = lifecycle.end(call.getId(), CALLER);
 
         assertThat(result.endReason()).isEqualTo(CallEndReason.EVERYONE_LEFT);
-        verifyNoInteractions(liveKit);
+        verifyNoInteractions(liveKit, presence);
         verify(groupService, never()).notifyGroup(any(), any(), any(), any(), any(), any());
     }
 

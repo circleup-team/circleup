@@ -561,6 +561,7 @@ routes:
   - /api/v1/expense/rules/effective
   methods:
   - GET
+  - POST
   - PUT
   - DELETE
   - OPTIONS
@@ -614,11 +615,17 @@ routes:
   uris:
   - /api/v1/groups
   - /api/v1/groups/*
+  - /api/v1/invites
   - /api/v1/invites/*
   - /api/v1/notifications
   - /api/v1/notifications/*
   - /api/v1/reports
   - /api/v1/group/rules/effective
+  - /api/groups
+  - /api/groups/*
+  - /api/invites
+  - /api/invites/*
+  - /api/rules/effective
   methods:
   - GET
   - POST
@@ -677,6 +684,8 @@ routes:
   - /api/v1/admin/reports/*
   - /api/v1/admin/group/rules
   - /api/v1/admin/group/rules/*
+  - /api/admin/rules
+  - /api/admin/rules/*
   methods:
   - GET
   - PUT

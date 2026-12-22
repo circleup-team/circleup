@@ -60,6 +60,7 @@ circleup:<domain-or-service>:<entity>:<identifier>[:<sub-key>]
 | `circleup:expense:rules:org:<orgId\|_>:region:<regionCode\|_>` | Person B (`expense-service`) | Expense-specific resolved rules (`R-EXP-1`..`3`) | `15m` (`900s`) |
 | `circleup:call:active:<groupId>` | Person D (`call-service`) | Active/ringing call state for a group | Call duration / `5m` heartbeat |
 | `circleup:call:room:<callId>` | Person D (`call-service`) | LiveKit room metadata cache | Call duration |
+| `circleup:call:participants:<callId>` | Person D (`call-service`) | Set of user IDs in an open call (plus marker `_`); rebuilt from `call_participants` if missing | Max duration (R-CALL-3) + `10m`; `1m` when rebuilt |
 | `circleup:events:upcoming:<groupId>` | Person D (`events-service`) | Cached upcoming group events list | `5m` (invalidate on write) |
 | `circleup:events:reminder:<eventId>:<offset>` | Person D (`events-service`) | Reminder idempotency / dedup markers | Until after event ends |
 
