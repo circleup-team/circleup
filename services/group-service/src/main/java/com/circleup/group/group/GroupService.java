@@ -153,6 +153,25 @@ public class GroupService {
     }
 
     /**
+     * Lists members of a group after verifying that the group exists and {@code actorId} is a member.
+     */
+    @Transactional(readOnly = true)
+    public List<GroupMemberResponse> listMembers(UUID groupId, UUID actorId) {
+        Objects.requireNonNull(groupId, "groupId must not be null");
+        Objects.requireNonNull(actorId, "actorId must not be null");
+
+        findGroupOrThrow(groupId);
+        if (!groupMemberRepository.existsByGroupIdAndUserId(groupId, actorId)) {
+            throw Status.PERMISSION_DENIED
+                    .withDescription("Only group members can view the member list")
+                    .asRuntimeException();
+        }
+        return groupMemberRepository.findByGroupId(groupId).stream()
+                .map(GroupMemberResponse::from)
+                .toList();
+    }
+
+    /**
      * Updates editable group fields after verifying that {@code actorId} owns the group.
      */
     @Transactional

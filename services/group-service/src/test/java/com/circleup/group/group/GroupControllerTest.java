@@ -207,6 +207,49 @@ class GroupControllerTest {
                 .andExpect(jsonPath("$.status").value(403));
     }
 
+    @Test
+    void listMembersReturnsMembersForMemberAndMapsForbiddenAndNotFound() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID ownerId = UUID.randomUUID();
+        UUID groupId = UUID.randomUUID();
+        authenticate(userId);
+
+        when(groupService.listMembers(groupId, userId)).thenReturn(List.of(
+                new GroupMemberResponse(groupId, ownerId, GroupRole.OWNER, FIXED_INSTANT),
+                new GroupMemberResponse(groupId, userId, GroupRole.MEMBER, FIXED_INSTANT.plusSeconds(30))
+        ));
+
+        mockMvc.perform(get("/api/groups/{groupId}/members", groupId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].groupId").value(groupId.toString()))
+                .andExpect(jsonPath("$[0].userId").value(ownerId.toString()))
+                .andExpect(jsonPath("$[0].role").value("OWNER"))
+                .andExpect(jsonPath("$[0].joinedAt").value(FIXED_INSTANT.toString()))
+                .andExpect(jsonPath("$[1].userId").value(userId.toString()))
+                .andExpect(jsonPath("$[1].role").value("MEMBER"));
+
+        when(groupService.listMembers(groupId, userId))
+                .thenThrow(Status.PERMISSION_DENIED.withDescription("Only group members can view the member list")
+                        .asRuntimeException());
+
+        mockMvc.perform(get("/api/groups/{groupId}/members", groupId))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403))
+                .andExpect(jsonPath("$.error").value("Forbidden"))
+                .andExpect(jsonPath("$.path").value("/api/groups/" + groupId + "/members"));
+
+        UUID missingGroupId = UUID.randomUUID();
+        when(groupService.listMembers(missingGroupId, userId))
+                .thenThrow(Status.NOT_FOUND.withDescription("Group not found: " + missingGroupId)
+                        .asRuntimeException());
+
+        mockMvc.perform(get("/api/groups/{groupId}/members", missingGroupId))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404))
+                .andExpect(jsonPath("$.error").value("Not Found"))
+                .andExpect(jsonPath("$.path").value("/api/groups/" + missingGroupId + "/members"));
+    }
+
     private static void authenticate(UUID userId) {
         CurrentUser user = new CurrentUser(userId, "USER", "EU", null);
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
