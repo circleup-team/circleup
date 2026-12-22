@@ -9,6 +9,50 @@ const U2 = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
 const U3 = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
 
 describe('TC-EXP-02 to TC-EXP-06 edge cases', () => {
+  it('TC-EXP-06: rolls back expense creation when a split insert fails', async () => {
+    const queries = [];
+    let released = false;
+    const dbError = new Error('split insert failed');
+    const pool = {
+      async connect() {
+        return {
+          async query(sql) {
+            if (['BEGIN', 'COMMIT', 'ROLLBACK'].includes(sql)) queries.push(sql);
+            if (sql.includes('INSERT INTO expenses')) {
+              return { rows: [{ id: EXPENSE_ID }] };
+            }
+            if (sql.includes('INSERT INTO expense_splits')) throw dbError;
+            return { rows: [] };
+          },
+          release() { released = true; },
+        };
+      },
+    };
+    const service = createExpensesService({
+      pool,
+      rulesService: {
+        async getEffectiveRules() {
+          return { expensesEnabled: true, maxExpenseAmountCents: 100000, maxParticipantsPerExpense: 10 };
+        },
+      },
+    });
+
+    await assert.rejects(
+      () => service.createExpense({
+        groupId: '11111111-1111-1111-1111-111111111111',
+        actor: { userId: U1, role: 'USER', orgId: 'org-a', region: 'IN' },
+        payload: { title: 'Dinner', amount: 100, currency: 'INR', paidBy: U1,
+          splitType: 'EQUAL', participants: [{ userId: U1 }, { userId: U2 }] },
+      }),
+      (err) => err === dbError
+    );
+
+    assert.ok(queries.includes('BEGIN'));
+    assert.ok(queries.includes('ROLLBACK'));
+    assert.ok(!queries.includes('COMMIT'));
+    assert.equal(released, true);
+  });
+
   it('TC-EXP-02: EQUAL split with a single participant gives full amount and no leftover', () => {
     const res = computeSplits({
       amount: 75.5,
