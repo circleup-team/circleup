@@ -6,6 +6,7 @@ import { computeSplits } from '../src/expenses/splitEngine.js';
 const EXPENSE_ID = '22222222-2222-2222-2222-222222222222';
 const U1 = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const U2 = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+const U3 = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
 
 describe('TC-EXP-02 to TC-EXP-06 edge cases', () => {
   it('TC-EXP-02: EQUAL split with a single participant gives full amount and no leftover', () => {
@@ -54,6 +55,35 @@ describe('TC-EXP-02 to TC-EXP-06 edge cases', () => {
             { userId: U2, percent: 49.99 },
           ],
         }),
+      (err) => err.status === 400
+    );
+  });
+
+  it('TC-EXP-04: distributes tied largest remainders by participant order', () => {
+    const res = computeSplits({
+      amount: 0.02,
+      splitType: 'PERCENT',
+      participants: [
+        { userId: U1, percent: 33.33 },
+        { userId: U2, percent: 33.33 },
+        { userId: U3, percent: 33.34 },
+      ],
+    });
+
+    assert.deepEqual(res.splits.map((split) => split.share), [0.01, 0, 0.01]);
+    assert.equal(res.splits.reduce((sum, split) => sum + split.shareUnits, 0), 2);
+  });
+
+  it('TC-EXP-03: rejects AMOUNT splits that exceed the expense total', () => {
+    assert.throws(
+      () => computeSplits({
+        amount: 50,
+        splitType: 'AMOUNT',
+        participants: [
+          { userId: U1, amount: 30 },
+          { userId: U2, amount: 20.01 },
+        ],
+      }),
       (err) => err.status === 400
     );
   });
