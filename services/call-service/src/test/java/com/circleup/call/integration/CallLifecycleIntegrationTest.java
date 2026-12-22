@@ -180,8 +180,10 @@ class CallLifecycleIntegrationTest {
         assertThat(callerJoin.roomName()).isEqualTo(roomName(call));
         assertThat(callerJoin.participant().videoOn()).isTrue();
         assertThat(liveKitAccepts(callerJoin.token())).as("LiveKit accepts the join token").isTrue();
-        assertThat(liveKitAccepts(signer.joinToken(roomName(call), CALLER.toString(), Map.of(), List.of(),
-                Duration.ofMinutes(1)).token().replaceFirst(".$", "x"))).as("but not a forged one").isFalse();
+        String[] forgedToken = signer.joinToken(roomName(call), CALLER.toString(), Map.of(), List.of(),
+                Duration.ofMinutes(1)).token().split("\\.");
+        forgedToken[2] = (forgedToken[2].charAt(0) == 'A' ? "B" : "A") + forgedToken[2].substring(1);
+        assertThat(liveKitAccepts(String.join(".", forgedToken))).as("but not a forged one").isFalse();
 
         JoinCallResponse annaJoin = lifecycle.join(call.callId(), user(ANNA), new JoinCallRequest(true, false));
         assertThat(annaJoin.call().status()).isEqualTo(CallStatus.ACTIVE);

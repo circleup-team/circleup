@@ -223,6 +223,22 @@ class AuthGrpcServiceTest {
         assertThat(rules.getRegistrationEnabled()).isTrue();
     }
 
+    @Test
+    void rejectsNonCanonicalIdsBeforeQueryingEvenInMixedBatches() {
+        for (String bad : List.of("", " ", "000000000-000-0000-0000-000000000000",
+                "1-2-3-4-5", "abcdefab-1234-4567-89ab-abcdefabcdeg")) {
+            assertStatusCode(() -> stub.getUser(GetUserRequest.newBuilder().setUserId(bad).build()),
+                    Status.Code.INVALID_ARGUMENT);
+            assertStatusCode(() -> stub.getUserAge(GetUserAgeRequest.newBuilder().setUserId(bad).build()),
+                    Status.Code.INVALID_ARGUMENT);
+            assertStatusCode(() -> stub.getUsersByIds(GetUsersByIdsRequest.newBuilder()
+                    .addUserIds(UUID.randomUUID().toString()).addUserIds(bad).build()), Status.Code.INVALID_ARGUMENT);
+        }
+        verifyNoInteractions(userRepository);
+        assertStatusCode(() -> stub.getUserAge(GetUserAgeRequest.newBuilder()
+                .setUserId(UUID.randomUUID().toString()).build()), Status.Code.NOT_FOUND);
+    }
+
     private static void assertStatusCode(Runnable action, Status.Code expectedCode) {
         assertThatThrownBy(action::run)
                 .isInstanceOf(StatusRuntimeException.class)
