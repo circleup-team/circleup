@@ -506,3 +506,202 @@ describe('photosService.confirmUpload', () => {
     assert.equal(saved.thumbnailKey, null);
   });
 });
+
+describe('B-07 photos list, download URL, delete, storage, and gRPC', () => {
+  const PHOTO_ID = '55555555-5555-5555-5555-555555555555';
+  const OTHER_USER = '66666666-6666-6666-6666-666666666666';
+
+  it('listAlbumPhotos returns 404 for missing album and maps thumbnailUrl', async () => {
+    const missingSvc = createPhotosService({
+      pool: { async query() { return { rows: [] }; } },
+      rulesService: makeFakeRulesService(),
+      storage: null,
+    });
+    await assert.rejects(() => missingSvc.listAlbumPhotos(ALBUM_ID), (err) => err.status === 404);
+
+    const pool = {
+      async query(sql) {
+        if (sql.includes('FROM albums')) return { rows: [{ id: ALBUM_ID }] };
+        return {
+          rows: [{
+            id: PHOTO_ID,
+            album_id: ALBUM_ID,
+            group_id: GROUP_ID,
+            uploaded_by: ACTOR.userId,
+            object_key: `groups/${GROUP_ID}/albums/${ALBUM_ID}/${PHOTO_ID}.jpg`,
+            thumbnail_key: `thumbs/${GROUP_ID}/albums/${ALBUM_ID}/${PHOTO_ID}.jpg`,
+            content_type: 'image/jpeg',
+            size_bytes: '2048',
+            created_at: new Date('2026-12-22T00:00:00.000Z'),
+          }],
+        };
+      },
+    };
+    const svc = createPhotosService({
+      pool,
+      rulesService: makeFakeRulesService(),
+      storage: { async presignedGetUrl(key) { return `http://minio.local/${key}`; } },
+    });
+
+    const res = await svc.listAlbumPhotos(ALBUM_ID);
+    assert.equal(res.total, 1);
+    assert.equal(res.items[0].sizeBytes, 2048);
+    assert.equal(res.items[0].thumbnailUrl, `http://minio.local/thumbs/${GROUP_ID}/albums/${ALBUM_ID}/${PHOTO_ID}.jpg`);
+  });
+
+  it('getDownloadUrl returns presigned GET URL and handles missing photo or MinIO', async () => {
+    const missingSvc = createPhotosService({
+      pool: { async query() { return { rows: [] }; } },
+      rulesService: makeFakeRulesService(),
+      storage: null,
+    });
+    await assert.rejects(() => missingSvc.getDownloadUrl(PHOTO_ID), (err) => err.status === 404);
+
+    const pool = {
+      async query() {
+        return {
+          rows: [{
+            id: PHOTO_ID,
+            album_id: ALBUM_ID,
+            group_id: GROUP_ID,
+            object_key: 'groups/g1/a1/p1.jpg',
+            thumbnail_key: null,
+            content_type: 'image/jpeg',
+            size_bytes: '4096',
+          }],
+        };
+      },
+    };
+    const noMinioSvc = createPhotosService({
+      pool,
+      rulesService: makeFakeRulesService(),
+      storage: null,
+    });
+    await assert.rejects(() => noMinioSvc.getDownloadUrl(PHOTO_ID), (err) => err.status === 503);
+
+    const okSvc = createPhotosService({
+      pool,
+      rulesService: makeFakeRulesService(),
+      storage: { async presignedGetUrl(key) { return `http://minio.local/${key}`; } },
+    });
+    const dl = await okSvc.getDownloadUrl(PHOTO_ID);
+    assert.equal(dl.downloadUrl, 'http://minio.local/groups/g1/a1/p1.jpg');
+    assert.equal(dl.thumbnailUrl, null);
+    assert.equal(dl.expiresInSeconds, 600);
+  });
+
+  it('deletePhoto enforces uploader/ADMIN authz, removes MinIO objects, and logs admin deletes', async () => {
+    const removed = [];
+    const invalidated = [];
+    const queries = [];
+
+    const pool = {
+      async connect() {
+        return {
+          async query(sql, params) {
+            queries.push({ sql, params });
+            if (sql.includes('FROM media_items') && sql.includes('FOR UPDATE')) {
+              return {
+                rows: [{
+                  id: PHOTO_ID,
+                  album_id: ALBUM_ID,
+                  group_id: GROUP_ID,
+                  uploaded_by: ACTOR.userId,
+                  object_key: 'groups/g1/a1/p1.jpg',
+                  thumbnail_key: 'thumbs/g1/a1/p1.jpg',
+                }],
+              };
+            }
+            return { rows: [] };
+          },
+          release() {},
+        };
+      },
+    };
+
+    const svc = createPhotosService({
+      pool,
+      rulesService: makeFakeRulesService(),
+      storage: {
+        async removeObjects(keys) {
+          removed.push(...keys);
+          return keys.length;
+        },
+      },
+      albumCache: {
+        async invalidate(id) { invalidated.push(id); },
+      },
+    });
+
+    await assert.rejects(
+      () => svc.deletePhoto(PHOTO_ID, { userId: OTHER_USER, role: 'USER' }),
+      (err) => err.status === 403
+    );
+
+    const adminRes = await svc.deletePhoto(
+      PHOTO_ID,
+      { userId: OTHER_USER, role: 'ADMIN' },
+      { isAdminAction: true }
+    );
+    assert.deepEqual(adminRes, {
+      deleted: true,
+      photoId: PHOTO_ID,
+      albumId: ALBUM_ID,
+      removedObjects: 2,
+    });
+    assert.deepEqual(removed, ['groups/g1/a1/p1.jpg', 'thumbs/g1/a1/p1.jpg']);
+    assert.deepEqual(invalidated, [ALBUM_ID]);
+    assert.ok(queries.some((q) => q.sql.includes('INSERT INTO audit_log')));
+  });
+
+  it('getGroupStorageUsage and deleteGroupMedia aggregate and clean up group media', async () => {
+    const removed = [];
+    const invalidated = [];
+    const svc = createPhotosService({
+      pool: {
+        async query() {
+          return { rows: [{ album_count: 2, item_count: 3, total_bytes: '9000' }] };
+        },
+        async connect() {
+          return {
+            async query(sql) {
+              if (sql.startsWith('SELECT id FROM albums')) {
+                return { rows: [{ id: ALBUM_ID }] };
+              }
+              if (sql.startsWith('SELECT object_key')) {
+                return {
+                  rows: [{ object_key: 'groups/g1/a1/p1.jpg', thumbnail_key: 'thumbs/g1/a1/p1.jpg' }],
+                };
+              }
+              return { rows: [] };
+            },
+            release() {},
+          };
+        },
+      },
+      rulesService: makeFakeRulesService(),
+      storage: {
+        async removeObjects(keys) {
+          removed.push(...keys);
+          return keys.length;
+        },
+      },
+      albumCache: {
+        async invalidate(id) { invalidated.push(id); },
+      },
+    });
+
+    const usage = await svc.getGroupStorageUsage(GROUP_ID);
+    assert.deepEqual(usage, {
+      groupId: GROUP_ID,
+      albumCount: 2,
+      itemCount: 3,
+      totalBytes: 9000,
+    });
+
+    const del = await svc.deleteGroupMedia(GROUP_ID);
+    assert.deepEqual(del, { deletedAlbumsCount: 1, deletedItemsCount: 1 });
+    assert.deepEqual(removed, ['groups/g1/a1/p1.jpg', 'thumbs/g1/a1/p1.jpg']);
+    assert.deepEqual(invalidated, [ALBUM_ID]);
+  });
+});

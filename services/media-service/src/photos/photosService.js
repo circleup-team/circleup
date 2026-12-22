@@ -3,7 +3,7 @@ import { HttpError } from '../middleware/auth.js';
 import { getExtensionForContentType } from './photosValidation.js';
 import { buildThumbnailKey, createThumbnailBuffer } from './thumbnail.js';
 
-const UPLOAD_URL_EXPIRY_SECONDS = 600;
+const URL_EXPIRY_SECONDS = 600;
 const BYTES_PER_MB = 1024 * 1024;
 
 function mapPhotoRow(row) {
@@ -18,6 +18,29 @@ function mapPhotoRow(row) {
     sizeBytes: Number(row.size_bytes),
     createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : row.created_at,
   };
+}
+
+function collectObjectKeys(rows) {
+  const keys = [];
+  for (const row of rows) {
+    if (row.object_key) keys.push(row.object_key);
+    if (row.thumbnail_key) keys.push(row.thumbnail_key);
+  }
+  return keys;
+}
+
+async function safePresignedGetUrl(storage, objectKey) {
+  if (!storage || !objectKey || typeof storage.presignedGetUrl !== 'function') {
+    return null;
+  }
+  try {
+    return await storage.presignedGetUrl(objectKey, URL_EXPIRY_SECONDS);
+  } catch (err) {
+    if (err.message === 'MinIO storage client is not configured') {
+      return null;
+    }
+    throw err;
+  }
 }
 
 export function createPhotosService({
@@ -81,7 +104,7 @@ export function createPhotosService({
 
       let uploadUrl;
       try {
-        uploadUrl = await storage.presignedPutUrl(objectKey, UPLOAD_URL_EXPIRY_SECONDS);
+        uploadUrl = await storage.presignedPutUrl(objectKey, URL_EXPIRY_SECONDS);
       } catch (err) {
         if (err.message === 'MinIO storage client is not configured') {
           throw new HttpError(503, 'Service Unavailable', 'MinIO storage is not configured');
@@ -96,7 +119,7 @@ export function createPhotosService({
         objectKey,
         contentType,
         uploadUrl,
-        expiresInSeconds: UPLOAD_URL_EXPIRY_SECONDS,
+        expiresInSeconds: URL_EXPIRY_SECONDS,
       };
     },
 
@@ -230,6 +253,219 @@ export function createPhotosService({
       }
 
       return mapPhotoRow(row);
+    },
+
+    async listAlbumPhotos(albumId) {
+      const albumRes = await pool.query('SELECT id FROM albums WHERE id = $1', [albumId]);
+      if (albumRes.rows.length === 0) {
+        throw new HttpError(404, 'Not Found', 'Album not found');
+      }
+
+      const { rows } = await pool.query(
+        `SELECT id, album_id, group_id, uploaded_by, object_key, thumbnail_key,
+                content_type, size_bytes, created_at
+         FROM media_items
+         WHERE album_id = $1
+         ORDER BY created_at DESC`,
+        [albumId]
+      );
+
+      const items = await Promise.all(
+        rows.map(async (row) => {
+          const item = mapPhotoRow(row);
+          const thumbnailUrl = await safePresignedGetUrl(storage, item.thumbnailKey);
+          return { ...item, thumbnailUrl };
+        })
+      );
+
+      return { items, total: items.length };
+    },
+
+    async getDownloadUrl(photoId) {
+      const { rows } = await pool.query(
+        `SELECT id, album_id, group_id, object_key, thumbnail_key, content_type, size_bytes
+         FROM media_items
+         WHERE id = $1`,
+        [photoId]
+      );
+      if (rows.length === 0) {
+        throw new HttpError(404, 'Not Found', 'Photo not found');
+      }
+      if (!storage) {
+        throw new HttpError(503, 'Service Unavailable', 'MinIO storage is not configured');
+      }
+
+      const row = rows[0];
+      let downloadUrl;
+      try {
+        downloadUrl = await storage.presignedGetUrl(row.object_key, URL_EXPIRY_SECONDS);
+      } catch (err) {
+        if (err.message === 'MinIO storage client is not configured') {
+          throw new HttpError(503, 'Service Unavailable', 'MinIO storage is not configured');
+        }
+        throw err;
+      }
+
+      const thumbnailUrl = await safePresignedGetUrl(storage, row.thumbnail_key);
+
+      return {
+        photoId: row.id,
+        albumId: row.album_id,
+        groupId: row.group_id,
+        objectKey: row.object_key,
+        contentType: row.content_type,
+        sizeBytes: Number(row.size_bytes),
+        downloadUrl,
+        thumbnailUrl,
+        expiresInSeconds: URL_EXPIRY_SECONDS,
+      };
+    },
+
+    async deletePhoto(photoId, actor, { isAdminAction = false } = {}) {
+      const client = await pool.connect();
+      let deletedRow;
+
+      try {
+        await client.query('BEGIN');
+
+        const existingRes = await client.query(
+          `SELECT id, album_id, group_id, uploaded_by, object_key, thumbnail_key
+           FROM media_items
+           WHERE id = $1
+           FOR UPDATE`,
+          [photoId]
+        );
+        if (existingRes.rows.length === 0) {
+          throw new HttpError(404, 'Not Found', 'Photo not found');
+        }
+
+        deletedRow = existingRes.rows[0];
+        const canDelete = actor.role === 'ADMIN' || deletedRow.uploaded_by === actor.userId;
+        if (!canDelete) {
+          throw new HttpError(403, 'Forbidden', 'Only the photo uploader or an admin can delete this photo');
+        }
+
+        await client.query('DELETE FROM media_items WHERE id = $1', [photoId]);
+
+        if (isAdminAction) {
+          await client.query(
+            `INSERT INTO audit_log (actor_id, action, target_scope, target_scope_id, old_value, new_value)
+             VALUES ($1, 'ADMIN_DELETE_PHOTO', 'PHOTO', $2, $3, $4)`,
+            [
+              actor.userId,
+              photoId,
+              JSON.stringify({
+                albumId: deletedRow.album_id,
+                groupId: deletedRow.group_id,
+                uploadedBy: deletedRow.uploaded_by,
+                objectKey: deletedRow.object_key,
+              }),
+              JSON.stringify({ deleted: true }),
+            ]
+          );
+        }
+
+        await client.query('COMMIT');
+      } catch (err) {
+        await client.query('ROLLBACK');
+        throw err;
+      } finally {
+        client.release();
+      }
+
+      const objectKeys = collectObjectKeys([deletedRow]);
+      let removedObjects = 0;
+      if (objectKeys.length > 0 && storage) {
+        try {
+          removedObjects = await storage.removeObjects(objectKeys);
+        } catch (err) {
+          console.warn('Failed to remove MinIO object(s) for photo', {
+            photoId,
+            count: objectKeys.length,
+            error: err.message,
+          });
+        }
+      }
+
+      if (albumCache) {
+        await albumCache.invalidate(deletedRow.album_id);
+      }
+
+      return { deleted: true, photoId, albumId: deletedRow.album_id, removedObjects };
+    },
+
+    async getGroupStorageUsage(groupId) {
+      const { rows } = await pool.query(
+        `SELECT
+           (SELECT COUNT(*)::int FROM albums WHERE group_id = $1) AS album_count,
+           COUNT(id)::int AS item_count,
+           COALESCE(SUM(size_bytes), 0)::bigint AS total_bytes
+         FROM media_items
+         WHERE group_id = $1`,
+        [groupId]
+      );
+
+      const stats = rows[0] || {};
+      return {
+        groupId,
+        albumCount: Number(stats.album_count ?? 0),
+        itemCount: Number(stats.item_count ?? 0),
+        totalBytes: Number(stats.total_bytes ?? 0),
+      };
+    },
+
+    async deleteGroupMedia(groupId) {
+      const client = await pool.connect();
+      let albumIds = [];
+      let objectKeys = [];
+      let deletedAlbumsCount = 0;
+      let deletedItemsCount = 0;
+
+      try {
+        await client.query('BEGIN');
+
+        const albumsRes = await client.query('SELECT id FROM albums WHERE group_id = $1', [groupId]);
+        albumIds = albumsRes.rows.map((r) => r.id);
+        deletedAlbumsCount = albumIds.length;
+
+        const itemsRes = await client.query(
+          'SELECT object_key, thumbnail_key FROM media_items WHERE group_id = $1',
+          [groupId]
+        );
+        deletedItemsCount = itemsRes.rows.length;
+        objectKeys = collectObjectKeys(itemsRes.rows);
+
+        if (deletedAlbumsCount > 0) {
+          await client.query('DELETE FROM albums WHERE group_id = $1', [groupId]);
+        }
+
+        await client.query('COMMIT');
+      } catch (err) {
+        await client.query('ROLLBACK');
+        throw err;
+      } finally {
+        client.release();
+      }
+
+      if (objectKeys.length > 0 && storage) {
+        try {
+          await storage.removeObjects(objectKeys);
+        } catch (err) {
+          console.warn('Failed to remove MinIO object(s) for group', {
+            groupId,
+            count: objectKeys.length,
+            error: err.message,
+          });
+        }
+      }
+
+      if (albumCache) {
+        for (const albumId of albumIds) {
+          await albumCache.invalidate(albumId);
+        }
+      }
+
+      return { deletedAlbumsCount, deletedItemsCount };
     },
   };
 }

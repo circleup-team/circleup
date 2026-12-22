@@ -1,6 +1,6 @@
 # media-service (Node.js + Express)
 
-CircleUp Media Service — Tasks **B-04** (V1 schema + rules `R-MED-1` to `R-MED-4`), **B-05** (MinIO client config + albums CRUD `FR-MED-01`), and **B-06** (V2 `thumbnail_key` column, presigned upload URL, confirm upload, 300 px thumbnail generation with `sharp`, thumbnail cleanup on album delete). Owner: Person B.
+CircleUp Media Service — Tasks **B-04** (V1 schema + rules `R-MED-1` to `R-MED-4`), **B-05** (MinIO client config + albums CRUD `FR-MED-01`), **B-06** (V2 `thumbnail_key` column, presigned upload URL, confirm upload, 300 px thumbnail generation with `sharp`, thumbnail cleanup on album delete), and **B-07** (list photos, download URL, delete photo, storage usage, admin remove `FR-MED-04` to `06`). Owner: Person B.
 
 ## Tech Stack
 - **Express 5** (HTTP REST on port `8083`)
@@ -24,8 +24,13 @@ CircleUp Media Service — Tasks **B-04** (V1 schema + rules `R-MED-1` to `R-MED
 | `DELETE` | `/api/v1/albums/:albumId` | Creator or `ADMIN` | Deletes album, removes MinIO original and thumbnail objects, invalidates cache |
 | `POST` | `/api/v1/groups/:groupId/photos/upload-url` | Authenticated (`X-User-Id`) | Checks `R-MED-1`, `R-MED-2`, `R-MED-4`, and image MIME type; returns MinIO presigned `PUT` URL |
 | `POST` | `/api/v1/groups/:groupId/photos/confirm` | Authenticated (`X-User-Id`) | Verifies file in MinIO (`statObject`), checks `R-MED-1`, `R-MED-2`, `R-MED-4`, saves `media_items` row, creates 300 px thumbnail (`thumbs/...`), invalidates album cache |
+| `GET` | `/api/v1/albums/:albumId/photos` | Authenticated (`X-User-Id`) | Lists photos in an album with presigned thumbnail URLs |
+| `GET` | `/api/v1/photos/:photoId/download-url` | Authenticated (`X-User-Id`) | Returns presigned MinIO `GET` download URL for a photo |
+| `DELETE` | `/api/v1/photos/:photoId` | Uploader or `ADMIN` | Deletes photo row, removes MinIO original + thumbnail objects, invalidates album cache |
+| `DELETE` | `/api/v1/admin/photos/:photoId` | Admin (`X-User-Role: ADMIN`) | Admin removes a photo, writes `audit_log`, removes MinIO objects, invalidates album cache |
+| `GET` | `/api/v1/groups/:groupId/storage` | Authenticated (`X-User-Id`) | Returns `albumCount`, `itemCount`, and `totalBytes` for a group |
 
-**gRPC RPCs implemented:** `GetRules`, `GetAlbum`, `ListGroupAlbums` (`GetGroupStorageUsage` and `DeleteGroupMedia` planned for B-06+).
+**gRPC RPCs implemented:** `GetRules`, `GetAlbum`, `ListGroupAlbums`, `GetGroupStorageUsage`, `DeleteGroupMedia`.
 
 ## Environment Variables
 

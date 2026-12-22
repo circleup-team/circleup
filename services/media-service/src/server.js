@@ -54,7 +54,7 @@ async function main() {
     console.log(`media-service HTTP listening on port ${config.port}`);
   });
 
-  const grpcServer = createMediaGrpcServer(rulesService, config.protoPath, albumsService);
+  const grpcServer = createMediaGrpcServer(rulesService, config.protoPath, albumsService, photosService);
   const grpcPort = await startGrpcServer(grpcServer, config.grpcPort);
   console.log(`media-service gRPC listening on port ${grpcPort}`);
 
