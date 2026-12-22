@@ -27,6 +27,18 @@ class LocationGrpcServerTest {
     @Test
     void verifiesNetworkIdentityOptionalScopesAndUnimplementedCleanup(@TempDir Path dir) throws Exception {
         var certs = TestMtlsCertSupport.createBundle(dir);
+        var verifier = com.circleup.common.security.ApisixGatewayTrustVerifier.fromDirectory(certs.certsRoot());
+        var httpsRequest = new org.springframework.mock.web.MockHttpServletRequest();
+        httpsRequest.setSecure(true);
+        assertThat(verifier.isTrusted(httpsRequest)).isFalse();
+        for (String name : java.util.List.of("apisix", "group-service", "location-service")) {
+            try (var input = java.nio.file.Files.newInputStream(certs.certsRoot().resolve(name + "/" + name + ".crt"))) {
+                var leaf = (java.security.cert.X509Certificate)
+                        java.security.cert.CertificateFactory.getInstance("X.509").generateCertificate(input);
+                httpsRequest.setAttribute("jakarta.servlet.request.X509Certificate", new java.security.cert.X509Certificate[]{leaf});
+                assertThat(verifier.isTrusted(httpsRequest)).isEqualTo(name.equals("apisix"));
+            }
+        }
         var server = new LocationGrpcServer(new LocationGrpcService(rules), certs.certsRoot().toString(), 0);
         when(rules.effective(null, null)).thenReturn(new LocationRuleValues(true, 480, 2));
         when(rules.effective(null, "south")).thenReturn(new LocationRuleValues(true, 30, 2));

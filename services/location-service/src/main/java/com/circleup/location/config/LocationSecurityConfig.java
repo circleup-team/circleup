@@ -15,6 +15,9 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
+import com.circleup.common.security.ApisixGatewayTrustVerifier;
+import java.nio.file.Path;
+import org.springframework.beans.factory.annotation.Value;
 import tools.jackson.databind.ObjectMapper;
 
 @Configuration
@@ -32,8 +35,10 @@ public class LocationSecurityConfig extends SecurityConfigBase {
     }
 
     @Bean
-    GatewayHeaderFilter gatewayHeaderFilter(AuthenticationEntryPoint entryPoint) {
-        return new GatewayHeaderFilter(GatewayHeaderFilter.GatewayTrustVerifier.FAIL_CLOSED, entryPoint);
+    GatewayHeaderFilter gatewayHeaderFilter(AuthenticationEntryPoint entryPoint,
+            @Value("${circleup.certs.dir:}") String dir) {
+        return new GatewayHeaderFilter(ApisixGatewayTrustVerifier.fromDirectory(
+                dir.isBlank() ? null : Path.of(dir)), entryPoint);
     }
 
     @Bean

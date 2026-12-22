@@ -26,7 +26,7 @@ public class ShareController {
 
     public ShareController(ShareService service) { this.service = service; }
 
-    private static UUID uuid(String raw) {
+    static UUID uuid(String raw) {
         try {
             UUID value = UUID.fromString(raw);
             if (value.toString().equalsIgnoreCase(raw)) return value;
