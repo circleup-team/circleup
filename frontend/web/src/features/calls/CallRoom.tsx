@@ -21,6 +21,13 @@ import '@livekit/components-styles';
 import { ConnectionState, Track } from 'livekit-client';
 import { useEffect, useRef, useState } from 'react';
 import { Badge, Button } from '../../components/ui/index.ts';
+import {
+  canShareScreen,
+  PHONE_MEDIA_QUERY,
+  resolveLiveKitUrl,
+  useMediaQuery,
+  useScreenWakeLock,
+} from './callEnvironment.ts';
 import { displayNameFor, initialsFor } from './callNames.ts';
 import { classifyDisconnect, diffMediaState, type CallRoomDisconnect } from './callRoomLogic.ts';
 import { formatCallDuration } from './callSignals.ts';
@@ -67,10 +74,14 @@ export default function CallRoom({
     audio: !join.participant.muted,
     video: isVideo && join.participant.videoOn,
   }));
+  const [serverUrl] = useState(() => resolveLiveKitUrl(join.url));
+  const [screenShare] = useState(() => isVideo && canShareScreen());
+  const phone = useMediaQuery(PHONE_MEDIA_QUERY);
+  useScreenWakeLock(true);
 
   return (
     <LiveKitRoom
-      serverUrl={join.url}
+      serverUrl={serverUrl}
       token={join.token}
       connect
       audio={initialMedia.audio}
@@ -98,12 +109,12 @@ export default function CallRoom({
         </div>
         <div className="cu-call-controls">
           <ControlBar
-            variation="verbose"
+            variation={phone ? 'minimal' : 'verbose'}
             saveUserChoices={false}
             controls={{
               microphone: true,
               camera: isVideo,
-              screenShare: isVideo,
+              screenShare,
               chat: false,
               settings: false,
               leave: false,

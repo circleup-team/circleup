@@ -115,12 +115,23 @@ export function isRingFresh(call: Pick<IncomingCall, 'receivedAt'>, nowMs: numbe
  *
  * Always WebSocket Secure: since the token is in the URL, an {@code http(s)://} or plain
  * {@code ws} address is upgraded to {@code wss://} (APISIX serves only HTTPS, as for REST).
+ *
+ * A relative base ({@code VITE_API_BASE_URL=/api/v1}, when the dev server proxies the gateway for
+ * phones on the LAN) gets the page's host.
  */
-export function buildNotificationsSocketUrl(apiBaseUrl: string, accessToken: string, override?: string): string {
+export function buildNotificationsSocketUrl(
+  apiBaseUrl: string,
+  accessToken: string,
+  override?: string,
+  pageHost: string | undefined = (globalThis as { location?: { host?: string } }).location?.host,
+): string {
   let base = override?.trim();
   if (!base) {
     const origin = apiBaseUrl.trim().replace(/\/+$/, '').replace(/\/api\/v1$/i, '');
     base = `${origin}/ws/notifications`;
+  }
+  if (base.startsWith('/') && !base.startsWith('//') && pageHost) {
+    base = `wss://${pageHost}${base}`;
   }
   const wsBase = base.replace(/^(?:https?|wss?):\/\//i, 'wss://');
   const separator = wsBase.includes('?') ? '&' : '?';

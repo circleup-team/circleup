@@ -31,6 +31,8 @@
 
 .cu-call-incoming {
   width: min(380px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -41,13 +43,36 @@
   border: 1px solid var(--border);
   box-shadow: var(--shadow);
   text-align: center;
+  box-sizing: border-box;
+}
+
+.cu-call-incoming-info,
+.cu-call-incoming-footer {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.cu-call-incoming-actions .cu-btn,
+.cu-call-incoming-actions .cu-btn > span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.cu-call-action-icon {
+  display: inline-flex;
+  line-height: 0;
 }
 
 .cu-call-incoming-avatar {
   position: relative;
   width: 96px;
   height: 96px;
-  margin-bottom: 8px;
+  margin-bottom: 18px;
   display: grid;
   place-items: center;
 }
@@ -132,7 +157,8 @@
 
 .cu-call-incoming-dismiss {
   margin-top: 4px;
-  padding: 6px 10px;
+  min-height: 40px;
+  padding: 6px 14px;
   border: none;
   background: none;
   color: var(--text);
@@ -213,8 +239,14 @@
   display: flex;
 }
 
+/*
+ * The grid fills the stage exactly. LiveKit sizes its rows from the grid's own measured height, so a
+ * grid that only grows with its content measures ~0px and every tile collapses to nothing.
+ */
 .cu-call-grid {
-  flex: 1 1 auto;
+  position: absolute;
+  inset: 0;
+  width: auto;
   height: auto;
 }
 
@@ -352,19 +384,310 @@
   color: var(--text);
 }
 
-@media (max-width: 640px) {
+/* ---------- /calls page and call alerts (D-14) ---------- */
+
+.cu-call-home {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+
+.cu-ring-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cu-ring-settings-text {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.cu-ring-settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.cu-ring-settings-actions .cu-call-toggle {
+  min-height: 34px;
+  padding: 5px 14px;
+  font-size: 0.88rem;
+}
+
+.cu-ring-prompt {
+  position: fixed;
+  left: 20px;
+  bottom: 20px;
+  z-index: 1050;
+  width: min(380px, calc(100vw - 40px));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--accent-border);
+  border-radius: 14px;
+  background: var(--bg);
+  box-shadow: var(--shadow);
+  box-sizing: border-box;
+}
+
+.cu-ring-prompt-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.9rem;
+  line-height: 1.45;
+  color: var(--text);
+}
+
+.cu-ring-prompt-text strong {
+  font-size: 1rem;
+  color: var(--text-h);
+}
+
+.cu-ring-prompt-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* ---------- Tablets and small laptops ---------- */
+
+@media (max-width: 820px) {
   .cu-call-room {
-    min-height: calc(100vh - var(--shell-header-height) - 32px);
+    min-height: min(72vh, 680px);
+  }
+}
+
+/* ---------- Phones ---------- */
+
+@media (max-width: 640px) {
+  /* Incoming call takes the whole screen, like a phone's own ring: caller up top, buttons at thumb height. */
+  .cu-call-incoming-backdrop {
+    padding: 0;
+    align-items: stretch;
+    background: var(--bg);
+    backdrop-filter: none;
+  }
+
+  .cu-call-incoming {
+    width: 100%;
+    min-height: 100vh;
+    min-height: 100dvh;
+    justify-content: space-between;
+    gap: 24px;
+    padding: max(48px, calc(env(safe-area-inset-top) + 32px)) 20px max(24px, calc(env(safe-area-inset-bottom) + 16px));
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .cu-call-incoming-info {
+    flex: 1 1 auto;
+    justify-content: center;
+    gap: 12px;
+  }
+
+  .cu-call-incoming-avatar,
+  .cu-call-incoming-initials {
+    width: 120px;
+    height: 120px;
+  }
+
+  .cu-call-incoming-avatar {
+    margin-bottom: 34px;
+  }
+
+  .cu-call-incoming-initials {
+    font-size: 40px;
+  }
+
+  .cu-call-incoming-title {
+    font-size: 28px;
+  }
+
+  .cu-call-incoming-desc {
+    font-size: 16px;
+  }
+
+  .cu-call-incoming-actions {
+    gap: 16px;
+  }
+
+  .cu-call-incoming-actions .cu-btn {
+    min-height: 60px;
+    border-radius: 999px;
+    font-size: 1.05rem;
+  }
+
+  /*
+   * Call screen fills the space under the header so the grid and controls fit without scrolling.
+   * Doubled class: LiveKit's own `.lk-room-container { height: 100% }` loads later and would win.
+   */
+  .cu-call-room.lk-room-container {
+    min-height: 0;
+    height: calc(100vh - var(--shell-header-height) - 28px);
+    height: calc(100dvh - var(--shell-header-height) - 28px);
     padding: 10px;
+    gap: 8px;
     border-radius: 12px;
+    box-sizing: border-box;
+  }
+
+  .cu-call-header {
+    flex-wrap: wrap;
+    gap: 6px 10px;
+  }
+
+  .cu-call-header-title {
+    font-size: 17px;
+  }
+
+  .cu-call-header-sub {
+    font-size: 13px;
+  }
+
+  .cu-call-stage {
+    min-height: 0;
   }
 
   .cu-call-controls {
     flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .cu-call-controls .lk-control-bar {
+    justify-content: center;
+    gap: 8px;
+  }
+
+  .cu-call-controls .lk-button {
+    min-width: 48px;
+    min-height: 48px;
+  }
+
+  .cu-call-end-actions {
+    width: 100%;
+  }
+
+  .cu-call-end-actions > .cu-btn {
+    flex: 1 1 0;
+    min-height: 48px;
+  }
+
+  .cu-call-tile-label {
+    font-size: 12px;
+  }
+
+  .cu-call-prejoin-toggles {
+    flex-direction: column;
+  }
+
+  .cu-call-toggle {
+    min-height: 48px;
+  }
+
+  .cu-ring-settings-actions .cu-call-toggle {
+    min-height: 38px;
+  }
+
+  .cu-call-actions-row > .cu-btn {
+    flex: 1 1 140px;
+  }
+
+  .cu-call-group-row {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .cu-call-group-row .cu-call-button-group > .cu-btn {
+    flex: 1 1 0;
+  }
+
+  .cu-call-button-group {
+    width: 100%;
+  }
+
+  .cu-ring-prompt {
+    left: 12px;
+    right: 12px;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    width: auto;
+  }
+
+  .cu-ring-prompt-actions > .cu-btn {
+    flex: 1 1 0;
+  }
+}
+
+/* Phone on its side: caller on the left, buttons on the right, nothing scrolls. */
+@media (max-height: 500px) and (orientation: landscape) {
+  .cu-call-incoming-backdrop {
+    padding: 0;
+    align-items: stretch;
+    background: var(--bg);
   }
 
   .cu-call-incoming {
-    padding: 28px 18px 18px;
+    width: 100%;
+    max-height: none;
+    min-height: 100vh;
+    min-height: 100dvh;
+    flex-direction: row;
+    justify-content: space-around;
+    gap: 24px;
+    padding: 16px max(24px, env(safe-area-inset-right)) 16px max(24px, env(safe-area-inset-left));
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .cu-call-incoming-info,
+  .cu-call-incoming-footer {
+    flex: 1 1 0;
+    justify-content: center;
+  }
+
+  .cu-call-incoming-avatar,
+  .cu-call-incoming-initials {
+    width: 72px;
+    height: 72px;
+  }
+
+  .cu-call-incoming-initials {
+    font-size: 26px;
+  }
+
+  .cu-call-incoming-avatar {
+    margin-bottom: 0;
+  }
+
+  .cu-call-room.lk-room-container {
+    min-height: 0;
+    height: calc(100vh - var(--shell-header-height) - 20px);
+    height: calc(100dvh - var(--shell-header-height) - 20px);
+    padding: 8px;
+    gap: 6px;
+  }
+
+  .cu-call-header-sub {
+    display: none;
+  }
+
+  .cu-call-stage {
+    min-height: 0;
+  }
+
+  .cu-call-controls {
+    flex-direction: row;
+    flex-wrap: nowrap;
   }
 }
 

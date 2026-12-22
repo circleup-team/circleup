@@ -407,15 +407,41 @@
   justify-content: flex-end;
 }
 
+/* Date and time pickers keep their own minimum width in some mobile browsers; let them shrink. */
+.cu-events-form input,
+.cu-events-form select {
+  min-width: 0;
+  max-width: 100%;
+}
+
 @media (max-width: 820px) {
   .cu-event-grid {
     grid-template-columns: 1fr;
   }
 }
 
+/* ---------- Phones (D-14) ---------- */
+
 @media (max-width: 640px) {
   .cu-events-stack {
     gap: 14px;
+  }
+
+  /* Card header buttons (Group, Edit, Cancel, Delete, New event) wrap instead of running off screen. */
+  .cu-events-stack .cu-card-actions {
+    flex: 1 1 100%;
+    flex-shrink: 1;
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+
+  .cu-events-stack .cu-card-actions .cu-events-actions {
+    width: 100%;
+  }
+
+  .cu-events-stack .cu-card-actions .cu-events-actions > .cu-btn,
+  .cu-events-stack .cu-card-actions > .cu-btn {
+    flex: 1 1 auto;
   }
 
   .cu-event-details {
@@ -433,8 +459,138 @@
     font-size: 1rem;
   }
 
+  .cu-events-group-picker {
+    max-width: none;
+  }
+
+  .cu-events-toolbar {
+    align-items: stretch;
+  }
+
+  .cu-events-segmented {
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  .cu-events-segment {
+    flex: 1 1 0;
+    min-height: 40px;
+  }
+
+  .cu-events-more > .cu-btn {
+    width: 100%;
+  }
+
+  /* Rows: date tile and text side by side; badges drop under the text. */
+  .cu-event-row-button {
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    padding: 12px;
+  }
+
+  .cu-event-row-body {
+    flex: 1 1 calc(100% - 64px);
+  }
+
+  .cu-event-row-badges {
+    flex: 1 1 100%;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    padding-left: 64px;
+  }
+
+  .cu-event-row-badges:empty {
+    display: none;
+  }
+
+  /* Going / Maybe / Can't go as three equal, thumb-sized buttons; "Clear answer" on its own row. */
+  .cu-event-rsvp-buttons {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .cu-event-rsvp-buttons > .cu-btn {
+    min-height: 44px;
+  }
+
+  .cu-event-rsvp-buttons > .cu-btn-ghost {
+    grid-column: 1 / -1;
+  }
+
+  .cu-event-call-buttons {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cu-event-call-buttons > .cu-btn {
+    min-height: 44px;
+  }
+
+  .cu-event-call-buttons > .cu-btn-ghost {
+    grid-column: 1 / -1;
+  }
+
+  .cu-event-call-live > .cu-btn {
+    flex: 1 1 auto;
+    min-height: 44px;
+  }
+
+  .cu-event-reminder {
+    flex-wrap: wrap;
+  }
+
+  .cu-event-reminder-text {
+    flex-basis: calc(100% - 110px);
+  }
+
+  .cu-event-reminder-form {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .cu-event-reminder-form > .cu-field,
+  .cu-event-reminder-form > .cu-event-reminder-amount {
+    flex: 0 0 auto;
+  }
+
+  .cu-event-reminder-form > .cu-btn {
+    width: 100%;
+    min-height: 44px;
+  }
+
+  .cu-event-reminder-error {
+    flex-basis: auto;
+  }
+
+  /* The "join now" prompt becomes a bar along the bottom, clear of the home indicator. */
   .cu-event-join-now {
-    right: 16px;
-    bottom: 16px;
+    left: 12px;
+    right: 12px;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    width: auto;
+  }
+
+  .cu-event-join-now .cu-events-actions > .cu-btn {
+    flex: 1 1 0;
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 360px) {
+  .cu-event-date-tile {
+    width: 44px;
+  }
+
+  .cu-event-row-body {
+    flex-basis: calc(100% - 56px);
+  }
+
+  .cu-event-row-badges {
+    padding-left: 0;
+  }
+
+  .cu-event-rsvp-buttons {
+    grid-template-columns: 1fr;
   }
 }

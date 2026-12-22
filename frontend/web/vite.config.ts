@@ -1,12 +1,54 @@
+import basicSsl from '@vitejs/plugin-basic-ssl'
 import react from '@vitejs/plugin-react'
-import { defineConfig } from 'vite'
+import { defineConfig, loadEnv, type ProxyOptions } from 'vite'
 
-// https://vite.dev/config/
-export default defineConfig({
-  plugins: [react()],
-  build: {
-    // The LiveKit call room (livekit-client + components) is a lazy chunk of ~690 kB that only
-    // loads when a call is joined; the main bundle stays small.
-    chunkSizeWarningLimit: 800,
-  },
+/**
+ * `npm run dev` serves the app on http://localhost:5173 and the browser calls APISIX directly.
+ *
+ * `npm run dev:lan` (mode `lan`, D-14) is for testing on a phone: the app is served over HTTPS on
+ * every network interface (phones only allow the camera and microphone on HTTPS pages), and this
+ * server proxies the gateway (`/api`, `/ws`) and LiveKit signalling (`/livekit`), so the phone
+ * only has to trust one address. `.env.lan` points the app at those paths.
+ */
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), '')
+  const lan = mode === 'lan'
+  const gateway = env.CIRCLEUP_GATEWAY_URL || 'https://localhost:9443'
+  const livekit = env.CIRCLEUP_LIVEKIT_URL || 'http://localhost:7880'
+  const gatewayOrigin = new URL(gateway).origin
+
+  // APISIX CORS and Group Service's WebSocket accept localhost origins only; a phone's page has the
+  // laptop's LAN address, so requests leave this proxy with the gateway's own origin instead.
+  const toGateway = (ws = false): ProxyOptions => ({
+    target: gateway,
+    changeOrigin: true,
+    secure: false, // local APISIX uses a self-signed certificate
+    ws,
+    configure: (proxy) => {
+      proxy.on('proxyReq', (req) => req.setHeader('origin', gatewayOrigin))
+      proxy.on('proxyReqWs', (req) => req.setHeader('origin', gatewayOrigin))
+    },
+  })
+
+  return {
+    plugins: [react(), ...(lan ? [basicSsl({ name: 'circleup-lan-dev' })] : [])],
+    server: {
+      host: lan ? true : undefined,
+      proxy: {
+        '/api': toGateway(),
+        '/ws/': toGateway(true),
+        '/livekit': {
+          target: livekit,
+          changeOrigin: true,
+          ws: true,
+          rewrite: (path) => path.replace(/^\/livekit/, '') || '/',
+        },
+      },
+    },
+    build: {
+      // The LiveKit call room (livekit-client + components) is a lazy chunk of ~690 kB that only
+      // loads when a call is joined; the main bundle stays small.
+      chunkSizeWarningLimit: 800,
+    },
+  }
 })
