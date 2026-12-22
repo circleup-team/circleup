@@ -24,7 +24,7 @@ function toExpenseJson(row, splitRows = []) {
   };
 }
 
-export function createExpensesService({ pool, rulesService }) {
+export function createExpensesService({ pool, rulesService, balanceCache = null }) {
   return {
     // Just calculate splits without saving to DB.
     previewSplit({ amount, currency, splitType, participants }) {
@@ -91,6 +91,9 @@ export function createExpensesService({ pool, rulesService }) {
         }
 
         await client.query('COMMIT');
+        if (balanceCache) {
+          await balanceCache.invalidate(groupId);
+        }
         return {
           ...toExpenseJson(expense, splitRows),
           splitType: calc.splitType,
@@ -140,7 +143,7 @@ export function createExpensesService({ pool, rulesService }) {
 
     // Cancel an expense (only the payer or an ADMIN).
     async cancelExpense(expenseId, actor) {
-      const check = await pool.query('SELECT id, paid_by FROM expenses WHERE id = $1', [expenseId]);
+      const check = await pool.query('SELECT id, paid_by, group_id FROM expenses WHERE id = $1', [expenseId]);
       if (check.rows.length === 0) {
         throw new HttpError(404, 'Not Found', 'Expense not found');
       }
@@ -156,6 +159,9 @@ export function createExpensesService({ pool, rulesService }) {
         'SELECT * FROM expense_splits WHERE expense_id = $1 ORDER BY id ASC',
         [expenseId]
       );
+      if (balanceCache && check.rows[0].group_id) {
+        await balanceCache.invalidate(check.rows[0].group_id);
+      }
       return toExpenseJson(expRes.rows[0], splitsRes.rows);
     },
   };
