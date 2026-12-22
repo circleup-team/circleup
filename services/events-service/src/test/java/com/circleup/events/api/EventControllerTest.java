@@ -27,6 +27,8 @@ import com.circleup.events.events.RsvpCounts;
 import com.circleup.events.events.RsvpResponse;
 import com.circleup.events.exception.EventException;
 import com.circleup.events.exception.SecurityErrorHandlers;
+import com.circleup.events.reminders.EventRemindersResponse;
+import com.circleup.events.reminders.ReminderDto;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -221,6 +223,62 @@ class EventControllerTest {
                 .andExpect(jsonPath("$.counts.maybe").value(1))
                 .andExpect(jsonPath("$.items[1].userId").value(other.toString()))
                 .andExpect(jsonPath("$.items[1].response").value("MAYBE"));
+    }
+
+    // --- FR-EVT-05: reminders ---
+
+    @Test
+    void addsAReminderAndAnswers201() throws Exception {
+        UUID reminderId = UUID.randomUUID();
+        when(eventService.addReminder(CURRENT, EVENT, 60)).thenReturn(new ReminderDto(reminderId, EVENT, 60,
+                Instant.parse("2027-01-10T17:00:00Z"), null));
+
+        mockMvc.perform(post(EVENT_PATH + "/reminders").with(authentication(USER))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"offsetMinutes\":60}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.reminderId").value(reminderId.toString()))
+                .andExpect(jsonPath("$.offsetMinutes").value(60))
+                .andExpect(jsonPath("$.remindAt").value("2027-01-10T17:00:00Z"))
+                .andExpect(jsonPath("$.sentAt").doesNotExist());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{}", "{\"offsetMinutes\":-1}", "{\"offsetMinutes\":43201}",
+            "{\"offsetMinutes\":\"soon\"}"})
+    void refusesAReminderOffsetThatIsMissingOrOutOfRange(String body) throws Exception {
+        mockMvc.perform(post(EVENT_PATH + "/reminders").with(authentication(USER))
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(eventService);
+    }
+
+    @Test
+    void aReminderOverTheLimitIs409() throws Exception {
+        when(eventService.addReminder(CURRENT, EVENT, 30)).thenThrow(new EventException(
+                EventException.Reason.CONFLICT, "This event already has 3 reminders, the most allowed"));
+
+        mockMvc.perform(post(EVENT_PATH + "/reminders").with(authentication(USER))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"offsetMinutes\":30}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("This event already has 3 reminders, the most allowed"));
+    }
+
+    @Test
+    void listsAndDeletesReminders() throws Exception {
+        UUID reminderId = UUID.randomUUID();
+        when(eventService.listReminders(EVENT, USER_ID)).thenReturn(new EventRemindersResponse(EVENT, List.of(
+                new ReminderDto(reminderId, EVENT, 1440, Instant.parse("2027-01-09T18:00:00Z"),
+                        Instant.parse("2027-01-09T18:00:05Z")))));
+
+        mockMvc.perform(get(EVENT_PATH + "/reminders").with(authentication(USER)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.eventId").value(EVENT.toString()))
+                .andExpect(jsonPath("$.items[0].offsetMinutes").value(1440))
+                .andExpect(jsonPath("$.items[0].sentAt").value("2027-01-09T18:00:05Z"));
+
+        mockMvc.perform(delete(EVENT_PATH + "/reminders/" + reminderId).with(authentication(USER)))
+                .andExpect(status().isNoContent());
+        verify(eventService).deleteReminder(EVENT, reminderId, USER_ID);
     }
 
     @Test

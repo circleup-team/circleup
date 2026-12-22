@@ -2,7 +2,11 @@ package com.circleup.events.events;
 
 import com.circleup.events.exception.EventException;
 import com.circleup.events.exception.EventException.Reason;
+import com.circleup.events.reminders.EventReminderEntity;
+import com.circleup.events.reminders.EventReminderRepository;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -22,17 +26,27 @@ public class EventStore {
     static final String MSG_ALREADY_CANCELLED = "This event is already cancelled";
     static final String MSG_STARTED = "This event has already started";
     static final String MSG_OVER = "This event is already over";
+    static final String MSG_REMINDER_NOT_FOUND = "Reminder not found";
+    static final String MSG_REMINDER_EXISTS = "This event already has a reminder at that time";
+    static final String MSG_REMINDER_PASSED = "That reminder time has already passed";
 
     /** First key of the advisory locks taken here, so they cannot clash with another use of them. */
     private static final int GROUP_LOCK_NAMESPACE = 0x45565453; // "EVTS"
 
     private final EventRepository eventRepository;
     private final EventRsvpRepository rsvpRepository;
+    private final EventReminderRepository reminderRepository;
     private final JdbcTemplate jdbc;
 
-    public EventStore(EventRepository eventRepository, EventRsvpRepository rsvpRepository, JdbcTemplate jdbc) {
+    public EventStore(
+            EventRepository eventRepository,
+            EventRsvpRepository rsvpRepository,
+            EventReminderRepository reminderRepository,
+            JdbcTemplate jdbc
+    ) {
         this.eventRepository = eventRepository;
         this.rsvpRepository = rsvpRepository;
+        this.reminderRepository = reminderRepository;
         this.jdbc = jdbc;
     }
 
@@ -96,6 +110,41 @@ public class EventStore {
     }
 
     /**
+     * The events a group lost and the reminders they no longer have.
+     *
+     * @param reminderIds the reminders that had not gone out, now deleted
+     */
+    public record GroupCancellation(List<UUID> eventIds, List<UUID> reminderIds) {
+
+        static final GroupCancellation NONE = new GroupCancellation(List.of(), List.of());
+    }
+
+    /**
+     * Cancels every event of the group that is scheduled and has not ended, and drops their pending
+     * reminders. Answers are kept. Takes the group's turn as {@link #create} does, so that an event
+     * created meanwhile is either cancelled too or not created.
+     *
+     * @return what was cancelled; nothing if the group had no such event (a repeat call)
+     */
+    @Transactional
+    public GroupCancellation cancelGroupEvents(UUID groupId, Instant now) {
+        lockGroup(groupId);
+        List<EventEntity> events = eventRepository.findNotOverForUpdate(groupId, now);
+        if (events.isEmpty()) {
+            return GroupCancellation.NONE;
+        }
+        List<UUID> eventIds = events.stream().map(EventEntity::getId).toList();
+        List<UUID> reminderIds = eventRepository.findUnsentReminderIds(eventIds).stream().map(UUID::fromString)
+                .toList();
+        for (EventEntity event : events) {
+            event.cancel(now);
+        }
+        eventRepository.flush();
+        eventRepository.deleteUnsentRemindersOfEvents(eventIds);
+        return new GroupCancellation(eventIds, reminderIds);
+    }
+
+    /**
      * Deletes the event with its answers and reminders.
      *
      * @return the event as it was, so the caller can tell members of one that was still on
@@ -134,6 +183,52 @@ public class EventStore {
                 .orElseThrow(() -> new EventException(Reason.NOT_FOUND, MSG_NOT_FOUND));
         requireScheduledAndNotStarted(event, now);
         rsvpRepository.deleteAnswer(eventId, userId);
+    }
+
+    /**
+     * Adds a reminder {@code offsetMinutes} before the start of an event that is scheduled and has
+     * not started. The event's row lock makes two additions at once take turns, so they cannot both
+     * slip under the limit.
+     *
+     * @param maxReminders R-EVT-3 for the user adding it
+     * @throws IllegalArgumentException if that time has already passed
+     * @throws EventException NOT_FOUND, or CONFLICT if the event is cancelled or has started, already
+     *                        has a reminder at that offset or has {@code maxReminders} reminders
+     */
+    @Transactional
+    public EventReminderEntity addReminder(UUID eventId, int offsetMinutes, int maxReminders, Instant now) {
+        EventEntity event = eventRepository.findByIdForUpdate(eventId)
+                .orElseThrow(() -> new EventException(Reason.NOT_FOUND, MSG_NOT_FOUND));
+        requireScheduledAndNotStarted(event, now);
+        Instant remindAt = event.getStartsAt().minus(offsetMinutes, ChronoUnit.MINUTES);
+        if (!remindAt.isAfter(now)) {
+            throw new IllegalArgumentException(MSG_REMINDER_PASSED);
+        }
+        if (reminderRepository.existsByEventIdAndOffsetMinutes(eventId, offsetMinutes)) {
+            throw new EventException(Reason.CONFLICT, MSG_REMINDER_EXISTS);
+        }
+        if (reminderRepository.countByEventId(eventId) >= maxReminders) {
+            throw new EventException(Reason.CONFLICT, maxReminders == 1
+                    ? "This event already has a reminder, the most allowed"
+                    : "This event already has " + maxReminders + " reminders, the most allowed");
+        }
+        return reminderRepository.saveAndFlush(new EventReminderEntity(eventId, offsetMinutes, remindAt));
+    }
+
+    /**
+     * Deletes a reminder of an event that is scheduled and has not started.
+     *
+     * @throws EventException NOT_FOUND if there is no such event or reminder, or CONFLICT if the event
+     *                        is cancelled or has started
+     */
+    @Transactional
+    public void deleteReminder(UUID eventId, UUID reminderId, Instant now) {
+        EventEntity event = eventRepository.findByIdForUpdate(eventId)
+                .orElseThrow(() -> new EventException(Reason.NOT_FOUND, MSG_NOT_FOUND));
+        requireScheduledAndNotStarted(event, now);
+        if (reminderRepository.deleteByIdAndEventId(reminderId, eventId) == 0) {
+            throw new EventException(Reason.NOT_FOUND, MSG_REMINDER_NOT_FOUND);
+        }
     }
 
     private static void requireScheduledAndNotStarted(EventEntity event, Instant now) {

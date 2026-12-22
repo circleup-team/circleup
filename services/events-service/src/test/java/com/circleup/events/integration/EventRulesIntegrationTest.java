@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.circleup.common.rules.RuleScope;
 import com.circleup.events.entity.AuditLogEntity;
+import com.circleup.events.grpc.client.CallServiceClient;
 import com.circleup.events.grpc.client.GroupServiceClient;
 import com.circleup.events.repository.AuditLogRepository;
 import com.circleup.events.rules.EffectiveEventRules;
@@ -41,7 +42,12 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.NONE,
-        properties = "circleup.events.group-service.enabled=false")
+        properties = {
+                "circleup.events.group-service.enabled=false",
+                "circleup.events.call-service.enabled=false",
+                "circleup.events.reminders.enabled=false",
+                "circleup.grpc.enabled=false"
+        })
 @Testcontainers(disabledWithoutDocker = true)
 class EventRulesIntegrationTest {
 
@@ -66,6 +72,8 @@ class EventRulesIntegrationTest {
     /** No certificates here; events themselves are covered by EventsIntegrationTest. */
     @MockitoBean
     private GroupServiceClient groupServiceClient;
+    @MockitoBean
+    private CallServiceClient callServiceClient;
 
     @Autowired
     private EventRuleService ruleService;

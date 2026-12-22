@@ -1,6 +1,9 @@
 package com.circleup.events.events;
 
 import com.circleup.common.security.CurrentUser;
+import com.circleup.events.reminders.EventRemindersResponse;
+import com.circleup.events.reminders.ReminderDto;
+import com.circleup.events.reminders.ReminderRequest;
 import jakarta.validation.Valid;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -17,7 +20,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Group events and their RSVPs. APISIX routes {@code /api/v1/groups/{groupId}/events} (GET, POST)
+ * Group events, their RSVPs and their reminders. APISIX routes {@code /api/v1/groups/{groupId}/events} (GET, POST)
  * and {@code /api/v1/events/**} here.
  */
 @RestController
@@ -110,5 +113,32 @@ public class EventController {
     @GetMapping("/events/{eventId}/rsvps")
     public EventRsvpsResponse listAnswers(@AuthenticationPrincipal CurrentUser user, @PathVariable UUID eventId) {
         return eventService.listAnswers(eventId, user.userId());
+    }
+
+    /** The event's reminders, the earliest first. */
+    @GetMapping("/events/{eventId}/reminders")
+    public EventRemindersResponse listReminders(@AuthenticationPrincipal CurrentUser user, @PathVariable UUID eventId) {
+        return eventService.listReminders(eventId, user.userId());
+    }
+
+    /** Adds a reminder some minutes before the start, for those going or maybe going. FR-EVT-05. */
+    @PostMapping("/events/{eventId}/reminders")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ReminderDto addReminder(
+            @AuthenticationPrincipal CurrentUser user,
+            @PathVariable UUID eventId,
+            @Valid @RequestBody ReminderRequest request
+    ) {
+        return eventService.addReminder(user, eventId, request.offsetMinutes());
+    }
+
+    @DeleteMapping("/events/{eventId}/reminders/{reminderId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteReminder(
+            @AuthenticationPrincipal CurrentUser user,
+            @PathVariable UUID eventId,
+            @PathVariable UUID reminderId
+    ) {
+        eventService.deleteReminder(eventId, reminderId, user.userId());
     }
 }

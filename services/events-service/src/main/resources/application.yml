@@ -28,6 +28,11 @@ server:
 circleup:
   certs:
     dir: ${CIRCLEUP_CERTS_DIR:/etc/circleup/certs}
+  # GetRules and CancelGroupEvents for other services, over mTLS with the events-service certificate.
+  grpc:
+    port: ${EVENTS_GRPC_PORT:9084}
+    enabled: ${EVENTS_GRPC_ENABLED:true}
+    shutdown-timeout: ${EVENTS_GRPC_SHUTDOWN_TIMEOUT:PT10S}
   events:
     rules:
       cache-ttl: ${EVENTS_RULES_CACHE_TTL:PT15M}
@@ -37,6 +42,20 @@ circleup:
       host: ${GROUP_GRPC_HOST:localhost}
       port: ${GROUP_GRPC_PORT:9087}
       deadline: ${GROUP_GRPC_DEADLINE:PT2S}
+    # FR-EVT-06: StartCall, to call an event's group, over mTLS with the events-service certificate.
+    # StartCall waits on Group Service and LiveKit, so its deadline is longer.
+    call-service:
+      host: ${CALL_GRPC_HOST:localhost}
+      port: ${CALL_GRPC_PORT:9082}
+      deadline: ${CALL_GRPC_DEADLINE:PT10S}
+    # FR-EVT-05: the job that sends due reminders. Due reminders are kept in the Redis sorted set
+    # circleup:events:reminders:due, rebuilt from event_reminders at startup and every resync-interval.
+    reminders:
+      enabled: ${EVENTS_REMINDERS_ENABLED:true}
+      interval: ${EVENTS_REMINDERS_INTERVAL:PT30S}
+      resync-interval: ${EVENTS_REMINDERS_RESYNC_INTERVAL:PT10M}
+      batch-size: ${EVENTS_REMINDERS_BATCH_SIZE:200}
+      max-lateness: ${EVENTS_REMINDERS_MAX_LATENESS:PT30M}
 
 management:
   endpoints:
