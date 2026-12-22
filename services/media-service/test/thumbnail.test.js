@@ -39,4 +39,22 @@ describe('thumbnail helpers', () => {
     assert.equal(meta.width, 120);
     assert.equal(meta.height, 90);
   });
+
+  it('TC-MED-05: creates a WebP thumbnail at 300 px while keeping aspect ratio', async () => {
+    const input = await sharp({
+      create: { width: 600, height: 400, channels: 3, background: { r: 30, g: 80, b: 160 } },
+    })
+      .webp()
+      .toBuffer();
+
+    const thumb = await createThumbnailBuffer(input, 'image/webp');
+    const meta = await sharp(thumb).metadata();
+    assert.equal(meta.format, 'webp');
+    assert.equal(meta.width, 300);
+    assert.equal(meta.height, 200);
+  });
+
+  it('TC-MED-05: reports invalid image bytes so confirm can fail soft', async () => {
+    await assert.rejects(() => createThumbnailBuffer(Buffer.from('not an image'), 'image/jpeg'));
+  });
 });

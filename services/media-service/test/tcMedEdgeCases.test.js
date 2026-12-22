@@ -7,6 +7,50 @@ const ALBUM_ID = '22222222-2222-2222-2222-222222222222';
 const ACTOR = { userId: '33333333-3333-3333-3333-333333333333', role: 'USER', orgId: 'o1', region: 'IN' };
 
 describe('TC-MED-03 and TC-MED-04 edge cases', () => {
+  it('TC-MED-04: rolls back confirmation when saving photo metadata fails', async () => {
+    const queries = [];
+    let released = false;
+    const dbError = new Error('media insert failed');
+    const pool = {
+      async connect() {
+        return {
+          async query(sql) {
+            if (['BEGIN', 'COMMIT', 'ROLLBACK'].includes(sql)) queries.push(sql);
+            if (sql.includes('FROM albums')) return { rows: [{ id: ALBUM_ID, group_id: GROUP_ID }] };
+            if (sql.includes('COUNT(*)')) return { rows: [{ item_count: 0 }] };
+            if (sql.includes('INSERT INTO media_items')) throw dbError;
+            return { rows: [] };
+          },
+          release() { released = true; },
+        };
+      },
+    };
+    const service = createPhotosService({
+      pool,
+      rulesService: {
+        async getEffectiveRules() {
+          return { mediaEnabled: true, maxFileSizeMb: 5, maxAlbumsPerGroup: 10, maxItemsPerAlbum: 10 };
+        },
+      },
+      storage: { async statObject() { return { size: 1024 }; } },
+    });
+
+    await assert.rejects(
+      () => service.confirmUpload({
+        groupId: GROUP_ID,
+        actor: ACTOR,
+        albumId: ALBUM_ID,
+        objectKey: `groups/${GROUP_ID}/albums/${ALBUM_ID}/photo.jpg`,
+        contentType: 'image/jpeg',
+      }),
+      (err) => err === dbError
+    );
+    assert.ok(queries.includes('BEGIN'));
+    assert.ok(queries.includes('ROLLBACK'));
+    assert.ok(!queries.includes('COMMIT'));
+    assert.equal(released, true);
+  });
+
   it('TC-MED-03: allows exact maxFileSizeMb boundary for image/webp', async () => {
     const maxBytes = 5 * 1024 * 1024;
     const pool = {
