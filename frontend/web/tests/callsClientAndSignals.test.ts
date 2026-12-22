@@ -237,6 +237,15 @@ test('notification socket URL uses wss and carries the token as a query paramete
     buildNotificationsSocketUrl('https://localhost:9443/api/v1', 'tok', 'https://ws.example.com/ws/notifications?v=1'),
     'wss://ws.example.com/ws/notifications?v=1&token=tok',
   );
+  // The token is in the URL, so the socket is never opened unencrypted.
+  assert.equal(
+    buildNotificationsSocketUrl('http://localhost:9080/api/v1', 'tok'),
+    'wss://localhost:9080/ws/notifications?token=tok',
+  );
+  assert.equal(
+    buildNotificationsSocketUrl('https://localhost:9443/api/v1', 'tok', 'WS://gw.local/ws/notifications'),
+    'wss://gw.local/ws/notifications?token=tok',
+  );
 });
 
 class FakeSocket implements WebSocketLike {

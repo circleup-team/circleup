@@ -107,6 +107,9 @@ export function isRingFresh(call: Pick<IncomingCall, 'receivedAt'>, nowMs: numbe
  * WebSocket address of Group Service's notification stream through APISIX. Browsers cannot set an
  * {@code Authorization} header on a WebSocket, so the access token goes in the {@code token} query
  * parameter, which Auth Service's {@code /verify} reads from {@code X-Forwarded-Uri}.
+ *
+ * Always WebSocket Secure: since the token is in the URL, an {@code http(s)://} or plain
+ * {@code ws} address is upgraded to {@code wss://} (APISIX serves only HTTPS, as for REST).
  */
 export function buildNotificationsSocketUrl(apiBaseUrl: string, accessToken: string, override?: string): string {
   let base = override?.trim();
@@ -114,7 +117,7 @@ export function buildNotificationsSocketUrl(apiBaseUrl: string, accessToken: str
     const origin = apiBaseUrl.trim().replace(/\/+$/, '').replace(/\/api\/v1$/i, '');
     base = `${origin}/ws/notifications`;
   }
-  const wsBase = base.replace(/^https:\/\//i, 'wss://').replace(/^http:\/\//i, 'ws://');
+  const wsBase = base.replace(/^(?:https?|wss?):\/\//i, 'wss://');
   const separator = wsBase.includes('?') ? '&' : '?';
   return `${wsBase}${separator}token=${encodeURIComponent(accessToken)}`;
 }
