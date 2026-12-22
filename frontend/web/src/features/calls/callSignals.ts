@@ -30,11 +30,8 @@ function readString(data: Record<string, unknown>, key: string): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
 }
 
-/**
- * Turns a Group Service notification into a call signal, or {@code null} when it is not about a
- * call or lacks the call ID. Accepts the parsed object or the raw WebSocket text.
- */
-export function parseCallSignal(raw: unknown, nowMs: number = Date.now()): CallSignal | null {
+/** A notification from the parsed object or the raw WebSocket text; {@code null} if it is neither. */
+export function parseNotificationPayload(raw: unknown): NotificationPayload | null {
   let payload: unknown = raw;
   if (typeof raw === 'string') {
     try {
@@ -43,10 +40,18 @@ export function parseCallSignal(raw: unknown, nowMs: number = Date.now()): CallS
       return null;
     }
   }
-  if (!payload || typeof payload !== 'object') {
+  return payload && typeof payload === 'object' && !Array.isArray(payload) ? (payload as NotificationPayload) : null;
+}
+
+/**
+ * Turns a Group Service notification into a call signal, or {@code null} when it is not about a
+ * call or lacks the call ID. Accepts the parsed object or the raw WebSocket text.
+ */
+export function parseCallSignal(raw: unknown, nowMs: number = Date.now()): CallSignal | null {
+  const notification = parseNotificationPayload(raw);
+  if (!notification) {
     return null;
   }
-  const notification = payload as NotificationPayload;
   const data = notification.data && typeof notification.data === 'object' ? notification.data : {};
   const callId = readString(data, 'callId');
   const groupId = readString(data, 'groupId') ?? notification.groupId ?? null;
@@ -181,6 +186,8 @@ export interface CallSignalSocketOptions {
   /** Builds the URL for the next connection, with a fresh access token; {@code null} to stop. */
   resolveUrl: () => Promise<string | null>;
   onSignal: (signal: CallSignal) => void;
+  /** Every notification on the stream, call or not (events use it for "join now" and reminders). */
+  onNotification?: (notification: NotificationPayload) => void;
   /** Called on every successful (re)connect, so missed rings can be caught up. */
   onOpen?: () => void;
   createSocket?: (url: string) => WebSocketLike;
@@ -193,7 +200,8 @@ export interface CallSignalSocketOptions {
  * for a new URL so a refreshed access token is used after expiry.
  */
 export class CallSignalSocket {
-  private readonly options: Required<Omit<CallSignalSocketOptions, 'onOpen'>> & Pick<CallSignalSocketOptions, 'onOpen'>;
+  private readonly options: Required<Omit<CallSignalSocketOptions, 'onOpen' | 'onNotification'>> &
+    Pick<CallSignalSocketOptions, 'onOpen' | 'onNotification'>;
   private socket: WebSocketLike | null = null;
   private timer: unknown = null;
   private attempt = 0;
@@ -265,7 +273,12 @@ export class CallSignalSocket {
       this.options.onOpen?.();
     };
     socket.onmessage = (event) => {
-      const signal = parseCallSignal(event.data);
+      const payload = parseNotificationPayload(event.data);
+      if (!payload) {
+        return;
+      }
+      this.options.onNotification?.(payload);
+      const signal = parseCallSignal(payload);
       if (signal) {
         this.options.onSignal(signal);
       }

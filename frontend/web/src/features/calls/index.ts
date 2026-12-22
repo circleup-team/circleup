@@ -21,9 +21,11 @@ export {
   formatCallDuration,
   isRingFresh,
   parseCallSignal,
+  parseNotificationPayload,
   reconnectDelayMs,
   RING_TIMEOUT_MS,
 } from './callSignals.ts';
+export type { NotificationPayload } from './callSignals.ts';
 export {
   CallsApiError,
   type ActiveCallDto,
