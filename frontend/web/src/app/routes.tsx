@@ -7,6 +7,7 @@ import {
   RegisterPage,
 } from '../features/auth/index.ts';
 import { GroupHomePage, GroupsListPage, InviteAcceptPage } from '../features/groups/index.ts';
+import { GroupMediaPage } from '../features/media/index.ts';
 import { FeaturePlaceholderPage, HomePage } from './FeaturePlaceholderPage.tsx';
 
 export type FeatureModuleId = 'groups' | 'calls' | 'events' | 'admin';
@@ -112,6 +113,21 @@ export const FEATURE_MODULE_ROUTES: Record<FeatureModuleId, readonly AppRouteDef
           key={params.groupId ?? ''}
           groupId={params.groupId ?? ''}
           onBackToGroups={() => navigate('/groups')}
+        />
+      ),
+    },
+    {
+      id: 'groups-media',
+      path: '/groups/:groupId/media',
+      label: 'Group Media',
+      section: 'workspace',
+      showInNav: false,
+      requiresAuth: true,
+      render: ({ params, navigate }) => (
+        <GroupMediaPage
+          key={params.groupId ?? ''}
+          groupId={params.groupId ?? ''}
+          onBackToGroup={() => navigate(`/groups/${encodeURIComponent(params.groupId ?? '')}`)}
         />
       ),
     },
