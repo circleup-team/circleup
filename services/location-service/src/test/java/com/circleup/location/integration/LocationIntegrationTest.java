@@ -86,7 +86,9 @@ class LocationIntegrationTest {
 
     @Autowired com.circleup.location.service.PositionService positions;
     @Autowired com.circleup.location.service.PositionStream stream;
-    @Autowired org.springframework.data.redis.listener.RedisMessageListenerContainer listener;
+    @Autowired
+    @org.springframework.beans.factory.annotation.Qualifier("locationListener")
+    org.springframework.data.redis.listener.RedisMessageListenerContainer listener;
 
     @Test
     void onlyAcceptedPositionsAndCommittedEndsReachChannel() throws Exception {
