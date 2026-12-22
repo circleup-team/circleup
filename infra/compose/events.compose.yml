@@ -1,0 +1,66 @@
+# Events Service Docker Compose definition (owner: Person D, Task D-11).
+# Intended to be included by root docker-compose.yml once services/events-service/Dockerfile exists.
+# Routes: infra/apisix/routes/events.yaml. REST 8084 and mTLS gRPC 9084 (events.proto) stay inside
+# circleup-net; external traffic enters via APISIX.
+networks:
+  circleup-net:
+    driver: bridge
+
+services:
+  events-service:
+    build:
+      context: ../..
+      dockerfile: services/events-service/Dockerfile
+    restart: unless-stopped
+    expose:
+      - "8084"
+      - "${EVENTS_GRPC_PORT:-9084}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    # No depends_on call-service / group-service: Compose rejects a dependency on a service the
+    # project does not define (even with required: false), and the gRPC channels to them
+    # (StartCall for FR-EVT-06, IsMember/NotifyGroup) connect on first use anyway.
+    environment:
+      SPRING_APPLICATION_NAME: events-service
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-local}
+      SERVER_PORT: 8084
+      CIRCLEUP_CERTS_DIR: /etc/circleup/certs
+      # gRPC server of events.proto (GetRules, CancelGroupEvents), mTLS with the events-service certificate.
+      EVENTS_GRPC_ENABLED: "true"
+      EVENTS_GRPC_PORT: ${EVENTS_GRPC_PORT:-9084}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${EVENTS_DB_NAME:-events_db}
+      SPRING_DATASOURCE_USERNAME: ${EVENTS_DB_USER:-events_user}
+      SPRING_DATASOURCE_PASSWORD: ${EVENTS_DB_PASSWORD:-events_pass}
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
+      SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      EVENTS_RULES_CACHE_TTL: ${EVENTS_RULES_CACHE_TTL:-PT15M}
+      # FR-EVT-05 reminder job (Redis sorted set circleup:events:reminders:due).
+      EVENTS_REMINDERS_ENABLED: ${EVENTS_REMINDERS_ENABLED:-true}
+      EVENTS_REMINDERS_INTERVAL: ${EVENTS_REMINDERS_INTERVAL:-PT30S}
+      # gRPC peers inside circleup-net (not CALL_GRPC_HOST / GROUP_GRPC_HOST from .env, which are
+      # for running on the host).
+      GROUP_GRPC_HOST: group-service
+      GROUP_GRPC_PORT: ${GROUP_GRPC_PORT:-9087}
+      CALL_GRPC_HOST: call-service
+      CALL_GRPC_PORT: ${CALL_GRPC_PORT:-9082}
+      CALL_GRPC_DEADLINE: ${CALL_GRPC_DEADLINE:-PT10S}
+    volumes:
+      - ../certs/ca/ca.crt:/etc/circleup/certs/ca/ca.crt:ro
+      - ../certs/events-service/events-service.crt:/etc/circleup/certs/events-service/events-service.crt:ro
+      - ../certs/events-service/events-service.key:/etc/circleup/certs/events-service/events-service.key:ro
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "if command -v curl >/dev/null 2>&1; then curl --cacert /etc/circleup/certs/ca/ca.crt -sf https://localhost:8084/actuator/health >/dev/null || curl -sf http://localhost:8084/actuator/health >/dev/null; else wget --ca-certificate=/etc/circleup/certs/ca/ca.crt -q -O /dev/null https://localhost:8084/actuator/health || wget -q -O /dev/null http://localhost:8084/actuator/health; fi"
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - circleup-net

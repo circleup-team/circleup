@@ -1,4 +1,11 @@
-# Events Service APISIX routes (Events Service ports: REST 8084 / HTTPS)
+# Events Service APISIX routes (owner: Person D, Task D-11; Events Service ports: REST 8084 / HTTPS).
+# Compose: infra/compose/events.compose.yml. After editing, run build-apisix-yaml.py and validate_apisix.py.
+#   events-group-scoped    POST, GET /api/v1/groups/{groupId}/events
+#   events-protected-user  GET /api/v1/events/me/upcoming, GET|PUT|DELETE /api/v1/events/{eventId},
+#                          POST .../cancel, PUT|DELETE .../rsvp, GET .../rsvps,
+#                          GET|POST .../reminders, DELETE .../reminders/{reminderId},
+#                          POST .../call, GET /api/v1/events/rules/effective
+#   events-admin           GET /api/v1/admin/events/rules, PUT /api/v1/admin/events/rules/{scope}/{scopeId}
 upstreams:
   - id: events-service-upstream
     name: events-service

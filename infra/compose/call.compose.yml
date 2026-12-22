@@ -1,0 +1,70 @@
+# Call Service Docker Compose definition (owner: Person D, Task D-11).
+# Intended to be included by root docker-compose.yml once services/call-service/Dockerfile exists.
+# Routes: infra/apisix/routes/call.yaml. REST 8082 and mTLS gRPC 9082 (call.proto) stay inside
+# circleup-net; external traffic enters via APISIX.
+networks:
+  circleup-net:
+    driver: bridge
+
+services:
+  call-service:
+    build:
+      context: ../..
+      dockerfile: services/call-service/Dockerfile
+    restart: unless-stopped
+    expose:
+      - "8082"
+      - "${CALL_GRPC_PORT:-9082}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      livekit:
+        condition: service_healthy
+    # No depends_on group-service: Compose rejects a dependency on a service the project does not
+    # define (even with required: false), and the gRPC channel to it connects on first use anyway.
+    environment:
+      SPRING_APPLICATION_NAME: call-service
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-local}
+      SERVER_PORT: 8082
+      CIRCLEUP_CERTS_DIR: /etc/circleup/certs
+      # gRPC server of call.proto (StartCall, GetActiveCall, GetRules), mTLS with the call-service certificate.
+      CALL_GRPC_ENABLED: "true"
+      CALL_GRPC_PORT: ${CALL_GRPC_PORT:-9082}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${CALL_DB_NAME:-call_db}
+      SPRING_DATASOURCE_USERNAME: ${CALL_DB_USER:-call_user}
+      SPRING_DATASOURCE_PASSWORD: ${CALL_DB_PASSWORD:-call_pass}
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
+      SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      CALL_RULES_CACHE_TTL: ${CALL_RULES_CACHE_TTL:-PT15M}
+      # R-CALL-3 auto-end job.
+      CALL_AUTO_END_ENABLED: ${CALL_AUTO_END_ENABLED:-true}
+      CALL_AUTO_END_INTERVAL: ${CALL_AUTO_END_INTERVAL:-PT30S}
+      CALL_RING_TIMEOUT: ${CALL_RING_TIMEOUT:-PT1M}
+      # Group Service gRPC inside circleup-net (not GROUP_GRPC_HOST from .env, which is for running on the host).
+      GROUP_GRPC_HOST: group-service
+      GROUP_GRPC_PORT: ${GROUP_GRPC_PORT:-9087}
+      # Server API of the LiveKit container. LIVEKIT_WS_URL is the address browsers and apps join
+      # with, so it stays the host-facing one (ws://localhost:7880 on a laptop).
+      LIVEKIT_API_URL: http://livekit:7880
+      LIVEKIT_WS_URL: ${LIVEKIT_WS_URL:-ws://localhost:7880}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-devkey}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-circleup-local-dev-only-secret-0000}
+    volumes:
+      - ../certs/ca/ca.crt:/etc/circleup/certs/ca/ca.crt:ro
+      - ../certs/call-service/call-service.crt:/etc/circleup/certs/call-service/call-service.crt:ro
+      - ../certs/call-service/call-service.key:/etc/circleup/certs/call-service/call-service.key:ro
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "if command -v curl >/dev/null 2>&1; then curl --cacert /etc/circleup/certs/ca/ca.crt -sf https://localhost:8082/actuator/health >/dev/null || curl -sf http://localhost:8082/actuator/health >/dev/null; else wget --ca-certificate=/etc/circleup/certs/ca/ca.crt -q -O /dev/null https://localhost:8082/actuator/health || wget -q -O /dev/null http://localhost:8082/actuator/health; fi"
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - circleup-net
