@@ -9,6 +9,18 @@ import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface LocationShareRepository extends JpaRepository<LocationShareEntity, UUID> {
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    Optional<LocationShareEntity> findByIdAndUserIdAndType(UUID id, UUID user, ShareType type);
+
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    Optional<LocationShareEntity> findByUserIdAndGroupIdAndTypeAndActiveTrue(UUID user, UUID group, ShareType type);
+
+    @org.springframework.data.jpa.repository.Query(value = """
+            SELECT * FROM location_shares WHERE active AND type='LIVE' AND expires_at <= ?1
+            ORDER BY expires_at, id LIMIT 100 FOR UPDATE SKIP LOCKED
+            """, nativeQuery = true)
+    List<LocationShareEntity> lockExpired(Instant cutoff);
+
     Optional<LocationShareEntity> findByIdAndUserId(UUID id, UUID userId);
     List<LocationShareEntity> findByGroupIdAndActiveTrue(UUID groupId);
     List<LocationShareEntity> findByUserIdAndActiveTrue(UUID userId);

@@ -31,6 +31,13 @@ public class LocationShareEntity {
         this.expiresAt = expiresAt;
     }
 
+    public void stop(Instant now) {
+        if (active) {
+            active = false;
+            stoppedAt = now.isBefore(startedAt) ? startedAt : now;
+        }
+    }
+
     public UUID getId() { return id; }
     public UUID getUserId() { return userId; }
     public UUID getGroupId() { return groupId; }
