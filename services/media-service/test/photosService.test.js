@@ -418,4 +418,73 @@ describe('photosService.confirmUpload', () => {
     assert.equal(saved.sizeBytes, 2048);
     assert.equal(invalidatedAlbumId, ALBUM_ID);
   });
+
+  it('creates a 300 px thumbnail, uploads it to thumbs/, and updates thumbnail_key', async () => {
+    const updates = [];
+    const uploaded = [];
+    const basePool = makeTxPool();
+    const pool = {
+      async connect() {
+        return basePool.connect();
+      },
+      async query(sql, params) {
+        updates.push({ sql, params });
+        return { rows: [] };
+      },
+    };
+
+    const service = createPhotosService({
+      pool,
+      rulesService: makeFakeRulesService(),
+      storage: {
+        async statObject() { return { size: 2048 }; },
+        async getObjectBuffer() { return Buffer.from('original-image'); },
+        async putObjectBuffer(key, buf, contentType) {
+          uploaded.push({ key, buf, contentType });
+          return key;
+        },
+      },
+      thumbnailGenerator: async () => Buffer.from('resized-300px'),
+    });
+
+    const saved = await service.confirmUpload({
+      groupId: GROUP_ID,
+      actor: ACTOR,
+      albumId: ALBUM_ID,
+      objectKey: validKey,
+      contentType: 'image/jpeg',
+    });
+
+    const expectedThumbKey = `thumbs/${GROUP_ID}/albums/${ALBUM_ID}/44444444-4444-4444-4444-444444444444.jpg`;
+    assert.equal(saved.thumbnailKey, expectedThumbKey);
+    assert.equal(uploaded.length, 1);
+    assert.equal(uploaded[0].key, expectedThumbKey);
+    assert.equal(uploaded[0].contentType, 'image/jpeg');
+    assert.equal(updates.length, 1);
+    assert.deepEqual(updates[0].params, [expectedThumbKey, saved.id]);
+  });
+
+  it('still returns the saved photo when thumbnail generation fails', async () => {
+    const service = createPhotosService({
+      pool: makeTxPool(),
+      rulesService: makeFakeRulesService(),
+      storage: {
+        async statObject() { return { size: 2048 }; },
+        async getObjectBuffer() { return Buffer.from('corrupt'); },
+        async putObjectBuffer() { throw new Error('should not upload'); },
+      },
+      thumbnailGenerator: async () => { throw new Error('Invalid image'); },
+    });
+
+    const saved = await service.confirmUpload({
+      groupId: GROUP_ID,
+      actor: ACTOR,
+      albumId: ALBUM_ID,
+      objectKey: validKey,
+      contentType: 'image/jpeg',
+    });
+
+    assert.equal(saved.objectKey, validKey);
+    assert.equal(saved.thumbnailKey, null);
+  });
 });

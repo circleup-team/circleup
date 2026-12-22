@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { HttpError } from '../middleware/auth.js';
 import { getExtensionForContentType } from './photosValidation.js';
+import { buildThumbnailKey, createThumbnailBuffer } from './thumbnail.js';
 
 const UPLOAD_URL_EXPIRY_SECONDS = 600;
 const BYTES_PER_MB = 1024 * 1024;
@@ -19,7 +20,13 @@ function mapPhotoRow(row) {
   };
 }
 
-export function createPhotosService({ pool, rulesService, storage, albumCache = null }) {
+export function createPhotosService({
+  pool,
+  rulesService,
+  storage,
+  albumCache = null,
+  thumbnailGenerator = createThumbnailBuffer,
+}) {
   return {
     async createUploadUrl({ groupId, actor, albumId, contentType, sizeBytes }) {
       const ext = getExtensionForContentType(contentType);
@@ -193,7 +200,31 @@ export function createPhotosService({ pool, rulesService, storage, albumCache = 
         client.release();
       }
 
-      // 6. Clear the cached album so itemCount updates on the next read.
+      // 6. Generate and store a 300 px thumbnail in MinIO (fail-soft so confirm still succeeds).
+      if (
+        typeof storage.getObjectBuffer === 'function' &&
+        typeof storage.putObjectBuffer === 'function'
+      ) {
+        try {
+          const originalBuffer = await storage.getObjectBuffer(objectKey);
+          const thumbBuffer = await thumbnailGenerator(originalBuffer, contentType);
+          const thumbnailKey = buildThumbnailKey(objectKey);
+          await storage.putObjectBuffer(thumbnailKey, thumbBuffer, contentType);
+          await pool.query(
+            'UPDATE media_items SET thumbnail_key = $1 WHERE id = $2',
+            [thumbnailKey, row.id]
+          );
+          row.thumbnail_key = thumbnailKey;
+        } catch (err) {
+          console.warn('Failed to generate photo thumbnail', {
+            mediaId: row.id,
+            objectKey,
+            error: err.message,
+          });
+        }
+      }
+
+      // 7. Clear the cached album so itemCount updates on the next read.
       if (albumCache) {
         await albumCache.invalidate(albumId);
       }

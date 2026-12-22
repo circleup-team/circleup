@@ -52,5 +52,27 @@ export function createStorageHelper(client, bucket = config.minio.bucket) {
       }
       return client.statObject(bucket, objectKey);
     },
+
+    async getObjectBuffer(objectKey) {
+      if (!client) {
+        throw new Error('MinIO storage client is not configured');
+      }
+      const stream = await client.getObject(bucket, objectKey);
+      const chunks = [];
+      for await (const chunk of stream) {
+        chunks.push(chunk);
+      }
+      return Buffer.concat(chunks);
+    },
+
+    async putObjectBuffer(objectKey, buffer, contentType) {
+      if (!client) {
+        throw new Error('MinIO storage client is not configured');
+      }
+      await client.putObject(bucket, objectKey, buffer, buffer.length, {
+        'Content-Type': contentType,
+      });
+      return objectKey;
+    },
   };
 }

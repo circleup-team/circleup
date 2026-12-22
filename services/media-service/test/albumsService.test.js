@@ -62,6 +62,16 @@ describe('createStorageHelper (MinIO)', () => {
         calls.push(['statObject', bucket, key]);
         return { size: 1234 };
       },
+      async getObject(bucket, key) {
+        calls.push(['getObject', bucket, key]);
+        return (async function* () {
+          yield Buffer.from('hello ');
+          yield Buffer.from('world');
+        })();
+      },
+      async putObject(bucket, key, buffer, size, meta) {
+        calls.push(['putObject', bucket, key, size, meta]);
+      },
     };
 
     const storage = createStorageHelper(fakeMinio, 'circleup-media');
@@ -69,11 +79,18 @@ describe('createStorageHelper (MinIO)', () => {
     assert.equal(await storage.removeObjects(['g1/a1/p1.jpg']), 1);
     assert.equal(await storage.removeObjects([]), 0);
     assert.deepEqual(await storage.statObject('g1/a1/p1.jpg'), { size: 1234 });
+    assert.equal((await storage.getObjectBuffer('g1/a1/p1.jpg')).toString('utf8'), 'hello world');
+    assert.equal(
+      await storage.putObjectBuffer('thumbs/g1/a1/p1.jpg', Buffer.from('abc'), 'image/jpeg'),
+      'thumbs/g1/a1/p1.jpg'
+    );
     assert.deepEqual(calls, [
       ['bucketExists', 'circleup-media'],
       ['makeBucket', 'circleup-media'],
       ['removeObjects', 'circleup-media', ['g1/a1/p1.jpg']],
       ['statObject', 'circleup-media', 'g1/a1/p1.jpg'],
+      ['getObject', 'circleup-media', 'g1/a1/p1.jpg'],
+      ['putObject', 'circleup-media', 'thumbs/g1/a1/p1.jpg', 3, { 'Content-Type': 'image/jpeg' }],
     ]);
   });
 
@@ -83,6 +100,8 @@ describe('createStorageHelper (MinIO)', () => {
     assert.equal(await storage.removeObjects(['k1']), 0);
     await assert.rejects(() => storage.presignedPutUrl('k1'));
     await assert.rejects(() => storage.statObject('k1'));
+    await assert.rejects(() => storage.getObjectBuffer('k1'));
+    await assert.rejects(() => storage.putObjectBuffer('k1', Buffer.from('x'), 'image/jpeg'));
   });
 });
 
