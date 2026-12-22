@@ -143,6 +143,25 @@ public class GroupMemberCache {
     }
 
     /**
+     * Removes a member from the Redis Set via {@code SREM} when the group cache key is warm.
+     */
+    public void removeMember(UUID groupId, UUID userId) {
+        Objects.requireNonNull(groupId, "groupId must not be null");
+        Objects.requireNonNull(userId, "userId must not be null");
+
+        String key = cacheKey(groupId);
+        try {
+            if (Boolean.TRUE.equals(redisTemplate.hasKey(key))) {
+                redisTemplate.opsForSet().remove(key, userId.toString());
+                redisTemplate.expire(key, ttl);
+            }
+        } catch (DataAccessException ex) {
+            log.warn("Failed to SREM member={} from cache for groupId={}; invalidating key", userId, groupId, ex);
+            invalidate(groupId);
+        }
+    }
+
+    /**
      * Evicts the cached membership set for {@code groupId} using {@code DEL}.
      */
     public void invalidate(UUID groupId) {

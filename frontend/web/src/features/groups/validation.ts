@@ -1,0 +1,102 @@
+import type { CreateGroupRequest, CreateInviteRequest } from './types.ts';
+
+export type GroupFormField = 'name' | 'description';
+export type InviteFormField = 'channel' | 'contact' | 'expiresInHours';
+
+export interface ValidationResult<F extends string> {
+  isValid: boolean;
+  fieldErrors: Partial<Record<F, string>>;
+}
+
+const EMAIL_PATTERN = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
+const PHONE_PATTERN = /^\+?[1-9]\d{6,14}$/;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function validateGroupForm(input: CreateGroupRequest): ValidationResult<GroupFormField> {
+  const fieldErrors: Partial<Record<GroupFormField, string>> = {};
+  const trimmedName = input.name.trim();
+
+  if (!trimmedName) {
+    fieldErrors.name = 'Group name is required.';
+  } else if (trimmedName.length > 120) {
+    fieldErrors.name = 'Group name must not exceed 120 characters.';
+  }
+
+  if (input.description && input.description.trim().length > 2000) {
+    fieldErrors.description = 'Description must not exceed 2000 characters.';
+  }
+
+  return {
+    isValid: Object.keys(fieldErrors).length === 0,
+    fieldErrors,
+  };
+}
+
+export function validateInviteForm(input: CreateInviteRequest): ValidationResult<InviteFormField> {
+  const fieldErrors: Partial<Record<InviteFormField, string>> = {};
+  const trimmedContact = input.contact?.trim() ?? '';
+
+  if (input.channel === 'EMAIL') {
+    if (!trimmedContact) {
+      fieldErrors.contact = 'Invitee email address is required.';
+    } else if (!EMAIL_PATTERN.test(trimmedContact)) {
+      fieldErrors.contact = 'Enter a valid email address.';
+    }
+  } else if (input.channel === 'PHONE') {
+    const compact = trimmedContact.replace(/[\s\-()]+/g, '');
+    if (!compact) {
+      fieldErrors.contact = 'Invitee phone number is required.';
+    } else if (!PHONE_PATTERN.test(compact)) {
+      fieldErrors.contact = 'Enter a valid phone number in E.164 format (e.g. +15551234567).';
+    }
+  }
+
+  if (input.expiresInHours !== undefined) {
+    if (!Number.isInteger(input.expiresInHours) || input.expiresInHours < 1 || input.expiresInHours > 8760) {
+      fieldErrors.expiresInHours = 'Expiration must be between 1 and 8760 hours.';
+    }
+  }
+
+  return {
+    isValid: Object.keys(fieldErrors).length === 0,
+    fieldErrors,
+  };
+}
+
+export function isValidUuid(value: string): boolean {
+  return UUID_PATTERN.test(value.trim());
+}
+
+export function buildInviteShareUrl(token: string): string {
+  const path = `/invites/${encodeURIComponent(token)}`;
+  if (typeof window === 'undefined') {
+    return path;
+  }
+  return `${window.location.origin}${path}`;
+}
+
+export function formatApiErrorMessage(err: unknown, fallback: string): string {
+  if (err && typeof err === 'object' && 'message' in err && typeof err.message === 'string') {
+    const raw = err.message.trim();
+    if (!raw) {
+      return fallback;
+    }
+    if (raw.toLowerCase().includes('maximum size')) {
+      return 'This group has already reached its maximum member limit.';
+    }
+    if (raw.toLowerCase().includes('minimum join age')) {
+      return 'Your account does not meet the minimum age requirement to join this group yet.';
+    }
+    if (raw.toLowerCase().includes('maximum group limit')) {
+      return 'You have reached the maximum number of groups allowed for your account.';
+    }
+    if (raw.toLowerCase().includes('already a member')) {
+      return 'You are already a member of this group.';
+    }
+    if (raw.toLowerCase().includes('expired')) {
+      return 'This invite link has expired or is no longer active.';
+    }
+    return raw;
+  }
+  return fallback;
+}

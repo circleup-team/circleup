@@ -132,7 +132,7 @@ class GroupTcGrpTraceabilityTest {
         when(redisTemplate.opsForSet()).thenReturn(setOperations);
 
         groupMemberCache = new GroupMemberCache(redisTemplate, groupMemberRepository, Duration.ofMinutes(15));
-        groupService = new GroupService(groupRepository, groupMemberRepository, FIXED_CLOCK);
+        groupService = new GroupService(groupRepository, groupMemberRepository, groupMemberCache, FIXED_CLOCK);
         inviteService = new InviteService(
                 inviteRepository,
                 groupRepository,
@@ -817,6 +817,87 @@ class GroupTcGrpTraceabilityTest {
             channel.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
             inProcessServer.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
         }
+    }
+
+    @Test
+    @DisplayName("TC-GRP-07/08/09/10: Membership remove, atomic ownership transfer, leave group, and Redis SREM")
+    void tcGrpMembershipRemoveTransferLeaveAndCacheSync() throws Exception {
+        UUID groupId = UUID.randomUUID();
+        UUID ownerId = UUID.randomUUID();
+        UUID adminId = UUID.randomUUID();
+        UUID memberAId = UUID.randomUUID();
+        UUID memberBId = UUID.randomUUID();
+
+        GroupEntity existing = group(groupId, ownerId, "Ops Guild", "Platform circle");
+        GroupMemberEntity ownerRow = new GroupMemberEntity(groupId, ownerId, GroupRole.OWNER);
+        GroupMemberEntity adminRow = new GroupMemberEntity(groupId, adminId, GroupRole.ADMIN);
+        GroupMemberEntity memberARow = new GroupMemberEntity(groupId, memberAId, GroupRole.MEMBER);
+        GroupMemberEntity memberBRow = new GroupMemberEntity(groupId, memberBId, GroupRole.MEMBER);
+
+        when(groupRepository.findById(groupId)).thenReturn(Optional.of(existing));
+        when(groupRepository.save(any(GroupEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(groupMemberRepository.findByGroupIdAndUserId(groupId, ownerId)).thenReturn(Optional.of(ownerRow));
+        when(groupMemberRepository.findByGroupIdAndUserId(groupId, adminId)).thenReturn(Optional.of(adminRow));
+        when(groupMemberRepository.findByGroupIdAndUserId(groupId, memberAId)).thenReturn(Optional.of(memberARow));
+        when(groupMemberRepository.findByGroupIdAndUserId(groupId, memberBId)).thenReturn(Optional.of(memberBRow));
+        when(groupMemberRepository.countByGroupId(groupId)).thenReturn(3L);
+        when(redisTemplate.hasKey(GroupMemberCache.cacheKey(groupId))).thenReturn(true);
+
+        // Regular member cannot remove another member (403 ApiError)
+        authenticate(memberBId, "USER", "US", null);
+        mockMvc.perform(delete("/api/groups/{groupId}/members/{userId}", groupId, memberAId))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403));
+
+        // Admin cannot remove owner directly (400 ApiError)
+        authenticate(adminId, "USER", "US", null);
+        mockMvc.perform(delete("/api/groups/{groupId}/members/{userId}", groupId, ownerId))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+
+        // Admin removes memberA -> deletes group_members row and executes Redis SREM
+        mockMvc.perform(delete("/api/groups/{groupId}/members/{userId}", groupId, memberAId))
+                .andExpect(status().isNoContent());
+        verify(groupMemberRepository).delete(memberARow);
+        verify(setOperations).remove(GroupMemberCache.cacheKey(groupId), memberAId.toString());
+
+        // Owner cannot leave until ownership is transferred (400 ApiError)
+        authenticate(ownerId, "USER", "US", null);
+        mockMvc.perform(post("/api/groups/{groupId}/leave", groupId))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+
+        // Owner cannot transfer ownership to self (409 ApiError)
+        mockMvc.perform(post("/api/groups/{groupId}/transfer", groupId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"newOwnerId\":\"" + ownerId + "\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409));
+
+        // Non-owner cannot transfer ownership (403 ApiError)
+        authenticate(memberBId, "USER", "US", null);
+        mockMvc.perform(post("/api/groups/{groupId}/transfer", groupId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"newOwnerId\":\"" + memberBId + "\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403));
+
+        // Owner atomically transfers ownership to adminId
+        authenticate(ownerId, "USER", "US", null);
+        mockMvc.perform(post("/api/groups/{groupId}/transfer", groupId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"newOwnerId\":\"" + adminId + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ownerId").value(adminId.toString()))
+                .andExpect(jsonPath("$.memberCount").value(3));
+        assertThat(ownerRow.getRole()).isEqualTo(GroupRole.ADMIN);
+        assertThat(adminRow.getRole()).isEqualTo(GroupRole.OWNER);
+
+        // Previous owner (now ADMIN) and regular member can leave cleanly with Redis SREM
+        mockMvc.perform(post("/api/groups/{groupId}/leave", groupId))
+                .andExpect(status().isNoContent());
+        verify(groupMemberRepository).delete(ownerRow);
+        verify(setOperations).remove(GroupMemberCache.cacheKey(groupId), ownerId.toString());
     }
 
     private void authenticate(UUID userId, String role, String region, String orgId) {

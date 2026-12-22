@@ -6,6 +6,7 @@ import {
   LoginPage,
   RegisterPage,
 } from '../features/auth/index.ts';
+import { GroupHomePage, GroupsListPage, InviteAcceptPage } from '../features/groups/index.ts';
 import { FeaturePlaceholderPage, HomePage } from './FeaturePlaceholderPage.tsx';
 
 export type FeatureModuleId = 'groups' | 'calls' | 'events' | 'admin';
@@ -92,13 +93,49 @@ export const FEATURE_MODULE_ROUTES: Record<FeatureModuleId, readonly AppRouteDef
       section: 'workspace',
       showInNav: true,
       requiresAuth: true,
-      matchPrefix: true,
       render: ({ navigate }) => (
-        <FeaturePlaceholderPage
-          title="Groups"
-          badgeText="Feature Slot"
-          description="Registered route for the Groups module (/groups). Feature views plug into FEATURE_MODULE_ROUTES without modifying the shell."
-          onBackHome={() => navigate('/')}
+        <GroupsListPage
+          onOpenGroup={(groupId) => navigate(`/groups/${encodeURIComponent(groupId)}`)}
+          onOpenInvites={() => navigate('/invites')}
+        />
+      ),
+    },
+    {
+      id: 'groups-detail',
+      path: '/groups/:groupId',
+      label: 'Group',
+      section: 'workspace',
+      showInNav: false,
+      requiresAuth: true,
+      render: ({ params, navigate }) => (
+        <GroupHomePage
+          key={params.groupId ?? ''}
+          groupId={params.groupId ?? ''}
+          onBackToGroups={() => navigate('/groups')}
+        />
+      ),
+    },
+    {
+      id: 'invites-entry',
+      path: '/invites',
+      label: 'Invites',
+      section: 'workspace',
+      showInNav: true,
+      requiresAuth: false,
+      render: ({ navigate }) => <InviteAcceptPage key="entry" onNavigate={navigate} />,
+    },
+    {
+      id: 'invites-accept',
+      path: '/invites/:token',
+      label: 'Group Invite',
+      section: 'workspace',
+      showInNav: false,
+      requiresAuth: false,
+      render: ({ params, navigate }) => (
+        <InviteAcceptPage
+          key={params.token ?? 'entry'}
+          initialToken={params.token ?? ''}
+          onNavigate={navigate}
         />
       ),
     },

@@ -121,6 +121,26 @@ class GroupMemberCacheTest {
     }
 
     @Test
+    void removeMemberUsesSremWhenWarmAndInvalidatesOnRedisFailure() {
+        UUID groupId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        String key = GroupMemberCache.cacheKey(groupId);
+
+        when(redisTemplate.hasKey(key)).thenReturn(false);
+        cache.removeMember(groupId, userId);
+        verify(setOps, never()).remove(anyString(), any());
+
+        when(redisTemplate.hasKey(key)).thenReturn(true);
+        cache.removeMember(groupId, userId);
+        verify(setOps).remove(key, userId.toString());
+        verify(redisTemplate).expire(key, Duration.ofMinutes(15));
+
+        when(setOps.remove(key, userId.toString())).thenThrow(new QueryTimeoutException("timeout"));
+        cache.removeMember(groupId, userId);
+        verify(redisTemplate).delete(key);
+    }
+
+    @Test
     void isMemberAndGetMemberIdsDegradeGracefullyWhenRedisThrows() {
         UUID groupId = UUID.randomUUID();
         UUID userId = UUID.randomUUID();

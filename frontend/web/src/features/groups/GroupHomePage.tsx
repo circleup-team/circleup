@@ -1,0 +1,650 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  Input,
+  Modal,
+  Spinner,
+  Table,
+  Tabs,
+  useToast,
+  type TableColumn,
+} from '../../components/ui/index.ts';
+import { useAuth } from '../../shared/auth/index.ts';
+import { GroupFormModal } from './GroupFormModal.tsx';
+import { createGroupsClient } from './groupsClient.ts';
+import { InviteSheetModal } from './InviteSheetModal.tsx';
+import type { GroupDto, GroupMemberDto, InviteDto } from './types.ts';
+import { buildInviteShareUrl, formatApiErrorMessage, isValidUuid } from './validation.ts';
+import './groups.css';
+
+export interface GroupHomePageProps {
+  groupId: string;
+  onBackToGroups: () => void;
+}
+
+type GroupTabId = 'overview' | 'members' | 'invites';
+
+export function GroupHomePage({ groupId, onBackToGroups }: GroupHomePageProps) {
+  const { authorizedFetch, apiBaseUrl, user } = useAuth();
+  const { showToast } = useToast();
+  const client = useMemo(
+    () => createGroupsClient(authorizedFetch, apiBaseUrl),
+    [authorizedFetch, apiBaseUrl],
+  );
+
+  const [group, setGroup] = useState<GroupDto | null>(null);
+  const [members, setMembers] = useState<GroupMemberDto[]>([]);
+  const [invites, setInvites] = useState<InviteDto[]>([]);
+  const [activeTab, setActiveTab] = useState<GroupTabId>('overview');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionBusy, setActionBusy] = useState(false);
+
+  const [editOpen, setEditOpen] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [manualUserId, setManualUserId] = useState('');
+  const [manualError, setManualError] = useState<string | null>(null);
+  const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false);
+  const [confirmTransferTarget, setConfirmTransferTarget] = useState<string | null>(null);
+  const [confirmRemoveTarget, setConfirmRemoveTarget] = useState<string | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
+
+  const isOwner = Boolean(group && user && group.ownerId === user.id);
+  const currentUserId = user?.id;
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const loadedGroup = await client.getGroup(groupId);
+        if (cancelled) return;
+        setGroup(loadedGroup);
+        setError(null);
+
+        const loadedMembers = await client.listGroupMembers(groupId);
+        if (cancelled) return;
+        setMembers(loadedMembers);
+
+        if (currentUserId && currentUserId === loadedGroup.ownerId) {
+          try {
+            const invitePage = await client.listGroupInvites(groupId, 0, 50);
+            if (!cancelled) {
+              setInvites(invitePage.content);
+            }
+          } catch {
+            if (!cancelled) {
+              setInvites([]);
+            }
+          }
+        } else {
+          setInvites([]);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(formatApiErrorMessage(err, 'Unable to load group.'));
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [client, groupId, currentUserId, reloadNonce]);
+
+  function refreshGroupData() {
+    setActionError(null);
+    setReloadNonce((n) => n + 1);
+  }
+
+  const effectiveMembers = useMemo<GroupMemberDto[]>(() => {
+    if (members.length > 0) {
+      return members;
+    }
+    if (!group) {
+      return [];
+    }
+    const synthesized: GroupMemberDto[] = [
+      {
+        groupId: group.id,
+        userId: group.ownerId,
+        role: 'OWNER',
+        displayName: user?.id === group.ownerId ? `${user.name} (You)` : 'Group Owner',
+        joinedAt: group.createdAt,
+      },
+    ];
+    if (user && user.id !== group.ownerId) {
+      synthesized.push({
+        groupId: group.id,
+        userId: user.id,
+        role: 'MEMBER',
+        displayName: `${user.name} (You)`,
+        joinedAt: null,
+      });
+    }
+    return synthesized;
+  }, [members, group, user]);
+
+  async function handleRemoveMember(targetUserId: string) {
+    setActionBusy(true);
+    setActionError(null);
+    try {
+      await client.removeMember(groupId, targetUserId);
+      setConfirmRemoveTarget(null);
+      showToast({
+        tone: 'success',
+        title: 'Member removed',
+        message: 'Member was removed from the group.',
+      });
+      refreshGroupData();
+    } catch (err) {
+      setActionError(formatApiErrorMessage(err, 'Unable to remove member.'));
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  async function handleTransferOwnership(newOwnerId: string) {
+    setActionBusy(true);
+    setActionError(null);
+    try {
+      const updated = await client.transferOwnership(groupId, newOwnerId);
+      setGroup(updated);
+      setConfirmTransferTarget(null);
+      showToast({
+        tone: 'success',
+        title: 'Ownership transferred',
+        message: 'Group owner updated atomically.',
+      });
+      refreshGroupData();
+    } catch (err) {
+      setActionError(formatApiErrorMessage(err, 'Unable to transfer ownership.'));
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  async function handleLeaveGroup() {
+    setActionBusy(true);
+    setActionError(null);
+    try {
+      await client.leaveGroup(groupId);
+      setConfirmLeaveOpen(false);
+      showToast({
+        tone: 'info',
+        title: 'Left group',
+        message: `You left "${group?.name ?? 'the group'}".`,
+      });
+      onBackToGroups();
+    } catch (err) {
+      setConfirmLeaveOpen(false);
+      setActionError(formatApiErrorMessage(err, 'Unable to leave group.'));
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  async function handleCancelInvite(inviteId: string) {
+    setActionBusy(true);
+    setActionError(null);
+    try {
+      const updated = await client.cancelInvite(groupId, inviteId);
+      setInvites((prev) => prev.map((inv) => (inv.id === inviteId ? updated : inv)));
+      showToast({
+        tone: 'info',
+        title: 'Invite revoked',
+        message: 'Pending invite has been cancelled.',
+      });
+    } catch (err) {
+      setActionError(formatApiErrorMessage(err, 'Unable to revoke invite.'));
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  async function handleCopyInviteLink(token: string) {
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard) {
+        await navigator.clipboard.writeText(buildInviteShareUrl(token));
+        showToast({
+          tone: 'success',
+          title: 'Invite link copied',
+          message: 'Share link copied to clipboard.',
+        });
+      }
+    } catch {
+      showToast({
+        tone: 'warning',
+        title: 'Clipboard blocked',
+        message: 'Copy the invite link manually.',
+      });
+    }
+  }
+
+  if (loading) {
+    return (
+      <Card>
+        <Spinner size="md" label="Loading group..." />
+      </Card>
+    );
+  }
+
+  if (error || !group) {
+    return (
+      <Card
+        title="Group unavailable"
+        actions={
+          <Button variant="secondary" size="sm" onClick={onBackToGroups}>
+            Back to groups
+          </Button>
+        }
+      >
+        <Alert tone="danger" title="Could not load group">
+          {error ?? 'Group not found.'}
+        </Alert>
+      </Card>
+    );
+  }
+
+  const memberColumns: TableColumn<GroupMemberDto>[] = [
+    {
+      key: 'member',
+      header: 'Member',
+      render: (row) => (
+        <div>
+          {row.displayName && <div>{row.displayName}</div>}
+          <div className="cu-groups-mono">{row.userId}</div>
+        </div>
+      ),
+    },
+    {
+      key: 'role',
+      header: 'Role',
+      render: (row) => (
+        <Badge tone={row.role === 'OWNER' ? 'accent' : row.role === 'ADMIN' ? 'warning' : 'neutral'}>
+          {row.role}
+        </Badge>
+      ),
+    },
+    {
+      key: 'actions',
+      header: 'Actions',
+      align: 'right',
+      render: (row) => {
+        const isRowOwner = row.role === 'OWNER' || row.userId === group.ownerId;
+        const isSelf = row.userId === user?.id;
+        return (
+          <div className="cu-groups-actions" style={{ justifyContent: 'flex-end' }}>
+            {isOwner && !isRowOwner && (
+              <>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setConfirmTransferTarget(row.userId)}
+                >
+                  Make owner
+                </Button>
+                <Button
+                  variant="danger"
+                  size="sm"
+                  onClick={() => setConfirmRemoveTarget(row.userId)}
+                >
+                  Remove
+                </Button>
+              </>
+            )}
+            {isSelf && !isRowOwner && (
+              <Button variant="secondary" size="sm" onClick={() => setConfirmLeaveOpen(true)}>
+                Leave
+              </Button>
+            )}
+          </div>
+        );
+      },
+    },
+  ];
+
+  const inviteColumns: TableColumn<InviteDto>[] = [
+    {
+      key: 'channel',
+      header: 'Channel',
+      render: (row) => (
+        <div>
+          <Badge tone="neutral">{row.channel}</Badge>
+          {row.inviteeContact && <div style={{ marginTop: 4 }}>{row.inviteeContact}</div>}
+        </div>
+      ),
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      render: (row) => (
+        <Badge
+          tone={
+            row.status === 'PENDING'
+              ? 'accent'
+              : row.status === 'ACCEPTED'
+                ? 'success'
+                : 'neutral'
+          }
+        >
+          {row.status}
+        </Badge>
+      ),
+    },
+    {
+      key: 'expires',
+      header: 'Expires',
+      render: (row) => new Date(row.expiresAt).toLocaleDateString(),
+    },
+    {
+      key: 'actions',
+      header: 'Actions',
+      align: 'right',
+      render: (row) => (
+        <div className="cu-groups-actions" style={{ justifyContent: 'flex-end' }}>
+          <Button variant="secondary" size="sm" onClick={() => void handleCopyInviteLink(row.token)}>
+            Copy link
+          </Button>
+          {row.status === 'PENDING' && (
+            <Button
+              variant="danger"
+              size="sm"
+              disabled={actionBusy}
+              onClick={() => void handleCancelInvite(row.id)}
+            >
+              Revoke
+            </Button>
+          )}
+        </div>
+      ),
+    },
+  ];
+
+  return (
+    <div className="cu-groups-stack">
+      <Card
+        title={group.name}
+        subtitle={group.description?.trim() ? group.description : 'CircleUp group workspace'}
+        actions={
+          <div className="cu-groups-actions">
+            <Button variant="ghost" size="sm" onClick={onBackToGroups}>
+              All groups
+            </Button>
+            {isOwner && (
+              <>
+                <Button variant="secondary" size="sm" onClick={() => setEditOpen(true)}>
+                  Edit
+                </Button>
+                <Button variant="primary" size="sm" onClick={() => setInviteOpen(true)}>
+                  Invite
+                </Button>
+              </>
+            )}
+          </div>
+        }
+      >
+        <div className="cu-groups-card-meta">
+          <Badge tone={isOwner ? 'accent' : 'neutral'}>{isOwner ? 'Owner' : 'Member'}</Badge>
+          <Badge tone="neutral">
+            {group.memberCount} {group.memberCount === 1 ? 'member' : 'members'}
+          </Badge>
+        </div>
+
+        {actionError && (
+          <Alert tone="danger" title="Action failed" onDismiss={() => setActionError(null)}>
+            {actionError}
+          </Alert>
+        )}
+      </Card>
+
+      <Card>
+        <Tabs
+          value={activeTab}
+          onChange={setActiveTab}
+          ariaLabel="Group sections"
+          items={[
+            {
+              id: 'overview',
+              label: 'Overview',
+              panel: (
+                <div className="cu-groups-stack">
+                  <dl className="cu-groups-dl">
+                    <dt>Group ID</dt>
+                    <dd className="cu-groups-mono">{group.id}</dd>
+                    <dt>Owner ID</dt>
+                    <dd className="cu-groups-mono">{group.ownerId}</dd>
+                    <dt>Members</dt>
+                    <dd>{group.memberCount}</dd>
+                    <dt>Created</dt>
+                    <dd>{new Date(group.createdAt).toLocaleString()}</dd>
+                    <dt>Updated</dt>
+                    <dd>{new Date(group.updatedAt).toLocaleString()}</dd>
+                  </dl>
+                  <div className="cu-groups-actions">
+                    {isOwner && (
+                      <Button variant="primary" size="sm" onClick={() => setInviteOpen(true)}>
+                        Create invite
+                      </Button>
+                    )}
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => setConfirmLeaveOpen(true)}
+                    >
+                      Leave group
+                    </Button>
+                  </div>
+                </div>
+              ),
+            },
+            {
+              id: 'members',
+              label: 'Members',
+              badge: group.memberCount,
+              panel: (
+                <div className="cu-groups-stack">
+                  <Table
+                    columns={memberColumns}
+                    rows={effectiveMembers}
+                    rowKey={(row) => row.userId}
+                    caption="Group members"
+                  />
+
+                  {isOwner && (
+                    <div className="cu-groups-member-form">
+                      <div className="cu-groups-member-form-field">
+                        <Input
+                          label="Manage member by user ID"
+                          placeholder="Paste member UUID to remove or transfer ownership"
+                          value={manualUserId}
+                          error={manualError ?? undefined}
+                          onChange={(e) => {
+                            setManualUserId(e.target.value);
+                            setManualError(null);
+                          }}
+                        />
+                      </div>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => {
+                          if (!isValidUuid(manualUserId)) {
+                            setManualError('Enter a valid member UUID.');
+                            return;
+                          }
+                          setConfirmTransferTarget(manualUserId.trim());
+                        }}
+                      >
+                        Transfer ownership
+                      </Button>
+                      <Button
+                        variant="danger"
+                        size="sm"
+                        onClick={() => {
+                          if (!isValidUuid(manualUserId)) {
+                            setManualError('Enter a valid member UUID.');
+                            return;
+                          }
+                          setConfirmRemoveTarget(manualUserId.trim());
+                        }}
+                      >
+                        Remove member
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              ),
+            },
+            {
+              id: 'invites',
+              label: 'Invites',
+              badge: invites.filter((inv) => inv.status === 'PENDING').length,
+              panel: isOwner ? (
+                <div className="cu-groups-stack">
+                  <div className="cu-groups-actions">
+                    <Button variant="primary" size="sm" onClick={() => setInviteOpen(true)}>
+                      New invite
+                    </Button>
+                  </div>
+                  <Table
+                    columns={inviteColumns}
+                    rows={invites}
+                    rowKey={(row) => row.id}
+                    emptyTitle="No invites sent"
+                    emptyDescription="Create a shareable link, email, or phone invite to add members."
+                    caption="Group invites"
+                  />
+                </div>
+              ) : (
+                <EmptyState
+                  title="Owner or admin required"
+                  description="Only group owners and admins can view and manage group invites."
+                />
+              ),
+            },
+          ]}
+        />
+      </Card>
+
+      <GroupFormModal
+        open={editOpen}
+        onClose={() => setEditOpen(false)}
+        client={client}
+        mode="edit"
+        initialGroup={group}
+        onSaved={(updated) => setGroup(updated)}
+      />
+
+      <InviteSheetModal
+        open={inviteOpen}
+        onClose={() => setInviteOpen(false)}
+        client={client}
+        groupId={group.id}
+        groupName={group.name}
+        onCreated={(invite) => setInvites((prev) => [invite, ...prev])}
+      />
+
+      <Modal
+        open={confirmLeaveOpen}
+        onClose={() => setConfirmLeaveOpen(false)}
+        title="Leave group"
+        subtitle={
+          isOwner
+            ? 'Owners must transfer ownership to another member before leaving.'
+            : `Leave "${group.name}"? You will need a new invite to rejoin.`
+        }
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setConfirmLeaveOpen(false)} disabled={actionBusy}>
+              Cancel
+            </Button>
+            <Button variant="danger" loading={actionBusy} onClick={() => void handleLeaveGroup()}>
+              Leave group
+            </Button>
+          </>
+        }
+      >
+        <p className="cu-groups-desc">
+          {isOwner
+            ? 'Select another member in the Members tab and click "Make owner" first.'
+            : 'Your membership will be removed immediately.'}
+        </p>
+      </Modal>
+
+      <Modal
+        open={Boolean(confirmTransferTarget)}
+        onClose={() => setConfirmTransferTarget(null)}
+        title="Transfer group ownership"
+        subtitle="Ownership transfer is atomic and cannot be undone without the new owner."
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              onClick={() => setConfirmTransferTarget(null)}
+              disabled={actionBusy}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              loading={actionBusy}
+              onClick={() => {
+                if (confirmTransferTarget) {
+                  void handleTransferOwnership(confirmTransferTarget);
+                }
+              }}
+            >
+              Confirm transfer
+            </Button>
+          </>
+        }
+      >
+        <p className="cu-groups-desc">
+          New owner user ID: <span className="cu-groups-mono">{confirmTransferTarget}</span>
+        </p>
+      </Modal>
+
+      <Modal
+        open={Boolean(confirmRemoveTarget)}
+        onClose={() => setConfirmRemoveTarget(null)}
+        title="Remove member"
+        subtitle="The selected member will be removed from the group immediately."
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              onClick={() => setConfirmRemoveTarget(null)}
+              disabled={actionBusy}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              loading={actionBusy}
+              onClick={() => {
+                if (confirmRemoveTarget) {
+                  void handleRemoveMember(confirmRemoveTarget);
+                }
+              }}
+            >
+              Remove member
+            </Button>
+          </>
+        }
+      >
+        <p className="cu-groups-desc">
+          Target user ID: <span className="cu-groups-mono">{confirmRemoveTarget}</span>
+        </p>
+      </Modal>
+    </div>
+  );
+}
