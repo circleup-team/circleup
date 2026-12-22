@@ -31,7 +31,8 @@ public class AuthUserLookupService {
 
     private static final int MAX_EMAIL_LENGTH = 255;
     private static final int MAX_PHONE_LENGTH = 32;
-    private static final int CANONICAL_UUID_LENGTH = 36;
+    private static final Pattern CANONICAL_UUID = Pattern.compile(
+            "[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}");
     private static final int MIN_PHONE_DIGITS = 6;
     private static final int MAX_PHONE_DIGITS = 15;
     private static final Pattern EMAIL_PATTERN = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
@@ -135,7 +136,7 @@ public class AuthUserLookupService {
             throw new IllegalArgumentException(fieldName + " must be a valid non-blank UUID");
         }
         String trimmed = rawValue.trim();
-        if (trimmed.length() != CANONICAL_UUID_LENGTH) {
+        if (!CANONICAL_UUID.matcher(trimmed).matches()) {
             throw new IllegalArgumentException(fieldName + " must be a valid UUID");
         }
         try {

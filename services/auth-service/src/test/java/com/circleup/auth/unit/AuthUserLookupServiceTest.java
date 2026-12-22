@@ -164,6 +164,28 @@ class AuthUserLookupServiceTest {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
+    @Test
+    void requiresCanonicalGroupsBeforeAnyLookupAndKeepsCaseAndTrimming() {
+        assertThatThrownBy(() -> lookupService.getUser(null)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> lookupService.getUserAge(" ")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> lookupService.getUsersByIds(java.util.List.of(
+                UUID.randomUUID().toString(), "000000000-000-0000-0000-000000000000")))
+                .isInstanceOf(IllegalArgumentException.class);
+        verifyNoInteractions(userRepository);
+
+        UUID id = UUID.fromString("abcdefab-1234-4567-89ab-abcdefabcdef");
+        UserEntity entity = buildUser(id, "Member", LocalDate.of(2000, 1, 1), UserStatus.ACTIVE);
+        when(userRepository.findById(id)).thenReturn(java.util.Optional.of(entity));
+        assertThat(lookupService.getUser(" " + id.toString().toUpperCase(java.util.Locale.ROOT) + " ")).isSameAs(entity);
+        assertThat(lookupService.getUser(id.toString())).isSameAs(entity);
+
+        // Syntax validation must not impose a version or variant restriction.
+        UUID nil = new UUID(0L, 0L);
+        when(userRepository.findById(nil)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> lookupService.getUser(nil.toString())).isInstanceOf(AuthNotFoundException.class);
+        verify(userRepository).findById(nil);
+    }
+
     private static UserEntity buildUser(UUID id, String name, LocalDate dob, UserStatus status) {
         UserEntity entity = new UserEntity();
         entity.setId(id);
