@@ -9,6 +9,7 @@ services:
     build:
       context: ../..
       dockerfile: services/group-service/Dockerfile
+    user: "${GROUP_RUNTIME_UID:-10001}:${GROUP_RUNTIME_GID:-10001}"
     restart: unless-stopped
     # Service ports remain internal to circleup-net; external traffic enters via APISIX.
     expose:
@@ -39,7 +40,7 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${GROUP_DB_PASSWORD:-group_pass}
       SPRING_DATA_REDIS_HOST: ${GROUP_REDIS_HOST:-redis}
       SPRING_DATA_REDIS_PORT: ${GROUP_REDIS_PORT:-6379}
-      SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      SPRING_DATA_REDIS_PASSWORD: ${SPRING_DATA_REDIS_PASSWORD:-${REDIS_PASSWORD:-}}
       GROUP_RULES_CACHE_TTL: ${GROUP_RULES_CACHE_TTL:-PT15M}
       GROUP_MEMBER_CACHE_TTL: ${GROUP_MEMBER_CACHE_TTL:-PT15M}
       GROUP_MIN_ACCOUNT_AGE: ${GROUP_MIN_ACCOUNT_AGE:-PT24H}
@@ -52,7 +53,7 @@ services:
       test:
         [
           "CMD-SHELL",
-          "if command -v curl >/dev/null 2>&1; then curl --cacert /etc/circleup/certs/ca/ca.crt -sf https://localhost:${SERVER_PORT:-8087}/actuator/health >/dev/null || curl -sf http://localhost:${SERVER_PORT:-8087}/actuator/health >/dev/null; else wget --ca-certificate=/etc/circleup/certs/ca/ca.crt -q -O /dev/null https://localhost:${SERVER_PORT:-8087}/actuator/health || wget -q -O /dev/null http://localhost:${SERVER_PORT:-8087}/actuator/health; fi"
+          "if command -v curl >/dev/null 2>&1; then curl --cacert /etc/circleup/certs/ca/ca.crt -sf https://localhost:${SERVER_PORT:-8087}/actuator/health >/dev/null; else wget --ca-certificate=/etc/circleup/certs/ca/ca.crt -q -O /dev/null https://localhost:${SERVER_PORT:-8087}/actuator/health; fi"
         ]
       interval: 15s
       timeout: 5s

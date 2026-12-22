@@ -1,7 +1,10 @@
 package com.circleup.group.config;
 
+import com.circleup.common.security.ApisixGatewayTrustVerifier;
 import com.circleup.common.security.GatewayHeaderFilter;
 import com.circleup.common.security.SecurityConfigBase;
+import java.nio.file.Path;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -19,8 +22,14 @@ import org.springframework.security.web.SecurityFilterChain;
 public class GroupSecurityConfig extends SecurityConfigBase {
 
     @Bean
-    public GatewayHeaderFilter gatewayHeaderFilter(GroupSecurityErrorHandlers errorHandlers) {
-        return new GatewayHeaderFilter(GatewayHeaderFilter.GatewayTrustVerifier.FAIL_CLOSED, errorHandlers);
+    public GatewayHeaderFilter gatewayHeaderFilter(
+            GroupSecurityErrorHandlers errorHandlers,
+            @Value("${circleup.certs.dir:}") String certsDir
+    ) {
+        return new GatewayHeaderFilter(
+                ApisixGatewayTrustVerifier.fromDirectory(certsDir.isBlank() ? null : Path.of(certsDir)),
+                errorHandlers
+        );
     }
 
     @Bean

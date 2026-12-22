@@ -2,6 +2,8 @@ include:
   - infra/compose/livekit.compose.yml
   - infra/compose/media.compose.yml
   - infra/compose/expense.compose.yml
+  - infra/compose/auth.compose.yml
+  - infra/compose/group.compose.yml
 
 networks:
   circleup-net:
@@ -52,16 +54,17 @@ services:
       - circleup-net
 
   etcd:
-    image: bitnami/etcd:3.5
+    # bitnami/etcd was removed from Docker Hub; upstream CoreOS etcd provides a maintained image.
+    image: quay.io/coreos/etcd:v3.5.17
     restart: unless-stopped
     ports:
       - "2379:2379"
     environment:
-      ALLOW_NONE_AUTHENTICATION: "yes"
+      ETCD_DATA_DIR: /etcd-data
       ETCD_LISTEN_CLIENT_URLS: http://0.0.0.0:2379
       ETCD_ADVERTISE_CLIENT_URLS: http://etcd:2379
     volumes:
-      - etcd_data:/bitnami/etcd
+      - etcd_data:/etcd-data
     networks:
       - circleup-net
 
@@ -71,11 +74,16 @@ services:
     depends_on:
       - etcd
     ports:
-      - "${APISIX_PORT:-9080}:9080"
-      - "${APISIX_ADMIN_PORT:-9180}:9180"
-    # Person C owns filling in infra/apisix/config.yaml and route files.
+      - "${APISIX_HTTP_PORT:-9080}:9080"
+      - "${APISIX_HTTPS_PORT:-9443}:9443"
+    entrypoint: ["/bin/bash", "/usr/local/apisix/conf/docker-entrypoint.sh"]
     volumes:
       - ./infra/apisix/config.yaml:/usr/local/apisix/conf/config.yaml:ro
+      - ./infra/apisix/apisix.yaml:/usr/local/apisix/conf/apisix.yaml:ro
+      - ./infra/apisix/docker-entrypoint.sh:/usr/local/apisix/conf/docker-entrypoint.sh:ro
+      - ./infra/certs/ca/ca.crt:/etc/circleup/certs/ca/ca.crt:ro
+      - ./infra/certs/apisix/apisix.crt:/etc/circleup/certs/apisix/apisix.crt:ro
+      - ./infra/certs/apisix/apisix.key:/etc/circleup/certs/apisix/apisix.key:ro
     networks:
       - circleup-net
 
