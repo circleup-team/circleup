@@ -1,9 +1,10 @@
 import express from 'express';
+import { createBalancesRouter } from './balances/balancesRoutes.js';
 import { createExpensesRouter } from './expenses/expensesRoutes.js';
 import { HttpError } from './middleware/auth.js';
 import { createRulesRouter } from './rules/rulesRoutes.js';
 
-export function createApp({ rulesService, expensesService = null }) {
+export function createApp({ rulesService, expensesService = null, balancesService = null }) {
   const app = express();
   app.disable('x-powered-by');
   app.use(express.json({ limit: '100kb' }));
@@ -18,6 +19,9 @@ export function createApp({ rulesService, expensesService = null }) {
   app.use(createRulesRouter(rulesService));
   if (expensesService) {
     app.use(createExpensesRouter(expensesService));
+  }
+  if (balancesService) {
+    app.use(createBalancesRouter(balancesService));
   }
 
   // 404 handler in CircleUp ApiError format.

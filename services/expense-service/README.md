@@ -1,6 +1,6 @@
 # expense-service (Node.js + Express)
 
-CircleUp Expense Service — Tasks **B-09** (V1 schema + rules `R-EXP-1` to `R-EXP-3`) and **B-10** (rupee split engine: `EQUAL`, `AMOUNT`, `PERCENT` with leftover distribution, `FR-EXP-02` to `05`). Owner: Person B.
+CircleUp Expense Service — Tasks **B-09** (V1 schema + rules `R-EXP-1` to `R-EXP-3`), **B-10** (rupee split engine: `EQUAL`, `AMOUNT`, `PERCENT` with leftover distribution, `FR-EXP-02` to `05`), and **B-12 Part 1** (group net balances, simplified debts, and Redis balance cache `FR-EXP-07, 08`). Owner: Person B.
 
 ## Tech Stack
 - **Express 5** (HTTP REST on port `8086`)
@@ -25,6 +25,7 @@ Internally, `splitEngine.js` converts to exact integer hundredths to avoid JavaS
 | `GET` | `/api/v1/groups/:groupId/expenses` | Authenticated (`X-User-Id`) | Lists group expenses with rupee splits |
 | `GET` | `/api/v1/expenses/:expenseId` | Authenticated (`X-User-Id`) | Gets one expense with rupee splits |
 | `DELETE` | `/api/v1/expenses/:expenseId` | Payer or `ADMIN` | Marks expense `CANCELLED` |
+| `GET` | `/api/v1/groups/:groupId/balances` | Authenticated (`X-User-Id`) | Returns net balances and simplified debt transfers in rupees (cached in Redis) |
 
 **gRPC RPC implemented:** `circleup.expense.v1.ExpenseService/GetRules` (other RPCs planned for B-11+).
 

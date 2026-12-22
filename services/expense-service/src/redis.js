@@ -2,6 +2,7 @@ import { createClient } from 'redis';
 import { config } from './config.js';
 
 export const RULES_KEY_PREFIX = 'circleup:expense:rules';
+export const BALANCE_KEY_PREFIX = 'circleup:expense:balances';
 
 function encodeSegment(value) {
   if (!value) return '_';
@@ -10,6 +11,10 @@ function encodeSegment(value) {
 
 export function buildRulesCacheKey(orgId, region) {
   return `${RULES_KEY_PREFIX}:org:${encodeSegment(orgId)}:region:${encodeSegment(region)}`;
+}
+
+export function buildBalanceCacheKey(groupId) {
+  return `${BALANCE_KEY_PREFIX}:${groupId}`;
 }
 
 export async function connectRedis(url = config.redis.url) {
@@ -70,6 +75,43 @@ export function createRulesCache(redisClient, ttlSeconds = config.redis.rulesTtl
         }
       } catch (err) {
         console.warn('Redis rules cache invalidation failed:', err.message);
+      }
+    },
+  };
+}
+
+export function createBalanceCache(redisClient, ttlSeconds = 300) {
+  return {
+    async get(groupId) {
+      if (!redisClient) return null;
+      try {
+        const raw = await redisClient.get(buildBalanceCacheKey(groupId));
+        return raw ? JSON.parse(raw) : null;
+      } catch (err) {
+        console.warn('Redis balance cache GET failed, falling back to DB:', err.message);
+        return null;
+      }
+    },
+
+    async set(groupId, balanceData) {
+      if (!redisClient) return;
+      try {
+        await redisClient.set(
+          buildBalanceCacheKey(groupId),
+          JSON.stringify(balanceData),
+          { EX: ttlSeconds }
+        );
+      } catch (err) {
+        console.warn('Redis balance cache SET failed:', err.message);
+      }
+    },
+
+    async invalidate(groupId) {
+      if (!redisClient) return;
+      try {
+        await redisClient.del(buildBalanceCacheKey(groupId));
+      } catch (err) {
+        console.warn('Redis balance cache invalidation failed:', err.message);
       }
     },
   };
