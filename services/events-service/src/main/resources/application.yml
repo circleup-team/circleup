@@ -1,0 +1,37 @@
+spring:
+  application:
+    name: events-service
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://${EVENTS_DB_HOST:localhost}:${EVENTS_DB_PORT:5432}/${EVENTS_DB_NAME:events_db}}
+    username: ${SPRING_DATASOURCE_USERNAME:${EVENTS_DB_USER:events_user}}
+    password: ${SPRING_DATASOURCE_PASSWORD:${EVENTS_DB_PASSWORD:}}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:localhost}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+      password: ${SPRING_DATA_REDIS_PASSWORD:}
+
+server:
+  port: ${SERVER_PORT:8084}
+
+circleup:
+  events:
+    rules:
+      cache-ttl: ${EVENTS_RULES_CACHE_TTL:PT15M}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
