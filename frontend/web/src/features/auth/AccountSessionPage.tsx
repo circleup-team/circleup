@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
 import { presentAuthError, useAuth } from '../../shared/auth/index.ts';
+import { ProfileForms } from './ProfileForms.tsx';
 import './auth.css';
 
 export interface AccountSessionPageProps {
@@ -92,6 +93,7 @@ export function AccountSessionPage({ onSignedOut }: AccountSessionPageProps) {
           <dd>{new Date(session.expiresAtMs).toISOString()}</dd>
         </dl>
 
+        <ProfileForms key={user.id} />
         <div className="cu-auth-actions">
           <button
             type="button"

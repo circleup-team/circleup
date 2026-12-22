@@ -1,4 +1,5 @@
-import { useId, useState, type FormEvent } from 'react';
+import { RouterContext } from '../../app/routerContext.ts';
+import { useContext, useId, useRef, useState, type FormEvent } from 'react';
 import {
   presentAuthError,
   useAuth,
@@ -22,7 +23,9 @@ export interface RegisterPageProps {
  * inline validation plus server {@code R-AUTH-1} / {@code R-AUTH-2} / duplicate errors.
  */
 export function RegisterPage({ onSuccess, onNavigateLogin }: RegisterPageProps) {
-  const { register } = useAuth();
+  const { register, takeDestination } = useAuth();
+  const router = useContext(RouterContext);
+  const submitting = useRef(false);
   const baseId = useId();
   const [todayIso] = useState(() => new Date().toISOString().slice(0, 10));
 
@@ -43,6 +46,7 @@ export function RegisterPage({ onSuccess, onNavigateLogin }: RegisterPageProps) 
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submitting.current) return;
     setSubmitError(null);
 
     const request = {
@@ -62,15 +66,19 @@ export function RegisterPage({ onSuccess, onNavigateLogin }: RegisterPageProps) 
     }
 
     setFieldErrors({});
+    submitting.current = true;
     setIsSubmitting(true);
     try {
       const session = await register(request);
-      onSuccess?.(session);
+      const destination = takeDestination();
+      if (router && destination) router.navigate(destination, { replace: true });
+      else onSuccess?.(session);
     } catch (err) {
       const presented = presentAuthError(err, 'Registration could not be completed. Please review your details.');
       setSubmitError(presented.summary);
       setFieldErrors(presented.fieldErrors);
     } finally {
+      submitting.current = false;
       setIsSubmitting(false);
     }
   }

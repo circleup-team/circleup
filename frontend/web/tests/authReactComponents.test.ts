@@ -151,3 +151,15 @@ test('AccountSessionPage and AuthFeatureRouter display user summary without expo
   assert.equal(accountHtml.includes('mock-refresh-token-001'), false);
 });
 
+
+test('guard waits for initialization and allows an active member', async () => {
+  const { AuthClient, AuthProvider, RequireAuth } = await vite.ssrLoadModule('/src/shared/auth/index.ts');
+  const guarded = (session: AuthSession) => renderToStaticMarkup(React.createElement(
+    AuthProvider, { client: new AuthClient({ storage: null }), initialSession: session },
+    React.createElement(RequireAuth, null, React.createElement('div', null, 'MEMBER_ONLY')),
+  ));
+  const loading = guarded({ ...makeSession('USER'), expiresAtMs: 0 });
+  assert.match(loading, /Restoring/);
+  assert.doesNotMatch(loading, /MEMBER_ONLY|Please sign in/);
+  assert.match(guarded(makeSession('USER')), /MEMBER_ONLY/);
+});

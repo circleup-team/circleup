@@ -24,6 +24,8 @@ export interface UserSummaryDto {
   createdAt: string;
 }
 
+export type ProfileUpdate = Pick<UserSummaryDto, 'name' | 'email' | 'phone' | 'avatarUrl'>;
+
 /**
  * Payload sent to {@code POST /api/v1/auth/register}.
  */

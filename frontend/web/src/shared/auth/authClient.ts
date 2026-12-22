@@ -12,7 +12,8 @@ import {
   type AuthResponse,
   type AuthSession,
   type LoginRequest,
-  type LogoutRequest,
+  type UserSummaryDto,
+  type ProfileUpdate,
   type LogoutResponse,
   type RefreshTokenRequest,
   type RegisterRequest,
@@ -63,10 +64,25 @@ export class AuthClient {
   private readonly onSessionChange?: (session: AuthSession | null) => void;
 
   private activeSession: AuthSession | null;
+  private generation = 0;
+  private rotation: Promise<AuthResponse> | null = null;
+  private readonly listeners = new Set<() => void>();
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  };
+
   private inflightRefresh: Promise<AuthSession> | null = null;
 
   constructor(options: AuthClientOptions = {}) {
     this.apiBaseUrl = resolveApiBaseUrl(options.apiBaseUrl);
+    const gateway = new URL(this.apiBaseUrl);
+    if (gateway.protocol !== 'https:' || gateway.username || gateway.password ||
+        gateway.pathname !== '/api/v1' || gateway.search || gateway.hash ||
+        (Number(gateway.port) >= 8081 && Number(gateway.port) <= 8087)) {
+      throw new Error('Expected an HTTPS APISIX API base.');
+    }
     this.fetchImpl = options.fetchImpl ?? ((input, init) => fetch(input, init));
     this.storage = options.storage === undefined ? getDefaultStorage() : options.storage;
     this.nowMs = options.nowMs ?? (() => Date.now());
@@ -79,8 +95,21 @@ export class AuthClient {
   }
 
   setSession(session: AuthSession | null): void {
+    this.generation++;
+    this.inflightRefresh = null;
+    this.rotation = null;
+    this.publish(session);
+  }
+
+  private publish(session: AuthSession | null) {
     this.activeSession = session;
-    saveStoredSession(session, this.storage);
+    try {
+      saveStoredSession(session, this.storage);
+    } catch {
+      // Storage may be unavailable. Never keep a superseded pair on purpose.
+      try { saveStoredSession(null, this.storage); } catch { /* restricted storage */ }
+    }
+    this.listeners.forEach(listener => listener());
     this.onSessionChange?.(session);
   }
 
@@ -94,10 +123,12 @@ export class AuthClient {
       region: request.region.trim(),
       ...(request.orgId && request.orgId.trim() ? { orgId: request.orgId.trim() } : {}),
     };
+    const generation = this.generation;
     const authResponse = await this.requestJson<AuthResponse>('/auth/register', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
+    this.ensureCurrent(generation);
     const session = toAuthSession(authResponse, this.nowMs());
     this.setSession(session);
     return session;
@@ -108,153 +139,149 @@ export class AuthClient {
       email: request.email.trim(),
       password: request.password,
     };
+    const generation = this.generation;
     const authResponse = await this.requestJson<AuthResponse>('/auth/login', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
+    this.ensureCurrent(generation);
     const session = toAuthSession(authResponse, this.nowMs());
     this.setSession(session);
     return session;
   }
 
-  /**
-   * Refreshes the active session using transactional refresh-token rotation.
-   * Deduplicates concurrent calls so two parallel callers share one rotation request.
-   */
-  async refresh(overrideRefreshToken?: string): Promise<AuthSession> {
-    if (!overrideRefreshToken && this.inflightRefresh) {
-      return this.inflightRefresh;
+  private ensureCurrent(generation: number) {
+    if (generation !== this.generation) {
+      throw new AuthApiError({ status: 401, code: 'SESSION_CHANGED', message: 'Session changed.' });
     }
+  }
 
-    const tokenToUse = overrideRefreshToken ?? this.activeSession?.refreshToken;
-    if (!tokenToUse) {
-      this.setSession(null);
-      throw new AuthApiError({
-        status: 401,
-        code: 'INVALID_TOKEN',
-        message: 'No refresh token is available.',
-        path: '/api/v1/auth/refresh',
-      });
-    }
-
-    const refreshPromise = (async () => {
-      try {
-        const body: RefreshTokenRequest = { refreshToken: tokenToUse };
-        const authResponse = await this.requestJson<AuthResponse>('/auth/refresh', {
-          method: 'POST',
-          body: JSON.stringify(body),
-        });
-        const rotated = toAuthSession(authResponse, this.nowMs());
-        this.setSession(rotated);
-        return rotated;
-      } catch (err) {
-        if (err instanceof AuthApiError && (err.status === 401 || err.status === 403)) {
-          this.setSession(null);
-        }
-        throw err;
-      } finally {
+  async refresh(): Promise<AuthSession> {
+    if (this.inflightRefresh) return this.inflightRefresh;
+    const current = this.activeSession;
+    if (!current) throw new AuthApiError({ status: 401, code: 'INVALID_TOKEN', message: 'Sign in again.' });
+    const generation = this.generation;
+    const body: RefreshTokenRequest = { refreshToken: current.refreshToken };
+    const rotation = this.requestJson<AuthResponse>('/auth/refresh', {
+      method: 'POST', body: JSON.stringify(body),
+    });
+    this.rotation = rotation;
+    this.inflightRefresh = rotation.then(response => {
+      this.ensureCurrent(generation);
+      const next = toAuthSession(response, this.nowMs());
+      if (next.user.id !== current.user.id || next.user.status !== 'ACTIVE' ||
+          !next.refreshToken || !next.accessToken || isAccessTokenExpiring(next, 0, this.nowMs())) {
+        throw new AuthApiError({ status: 401, code: 'INVALID_TOKEN', message: 'Sign in again.' });
+      }
+      this.publish(next);
+      return next;
+    }).catch(error => {
+      if (generation === this.generation) this.setSession(null);
+      throw error;
+    }).finally(() => {
+      if (this.rotation === rotation) {
+        this.rotation = null;
         this.inflightRefresh = null;
       }
-    })();
-
-    if (!overrideRefreshToken) {
-      this.inflightRefresh = refreshPromise;
-    }
-    return refreshPromise;
+    });
+    return this.inflightRefresh;
   }
 
-  /**
-   * Revokes the refresh token and blacklists the access token {@code jti} in Auth Service,
-   * always clearing local client state afterward even if the token already expired remotely.
-   */
   async logout(): Promise<LogoutResponse | null> {
     const current = this.activeSession;
-    if (!current) {
-      return null;
-    }
-
-    try {
-      const body: LogoutRequest = { refreshToken: current.refreshToken };
-      return await this.requestJson<LogoutResponse>('/auth/logout', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${current.accessToken}`,
-        },
-        body: JSON.stringify(body),
-      });
-    } catch (err) {
-      if (err instanceof AuthApiError && (err.status === 401 || err.status === 403)) {
-        return null;
-      }
-      throw err;
-    } finally {
-      this.setSession(null);
-    }
+    const rotation = this.rotation;
+    this.setSession(null);
+    if (!current) return null;
+    // Revoke the replacement pair if an already dispatched rotation wins the race.
+    const pair = rotation ? await rotation : current;
+    return this.requestJson<LogoutResponse>('/auth/logout', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${pair.accessToken}` },
+      body: JSON.stringify({ refreshToken: pair.refreshToken }),
+    });
   }
 
-  /**
-   * Performs an authenticated API request through APISIX, refreshing proactively when the
-   * access token is within 30s of expiry and retrying once on {@code 401} after rotation.
-   */
-  async authorizedFetch(pathOrUrl: string, init: RequestInit = {}): Promise<Response> {
+  private gatewayTarget(path: string): string {
+    const target = new URL(/^[a-z]+:/i.test(path) ? path : this.apiBaseUrl + '/' + path.replace(/^\//, ''));
+    if (target.origin !== new URL(this.apiBaseUrl).origin || target.username || target.password ||
+        !target.pathname.startsWith('/api/') || target.pathname === '/api/v1/auth/verify') {
+      throw new AuthApiError({ status: 0, code: 'INSECURE_URL', message: 'Use the configured gateway.' });
+    }
+    return target.href;
+  }
+
+  async authorizedFetch(path: string, init: RequestInit = {}): Promise<Response> {
+    const target = this.gatewayTarget(path);
+    const generation = this.generation;
     let session = this.activeSession;
-    if (!session) {
-      throw new AuthApiError({
-        status: 401,
-        code: 'UNAUTHORIZED',
-        message: 'Authentication is required.',
-      });
-    }
+    if (!session) throw new AuthApiError({ status: 401, code: 'UNAUTHORIZED', message: 'Sign in again.' });
+    const authOperation = /^\/api\/v1\/auth\/(login|register|refresh|logout)\/?$/.test(new URL(target).pathname);
+    if (!authOperation && isAccessTokenExpiring(session, 30, this.nowMs())) session = await this.refresh();
 
-    if (isAccessTokenExpiring(session, 30, this.nowMs())) {
-      session = await this.refresh();
-    }
-
-    const firstResponse = await this.executeWithBearer(pathOrUrl, init, session.accessToken);
-    if (firstResponse.status !== 401) {
-      if (firstResponse.status === 403) {
-        const cloned = await parseApiErrorSafe(firstResponse.clone());
-        if (cloned?.error === 'ACCOUNT_BLOCKED') {
-          this.setSession(null);
-        }
+    for (let attempt = 0; ; attempt++) {
+      this.ensureCurrent(generation);
+      const response = await this.executeWithBearer(target, init, session.accessToken);
+      this.ensureCurrent(generation);
+      if (authOperation || (response.status !== 401 && response.status !== 403)) return response;
+      const code = (await parseApiErrorSafe(response.clone()))?.error;
+      this.ensureCurrent(generation);
+      if (code === 'INVALID_CURRENT_PASSWORD') return response;
+      if (code === 'ACCOUNT_BLOCKED' || code === 'TOKEN_REVOKED' || (response.status === 401 && attempt > 0)) {
+        if (session.accessToken === this.activeSession?.accessToken) this.setSession(null);
+        return response;
       }
-      return firstResponse;
+      if (response.status === 403) return response;
+      // A delayed 401 may refer to a token already replaced by another request.
+      session = this.activeSession && this.activeSession.accessToken !== session.accessToken
+        ? this.activeSession : await this.refresh();
     }
-
-    // Retry once using single-flight rotated token.
-    const rotated = await this.refresh();
-    const retryResponse = await this.executeWithBearer(pathOrUrl, init, rotated.accessToken);
-    if (retryResponse.status === 401) {
-      this.setSession(null);
-    }
-    return retryResponse;
   }
 
-  private async executeWithBearer(pathOrUrl: string, init: RequestInit, accessToken: string): Promise<Response> {
-    if (pathOrUrl.startsWith('http://')) {
-      throw new AuthApiError({
-        status: 0,
-        code: 'INSECURE_URL',
-        message: 'Plain HTTP requests are disallowed; CircleUp requests must use HTTPS via APISIX.',
-      });
+  async profile(update?: ProfileUpdate): Promise<UserSummaryDto> {
+    const generation = this.generation;
+    const response = await this.authorizedFetch('/users/me', update ? {
+      method: 'PUT',
+      body: JSON.stringify({ name: update.name.trim(), email: update.email.trim(),
+        phone: update.phone.trim(), avatarUrl: update.avatarUrl?.trim() || null }),
+    } : { method: 'GET', cache: 'no-store' });
+    if (!response.ok) throw await responseError(response);
+    const user: UserSummaryDto = await response.json();
+    this.ensureCurrent(generation);
+    if (!this.activeSession || user.id !== this.activeSession.user.id || user.status !== 'ACTIVE') {
+      this.setSession(null);
+      throw new AuthApiError({ status: 401, code: 'INVALID_TOKEN', message: 'Sign in again.' });
     }
-    const target = pathOrUrl.startsWith('https://')
-      ? pathOrUrl
-      : `${this.apiBaseUrl}${pathOrUrl.startsWith('/') ? '' : '/'}${pathOrUrl}`;
+    this.publish({ ...this.activeSession, user });
+    return user;
+  }
 
-    const headers = new Headers(init.headers ?? {});
+  async changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    const generation = this.generation;
+    const response = await this.authorizedFetch('/users/me/password', {
+      method: 'PUT', body: JSON.stringify({ currentPassword, newPassword }),
+    });
+    if (!response.ok) throw await responseError(response);
+    this.ensureCurrent(generation);
+    this.setSession(null);
+  }
+
+  private async executeWithBearer(target: string, init: RequestInit, accessToken: string): Promise<Response> {
+    const headers = new Headers(init.headers);
+    for (const key of Array.from(headers.keys())) {
+      if (key.startsWith('x-user-')) headers.delete(key);
+    }
     headers.set('Authorization', `Bearer ${accessToken}`);
     if (init.body && !headers.has('Content-Type')) {
       headers.set('Content-Type', 'application/json');
     }
 
     try {
-      return await this.fetchImpl(target, { ...init, headers });
-    } catch (err) {
+      return await this.fetchImpl(target, { ...init, headers, redirect: 'error' });
+    } catch {
       throw new AuthApiError({
         status: 0,
         code: 'NETWORK_ERROR',
-        message: err instanceof Error ? err.message : 'Network failure calling API gateway',
+        message: 'Network failure calling API gateway',
         isNetworkError: true,
       });
     }
@@ -272,12 +299,12 @@ export class AuthClient {
 
     let response: Response;
     try {
-      response = await this.fetchImpl(url, { ...init, headers });
-    } catch (err) {
+      response = await this.fetchImpl(url, { ...init, headers, redirect: 'error' });
+    } catch {
       throw new AuthApiError({
         status: 0,
         code: 'NETWORK_ERROR',
-        message: err instanceof Error ? err.message : 'Network failure calling API gateway',
+        message: 'Network failure calling API gateway',
         path: relativePath,
         isNetworkError: true,
       });
@@ -288,14 +315,20 @@ export class AuthClient {
       throw new AuthApiError({
         status: parsed?.status ?? response.status,
         code: parsed?.error ?? `HTTP_${response.status}`,
-        message: parsed?.message ?? (response.statusText || 'Request failed'),
+        message: 'Request failed',
         path: parsed?.path ?? relativePath,
-        fieldErrors: parsed?.fieldErrors ?? [],
+        fieldErrors: Array.isArray(parsed?.fieldErrors) ? parsed.fieldErrors : [],
       });
     }
 
     return (await response.json()) as T;
   }
+}
+
+async function responseError(response: Response) {
+  const payload = await parseApiErrorSafe(response);
+  return new AuthApiError({ status: response.status, code: payload?.error ?? 'REQUEST_FAILED',
+    message: 'The request could not be completed.' });
 }
 
 async function parseApiErrorSafe(response: Response): Promise<ApiErrorPayload | null> {

@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { AuthContext, type AuthContextValue } from './authContext.ts';
 import { defaultAuthClient, type AuthClient } from './authClient.ts';
 import { isAccessTokenExpiring } from './tokenStorage.ts';
-import type { AuthSession, LoginRequest, LogoutResponse, RegisterRequest } from './types.ts';
+import type { AuthSession, ProfileUpdate } from './types.ts';
+
+import { safeDestination } from './destination.ts';
 
 export interface AuthProviderProps {
   children: ReactNode;
@@ -15,99 +17,65 @@ export interface AuthProviderProps {
  * Provides CircleUp authentication state, single-flight token refresh, and logout across the web app.
  */
 export function AuthProvider({ children, client = defaultAuthClient, initialSession }: AuthProviderProps) {
-  const [session, setSession] = useState<AuthSession | null>(() => {
-    if (initialSession !== undefined) {
-      client.setSession(initialSession);
-      return initialSession;
-    }
-    return client.getSession();
+  useState(() => {
+    if (initialSession !== undefined) client.setSession(initialSession);
+    return null;
   });
-
-  const [isInitializing, setIsInitializing] = useState<boolean>(() => {
-    const seed = initialSession !== undefined ? initialSession : client.getSession();
-    return Boolean(seed && isAccessTokenExpiring(seed, 30));
-  });
+  const snapshot = useCallback(() => client.getSession(), [client]);
+  const session = useSyncExternalStore(client.subscribe, snapshot, snapshot);
+  const [isInitializing, setIsInitializing] = useState(() =>
+    Boolean(session && isAccessTokenExpiring(session, 30)));
+  const [notice, setNotice] = useState('');
+  const destination = useRef<string | null>(null);
+  const rememberDestination = useCallback((path: string) => {
+    destination.current = safeDestination(path);
+  }, []);
+  const takeDestination = useCallback(() => {
+    const path = destination.current;
+    destination.current = null;
+    return path;
+  }, []);
 
   useEffect(() => {
-    const existing = client.getSession();
-    if (!existing || !isAccessTokenExpiring(existing, 30)) {
+    if (!session) return;
+    const renew = () => {
+      client.refresh().catch(() => setNotice(previous => previous || 'Your session ended. Sign in again.'))
+        .finally(() => setIsInitializing(false));
+    };
+    if (isInitializing && isAccessTokenExpiring(session, 30)) {
+      renew();
       return;
     }
+    const delay = Math.max(1000, session.expiresAtMs - Date.now() - 30000);
+    const timer = window.setTimeout(renew, Math.min(delay, 2147483647));
+    return () => window.clearTimeout(timer);
+  }, [client, session, isInitializing]);
 
-    let cancelled = false;
-    client
-      .refresh()
-      .then((rotated) => {
-        if (!cancelled) {
-          setSession(rotated);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setSession(null);
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setIsInitializing(false);
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
+  const login = useCallback(async (request: Parameters<AuthClient['login']>[0]) => {
+    const next = await client.login(request);
+    setNotice('');
+    return next;
   }, [client]);
-
-  const login = useCallback(
-    async (request: LoginRequest): Promise<AuthSession> => {
-      const next = await client.login(request);
-      setSession(next);
-      return next;
-    },
-    [client],
-  );
-
-  const register = useCallback(
-    async (request: RegisterRequest): Promise<AuthSession> => {
-      const next = await client.register(request);
-      setSession(next);
-      return next;
-    },
-    [client],
-  );
-
-  const logout = useCallback(async (): Promise<LogoutResponse | null> => {
+  const register = useCallback(async (request: Parameters<AuthClient['register']>[0]) => {
+    const next = await client.register(request);
+    setNotice('');
+    return next;
+  }, [client]);
+  const refreshSession = useMemo(() => client.refresh.bind(client), [client]);
+  const authorizedFetch = useMemo(() => client.authorizedFetch.bind(client), [client]);
+  const profile = useCallback((update?: ProfileUpdate) => client.profile(update), [client]);
+  const changePassword = useCallback(async (current: string, next: string) => {
+    await client.changePassword(current, next);
+    setNotice('Password changed. Sign in with your new password.');
+  }, [client]);
+  const logout = useCallback(async () => {
     try {
       return await client.logout();
-    } finally {
-      setSession(null);
+    } catch (error) {
+      setNotice('Signed out on this device. Server-side revocation could not be confirmed.');
+      throw error;
     }
   }, [client]);
-
-  const refreshSession = useCallback(async (): Promise<AuthSession> => {
-    try {
-      const rotated = await client.refresh();
-      setSession(rotated);
-      return rotated;
-    } catch (err) {
-      setSession(client.getSession());
-      throw err;
-    }
-  }, [client]);
-
-  const authorizedFetch = useCallback(
-    async (pathOrUrl: string, init?: RequestInit): Promise<Response> => {
-      try {
-        const res = await client.authorizedFetch(pathOrUrl, init);
-        setSession(client.getSession());
-        return res;
-      } catch (err) {
-        setSession(client.getSession());
-        throw err;
-      }
-    },
-    [client],
-  );
 
   const value = useMemo<AuthContextValue>(
     () => ({
@@ -116,16 +84,22 @@ export function AuthProvider({ children, client = defaultAuthClient, initialSess
       accessToken: session?.accessToken ?? null,
       isAuthenticated: Boolean(session?.accessToken && session.user && session.user.status === 'ACTIVE'),
       isAdmin: Boolean(session?.user && session.user.role === 'ADMIN' && session.user.status === 'ACTIVE'),
-      isInitializing,
+      isInitializing: Boolean(session && isInitializing),
       apiBaseUrl: client.apiBaseUrl,
+      profile, changePassword, rememberDestination, takeDestination,
       login,
       register,
       logout,
       refreshSession,
       authorizedFetch,
     }),
-    [session, isInitializing, client.apiBaseUrl, login, register, logout, refreshSession, authorizedFetch],
+    [session, isInitializing, profile, changePassword, rememberDestination, takeDestination, client.apiBaseUrl, login, register, logout, refreshSession, authorizedFetch],
   );
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider value={value}>
+      {notice && !session && <div className="cu-auth-banner cu-auth-banner-info" role="status">{notice}</div>}
+      {children}
+    </AuthContext.Provider>
+  );
 }

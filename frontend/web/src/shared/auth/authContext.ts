@@ -1,5 +1,5 @@
 import { createContext } from 'react';
-import type { AuthSession, LoginRequest, LogoutResponse, RegisterRequest, UserSummaryDto } from './types.ts';
+import type { AuthSession, LoginRequest, ProfileUpdate, LogoutResponse, RegisterRequest, UserSummaryDto } from './types.ts';
 
 export interface AuthContextValue {
   session: AuthSession | null;
@@ -11,6 +11,10 @@ export interface AuthContextValue {
   apiBaseUrl: string;
   login: (request: LoginRequest) => Promise<AuthSession>;
   register: (request: RegisterRequest) => Promise<AuthSession>;
+  profile: (update?: ProfileUpdate) => Promise<UserSummaryDto>;
+  changePassword: (current: string, next: string) => Promise<void>;
+  rememberDestination: (path: string) => void;
+  takeDestination: () => string | null;
   logout: () => Promise<LogoutResponse | null>;
   refreshSession: () => Promise<AuthSession>;
   authorizedFetch: (pathOrUrl: string, init?: RequestInit) => Promise<Response>;

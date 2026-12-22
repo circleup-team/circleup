@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { safeDestination } from '../src/shared/auth/destination.ts';
+import { passwordProblem, validPhone } from '../src/shared/auth/errorMapping.ts';
 import {
   AuthClient,
   DEFAULT_GATEWAY_API_BASE_URL,
@@ -411,4 +413,173 @@ test('retries once on reactive 401 via rotated token and clears session on 403 A
     () => client.authorizedFetch('http://localhost:8081/api/v1/users/me'),
     (err: unknown) => err instanceof AuthApiError && err.code === 'INSECURE_URL',
   );
+});
+
+const credentials = { email: 'alice@example.com', password: 'example123' };
+
+test('login posts email and password, signs in and maps rejected credentials', async () => {
+  const client = new AuthClient({ storage: null, fetchImpl: async (input, init) => {
+    assert.equal(String(input), DEFAULT_GATEWAY_API_BASE_URL + '/auth/login');
+    assert.equal(init?.method, 'POST');
+    const body = JSON.parse(String(init?.body));
+    if (body.password !== credentials.password) return jsonResponse(401, { error: 'INVALID_CREDENTIALS' });
+    assert.deepEqual(body, credentials);
+    return jsonResponse(200, sampleAuthResponse());
+  } });
+  await assert.rejects(client.login({ ...credentials, password: 'incorrect' }), { code: 'INVALID_CREDENTIALS' });
+  assert.equal(client.getSession(), null);
+  await client.login(credentials);
+  assert.equal(client.getSession()?.user.email, credentials.email);
+});
+
+test('profile loads and edits only permitted fields and publishes updated identity', async () => {
+  const storage = new MemoryStorage();
+  const identity = sampleAuthResponse().user;
+  const client = new AuthClient({ storage, fetchImpl: async (input, init) => {
+    if (String(input).endsWith('/auth/login')) return jsonResponse(200, sampleAuthResponse());
+    assert.equal(String(input), DEFAULT_GATEWAY_API_BASE_URL + '/users/me');
+    assert.ok(new Headers(init?.headers).has('Authorization'));
+    if (init?.method === 'GET') return jsonResponse(200, identity);
+    assert.equal(init?.method, 'PUT');
+    const body = JSON.parse(String(init.body));
+    assert.deepEqual(Object.keys(body).sort(), ['avatarUrl', 'email', 'name', 'phone']);
+    return jsonResponse(200, { ...identity, ...body });
+  } });
+  await client.login(credentials);
+  assert.deepEqual(await client.profile(), identity);
+  let changed = false;
+  const unsubscribe = client.subscribe(() => { changed = true; });
+  const edit = { ...identity, name: 'Sample User', role: 'ADMIN', dateOfBirth: '2000-01-01' };
+  await client.profile(edit);
+  assert.ok(changed);
+  assert.equal(client.getSession()?.user.name, edit.name);
+  assert.equal(loadStoredSession(storage)?.user.role, 'USER');
+  unsubscribe();
+});
+
+test('wrong current password does not rotate, success revokes local session', async () => {
+  let calls = 0;
+  const client = new AuthClient({ storage: null, fetchImpl: async (input, init) => {
+    if (String(input).endsWith('/auth/login')) return jsonResponse(200, sampleAuthResponse());
+    assert.equal(String(input), DEFAULT_GATEWAY_API_BASE_URL + '/users/me/password');
+    assert.equal(init?.method, 'PUT');
+    assert.deepEqual(Object.keys(JSON.parse(String(init.body))).sort(), ['currentPassword', 'newPassword']);
+    return ++calls === 1 ? jsonResponse(401, { error: 'INVALID_CURRENT_PASSWORD' }) : jsonResponse(200, {});
+  } });
+  await client.login(credentials);
+  await assert.rejects(client.changePassword('wrong', 'next-example1'), { code: 'INVALID_CURRENT_PASSWORD' });
+  assert.ok(client.getSession());
+  await client.changePassword(credentials.password, 'next-example1');
+  assert.equal(calls, 2);
+  assert.equal(client.getSession(), null);
+});
+
+test('late unauthorized responses reuse a completed rotation', async () => {
+  let rotations = 0;
+  const delayed = Promise.withResolvers<Response>();
+  let requests = 0;
+  const client = new AuthClient({ storage: null, fetchImpl: async input => {
+    if (String(input).endsWith('/auth/login')) return jsonResponse(200, sampleAuthResponse());
+    if (String(input).endsWith('/auth/refresh')) {
+      rotations++;
+      return jsonResponse(200, sampleAuthResponse({ accessToken: makeFakeJwt({ exp: 2000000000, jti: 'next' }),
+        refreshToken: 'replacement' }));
+    }
+    if (++requests === 1) return delayed.promise;
+    return jsonResponse(requests === 2 ? 401 : 200, {});
+  } });
+  await client.login(credentials);
+  const slow = client.authorizedFetch('/users/me');
+  assert.equal((await client.authorizedFetch('/groups')).status, 200);
+  delayed.resolve(jsonResponse(401, {}));
+  assert.equal((await slow).status, 200);
+  assert.equal(rotations, 1);
+  assert.equal(client.getSession()?.refreshToken, 'replacement');
+});
+
+test('logout during rotation clears immediately and revokes the rotated pair without restoring it', async () => {
+  const pending = Promise.withResolvers<Response>();
+  const storage = new MemoryStorage();
+  let revoked = '';
+  const client = new AuthClient({ storage, fetchImpl: async (input, init) => {
+    if (String(input).endsWith('/auth/login')) return jsonResponse(200, sampleAuthResponse());
+    if (String(input).endsWith('/auth/refresh')) return pending.promise;
+    revoked = JSON.parse(String(init?.body)).refreshToken;
+    return jsonResponse(200, { message: 'Logged out' });
+  } });
+  await client.login(credentials);
+  const rotation = assert.rejects(client.refresh(), { code: 'SESSION_CHANGED' });
+  const logout = client.logout();
+  assert.equal(client.getSession(), null);
+  pending.resolve(jsonResponse(200, sampleAuthResponse({ refreshToken: 'replacement' })));
+  await Promise.all([rotation, logout]);
+  assert.equal(revoked, 'replacement');
+  assert.equal(loadStoredSession(storage), null);
+});
+
+test('server logout rejection and refresh network errors clear local state and report failure', async () => {
+  const client = new AuthClient({ storage: null, fetchImpl: async input => {
+    if (String(input).endsWith('/auth/login')) return jsonResponse(200, sampleAuthResponse());
+    if (String(input).endsWith('/auth/logout')) return jsonResponse(401, {});
+    throw new Error('private upstream detail');
+  } });
+  await client.login(credentials);
+  await assert.rejects(client.logout(), { status: 401 });
+  assert.equal(client.getSession(), null);
+  await client.login(credentials);
+  await assert.rejects(client.refresh(), { code: 'NETWORK_ERROR' });
+  assert.equal(client.getSession(), null);
+});
+
+test('ordinary 403 preserves session, repeated 401 retries once, auth calls never recurse', async () => {
+  let rotations = 0;
+  let attempts = 0;
+  const client = new AuthClient({ storage: null, fetchImpl: async input => {
+    const url = String(input);
+    if (url.endsWith('/auth/login')) return jsonResponse(200, sampleAuthResponse());
+    if (url.endsWith('/auth/refresh')) {
+      rotations++;
+      return jsonResponse(200, sampleAuthResponse({ refreshToken: 'rotated' }));
+    }
+    if (url.endsWith('/auth/logout')) return jsonResponse(401, {});
+    if (url.endsWith('/admin')) return jsonResponse(403, {});
+    attempts++;
+    return jsonResponse(401, {});
+  } });
+  await client.login(credentials);
+  assert.equal((await client.authorizedFetch('/admin')).status, 403);
+  assert.equal((await client.authorizedFetch('/auth/logout')).status, 401);
+  assert.ok(client.getSession());
+  assert.equal(rotations, 0);
+  assert.equal((await client.authorizedFetch('/users/me')).status, 401);
+  assert.equal(attempts, 2);
+  assert.equal(rotations, 1);
+  assert.equal(client.getSession(), null);
+});
+
+test('bearer requests stay on gateway, drop trusted headers, and refuse redirects', async () => {
+  const client = new AuthClient({ storage: null, fetchImpl: async (input, init) => {
+    if (String(input).endsWith('/auth/login')) return jsonResponse(200, sampleAuthResponse());
+    assert.equal(String(input), 'https://localhost:9443/api/groups');
+    assert.equal(init?.redirect, 'error');
+    assert.equal(new Headers(init?.headers).has('X-User-Role'), false);
+    return jsonResponse(200, {});
+  } });
+  await client.login(credentials);
+  for (const url of ['https://other.example/api/users', 'https://localhost:8081/api/v1/users/me', '/auth/verify']) {
+    await assert.rejects(client.authorizedFetch(url), { code: 'INSECURE_URL' });
+  }
+  await client.authorizedFetch('https://localhost:9443/api/groups', { headers: { 'X-User-Role': 'ADMIN' } });
+});
+
+test('internal destinations and profile validation reject unsafe input', () => {
+  for (const value of ['//other.example', '/\\other.example', '/%2fexample', 'https://example.com', '/login', '/register']) {
+    assert.equal(safeDestination(value), null);
+  }
+  assert.equal(safeDestination('/groups/abc-123'), '/groups/abc-123');
+  assert.equal(validPhone('+91 98765 43210'), true);
+  assert.equal(validPhone('not-a-phone'), false);
+  assert.match(passwordProblem('old', 'password', 'password'), /number/);
+  assert.match(passwordProblem('old', 'password1', 'password2'), /match/);
+  assert.equal(passwordProblem('old', 'password1', 'password1'), '');
 });

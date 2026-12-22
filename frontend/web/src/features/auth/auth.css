@@ -235,3 +235,14 @@
   }
 }
 
+
+.cu-profile details {
+  border-top: 1px solid var(--border, #e5e4e7);
+  padding: 14px 0;
+}
+.cu-profile summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.cu-profile form { margin-top: 14px; }
+.cu-auth-dl dd { overflow-wrap: anywhere; }
