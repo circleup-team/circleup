@@ -382,6 +382,30 @@ class EventServiceTest {
         verify(reminderQueue, times(2)).unschedule(reminderIds);
     }
 
+    // --- CancelGroupEvents ---
+
+    @Test
+    void cancellingAGroupsEventsTakesTheirRemindersOffTheScheduleWithoutTellingAnyone() {
+        List<UUID> eventIds = List.of(UUID.randomUUID(), UUID.randomUUID());
+        List<UUID> reminderIds = List.of(UUID.randomUUID());
+        when(store.cancelGroupEvents(GROUP, NOW_MICROS)).thenReturn(new EventStore.GroupCancellation(eventIds,
+                reminderIds));
+
+        assertThat(service.cancelGroupEvents(GROUP)).isEqualTo(2);
+
+        verify(reminderQueue).unschedule(reminderIds);
+        verifyNoInteractions(groupService);
+    }
+
+    @Test
+    void cancellingAGroupWithNothingLeftReturnsZero() {
+        when(store.cancelGroupEvents(GROUP, NOW_MICROS)).thenReturn(new EventStore.GroupCancellation(List.of(),
+                List.of()));
+
+        assertThat(service.cancelGroupEvents(GROUP)).isZero();
+        verifyNoInteractions(groupService);
+    }
+
     // --- Helpers ---
 
     private static EventReminderEntity reminder(UUID eventId, int offsetMinutes, Instant remindAt, Instant sentAt) {

@@ -236,6 +236,22 @@ public class EventService {
     }
 
     /**
+     * Cancels every event of a deleted group that has not ended and drops its pending reminders
+     * (CancelGroupEvents). Group Service tells the members that the group is gone, so no event
+     * notifications are sent. Answers are kept.
+     *
+     * @return how many events were cancelled; 0 on a repeat
+     */
+    public int cancelGroupEvents(UUID groupId) {
+        EventStore.GroupCancellation cancelled = store.cancelGroupEvents(groupId, now());
+        if (!cancelled.eventIds().isEmpty()) {
+            log.info("Cancelled {} events of deleted group {}", cancelled.eventIds().size(), groupId);
+        }
+        reminderQueue.unschedule(cancelled.reminderIds());
+        return cancelled.eventIds().size();
+    }
+
+    /**
      * Records the member's answer, replacing any earlier one (FR-EVT-04). Answers close when the
      * event starts.
      *
@@ -349,6 +365,18 @@ public class EventService {
         String role = memberRole(event.getGroupId(), userId)
                 .orElseThrow(() -> new EventException(Reason.NOT_FOUND, EventStore.MSG_NOT_FOUND));
         return new Membership(event, role);
+    }
+
+    /**
+     * The event, if the user may manage it: they are its organiser or an owner or admin of its group.
+     * For the other event operations of this package.
+     *
+     * @throws EventException NOT_FOUND, FORBIDDEN or UNAVAILABLE
+     */
+    EventEntity requireManagedEvent(UUID eventId, UUID userId) {
+        Membership membership = loadForMember(eventId, userId);
+        requireManager(membership, userId);
+        return membership.event();
     }
 
     private static void requireManager(Membership membership, UUID userId) {
