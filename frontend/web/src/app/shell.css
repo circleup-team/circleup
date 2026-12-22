@@ -2,12 +2,14 @@
   display: flex;
   flex-direction: column;
   gap: 20px;
+  min-width: 0;
 }
 
 .cu-page-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
   gap: 16px;
+  min-width: 0;
 }
 
 .cu-feature-desc {
@@ -15,4 +17,22 @@
   font-size: 0.92rem;
   color: var(--text);
   line-height: 1.5;
+  overflow-wrap: break-word;
+}
+
+.cu-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+@media (max-width: 640px) {
+  .cu-page-stack {
+    gap: 14px;
+  }
+
+  .cu-page-grid {
+    gap: 12px;
+  }
 }

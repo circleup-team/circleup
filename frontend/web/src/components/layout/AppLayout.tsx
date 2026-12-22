@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useAuth } from '../../shared/auth/index.ts';
 import { Badge, Button } from '../ui/index.ts';
 import './AppLayout.css';
@@ -44,6 +44,7 @@ export function AppLayout({
   children,
 }: AppLayoutProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const menuToggleRef = useRef<HTMLButtonElement | null>(null);
   const { isAuthenticated, isAdmin, user } = useAuth();
 
   useEffect(() => {
@@ -53,14 +54,39 @@ export function AppLayout({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         setSidebarOpen(false);
+        menuToggleRef.current?.focus();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [sidebarOpen]);
 
+  useEffect(() => {
+    if (!sidebarOpen || typeof window === 'undefined') {
+      return;
+    }
+    const mediaQuery = window.matchMedia('(min-width: 821px)');
+    const handleViewportChange = () => {
+      if (mediaQuery.matches) {
+        setSidebarOpen(false);
+      }
+    };
+    mediaQuery.addEventListener('change', handleViewportChange);
+
+    const previousOverflow = document.body.style.overflow;
+    if (!mediaQuery.matches) {
+      document.body.style.overflow = 'hidden';
+    }
+    return () => {
+      mediaQuery.removeEventListener('change', handleViewportChange);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [sidebarOpen]);
+
   const visibleNavItems = navItems.filter((item) => !item.requiresAdmin || isAdmin);
   const accountActive = isNavItemActive(currentPath, '/account');
+  const loginActive = isNavItemActive(currentPath, '/login');
+  const registerActive = isNavItemActive(currentPath, '/register');
 
   function handleNavClick(path: string) {
     setSidebarOpen(false);
@@ -72,6 +98,7 @@ export function AppLayout({
       <header className="cu-header">
         <div className="cu-header-left">
           <button
+            ref={menuToggleRef}
             type="button"
             className="cu-menu-toggle"
             aria-label="Toggle navigation menu"
@@ -102,6 +129,7 @@ export function AppLayout({
               <Button
                 variant={accountActive ? 'primary' : 'secondary'}
                 size="sm"
+                aria-current={accountActive ? 'page' : undefined}
                 onClick={() => handleNavClick('/account')}
               >
                 Account
@@ -110,8 +138,9 @@ export function AppLayout({
           ) : (
             <>
               <Button
-                variant={currentPath === '/login' ? 'secondary' : 'ghost'}
+                variant={loginActive ? 'secondary' : 'ghost'}
                 size="sm"
+                aria-current={loginActive ? 'page' : undefined}
                 onClick={() => handleNavClick('/login')}
               >
                 Sign in
@@ -119,6 +148,7 @@ export function AppLayout({
               <Button
                 variant="primary"
                 size="sm"
+                aria-current={registerActive ? 'page' : undefined}
                 onClick={() => handleNavClick('/register')}
               >
                 Get started
