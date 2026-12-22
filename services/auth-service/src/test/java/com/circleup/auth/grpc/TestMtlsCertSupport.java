@@ -15,6 +15,7 @@ import java.util.Comparator;
  * for Auth gRPC server tests without writing certificates into the repository.
  */
 public final class TestMtlsCertSupport {
+    private static final String STORE_PASSWORD = java.util.UUID.randomUUID().toString();
 
     private TestMtlsCertSupport() {
     }
@@ -26,17 +27,17 @@ public final class TestMtlsCertSupport {
         Files.createDirectories(caDir);
         Files.createDirectories(workDir);
 
-        char[] pass = "changeit".toCharArray();
+        char[] pass = STORE_PASSWORD.toCharArray();
         String keytool = Path.of(System.getProperty("java.home"), "bin", "keytool").toString();
 
         Path caP12 = workDir.resolve("ca.p12");
         runKeytool(keytool, "-genkeypair", "-alias", "ca", "-keyalg", "RSA", "-keysize", "2048",
                 "-dname", "CN=CircleUp Test CA,O=CircleUp", "-validity", "30",
                 "-ext", "bc:c=ca:true,pathlen:0", "-ext", "ku:c=keyCertSign,cRLSign",
-                "-keystore", caP12.toString(), "-storetype", "PKCS12", "-storepass", "changeit");
+                "-keystore", caP12.toString(), "-storetype", "PKCS12", "-storepass", STORE_PASSWORD);
         Path caCrt = caDir.resolve("ca.crt");
         runKeytool(keytool, "-exportcert", "-rfc", "-alias", "ca",
-                "-keystore", caP12.toString(), "-storepass", "changeit", "-file", caCrt.toString());
+                "-keystore", caP12.toString(), "-storepass", STORE_PASSWORD, "-file", caCrt.toString());
 
         issueServiceCert(keytool, workDir, caP12, "ca", certsRoot.resolve("auth-service"), "auth-service",
                 "dns:auth-service,dns:localhost,ip:127.0.0.1", pass);
@@ -47,12 +48,23 @@ public final class TestMtlsCertSupport {
         runKeytool(keytool, "-genkeypair", "-alias", "rogue-ca", "-keyalg", "RSA", "-keysize", "2048",
                 "-dname", "CN=Rogue CA", "-validity", "30",
                 "-ext", "bc:c=ca:true,pathlen:0", "-ext", "ku:c=keyCertSign",
-                "-keystore", rogueCaP12.toString(), "-storetype", "PKCS12", "-storepass", "changeit");
+                "-keystore", rogueCaP12.toString(), "-storetype", "PKCS12", "-storepass", STORE_PASSWORD);
         Path rogueDir = baseDir.resolve("rogue");
         issueServiceCert(keytool, workDir, rogueCaP12, "rogue-ca", rogueDir, "rogue",
                 "dns:group-service,dns:localhost,ip:127.0.0.1", pass);
 
         return new CertBundle(certsRoot, caCrt, rogueDir.resolve("rogue.crt"), rogueDir.resolve("rogue.key"));
+    }
+
+    public static void issueGatewayFixtures(Path baseDir) throws Exception {
+        Path work = baseDir.resolve("pki-work");
+        String keytool = Path.of(System.getProperty("java.home"), "bin", "keytool").toString();
+        for (String name : java.util.List.of("apisix", "expired", "serveronly", "wrong", "rogueGateway")) {
+            boolean rogue = name.equals("rogueGateway");
+            issueServiceCert(keytool, work, work.resolve(rogue ? "rogue-ca.p12" : "ca.p12"),
+                    rogue ? "rogue-ca" : "ca", baseDir.resolve("certs").resolve(name), name,
+                    name.equals("wrong") ? "dns:apisix.example" : "dns:apisix", STORE_PASSWORD.toCharArray());
+        }
     }
 
     public static void deleteRecursively(Path root) {
@@ -89,16 +101,17 @@ public final class TestMtlsCertSupport {
         Path keyPem = outDir.resolve(name + ".key");
 
         runKeytool(keytool, "-genkeypair", "-alias", name, "-keyalg", "RSA", "-keysize", "2048",
-                "-dname", "CN=" + name + ",O=CircleUp", "-validity", "30",
-                "-keystore", ks.toString(), "-storetype", "PKCS12", "-storepass", "changeit");
+                "-dname", "CN=" + (name.equals("wrong") ? "apisix" : name) + ",O=CircleUp", "-validity", "30",
+                "-keystore", ks.toString(), "-storetype", "PKCS12", "-storepass", STORE_PASSWORD);
         runKeytool(keytool, "-certreq", "-alias", name,
-                "-keystore", ks.toString(), "-storepass", "changeit", "-file", csr.toString());
+                "-keystore", ks.toString(), "-storepass", STORE_PASSWORD, "-file", csr.toString());
         runKeytool(keytool, "-gencert", "-rfc", "-alias", caAlias,
-                "-keystore", caP12.toString(), "-storepass", "changeit",
+                "-keystore", caP12.toString(), "-storepass", STORE_PASSWORD,
                 "-infile", csr.toString(), "-outfile", crt.toString(),
+                "-startdate", name.equals("expired") ? "-60d" : "-1d",
                 "-validity", "30", "-ext", "bc:c=ca:false",
                 "-ext", "ku:c=digitalSignature,keyEncipherment",
-                "-ext", "eku=serverAuth,clientAuth",
+                "-ext", name.equals("serveronly") ? "eku=serverAuth" : "eku=serverAuth,clientAuth",
                 "-ext", "san=" + sanExt);
 
         KeyStore store = KeyStore.getInstance("PKCS12");

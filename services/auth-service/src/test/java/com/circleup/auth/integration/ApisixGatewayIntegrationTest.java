@@ -103,7 +103,7 @@ class ApisixGatewayIntegrationTest {
                 int port = entry.getValue();
                 SSLContext serverContext = buildServerSslContext(
                         certsDir.resolve(serviceName).resolve(serviceName + ".crt"),
-                        certsDir.resolve(serviceName).resolve(serviceName + ".key")
+                        certsDir.resolve(serviceName).resolve(serviceName + ".key"), certsDir.resolve("ca/ca.crt")
                 );
                 MockTlsUpstream server = new MockTlsUpstream(serviceName, port, serverContext);
                 server.start();
@@ -256,6 +256,7 @@ class ApisixGatewayIntegrationTest {
                                     .header("X-User-Role", "ADMIN")
                                     .header("X-User-Region", "spoofed-region")
                                     .header("X-User-Org", "spoofed-org")
+                                    .header("X-User-Created-At", "2000-01-01T00:00:00Z")
                                     .GET()
                                     .build(),
                             HttpResponse.BodyHandlers.ofString()
@@ -275,6 +276,7 @@ class ApisixGatewayIntegrationTest {
                 HttpResponse<String> adminDenied = tlsClient.send(
                         HttpRequest.newBuilder(URI.create("https://localhost:" + httpsPort + "/api/v1/admin/auth/rules"))
                                 .header("Authorization", "Bearer " + VALID_USER_TOKEN)
+                                .header("X-User-Role", "ADMIN")
                                 .GET()
                                 .build(),
                         HttpResponse.BodyHandlers.ofString()
@@ -418,7 +420,7 @@ class ApisixGatewayIntegrationTest {
         return ctx;
     }
 
-    private static SSLContext buildServerSslContext(Path certPath, Path keyPath) throws Exception {
+    private static SSLContext buildServerSslContext(Path certPath, Path keyPath, Path caCertPath) throws Exception {
         CertificateFactory cf = CertificateFactory.getInstance("X.509");
         List<Certificate> chain;
         try (InputStream is = Files.newInputStream(certPath)) {
@@ -439,7 +441,14 @@ class ApisixGatewayIntegrationTest {
         KeyManagerFactory kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
         kmf.init(keyStore, new char[0]);
         SSLContext ctx = SSLContext.getInstance("TLS");
-        ctx.init(kmf.getKeyManagers(), null, null);
+        KeyStore trust = KeyStore.getInstance("PKCS12");
+        trust.load(null, null);
+        try (var in = Files.newInputStream(caCertPath)) {
+            trust.setCertificateEntry("ca", cf.generateCertificate(in));
+        }
+        var tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+        tmf.init(trust);
+        ctx.init(kmf.getKeyManagers(), tmf.getTrustManagers(), null);
         return ctx;
     }
 
@@ -465,6 +474,7 @@ class ApisixGatewayIntegrationTest {
         void start() throws IOException {
             SSLServerSocket ss = (SSLServerSocket) sslContext.getServerSocketFactory()
                     .createServerSocket(port, 50, InetAddress.getByName("0.0.0.0"));
+            ss.setWantClientAuth(true);
             ss.setReuseAddress(true);
             this.serverSocket = ss;
             this.running = true;
@@ -497,6 +507,13 @@ class ApisixGatewayIntegrationTest {
                 String method = requestLine[0];
                 String path = requestLine.length > 1 ? requestLine[1] : "/";
 
+                // The Lua forward-auth subrequest has its own TLS client. Normal proxies must present APISIX.
+                if (!("auth-service".equals(serviceName) && path.startsWith("/api/v1/auth/verify"))) {
+                    var leaf = (java.security.cert.X509Certificate) socket.getSession().getPeerCertificates()[0];
+                    if (!leaf.getSubjectAlternativeNames().contains(List.of(2, "apisix"))) {
+                        throw new IOException("Expected APISIX TLS peer");
+                    }
+                }
                 Map<String, String> headers = new LinkedHashMap<>();
                 for (int i = 1; i < lines.length; i++) {
                     int idx = lines[i].indexOf(':');
@@ -508,6 +525,9 @@ class ApisixGatewayIntegrationTest {
                     }
                 }
 
+                if (headers.containsKey("x-user-created-at")) {
+                    throw new IOException("Unexpected client identity header");
+                }
                 if ("websocket".equalsIgnoreCase(headers.get("upgrade"))) {
                     handleWebSocket(in, out, headers);
                     return;

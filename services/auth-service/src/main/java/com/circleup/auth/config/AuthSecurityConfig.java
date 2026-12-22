@@ -1,6 +1,9 @@
 package com.circleup.auth.config;
 
 import com.circleup.auth.exception.SecurityApiErrorHandlers;
+import com.circleup.common.security.ApisixGatewayTrustVerifier;
+import java.nio.file.Path;
+import org.springframework.beans.factory.annotation.Value;
 import com.circleup.common.security.GatewayHeaderFilter;
 import com.circleup.common.security.SecurityConfigBase;
 import org.springframework.context.annotation.Bean;
@@ -32,8 +35,10 @@ public class AuthSecurityConfig extends SecurityConfigBase {
     }
 
     @Bean
-    public GatewayHeaderFilter gatewayHeaderFilter(SecurityApiErrorHandlers errorHandlers) {
-        return new GatewayHeaderFilter(GatewayHeaderFilter.GatewayTrustVerifier.FAIL_CLOSED, errorHandlers);
+    public GatewayHeaderFilter gatewayHeaderFilter(
+            SecurityApiErrorHandlers errorHandlers, @Value("${circleup.certs.dir:}") String certsDir) {
+        return new GatewayHeaderFilter(ApisixGatewayTrustVerifier.fromDirectory(
+                certsDir.isBlank() ? null : Path.of(certsDir)), errorHandlers);
     }
 
     @Bean

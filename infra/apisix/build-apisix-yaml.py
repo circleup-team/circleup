@@ -48,6 +48,11 @@ def build_base_config() -> dict:
                             (
                                 'return function(conf, ctx)\n'
                                 '    local core = require("apisix.core")\n'
+                                '    for name in pairs(ngx.req.get_headers(0)) do\n'
+                                '        if string.sub(string.lower(name), 1, 7) == "x-user-" then\n'
+                                '            core.request.set_header(ctx, name, nil)\n'
+                                '        end\n'
+                                '    end\n'
                                 '    core.request.set_header(ctx, "X-User-Id", nil)\n'
                                 '    core.request.set_header(ctx, "X-User-Role", nil)\n'
                                 '    core.request.set_header(ctx, "X-User-Region", nil)\n'

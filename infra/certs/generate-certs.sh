@@ -235,6 +235,11 @@ generate_leaf() {
     return 0
   fi
 
+  # Reserve the exact gateway DNS identity for the dedicated APISIX leaf.
+  if [[ "${is_gateway}" != true && ( "${name,,}" == apisix || "${short_alias,,}" == apisix ) ]]; then
+    echo "Reserved APISIX identity in service certificate policy" >&2
+    exit 1
+  fi
   local dns_entries=("${name}")
   if [[ -n "${short_alias}" && "${short_alias}" != "${name}" ]]; then
     dns_entries+=("${short_alias}")

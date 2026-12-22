@@ -9,6 +9,7 @@ services:
     build:
       context: ../..
       dockerfile: services/auth-service/Dockerfile
+    user: "${AUTH_RUNTIME_UID:-10001}:${AUTH_RUNTIME_GID:-10001}"
     restart: unless-stopped
     # Service ports remain internal to circleup-net (rule T2); external traffic enters via APISIX.
     expose:
@@ -21,7 +22,11 @@ services:
         condition: service_healthy
     environment:
       SPRING_APPLICATION_NAME: auth-service
-      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-local}
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-default}
+      AUTH_JWT_ALLOW_EPHEMERAL_KEYS: ${AUTH_JWT_ALLOW_EPHEMERAL_KEYS:-false}
+      AUTH_JWT_PRIVATE_KEY_PEM: ${AUTH_JWT_PRIVATE_KEY_PEM:-}
+      AUTH_JWT_PUBLIC_KEY_PEM: ${AUTH_JWT_PUBLIC_KEY_PEM:-}
+      SPRING_DATA_REDIS_PASSWORD: ${SPRING_DATA_REDIS_PASSWORD:-}
       SERVER_PORT: 8081
       CIRCLEUP_GRPC_PORT: 9081
       CIRCLEUP_CERTS_DIR: /etc/circleup/certs

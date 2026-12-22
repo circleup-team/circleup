@@ -17,7 +17,12 @@ plugin_attr:
     https_port: 9443
 
 nginx_config:
+  http:
+    proxy_ssl_server_name: true
   http_configuration_snippet: |
+    # The APISIX template sets proxy_ssl_name from the node Host.
+    proxy_ssl_certificate /etc/circleup/certs/apisix/apisix.crt;
+    proxy_ssl_certificate_key /etc/circleup/certs/apisix/apisix.key;
     proxy_ssl_verify on;
     proxy_ssl_verify_depth 2;
     proxy_ssl_trusted_certificate /etc/circleup/certs/ca/ca.crt;
