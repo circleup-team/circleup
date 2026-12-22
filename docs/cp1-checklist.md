@@ -39,7 +39,9 @@ node --test infra/scripts/cp1-smoke.test.mjs
 python infra/apisix/validate_apisix.py
 
 # Run live CP1 check once Docker Desktop, APISIX, auth-service, and group-service are up
-$env:GATEWAY_URL = "http://127.0.0.1:9080"
+# Use HTTPS: port 9080 only redirects to 9443.
+$env:NODE_EXTRA_CA_CERTS = "infra/certs/ca/ca.crt"
+$env:GATEWAY_URL = "https://localhost:9443"
 # Optional when group-service keeps default GROUP_MIN_ACCOUNT_AGE=PT24H:
 # $env:USER_B_ACCOUNT_CREATED_AT = "2026-12-18T00:00:00Z"
 node infra/scripts/cp1-smoke.mjs
@@ -50,4 +52,42 @@ node infra/scripts/cp1-smoke.mjs
 - `node --test infra/scripts/cp1-smoke.test.mjs`: **passed** (3/3 tests against local mock gateway).
 - `python infra/apisix/validate_apisix.py`: **passed** (`7 HTTPS upstreams, 23 routes, and 42 simulated routing/security cases`).
 - Live APISIX run: **pending** (Docker Desktop is stopped locally, and `auth-service`/`group-service` Dockerfiles + root Compose includes are not on `main` yet).
+
+## Live Run (2026-12-22, `main` @ `00a6f6c`)
+
+**Result: CP1 fails at Step 3 (create group): HTTP 401 from `group-service`.**
+
+| Step | Result |
+|---|---|
+| 1. Register User A and User B | PASS (`201`) |
+| 2. Login User A and User B | PASS (`200`) |
+| 3. Create group | **FAIL**: `401 Authentication required` |
+| 4. Create invite | not reached |
+| 5. Accept invite | not reached |
+
+**Cause:** `GroupSecurityConfig` builds `GatewayHeaderFilter` with `GatewayTrustVerifier.FAIL_CLOSED`, which rejects every request carrying `X-User-*` headers. APISIX `forward-auth` succeeded (the access log shows the request proxied to `group-service:8087`, which returned `401`), so the gateway did its job and the service refused the identity headers it injected. Auth, call and events services use the same `FAIL_CLOSED` verifier, so every protected route behind APISIX will hit this.
+
+**Check that nothing else blocks CP1:** with a local-only `group-service` build whose verifier trusts gateway headers (not committed), all 5 steps passed through APISIX (group created, invite created, invite `ACCEPTED`). Once a real gateway trust verifier lands (C-02 follow-up in `infra/apisix/README.md`), CP1 should pass with no other change.
+
+**How the stack was run** (still not possible from root `docker-compose.yml`):
+
+- Certs: `infra/certs/generate-certs.sh`.
+- `auth-service` and `group-service`: Maven jars on `eclipse-temurin:21-jre` (no service Dockerfiles on `main`), with HTTPS turned on through env only, because APISIX upstreams are `https` and neither service sets `server.ssl`:
+  `SERVER_SSL_ENABLED=true`, `SERVER_SSL_CERTIFICATE=file:/etc/circleup/certs/<svc>/<svc>.crt`, `SERVER_SSL_CERTIFICATE_PRIVATE_KEY=file:/etc/circleup/certs/<svc>/<svc>.key`.
+- `group-service` with `GROUP_MIN_ACCOUNT_AGE=PT0S`.
+- APISIX mounted as described in `infra/apisix/README.md` (entrypoint, `apisix.yaml`, certs, port `9443`).
+- Script run against HTTPS, because port `9080` only redirects (a `POST` would be turned into a `GET`):
+
+```powershell
+$env:NODE_EXTRA_CA_CERTS = "infra/certs/ca/ca.crt"
+$env:GATEWAY_URL = "https://localhost:9443"
+node infra/scripts/cp1-smoke.mjs
+```
+
+**Blockers for a green CP1:**
+
+1. A gateway trust verifier in place of `FAIL_CLOSED` (`libs/common` + each service's security config).
+2. `services/auth-service/Dockerfile` and `services/group-service/Dockerfile`, and `auth`/`group` compose files included in root `docker-compose.yml`.
+3. Service TLS (`server.ssl` PEM settings) in the service config or compose files, to match the `https` upstreams.
+4. Root `apisix` service: port `9443`, `apisix.yaml`, entrypoint and cert mounts.
 
