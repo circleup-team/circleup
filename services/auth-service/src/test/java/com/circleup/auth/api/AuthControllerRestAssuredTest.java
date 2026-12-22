@@ -135,12 +135,14 @@ class AuthControllerRestAssuredTest {
             String phone = inv.getArgument(0);
             return usersById.values().stream().anyMatch(u -> u.getPhone().equals(phone));
         });
-        when(userRepository.findByEmailIgnoreCase(anyString())).thenAnswer(inv -> {
+        when(userRepository.findForLogin(anyString())).thenAnswer(inv -> {
             String email = inv.getArgument(0);
             return usersById.values().stream()
                     .filter(u -> u.getEmail().equalsIgnoreCase(email))
                     .findFirst();
         });
+        when(userRepository.findByIdForUpdate(any(UUID.class))).thenAnswer(inv ->
+                Optional.ofNullable(usersById.get(inv.getArgument(0))));
         when(userRepository.findById(any(UUID.class))).thenAnswer(inv ->
                 Optional.ofNullable(usersById.get(inv.getArgument(0))));
         when(userRepository.saveAndFlush(any(UserEntity.class))).thenAnswer(inv -> {
