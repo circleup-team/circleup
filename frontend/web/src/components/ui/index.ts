@@ -6,6 +6,8 @@ export { Button } from './Button.tsx';
 export type { ButtonProps, ButtonSize, ButtonVariant } from './Button.tsx';
 export { Card } from './Card.tsx';
 export type { CardPadding, CardProps } from './Card.tsx';
+export { Drawer } from './Drawer.tsx';
+export type { DrawerProps, DrawerSide } from './Drawer.tsx';
 export { EmptyState } from './EmptyState.tsx';
 export type { EmptyStateProps } from './EmptyState.tsx';
 export { Input } from './Input.tsx';

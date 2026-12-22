@@ -15,6 +15,7 @@ export interface TabsProps<T extends string = string> {
   value: T;
   onChange: (nextValue: T) => void;
   ariaLabel?: string;
+  wrap?: boolean;
   className?: string;
 }
 
@@ -23,6 +24,7 @@ export function Tabs<T extends string = string>({
   value,
   onChange,
   ariaLabel = 'Tabs',
+  wrap = false,
   className,
 }: TabsProps<T>) {
   const buttonRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -64,7 +66,11 @@ export function Tabs<T extends string = string>({
 
   return (
     <div className={['cu-tabs', className ?? ''].filter(Boolean).join(' ')}>
-      <div role="tablist" aria-label={ariaLabel} className="cu-tablist">
+      <div
+        role="tablist"
+        aria-label={ariaLabel}
+        className={['cu-tablist', wrap ? 'cu-tablist-wrap' : ''].filter(Boolean).join(' ')}
+      >
         {items.map((item, index) => {
           const selected = item.id === value;
           return (

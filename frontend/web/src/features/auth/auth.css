@@ -204,6 +204,16 @@
   gap: 10px;
 }
 
+@media (max-width: 640px) {
+  .cu-auth-page {
+    padding: 8px 0 20px;
+  }
+
+  .cu-auth-input {
+    font-size: 1rem;
+  }
+}
+
 @media (max-width: 520px) {
   .cu-auth-card {
     padding: 18px 14px;
@@ -211,6 +221,17 @@
 
   .cu-auth-row {
     grid-template-columns: 1fr;
+  }
+
+  .cu-auth-footer {
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 420px) {
+  .cu-auth-dl {
+    grid-template-columns: 1fr;
+    gap: 4px;
   }
 }
 

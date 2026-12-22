@@ -15,6 +15,11 @@
   --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
   --mono: ui-monospace, Consolas, monospace;
 
+  --bp-phone: 640px;
+  --bp-tablet: 820px;
+  --bp-desktop: 1024px;
+  --shell-header-height: 60px;
+
   font: 18px/145% var(--sans);
   letter-spacing: 0.18px;
   color-scheme: light dark;
@@ -28,6 +33,18 @@
   @media (max-width: 1024px) {
     font-size: 16px;
   }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  max-width: 100%;
+  overflow-x: clip;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -76,6 +93,11 @@ h1 {
   @media (max-width: 1024px) {
     font-size: 36px;
     margin: 20px 0;
+  }
+  @media (max-width: 640px) {
+    font-size: 28px;
+    letter-spacing: -0.7px;
+    margin: 14px 0;
   }
 }
 h2 {
