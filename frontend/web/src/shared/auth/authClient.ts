@@ -46,9 +46,22 @@ export function resolveApiBaseUrl(override?: string): string {
       ? import.meta.env.VITE_API_BASE_URL
       : '';
   if (envUrl && envUrl.trim()) {
-    return envUrl.trim().replace(/\/+$/, '');
+    return withPageOrigin(envUrl.trim().replace(/\/+$/, ''));
   }
   return DEFAULT_GATEWAY_API_BASE_URL;
+}
+
+/**
+ * A path such as {@code /api/v1} (used by {@code npm run dev:lan}, where the dev server proxies the
+ * gateway so a phone reaches it at the page's own address) becomes an absolute URL on the page's
+ * origin, so the gateway checks below see a full {@code https://} address.
+ */
+function withPageOrigin(url: string): string {
+  if (!url.startsWith('/') || url.startsWith('//')) {
+    return url;
+  }
+  const origin = (globalThis as { location?: { origin?: string } }).location?.origin;
+  return origin && origin !== 'null' ? `${origin}${url}` : url;
 }
 
 /**

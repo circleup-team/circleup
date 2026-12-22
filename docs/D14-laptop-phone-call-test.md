@@ -46,17 +46,31 @@ Call audio and video do not go through the proxy: they go straight to LiveKit on
 
 ## Start everything
 
-From the repo root:
+Docker Desktop must be running. From the repo root (`circleup/`):
 
 ```powershell
-docker compose up -d                 # postgres, redis, APISIX, auth, group, LiveKit ...
-# Start Call Service and Events Service the way your setup runs them (they need the same .env).
+# 1. Backend: database, Redis, gateway, Auth, Group, LiveKit, Call and Events Service.
+#    --build the first time and after pulling new code (takes a few minutes).
+docker compose up -d --build postgres redis etcd apisix auth-service group-service livekit call-service events-service
+
+# 2. Wait until every service shows "(healthy)" (about a minute).
+docker compose ps
+
+# 3. Web app for laptop and phone (leave this window open).
 cd frontend/web
+npm install
 npm run dev:lan
 ```
 
+Call Service and Events Service run in Docker like the others: do not start them with
+`mvn spring-boot:run`, because the gateway only reaches them inside Docker, over HTTPS with the
+service certificates.
+
 If LiveKit was already running before you changed `LIVEKIT_NODE_IP`, recreate it:
 `docker compose up -d --force-recreate livekit`.
+
+To stop everything: `docker compose down` (data is kept). To look at a service's log:
+`docker compose logs -f call-service`.
 
 ## Open the app
 
@@ -107,6 +121,8 @@ Do each direction: laptop calls phone, then phone calls laptop.
 | --- | --- |
 | Phone cannot open `https://<laptop-ip>:5173` | Firewall rule for 5173, or the Wi-Fi network is Public / guest |
 | Phone loads the app but sign-in fails | APISIX or Auth Service not running on the laptop (`docker compose ps`) |
+| **Video call** gives "Authentication required" or 502 | Call Service image is old or not healthy: `docker compose up -d --build call-service`, then `docker compose logs call-service` |
+| Group page shows **Join call** instead of **Video call** | The group already has a call going (someone did not leave). Join it and press **End for everyone**, or wait for it to end. |
 | No ring on the phone | Notification stream not connected: **Calls** shows "Connecting..." instead of "Ready for incoming calls" |
 | Call screen shows "2 people" but no video from the other side | `LIVEKIT_NODE_IP` is still `127.0.0.1`, or UDP 7882 / TCP 7881 blocked by the firewall |
 | "The connection to the call was lost" right after joining | `VITE_LIVEKIT_URL` not applied: restart `npm run dev:lan` after editing `.env.lan` |

@@ -27,6 +27,8 @@ services:
       SPRING_APPLICATION_NAME: events-service
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-local}
       SERVER_PORT: 8084
+      # HTTPS for APISIX (upstream scheme https, verified against the CircleUp CA).
+      EVENTS_HTTPS_ENABLED: "true"
       CIRCLEUP_CERTS_DIR: /etc/circleup/certs
       # gRPC server of events.proto (GetRules, CancelGroupEvents), mTLS with the events-service certificate.
       EVENTS_GRPC_ENABLED: "true"

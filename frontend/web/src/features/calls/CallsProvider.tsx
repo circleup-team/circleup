@@ -112,6 +112,8 @@ export function CallsProvider({
   const notificationListenersRef = useRef(new Set<(notification: NotificationPayload) => void>());
   const handledRef = useRef(new Set<string>());
   const currentCallIdRef = useRef<string | null>(null);
+  /** The call screen is open: no alerts prompt over the call controls. */
+  const [onCallScreen, setOnCallScreen] = useState(false);
   const incomingRef = useRef<IncomingCall | null>(initialIncomingCall);
   const sessionRef = useRef(session);
   const userIdRef = useRef<string | null>(user?.id ?? null);
@@ -524,6 +526,7 @@ export function CallsProvider({
   const setCurrentCallId = useCallback(
     (callId: string | null) => {
       currentCallIdRef.current = callId;
+      setOnCallScreen(callId !== null);
       if (callId) {
         handledRef.current.add(callId);
         clearRing(callId);
@@ -593,7 +596,8 @@ export function CallsProvider({
     ],
   );
 
-  const showPrompt = isAuthenticated && !incomingCall && alertPermission === 'default' && !promptDismissed;
+  const showPrompt =
+    isAuthenticated && !incomingCall && !onCallScreen && alertPermission === 'default' && !promptDismissed;
 
   return (
     <CallsContext.Provider value={value}>
