@@ -6,6 +6,7 @@ import {
   LoginPage,
   RegisterPage,
 } from '../features/auth/index.ts';
+import { CallPage, CallsHomePage } from '../features/calls/index.ts';
 import { GroupHomePage, GroupsListPage, InviteAcceptPage } from '../features/groups/index.ts';
 import { FeaturePlaceholderPage, HomePage } from './FeaturePlaceholderPage.tsx';
 
@@ -148,14 +149,17 @@ export const FEATURE_MODULE_ROUTES: Record<FeatureModuleId, readonly AppRouteDef
       section: 'workspace',
       showInNav: true,
       requiresAuth: true,
-      matchPrefix: true,
-      render: ({ navigate }) => (
-        <FeaturePlaceholderPage
-          title="Calls"
-          badgeText="Feature Slot"
-          description="Registered route for the Calls module (/calls). Feature views plug into FEATURE_MODULE_ROUTES without modifying the shell."
-          onBackHome={() => navigate('/')}
-        />
+      render: ({ navigate }) => <CallsHomePage onNavigate={navigate} />,
+    },
+    {
+      id: 'calls-detail',
+      path: '/calls/:callId',
+      label: 'Call',
+      section: 'workspace',
+      showInNav: false,
+      requiresAuth: true,
+      render: ({ params, navigate }) => (
+        <CallPage key={params.callId ?? ''} callId={params.callId ?? ''} onNavigate={navigate} />
       ),
     },
   ],

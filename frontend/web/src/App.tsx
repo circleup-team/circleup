@@ -4,6 +4,7 @@ import { useRouter } from './app/routerContext.ts';
 import { matchRoute, NAV_ITEMS } from './app/routes.tsx';
 import { AppLayout } from './components/layout/index.ts';
 import { ToastProvider } from './components/ui/index.ts';
+import { CallsProvider } from './features/calls/index.ts';
 import { AuthProvider } from './shared/auth/index.ts';
 
 function WebShell() {
@@ -11,14 +12,16 @@ function WebShell() {
   const matched = matchRoute(currentPath);
 
   return (
-    <AppLayout
-      pageTitle={matched?.route.label ?? 'Page not found'}
-      currentPath={currentPath}
-      navItems={NAV_ITEMS}
-      onNavigate={navigate}
-    >
-      <AppRouteView currentPath={currentPath} onNavigate={navigate} />
-    </AppLayout>
+    <CallsProvider onNavigate={navigate}>
+      <AppLayout
+        pageTitle={matched?.route.label ?? 'Page not found'}
+        currentPath={currentPath}
+        navItems={NAV_ITEMS}
+        onNavigate={navigate}
+      >
+        <AppRouteView currentPath={currentPath} onNavigate={navigate} />
+      </AppLayout>
+    </CallsProvider>
   );
 }
 

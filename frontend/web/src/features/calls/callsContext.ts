@@ -1,0 +1,56 @@
+import { createContext, useContext } from 'react';
+import type { CallsClient } from './callsClient.ts';
+import type { CallSignal, IncomingCall } from './types.ts';
+
+export interface CallsContextValue {
+  client: CallsClient;
+  /** The ring on screen now, if any. */
+  incomingCall: IncomingCall | null;
+  incomingGroupName: string | null;
+  incomingCallerName: string | null;
+  incomingBusy: boolean;
+  acceptIncoming: () => void;
+  declineIncoming: () => Promise<void>;
+  /** Hides the ring without answering it (the call keeps ringing for the others). */
+  dismissIncoming: () => void;
+  /** Starts a call in the group and opens the call screen. */
+  startCall: (groupId: string, type: 'AUDIO' | 'VIDEO') => Promise<void>;
+  /** Opens the call screen and joins straight away. */
+  openCall: (callId: string, options?: { autoJoin?: boolean }) => void;
+  /** The call this tab is in; rings for it are not shown. */
+  setCurrentCallId: (callId: string | null) => void;
+  /** Listens for call signals from the notification stream; returns the unsubscribe function. */
+  subscribe: (listener: (signal: CallSignal) => void) => () => void;
+  /** Whether the notification stream is connected. */
+  connected: boolean;
+}
+
+export const CallsContext = createContext<CallsContextValue | null>(null);
+
+export function useCalls(): CallsContextValue {
+  const ctx = useContext(CallsContext);
+  if (!ctx) {
+    throw new Error('useCalls must be used within a CallsProvider');
+  }
+  return ctx;
+}
+
+export function useOptionalCalls(): CallsContextValue | null {
+  return useContext(CallsContext);
+}
+
+const autoJoinIntents = new Set<string>();
+
+/** Remembers that the call screen for {@code callId} should join without the pre-join step. */
+export function requestAutoJoin(callId: string): void {
+  autoJoinIntents.add(callId);
+}
+
+/** Whether an auto-join was asked for; does not consume it (safe in render under StrictMode). */
+export function hasAutoJoin(callId: string): boolean {
+  return autoJoinIntents.has(callId);
+}
+
+export function clearAutoJoin(callId: string): void {
+  autoJoinIntents.delete(callId);
+}
