@@ -163,7 +163,7 @@ class AuthServiceTest {
     @Test
     void handlesLoginSuccessWrongPasswordAndBlockedUser() {
         UserEntity active = userEntity(UserStatus.ACTIVE, "GoodPass1");
-        when(userRepository.findByEmailIgnoreCase("user@example.com")).thenReturn(Optional.of(active));
+        when(userRepository.findForLogin("user@example.com")).thenReturn(Optional.of(active));
         when(refreshTokenRepository.saveAndFlush(any(RefreshTokenEntity.class))).thenAnswer(inv -> inv.getArgument(0));
 
         AuthResponse ok = authService.login(new LoginRequest("user@example.com", "GoodPass1"));
@@ -175,7 +175,7 @@ class AuthServiceTest {
                 .extracting("code").isEqualTo(AuthService.CODE_INVALID_CREDENTIALS);
 
         UserEntity blocked = userEntity(UserStatus.BLOCKED, "GoodPass1");
-        when(userRepository.findByEmailIgnoreCase("blocked@example.com")).thenReturn(Optional.of(blocked));
+        when(userRepository.findForLogin("blocked@example.com")).thenReturn(Optional.of(blocked));
         assertThatThrownBy(() -> authService.login(new LoginRequest("blocked@example.com", "GoodPass1")))
                 .isInstanceOf(AccountBlockedException.class)
                 .extracting("code").isEqualTo(AuthService.CODE_ACCOUNT_BLOCKED);
@@ -189,7 +189,7 @@ class AuthServiceTest {
         RefreshTokenEntity stored = refreshEntity(active.getId(), hash, FIXED_NOW.plus(Duration.ofDays(3)), null);
 
         when(refreshTokenRepository.findByTokenHash(hash)).thenReturn(Optional.of(stored));
-        when(userRepository.findById(active.getId())).thenReturn(Optional.of(active));
+        when(userRepository.findByIdForUpdate(active.getId())).thenReturn(Optional.of(active));
         when(refreshTokenRepository.consumeActiveToken(hash, FIXED_NOW)).thenReturn(1);
         when(refreshTokenRepository.saveAndFlush(any(RefreshTokenEntity.class))).thenAnswer(inv -> inv.getArgument(0));
 
@@ -276,6 +276,18 @@ class AuthServiceTest {
         VerifiedUserDto viaQuery = liveClockService.verifyToken(null, null, "/ws/location?token=" + accessToken);
         assertThat(viaQuery.userId()).isEqualTo(active.getId());
 
+        Instant epoch = decoded.getIssuedAt().plusMillis(123);
+        active.setTokensValidAfter(epoch);
+        assertThatThrownBy(() -> liveClockService.verifyToken("Bearer " + accessToken, null, null))
+                .isInstanceOf(AuthUnauthorizedException.class)
+                .extracting("code").isEqualTo(AuthService.CODE_TOKEN_REVOKED);
+        String fresh = tokenService.issueAccessToken(active, epoch);
+        assertThat(liveClockService.verifyToken("Bearer " + fresh, null, null).userId()).isEqualTo(active.getId());
+        active.setTokensValidAfter(epoch.plusMillis(1));
+        assertThatThrownBy(() -> liveClockService.verifyToken("Bearer " + fresh, null, null))
+                .isInstanceOf(AuthUnauthorizedException.class);
+        active.setTokensValidAfter(null);
+
         assertThatThrownBy(() -> liveClockService.verifyToken(null, null, null))
                 .isInstanceOf(AuthUnauthorizedException.class)
                 .extracting("code").isEqualTo(AuthService.CODE_INVALID_TOKEN);
@@ -304,7 +316,7 @@ class AuthServiceTest {
     @Test
     void enforcesFiveFailureLoginLockoutAndClearsAttemptsOnSuccess() {
         UserEntity active = userEntity(UserStatus.ACTIVE, "GoodPass1");
-        when(userRepository.findByEmailIgnoreCase("user@example.com")).thenReturn(Optional.of(active));
+        when(userRepository.findForLogin("user@example.com")).thenReturn(Optional.of(active));
         when(refreshTokenRepository.saveAndFlush(any(RefreshTokenEntity.class))).thenAnswer(inv -> inv.getArgument(0));
         when(redisSecurityStore.isLoginLocked("user@example.com")).thenReturn(false);
         when(redisSecurityStore.recordFailedLoginAttempt("user@example.com")).thenReturn(1L, 2L, 3L, 4L, 5L);

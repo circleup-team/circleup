@@ -35,6 +35,8 @@ circleup:
   auth:
     rules:
       cache-ttl: ${AUTH_RULES_CACHE_TTL:PT15M}
+    profile:
+      cache-ttl: ${AUTH_PROFILE_CACHE_TTL:PT15M}
     jwt:
       key-id: ${AUTH_JWT_KEY_ID:circleup-auth-rs256}
       private-key-pem: ${AUTH_JWT_PRIVATE_KEY_PEM:}

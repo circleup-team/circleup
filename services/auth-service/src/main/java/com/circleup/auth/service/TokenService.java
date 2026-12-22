@@ -65,6 +65,10 @@ public class TokenService {
                 .claim("role", user.getRole().name())
                 .claim("region", user.getRegion());
 
+        // JWT iat has second precision. Bind new sessions to the exact persisted revocation epoch.
+        if (user.getTokensValidAfter() != null) {
+            claims.claim("sessionEpoch", user.getTokensValidAfter().toString());
+        }
         if (user.getOrgId() != null && !user.getOrgId().isBlank()) {
             claims.claim("orgId", user.getOrgId());
         }

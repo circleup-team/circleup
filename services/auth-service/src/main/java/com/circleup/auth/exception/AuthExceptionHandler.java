@@ -79,6 +79,14 @@ public class AuthExceptionHandler extends GlobalExceptionHandler {
         return buildErrorResponse(HttpStatus.UNAUTHORIZED, ex.getCode(), ex.getMessage(), request);
     }
 
+    @ExceptionHandler(AuthNotFoundException.class)
+    public ResponseEntity<ApiError> handleNotFound(
+            AuthNotFoundException ex,
+            HttpServletRequest request
+    ) {
+        return buildErrorResponse(HttpStatus.NOT_FOUND, "USER_NOT_FOUND", ex.getMessage(), request);
+    }
+
     @ExceptionHandler(AccountBlockedException.class)
     public ResponseEntity<ApiError> handleAccountBlocked(
             AccountBlockedException ex,

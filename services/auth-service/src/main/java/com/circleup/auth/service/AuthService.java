@@ -142,7 +142,7 @@ public class AuthService {
             );
         }
 
-        UserEntity user = userRepository.findByEmailIgnoreCase(email).orElse(null);
+        UserEntity user = userRepository.findForLogin(email).orElse(null);
         if (user == null || !passwordEncoder.matches(request.password(), user.getPasswordHash())) {
             long attempts = redisSecurityStore.recordFailedLoginAttempt(email);
             if (attempts >= AuthRedisSecurityStore.MAX_FAILED_ATTEMPTS) {
@@ -184,7 +184,7 @@ public class AuthService {
             throw new AuthUnauthorizedException(CODE_TOKEN_EXPIRED, "Refresh token has expired");
         }
 
-        UserEntity user = userRepository.findById(existing.getUserId())
+        UserEntity user = userRepository.findByIdForUpdate(existing.getUserId())
                 .orElseThrow(() -> new AuthUnauthorizedException(CODE_INVALID_TOKEN, "Invalid refresh token"));
 
         if (user.getStatus() == UserStatus.BLOCKED) {
@@ -287,6 +287,11 @@ public class AuthService {
 
         if (user.getStatus() == UserStatus.BLOCKED) {
             throw new AccountBlockedException(CODE_ACCOUNT_BLOCKED, "Account is blocked");
+        }
+        Instant issuedAt = decoded.getIssuedAt();
+        if (issuedAt == null || (user.getTokensValidAfter() != null
+                && !user.getTokensValidAfter().toString().equals(decoded.getClaimAsString("sessionEpoch")))) {
+            throw new AuthUnauthorizedException(CODE_TOKEN_REVOKED, "Access token has been revoked");
         }
 
         return new VerifiedUserDto(
