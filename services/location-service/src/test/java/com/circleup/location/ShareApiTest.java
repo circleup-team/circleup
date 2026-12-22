@@ -19,11 +19,31 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
-@WebMvcTest(ShareController.class)
+@WebMvcTest({ShareController.class, com.circleup.location.controller.PositionController.class})
 @Import({LocationSecurityConfig.class, LocationExceptionHandler.class})
 class ShareApiTest {
     @Autowired MockMvc mvc;
     @MockitoBean ShareService service;
+    @MockitoBean com.circleup.location.service.PositionService positions;
+
+    @Test
+    void positionRequiresIdentityCanonicalIdAndCoordinates() throws Exception {
+        String url = "/api/v1/location/shares/" + group + "/position";
+        String point = "{\"lat\":1.25,\"lng\":2.5}";
+        mvc.perform(put(url).contentType("application/json").content(point)).andExpect(status().isUnauthorized());
+        mvc.perform(put(url).header("X-User-Id", user.userId()).header("X-User-Role", "USER")
+                .contentType("application/json").content(point)).andExpect(status().isUnauthorized());
+        mvc.perform(put(url.replace(group.toString(), "1-1-1-1-1")).with(auth)
+                .contentType("application/json").content(point)).andExpect(status().isBadRequest());
+        for (String body : List.of("{}", "{\"lat\":1}", "{\"lng\":2}", "{\"lat\":true,\"lng\":1}"))
+            mvc.perform(put(url).with(auth).contentType("application/json").content(body))
+                    .andExpect(status().isBadRequest());
+        verifyNoInteractions(positions);
+        when(positions.update(user, group, 1.25, 2.5)).thenReturn(true, false);
+        for (boolean accepted : List.of(true, false))
+            mvc.perform(put(url).with(auth).contentType("application/json").content(point))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.accepted").value(accepted));
+    }
     final CurrentUser user = new CurrentUser(UUID.randomUUID(), "USER", "south");
     final UUID group = UUID.randomUUID();
     final String path = "/api/v1/groups/" + group + "/location/";

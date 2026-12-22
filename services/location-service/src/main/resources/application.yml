@@ -26,6 +26,8 @@ server:
   port: ${SERVER_PORT:8085}
   ssl:
     enabled: true
+    client-auth: want
+    trust-certificate: file:${circleup.certs.dir}/ca/ca.crt
     certificate: file:${circleup.certs.dir}/location-service/location-service.crt
     certificate-private-key: file:${circleup.certs.dir}/location-service/location-service.key
 circleup:

@@ -1,0 +1,16 @@
+**
+!pom.xml
+!proto/pom.xml
+!proto/src/**
+!libs/common/pom.xml
+!libs/common/src/**
+!services/auth-service/pom.xml
+!services/location-service/pom.xml
+!services/group-service/pom.xml
+!services/call-service/pom.xml
+!services/events-service/pom.xml
+!services/location-service/src/**
+**/*.key
+**/*.pem
+**/*.p12
+**/.env*

@@ -84,6 +84,114 @@ class LocationIntegrationTest {
     @org.springframework.test.context.bean.override.mockito.MockitoBean
     com.circleup.location.grpc.client.GroupClient groups;
 
+    @Autowired com.circleup.location.service.PositionService positions;
+    @Autowired com.circleup.location.service.PositionStream stream;
+    @Autowired org.springframework.data.redis.listener.RedisMessageListenerContainer listener;
+
+    @Test
+    void onlyAcceptedPositionsAndCommittedEndsReachChannel() throws Exception {
+        var user = new CurrentUser(actor, "USER", "south");
+        UUID group = UUID.randomUUID();
+        org.mockito.Mockito.when(groups.isMember(group, actor)).thenReturn(true);
+        var live = lifecycle.start(user, group, 15);
+        var events = new LinkedBlockingQueue<String>();
+        org.springframework.data.redis.connection.MessageListener probe = (message, pattern) ->
+                events.add(new String(message.getBody(), java.nio.charset.StandardCharsets.UTF_8));
+        var topic = new org.springframework.data.redis.listener.ChannelTopic("location:group:" + group);
+        listener.addMessageListener(probe, topic);
+        try {
+            assertThat(positions.update(user, live.id(), 1, 2)).isTrue();
+            assertThat(positions.update(user, live.id(), 3, 4)).isFalse();
+            assertThat(events.poll(3, TimeUnit.SECONDS)).contains("POSITION", live.id().toString());
+            tx.executeWithoutResult(status -> {
+                lifecycle.stop(user, live.id(), ShareType.LIVE);
+                status.setRollbackOnly();
+            });
+            assertThat(events.poll(300, TimeUnit.MILLISECONDS)).isNull();
+            lifecycle.stop(user, live.id(), ShareType.LIVE);
+            assertThat(events.poll(3, TimeUnit.SECONDS)).contains("SHARE_ENDED", live.id().toString());
+            var next = lifecycle.start(user, group, 15);
+            sql.update("UPDATE location_shares SET started_at=now()-interval '2 minutes', expires_at=now()-interval '1 minute' WHERE id=?", next.id());
+            job.run();
+            assertThat(events.poll(3, TimeUnit.SECONDS)).contains("SHARE_ENDED", next.id().toString());
+        } finally {
+            listener.removeMessageListener(probe, topic);
+        }
+    }
+
+    @Test
+    void throttleGeoAndReplacementIsolation() throws Exception {
+        var user = new CurrentUser(actor, "USER", "south");
+        UUID group = UUID.randomUUID();
+        org.mockito.Mockito.when(groups.isMember(group, actor)).thenReturn(true);
+        var live = lifecycle.start(user, group, 15);
+        var pin = lifecycle.pin(user, group, 1, 2, "sample");
+        assertThatThrownBy(() -> positions.update(user, pin.id(), 1, 2))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        assertThatThrownBy(() -> positions.update(new CurrentUser(UUID.randomUUID(), "USER", "south"),
+                live.id(), 1, 2)).isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        var barrier = new CyclicBarrier(2);
+        Callable<Boolean> send = () -> {
+            barrier.await(10, TimeUnit.SECONDS);
+            return positions.update(user, live.id(), 1.25, 2.5);
+        };
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var a = pool.submit(send);
+            var b = pool.submit(send);
+            assertThat(a.get()).isNotEqualTo(b.get());
+        }
+        String key = "location:pos:" + group;
+        assertThat(positions.update(user, live.id(), 3, 4)).isFalse();
+        var point = redis.opsForGeo().position(key, live.id().toString()).getFirst();
+        assertThat(point.getX()).isCloseTo(2.5, within(0.00001));
+        assertThat(point.getY()).isCloseTo(1.25, within(0.00001));
+        Thread.sleep(2100);
+        assertThat(positions.update(user, live.id(), 3, 4)).isTrue();
+        lifecycle.stop(user, live.id(), ShareType.LIVE);
+        assertThat(redis.hasKey(key)).isFalse();
+        var next = lifecycle.start(user, group, 15);
+        Thread.sleep(2100);
+        assertThat(positions.update(user, next.id(), 3, 4)).isTrue();
+        stream.ended(new com.circleup.location.service.ShareEnded(live.id(), group, actor, Instant.now()));
+        assertThat(redis.opsForZSet().range(key, 0, -1)).containsExactly(next.id().toString());
+        lifecycle.stop(user, next.id(), ShareType.LIVE);
+        lifecycle.stop(user, pin.id(), ShareType.PIN);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void endRacingWithPositionCannotResurrect(boolean expiry) throws Exception {
+        var user = new CurrentUser(actor, "USER", "south");
+        UUID group = UUID.randomUUID();
+        org.mockito.Mockito.when(groups.isMember(group, actor)).thenReturn(true);
+        var live = lifecycle.start(user, group, 15);
+        var barrier = new CyclicBarrier(2);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var update = pool.submit(() -> {
+                barrier.await(10, TimeUnit.SECONDS);
+                try {
+                    assertThat(positions.update(user, live.id(), 1, 2)).isTrue();
+                } catch (org.springframework.web.server.ResponseStatusException denied) {
+                    assertThat(denied.getStatusCode().value()).isEqualTo(410);
+                }
+                return true;
+            });
+            barrier.await(10, TimeUnit.SECONDS);
+            if (expiry) {
+                sql.update("UPDATE location_shares SET started_at=now()-interval '2 minutes', expires_at=now()-interval '1 minute' WHERE id=?", live.id());
+                job.run();
+            } else {
+                lifecycle.stop(user, live.id(), ShareType.LIVE);
+            }
+            update.get(15, TimeUnit.SECONDS);
+        }
+        if (expiry) job.run(); // SKIP LOCKED may defer the row until the next pass.
+        assertThat(redis.hasKey("location:pos:" + group)).isFalse();
+        assertThat(redis.hasKey("location:share:" + live.id())).isFalse();
+        assertThatThrownBy(() -> positions.update(user, live.id(), 1, 2))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+    }
+
     @Test
     void ownershipExpiryAndCache() {
         var user = new CurrentUser(actor, "USER", "south");
