@@ -32,7 +32,7 @@ public class LocationGrpcServer implements SmartLifecycle {
             return;
         }
         Server candidate = MtlsServerConfig.fromServiceDirectory(certs, "location-service")
-                .createServerBuilder(port).addService(service).build();
+                .createServerBuilder(port).addService(io.grpc.ServerInterceptors.intercept(service, new GroupCleanupGuard())).build();
         try {
             server = candidate.start();
         } catch (IOException | RuntimeException ex) {

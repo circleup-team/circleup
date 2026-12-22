@@ -46,6 +46,9 @@ public final class TestMtlsCertSupport {
         issueServiceCert(keytool, workDir, caP12, "ca", certsRoot.resolve("apisix"), "apisix",
                 "dns:apisix,dns:localhost,ip:127.0.0.1", pass);
 
+        issueServiceCert(keytool, workDir, caP12, "ca", certsRoot.resolve("auth-service"), "auth-service",
+                "dns:auth-service,dns:localhost,ip:127.0.0.1", pass);
+
         Path rogueCaP12 = workDir.resolve("rogue-ca.p12");
         runKeytool(keytool, "-genkeypair", "-alias", "rogue-ca", "-keyalg", "RSA", "-keysize", "2048",
                 "-dname", "CN=Rogue CA", "-validity", "30",
