@@ -331,6 +331,19 @@
   padding: 0;
 }
 
+.cu-call-media-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.cu-call-controls .lk-button.cu-call-speaker[aria-pressed='true'] {
+  background-color: var(--lk-accent-bg, #1f8cf9);
+  color: var(--lk-accent-fg, #fff);
+}
+
 .cu-call-end-actions {
   display: flex;
   gap: 8px;

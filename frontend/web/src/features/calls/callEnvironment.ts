@@ -71,6 +71,44 @@ export function useMediaQuery(query: string): boolean {
   return matches;
 }
 
+export interface MediaDeviceLike {
+  deviceId: string;
+  kind: string;
+  label: string;
+}
+
+export interface SpeakerRoutes {
+  /** Which device list switches the route: outputs where the browser offers them, else inputs. */
+  kind: 'audiooutput' | 'audioinput';
+  speakerId: string;
+  earpieceId: string;
+  /** A Bluetooth / wired / USB headset is connected: leave the route alone unless asked. */
+  headset: boolean;
+}
+
+const SPEAKER_LABEL = /speaker/i;
+const EARPIECE_LABEL = /earpiece|receiver|handset/i;
+const HEADSET_LABEL = /bluetooth|wired|usb|headphone/i;
+
+/**
+ * Finds the loudspeaker and earpiece routes a phone browser offers. Chrome on Android lists them as
+ * microphones ("Speakerphone", "Headset earpiece"): opening one also moves the call's sound to it,
+ * because Android pairs the in and out route of a call. A browser that lists them as outputs is
+ * switched with those instead. Returns null when both are not there (desktops, Safari on iPhone).
+ */
+export function findSpeakerRoutes(devices: readonly MediaDeviceLike[]): SpeakerRoutes | null {
+  const headset = devices.some((d) => d.kind !== 'videoinput' && HEADSET_LABEL.test(d.label));
+  for (const kind of ['audiooutput', 'audioinput'] as const) {
+    const ofKind = devices.filter((d) => d.kind === kind && d.deviceId && d.deviceId !== 'default');
+    const speaker = ofKind.find((d) => SPEAKER_LABEL.test(d.label) && !EARPIECE_LABEL.test(d.label));
+    const earpiece = ofKind.find((d) => EARPIECE_LABEL.test(d.label));
+    if (speaker && earpiece) {
+      return { kind, speakerId: speaker.deviceId, earpieceId: earpiece.deviceId, headset };
+    }
+  }
+  return null;
+}
+
 interface WakeLockSentinelLike {
   release(): Promise<void>;
   addEventListener?(type: 'release', listener: () => void): void;

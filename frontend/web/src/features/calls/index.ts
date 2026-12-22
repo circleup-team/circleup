@@ -40,7 +40,8 @@ export type {
   RingtoneEnvironment,
   SystemNotifier,
 } from './ringAlerts.ts';
-export { canShareScreen, PHONE_MEDIA_QUERY, resolveLiveKitUrl } from './callEnvironment.ts';
+export { canShareScreen, findSpeakerRoutes, PHONE_MEDIA_QUERY, resolveLiveKitUrl } from './callEnvironment.ts';
+export type { MediaDeviceLike, SpeakerRoutes } from './callEnvironment.ts';
 export { buildDisplayNames, displayNameFor, initialsFor } from './callNames.ts';
 export { createCallsClient, resolveCallsApiRoot } from './callsClient.ts';
 export type { CallsClient } from './callsClient.ts';

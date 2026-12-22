@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { canShareScreen, resolveLiveKitUrl } from '../src/features/calls/callEnvironment.ts';
+import { canShareScreen, findSpeakerRoutes, resolveLiveKitUrl } from '../src/features/calls/callEnvironment.ts';
 import { buildNotificationsSocketUrl } from '../src/features/calls/callSignals.ts';
 import {
   buildMissedNotification,
@@ -409,4 +409,33 @@ test('screen sharing is offered only where getDisplayMedia exists', () => {
   assert.equal(canShareScreen({ mediaDevices: { getUserMedia: () => undefined } }), false, 'phone browsers');
   assert.equal(canShareScreen({}), false);
   assert.equal(canShareScreen(undefined), false);
+});
+
+test('findSpeakerRoutes finds the loudspeaker and earpiece a phone browser offers', () => {
+  const dev = (kind: string, deviceId: string, label: string) => ({ kind, deviceId, label });
+
+  // Chrome on Android: routes are listed as microphones.
+  const android = [
+    dev('audioinput', 'default', 'Default'),
+    dev('audioinput', 'spk', 'Speakerphone'),
+    dev('audioinput', 'ear', 'Headset earpiece'),
+    dev('videoinput', 'cam', 'camera2 1, facing front'),
+    dev('audiooutput', 'default', 'Default'),
+  ];
+  assert.deepEqual(findSpeakerRoutes(android), { kind: 'audioinput', speakerId: 'spk', earpieceId: 'ear', headset: false });
+
+  // A headset is plugged in: still offered, but flagged so video calls do not force the speaker.
+  assert.equal(findSpeakerRoutes([...android, dev('audioinput', 'bt', 'Bluetooth headset')])?.headset, true);
+
+  // A browser that lists them as outputs is switched with the outputs.
+  assert.deepEqual(
+    findSpeakerRoutes([dev('audiooutput', 'o1', 'Earpiece'), dev('audiooutput', 'o2', 'Speaker'), ...android]),
+    { kind: 'audiooutput', speakerId: 'o2', earpieceId: 'o1', headset: false },
+  );
+
+  // Desktops (no earpiece), Safari on iPhone (no labels / routes), and no permission yet: no button.
+  assert.equal(findSpeakerRoutes([dev('audiooutput', 'x', 'Speakers (Realtek(R) Audio)'), dev('audioinput', 'm', 'Microphone Array')]), null);
+  assert.equal(findSpeakerRoutes([dev('audioinput', 'a', 'iPhone Microphone')]), null);
+  assert.equal(findSpeakerRoutes([dev('audioinput', '', ''), dev('audiooutput', '', '')]), null);
+  assert.equal(findSpeakerRoutes([]), null);
 });

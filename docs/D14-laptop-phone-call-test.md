@@ -122,6 +122,7 @@ Do each direction: laptop calls phone, then phone calls laptop.
 | Phone cannot open `https://<laptop-ip>:5173` | Firewall rule for 5173, or the Wi-Fi network is Public / guest |
 | Phone loads the app but sign-in fails | APISIX or Auth Service not running on the laptop (`docker compose ps`) |
 | **Video call** gives "Authentication required" or 502 | Call Service image is old or not healthy: `docker compose up -d --build call-service`, then `docker compose logs call-service` |
+| Phone plays the call through the earpiece (you have to hold it to your ear) | Tap the **speaker** button next to the camera button; it turns blue on the loudspeaker. Video calls start on the loudspeaker on Chrome for Android. Safari on iPhone does not let web pages pick the speaker, so the button does not show there. |
 | Group page shows **Join call** instead of **Video call** | The group already has a call going (someone did not leave). Join it and press **End for everyone**, or wait for it to end. |
 | No ring on the phone | Notification stream not connected: **Calls** shows "Connecting..." instead of "Ready for incoming calls" |
 | Call screen shows "2 people" but no video from the other side | `LIVEKIT_NODE_IP` is still `127.0.0.1`, or UDP 7882 / TCP 7881 blocked by the firewall |
