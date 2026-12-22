@@ -170,6 +170,62 @@ describe('computeSplits (rupees)', () => {
 });
 
 describe('createExpensesService rule enforcement and authz', () => {
+  it('allows an expense at the exact R-EXP-2 maximum amount', async () => {
+    const now = new Date('2026-12-21T00:00:00.000Z');
+    const pool = {
+      async connect() {
+        return {
+          async query(sql, params) {
+            if (sql.includes('INSERT INTO expenses')) {
+              return { rows: [{
+                id: '22222222-2222-2222-2222-222222222222',
+                group_id: GROUP_ID,
+                paid_by: U1,
+                title: 'Dinner',
+                description: null,
+                amount_cents: String(params[4]),
+                currency: 'INR',
+                status: 'OPEN',
+                created_at: now,
+                updated_at: now,
+              }] };
+            }
+            if (sql.includes('INSERT INTO expense_splits')) {
+              return { rows: [{
+                id: '99999999-9999-9999-9999-999999999999',
+                user_id: params[1],
+                share_cents: String(params[2]),
+                settled: params[3],
+                settled_at: params[4],
+              }] };
+            }
+            return { rows: [] };
+          },
+          release() {},
+        };
+      },
+    };
+    const service = createExpensesService({
+      pool,
+      rulesService: {
+        async getEffectiveRules() {
+          return { expensesEnabled: true, maxExpenseAmountCents: 50000, maxParticipantsPerExpense: 5 };
+        },
+      },
+    });
+
+    const created = await service.createExpense({
+      groupId: GROUP_ID,
+      actor: { userId: U1, role: 'USER', orgId: 'o1', region: 'IN' },
+      payload: {
+        title: 'Dinner', amount: 500, currency: 'INR', paidBy: U1,
+        splitType: 'EQUAL', participants: [{ userId: U1 }],
+      },
+    });
+    assert.equal(created.amount, 500);
+    assert.equal(created.splits[0].share, 500);
+  });
+
   it('enforces R-EXP-1, R-EXP-2, and R-EXP-3', async () => {
     const actor = { userId: U1, role: 'USER', orgId: 'o1', region: 'IN' };
 

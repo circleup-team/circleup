@@ -355,6 +355,24 @@ describe('photosService.confirmUpload', () => {
     );
   });
 
+  it('accepts a confirmed upload at the exact maxFileSizeMb boundary (R-MED-2)', async () => {
+    const maxBytes = 5 * 1024 * 1024;
+    const service = createPhotosService({
+      pool: makeTxPool(),
+      rulesService: makeFakeRulesService({ maxFileSizeMb: 5 }),
+      storage: { async statObject() { return { size: maxBytes }; } },
+    });
+
+    const saved = await service.confirmUpload({
+      groupId: GROUP_ID,
+      actor: ACTOR,
+      albumId: ALBUM_ID,
+      objectKey: validKey,
+      contentType: 'image/jpeg',
+    });
+    assert.equal(saved.sizeBytes, maxBytes);
+  });
+
   it('returns 409 on R-MED-4 limit or duplicate confirm', async () => {
     const fullService = createPhotosService({
       pool: makeTxPool({ itemCount: 2 }),
