@@ -4,6 +4,8 @@ import com.circleup.group.group.GroupEntity;
 import com.circleup.group.group.GroupMemberEntity;
 import com.circleup.group.group.GroupMemberRepository;
 import com.circleup.group.group.GroupRepository;
+import com.circleup.group.notifications.NotificationResponse;
+import com.circleup.group.notifications.NotificationService;
 import com.circleup.proto.group.GetGroupRequest;
 import com.circleup.proto.group.GetGroupResponse;
 import com.circleup.proto.group.GetMemberIdsRequest;
@@ -11,17 +13,22 @@ import com.circleup.proto.group.GetMemberIdsResponse;
 import com.circleup.proto.group.GroupServiceGrpc;
 import com.circleup.proto.group.IsMemberRequest;
 import com.circleup.proto.group.IsMemberResponse;
+import com.circleup.proto.group.NotifyGroupRequest;
+import com.circleup.proto.group.NotifyResponse;
+import com.circleup.proto.group.NotifyUsersRequest;
 import com.google.protobuf.Timestamp;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import io.grpc.stub.StreamObserver;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /**
@@ -35,11 +42,14 @@ public class GroupGrpcService extends GroupServiceGrpc.GroupServiceImplBase {
     private final GroupRepository groupRepository;
     private final GroupMemberRepository groupMemberRepository;
     private final GroupMemberCache groupMemberCache;
+    private final NotificationService notificationService;
 
+    @Autowired
     public GroupGrpcService(
             GroupRepository groupRepository,
             GroupMemberRepository groupMemberRepository,
-            GroupMemberCache groupMemberCache
+            GroupMemberCache groupMemberCache,
+            NotificationService notificationService
     ) {
         this.groupRepository = Objects.requireNonNull(groupRepository, "groupRepository must not be null");
         this.groupMemberRepository = Objects.requireNonNull(
@@ -47,6 +57,15 @@ public class GroupGrpcService extends GroupServiceGrpc.GroupServiceImplBase {
                 "groupMemberRepository must not be null"
         );
         this.groupMemberCache = Objects.requireNonNull(groupMemberCache, "groupMemberCache must not be null");
+        this.notificationService = notificationService;
+    }
+
+    public GroupGrpcService(
+            GroupRepository groupRepository,
+            GroupMemberRepository groupMemberRepository,
+            GroupMemberCache groupMemberCache
+    ) {
+        this(groupRepository, groupMemberRepository, groupMemberCache, null);
     }
 
     @Override
@@ -120,6 +139,71 @@ public class GroupGrpcService extends GroupServiceGrpc.GroupServiceImplBase {
             }
             return builder.build();
         });
+    }
+
+    @Override
+    public void notifyUsers(NotifyUsersRequest request, StreamObserver<NotifyResponse> responseObserver) {
+        executeUnary(responseObserver, "Unexpected failure executing NotifyUsers over gRPC", () -> {
+            NotifyUsersRequest safeRequest = requireRequest(request);
+            NotificationService service = requireNotificationService();
+            List<UUID> targetUserIds = parseUuidList(safeRequest.getUserIdsList(), "user_ids");
+            if (targetUserIds.isEmpty()) {
+                throw new IllegalArgumentException("user_ids must not be empty");
+            }
+            List<NotificationResponse> created = service.notifyUsers(
+                    targetUserIds,
+                    safeRequest.getTitle(),
+                    safeRequest.getMessage(),
+                    safeRequest.getNotificationType(),
+                    safeRequest.getDataMap()
+            );
+            return NotifyResponse.newBuilder()
+                    .setSuccess(true)
+                    .setNotifiedCount(created.size())
+                    .build();
+        });
+    }
+
+    @Override
+    public void notifyGroup(NotifyGroupRequest request, StreamObserver<NotifyResponse> responseObserver) {
+        executeUnary(responseObserver, "Unexpected failure executing NotifyGroup over gRPC", () -> {
+            NotifyGroupRequest safeRequest = requireRequest(request);
+            NotificationService service = requireNotificationService();
+            UUID groupId = parseUuid(safeRequest.getGroupId(), "group_id");
+            List<UUID> excludeUserIds = parseUuidList(safeRequest.getExcludeUserIdsList(), "exclude_user_ids");
+            List<NotificationResponse> created = service.notifyGroup(
+                    groupId,
+                    safeRequest.getTitle(),
+                    safeRequest.getMessage(),
+                    safeRequest.getNotificationType(),
+                    excludeUserIds,
+                    safeRequest.getDataMap()
+            );
+            return NotifyResponse.newBuilder()
+                    .setSuccess(true)
+                    .setNotifiedCount(created.size())
+                    .build();
+        });
+    }
+
+    private NotificationService requireNotificationService() {
+        if (notificationService == null) {
+            throw Status.UNIMPLEMENTED
+                    .withDescription("NotificationService is not configured")
+                    .asRuntimeException();
+        }
+        return notificationService;
+    }
+
+    private static List<UUID> parseUuidList(List<String> rawIds, String fieldName) {
+        if (rawIds == null || rawIds.isEmpty()) {
+            return List.of();
+        }
+        List<UUID> parsed = new ArrayList<>(rawIds.size());
+        for (String rawId : rawIds) {
+            parsed.add(parseUuid(rawId, fieldName));
+        }
+        return parsed;
     }
 
     private static <T> void executeUnary(

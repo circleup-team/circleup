@@ -12,6 +12,8 @@ import com.circleup.group.group.GroupMemberEntity;
 import com.circleup.group.group.GroupMemberRepository;
 import com.circleup.group.group.GroupRepository;
 import com.circleup.group.group.GroupRole;
+import com.circleup.group.notifications.NotificationResponse;
+import com.circleup.group.notifications.NotificationService;
 import com.circleup.proto.group.GetGroupRequest;
 import com.circleup.proto.group.GetGroupResponse;
 import com.circleup.proto.group.GetMemberIdsRequest;
@@ -19,6 +21,9 @@ import com.circleup.proto.group.GetMemberIdsResponse;
 import com.circleup.proto.group.GroupServiceGrpc;
 import com.circleup.proto.group.IsMemberRequest;
 import com.circleup.proto.group.IsMemberResponse;
+import com.circleup.proto.group.NotifyGroupRequest;
+import com.circleup.proto.group.NotifyResponse;
+import com.circleup.proto.group.NotifyUsersRequest;
 import io.grpc.ManagedChannel;
 import io.grpc.Server;
 import io.grpc.Status;
@@ -40,6 +45,7 @@ class GroupGrpcServiceTest {
     private GroupRepository groupRepository;
     private GroupMemberRepository groupMemberRepository;
     private GroupMemberCache groupMemberCache;
+    private NotificationService notificationService;
     private Server server;
     private ManagedChannel channel;
     private GroupServiceGrpc.GroupServiceBlockingStub stub;
@@ -49,11 +55,13 @@ class GroupGrpcServiceTest {
         groupRepository = mock(GroupRepository.class);
         groupMemberRepository = mock(GroupMemberRepository.class);
         groupMemberCache = mock(GroupMemberCache.class);
+        notificationService = mock(NotificationService.class);
 
         GroupGrpcService service = new GroupGrpcService(
                 groupRepository,
                 groupMemberRepository,
-                groupMemberCache
+                groupMemberCache,
+                notificationService
         );
         String serverName = InProcessServerBuilder.generateName();
         server = InProcessServerBuilder.forName(serverName)
@@ -168,6 +176,68 @@ class GroupGrpcServiceTest {
 
         assertThatThrownBy(() -> stub.getGroup(GetGroupRequest.newBuilder()
                 .setGroupId(" ")
+                .build()))
+                .isInstanceOf(StatusRuntimeException.class)
+                .extracting(ex -> ((StatusRuntimeException) ex).getStatus().getCode())
+                .isEqualTo(Status.Code.INVALID_ARGUMENT);
+    }
+
+    @Test
+    void notifyUsersAndNotifyGroupDelegateToNotificationServiceAndReturnCount() {
+        UUID user1 = UUID.randomUUID();
+        UUID user2 = UUID.randomUUID();
+        UUID groupId = UUID.randomUUID();
+        UUID excludedId = UUID.randomUUID();
+        Instant now = Instant.parse("2026-12-22T14:00:00Z");
+
+        when(notificationService.notifyUsers(
+                List.of(user1, user2),
+                "Call ring",
+                "Incoming call",
+                "CALL_RING",
+                Map.of("room", "r-1")
+        )).thenReturn(List.of(
+                new NotificationResponse(UUID.randomUUID(), user1, null, "CALL_RING", "Call ring", "Incoming call", Map.of(), false, now),
+                new NotificationResponse(UUID.randomUUID(), user2, null, "CALL_RING", "Call ring", "Incoming call", Map.of(), false, now)
+        ));
+
+        NotifyResponse usersResponse = stub.notifyUsers(NotifyUsersRequest.newBuilder()
+                .addUserIds(user1.toString())
+                .addUserIds(user2.toString())
+                .setTitle("Call ring")
+                .setMessage("Incoming call")
+                .setNotificationType("CALL_RING")
+                .putData("room", "r-1")
+                .build());
+        assertThat(usersResponse.getSuccess()).isTrue();
+        assertThat(usersResponse.getNotifiedCount()).isEqualTo(2);
+
+        when(notificationService.notifyGroup(
+                groupId,
+                "Expense split",
+                "Dinner added",
+                "EXPENSE_ADDED",
+                List.of(excludedId),
+                Map.of("expenseId", "e-9")
+        )).thenReturn(List.of(
+                new NotificationResponse(UUID.randomUUID(), user1, groupId, "EXPENSE_ADDED", "Expense split", "Dinner added", Map.of(), false, now)
+        ));
+
+        NotifyResponse groupResponse = stub.notifyGroup(NotifyGroupRequest.newBuilder()
+                .setGroupId(groupId.toString())
+                .setTitle("Expense split")
+                .setMessage("Dinner added")
+                .setNotificationType("EXPENSE_ADDED")
+                .addExcludeUserIds(excludedId.toString())
+                .putData("expenseId", "e-9")
+                .build());
+        assertThat(groupResponse.getSuccess()).isTrue();
+        assertThat(groupResponse.getNotifiedCount()).isEqualTo(1);
+
+        assertThatThrownBy(() -> stub.notifyUsers(NotifyUsersRequest.newBuilder()
+                .setTitle("Empty targets")
+                .setMessage("Body")
+                .setNotificationType("INFO")
                 .build()))
                 .isInstanceOf(StatusRuntimeException.class)
                 .extracting(ex -> ((StatusRuntimeException) ex).getStatus().getCode())
