@@ -2,6 +2,7 @@ package com.circleup.group.group;
 
 import com.circleup.common.error.ApiError;
 import com.circleup.group.invites.InviteController;
+import com.circleup.group.notifications.NotificationController;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Clock;
 import java.time.Instant;
@@ -17,12 +18,12 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 /**
- * Translates Spring MVC request binding and deserialization errors for {@link GroupController}
- * and {@link InviteController} into standard {@link ApiError} payloads alongside
- * {@code GlobalExceptionHandler}.
+ * Translates Spring MVC request binding and deserialization errors for {@link GroupController},
+ * {@link InviteController}, and {@link NotificationController} into standard {@link ApiError} payloads
+ * alongside {@code GlobalExceptionHandler}.
  */
 @Order(Ordered.HIGHEST_PRECEDENCE)
-@RestControllerAdvice(assignableTypes = {GroupController.class, InviteController.class})
+@RestControllerAdvice(assignableTypes = {GroupController.class, InviteController.class, NotificationController.class})
 public class GroupRequestExceptionHandler {
 
     private final Clock clock;
