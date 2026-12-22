@@ -61,6 +61,7 @@ export function CallsProvider({
   const [connected, setConnected] = useState(false);
 
   const listenersRef = useRef(new Set<(signal: CallSignal) => void>());
+  const notificationListenersRef = useRef(new Set<(notification: NotificationPayload) => void>());
   const handledRef = useRef(new Set<string>());
   const currentCallIdRef = useRef<string | null>(null);
   const incomingRef = useRef<IncomingCall | null>(initialIncomingCall);
@@ -191,6 +192,11 @@ export function CallsProvider({
         return buildNotificationsSocketUrl(apiBaseUrl, current.accessToken, override);
       },
       onSignal: handleSignal,
+      onNotification: (notification) => {
+        for (const listener of Array.from(notificationListenersRef.current)) {
+          listener(notification);
+        }
+      },
       onOpen: () => {
         setConnected(true);
         void catchUpRings();
@@ -336,6 +342,13 @@ export function CallsProvider({
     };
   }, []);
 
+  const subscribeNotifications = useCallback((listener: (notification: NotificationPayload) => void) => {
+    notificationListenersRef.current.add(listener);
+    return () => {
+      notificationListenersRef.current.delete(listener);
+    };
+  }, []);
+
   const value = useMemo<CallsContextValue>(
     () => ({
       client,
@@ -350,6 +363,7 @@ export function CallsProvider({
       openCall,
       setCurrentCallId,
       subscribe,
+      subscribeNotifications,
       connected,
     }),
     [
@@ -365,6 +379,7 @@ export function CallsProvider({
       openCall,
       setCurrentCallId,
       subscribe,
+      subscribeNotifications,
       connected,
     ],
   );
