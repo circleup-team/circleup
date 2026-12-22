@@ -35,6 +35,7 @@ public class PositionService {
     public boolean update(CurrentUser user, UUID id, double lat, double lng) {
         if (!(Math.abs(lat) <= 85.05112878 && Math.abs(lng) <= 180))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        rules.lockPolicy();
         var row = shares.findByIdAndUserIdAndType(id, user.userId(), ShareType.LIVE)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         if (!row.isActive() || !row.getExpiresAt().isAfter(clock.instant()))

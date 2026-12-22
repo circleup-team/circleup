@@ -33,6 +33,17 @@ public class GroupClient implements AutoCloseable {
         }
     }
 
+    public java.util.Set<String> memberIds(UUID group) {
+        try {
+            var request = com.circleup.proto.group.GetMemberIdsRequest.newBuilder()
+                    .setGroupId(group.toString()).build();
+            return java.util.Set.copyOf(stub.withDeadlineAfter(2, TimeUnit.SECONDS)
+                    .getMemberIds(request).getUserIdsList());
+        } catch (StatusRuntimeException unavailable) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Membership unavailable");
+        }
+    }
+
     @Override
     public void close() { factory.close(); }
 }

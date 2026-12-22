@@ -52,6 +52,21 @@ class ShareServiceTest {
     }
 
     @Test
+    void cleanupStopsOnlyMatchingRowsAndPublishesOncePerShare() {
+        var live = new LocationShareEntity(user.userId(), group, ShareType.LIVE, now, now.plusSeconds(60));
+        var pin = new LocationShareEntity(user.userId(), group, ShareType.PIN, now, null);
+        var peer = new LocationShareEntity(UUID.randomUUID(), group, ShareType.PIN, now, null);
+        when(shares.findByGroupIdAndActiveTrueOrderById(group)).thenReturn(List.of(live, pin, peer));
+        assertThat(service.stopGroup(group, user.userId())).isEqualTo(new ShareService.Stopped(2, now));
+        assertThat(peer.isActive()).isTrue();
+        assertThat(service.stopGroup(group, user.userId()).count()).isZero();
+        assertThat(service.stopGroup(group, null).count()).isOne();
+        assertThat(service.stopGroup(group, null).count()).isZero();
+        verify(events, times(3)).publishEvent(any(ShareEnded.class));
+        verify(pins, times(2)).deleteById(null);
+    }
+
+    @Test
     void expiresAtBoundaryAndPublishesOnce() {
         var row = new LocationShareEntity(user.userId(), group, ShareType.LIVE, now.minusSeconds(60), now);
         when(shares.lockExpired(now)).thenReturn(List.of(row)).thenReturn(List.of());

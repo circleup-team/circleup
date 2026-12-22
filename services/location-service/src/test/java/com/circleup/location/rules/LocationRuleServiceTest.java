@@ -25,7 +25,7 @@ class LocationRuleServiceTest {
     private final LocationAuditLogRepository audit = mock(LocationAuditLogRepository.class);
     private final LocationRuleCache cache = mock(LocationRuleCache.class);
     private final LocationRuleService service = new LocationRuleService(rules, audit, cache, json, clock,
-            mock(PlatformTransactionManager.class));
+            mock(PlatformTransactionManager.class), mock(org.springframework.context.ApplicationEventPublisher.class));
     private final LocationRuleValues defaults = new LocationRuleValues(true, 480, 2);
 
     @Test
@@ -129,7 +129,7 @@ class LocationRuleServiceTest {
         var seed = new LocationRuleEntity(GLOBAL, "GLOBAL");
         seed.replace(defaults, actor, clock.instant());
         when(rules.findSharedByScope(GLOBAL)).thenReturn(seed);
-        var resolver = new LocationRuleService(rules, audit, real, json, clock, mock(PlatformTransactionManager.class));
+        var resolver = new LocationRuleService(rules, audit, real, json, clock, mock(PlatformTransactionManager.class), mock(org.springframework.context.ApplicationEventPublisher.class));
         assertThat(resolver.effective(null, null)).isEqualTo(defaults);
         assertThatThrownBy(() -> real.invalidate(GLOBAL, "GLOBAL")).isSameAs(failure);
     }
