@@ -1,0 +1,309 @@
+package com.circleup.events.unit;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import com.circleup.common.security.CurrentUser;
+import com.circleup.events.events.EventDetails;
+import com.circleup.events.events.EventDto;
+import com.circleup.events.events.EventEntity;
+import com.circleup.events.events.EventRepository;
+import com.circleup.events.events.EventRequest;
+import com.circleup.events.events.EventRsvpRepository;
+import com.circleup.events.events.EventService;
+import com.circleup.events.events.EventStore;
+import com.circleup.events.events.RsvpCounts;
+import com.circleup.events.events.RsvpResponse;
+import com.circleup.events.exception.EventException;
+import com.circleup.events.exception.EventException.Reason;
+import com.circleup.events.grpc.client.GroupServiceClient;
+import com.circleup.events.grpc.client.GroupServiceException;
+import com.circleup.events.rules.EffectiveEventRules;
+import com.circleup.events.rules.EventRuleService;
+import io.grpc.Status;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
+import org.springframework.test.util.ReflectionTestUtils;
+
+class EventServiceTest {
+
+    private static final Instant NOW = Instant.parse("2026-12-22T10:15:30.123456789Z");
+    private static final Instant NOW_MICROS = NOW.truncatedTo(ChronoUnit.MICROS);
+    private static final UUID GROUP = UUID.randomUUID();
+    private static final UUID ORGANISER = UUID.randomUUID();
+    private static final UUID MEMBER = UUID.randomUUID();
+    private static final CurrentUser USER = new CurrentUser(ORGANISER, "USER", "IN-KL", "org-1");
+    private static final Instant TOMORROW = Instant.parse("2026-12-23T18:00:00Z");
+
+    private final EventRepository eventRepository = mock(EventRepository.class);
+    private final EventRsvpRepository rsvpRepository = mock(EventRsvpRepository.class);
+    private final EventStore store = mock(EventStore.class);
+    private final EventRuleService ruleService = mock(EventRuleService.class);
+    private final GroupServiceClient groupService = mock(GroupServiceClient.class);
+    private final EventService service = new EventService(eventRepository, rsvpRepository, store, ruleService,
+            groupService, Clock.fixed(NOW, ZoneOffset.UTC));
+
+    @BeforeEach
+    void defaults() {
+        when(ruleService.getEffectiveRules("org-1", "IN-KL")).thenReturn(new EffectiveEventRules(true, 20, 3));
+        when(groupService.memberRole(GROUP, ORGANISER)).thenReturn(Optional.of("MEMBER"));
+        when(groupService.memberRole(GROUP, MEMBER)).thenReturn(Optional.of("MEMBER"));
+        when(groupService.memberRole(eq(GROUP), eq(UUID.fromString("00000000-0000-0000-0000-00000000000a"))))
+                .thenReturn(Optional.of("ADMIN"));
+    }
+
+    // --- Create ---
+
+    @Test
+    void createsWithTheOrganisersLimitAndTellsTheOtherMembers() {
+        when(ruleService.getEffectiveRules("org-1", "IN-KL")).thenReturn(new EffectiveEventRules(true, 7, 3));
+        EventEntity saved = event(ORGANISER, TOMORROW);
+        when(store.create(eq(GROUP), any(), eq(ORGANISER), eq(7), eq(NOW_MICROS))).thenReturn(saved);
+
+        EventDto dto = service.createEvent(USER, GROUP,
+                new EventRequest(" Picnic ", " ", " Park ", TOMORROW.plusNanos(999), null));
+
+        ArgumentCaptor<EventDetails> details = ArgumentCaptor.forClass(EventDetails.class);
+        verify(store).create(eq(GROUP), details.capture(), eq(ORGANISER), eq(7), eq(NOW_MICROS));
+        assertThat(details.getValue()).isEqualTo(new EventDetails("Picnic", null, "Park", TOMORROW, null));
+        assertThat(dto.eventId()).isEqualTo(saved.getId());
+        assertThat(dto.rsvpCounts()).isEqualTo(RsvpCounts.NONE);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, String>> data = ArgumentCaptor.forClass(Map.class);
+        verify(groupService).notifyGroup(eq(GROUP), eq(EventService.NOTIFY_CREATED), eq("New event"),
+                eq("New event: Picnic"), eq(List.of(ORGANISER)), data.capture());
+        assertThat(data.getValue()).containsEntry("eventId", saved.getId().toString())
+                .containsEntry("groupId", GROUP.toString()).containsEntry("startsAt", TOMORROW.toString());
+    }
+
+    @Test
+    void refusesWhenEventsAreTurnedOffBeforeAskingGroupService() {
+        when(ruleService.getEffectiveRules("org-1", "IN-KL")).thenReturn(new EffectiveEventRules(false, 20, 3));
+
+        EventException ex = catchThrowableOfType(EventException.class,
+                () -> service.createEvent(USER, GROUP, request(TOMORROW)));
+
+        assertThat(ex.getReason()).isEqualTo(Reason.FORBIDDEN);
+        assertThat(ex.getMessage()).isEqualTo("Events are turned off");
+        verifyNoInteractions(groupService, store);
+    }
+
+    @Test
+    void refusesSomeoneOutsideTheGroup() {
+        when(groupService.memberRole(GROUP, ORGANISER)).thenReturn(Optional.empty());
+
+        EventException ex = catchThrowableOfType(EventException.class,
+                () -> service.createEvent(USER, GROUP, request(TOMORROW)));
+
+        assertThat(ex.getReason()).isEqualTo(Reason.FORBIDDEN);
+        assertThat(ex.getMessage()).isEqualTo("You are not a member of this group");
+        verifyNoInteractions(store);
+    }
+
+    @Test
+    void answersUnavailableWhenMembershipCannotBeChecked() {
+        when(groupService.memberRole(GROUP, ORGANISER)).thenThrow(
+                new GroupServiceException("IsMember", Status.UNAVAILABLE.asRuntimeException()));
+
+        EventException ex = catchThrowableOfType(EventException.class,
+                () -> service.createEvent(USER, GROUP, request(TOMORROW)));
+
+        assertThat(ex.getReason()).isEqualTo(Reason.UNAVAILABLE);
+        verifyNoInteractions(store);
+    }
+
+    @Test
+    void aFailedNotificationDoesNotFailTheCreation() {
+        when(store.create(any(), any(), any(), anyInt(), any())).thenReturn(event(ORGANISER, TOMORROW));
+        when(groupService.notifyGroup(any(), anyString(), anyString(), anyString(), any(), anyMap())).thenThrow(
+                new GroupServiceException("NotifyGroup", Status.DEADLINE_EXCEEDED.asRuntimeException()));
+
+        assertThat(service.createEvent(USER, GROUP, request(TOMORROW))).isNotNull();
+    }
+
+    @Test
+    void checksTheTimes() {
+        assertThatThrownBy(() -> service.createEvent(USER, GROUP, request(NOW)))
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("startsAt must be in the future");
+        assertThatThrownBy(() -> service.createEvent(USER, GROUP,
+                new EventRequest("x", null, null, TOMORROW, TOMORROW.minusSeconds(1))))
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("endsAt must be after startsAt");
+        assertThatThrownBy(() -> service.createEvent(USER, GROUP, new EventRequest("  ", null, null, TOMORROW, null)))
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("title is required");
+        verifyNoInteractions(store);
+    }
+
+    // --- Read ---
+
+    @Test
+    void anEventInAGroupTheUserIsNotInIsNotFound() {
+        EventEntity event = event(ORGANISER, TOMORROW);
+        UUID outsider = UUID.randomUUID();
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+        when(groupService.memberRole(GROUP, outsider)).thenReturn(Optional.empty());
+
+        EventException ex = catchThrowableOfType(EventException.class,
+                () -> service.getEvent(event.getId(), outsider));
+
+        assertThat(ex.getReason()).isEqualTo(Reason.NOT_FOUND);
+        assertThat(ex.getMessage()).isEqualTo("Event not found");
+    }
+
+    @Test
+    void addsTheCountsAndTheViewersOwnAnswer() {
+        EventEntity event = event(ORGANISER, TOMORROW);
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+        when(rsvpRepository.countByResponse(List.of(event.getId()))).thenReturn(List.of(
+                row(event.getId(), RsvpResponse.GOING, 4), row(event.getId(), RsvpResponse.NOT_GOING, 2)));
+
+        EventDto dto = service.getEvent(event.getId(), MEMBER);
+
+        assertThat(dto.rsvpCounts()).isEqualTo(new RsvpCounts(4, 0, 2));
+        assertThat(dto.myRsvp()).isNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"soon", ""})
+    void refusesAnUnknownListKind(String when) {
+        assertThatThrownBy(() -> service.listGroupEvents(GROUP, MEMBER, when, 0, 20))
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("when must be upcoming or past");
+    }
+
+    @Test
+    void limitsThePageSize() {
+        assertThatThrownBy(() -> service.listGroupEvents(GROUP, MEMBER, "upcoming", 0, 101))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.listMyUpcomingEvents(MEMBER, -1, 20))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.listMyUpcomingEvents(MEMBER, 0, 0))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    // --- Edit, cancel, delete ---
+
+    @Test
+    void aPlainMemberMayNotChangeSomeoneElsesEvent() {
+        EventEntity event = event(ORGANISER, TOMORROW);
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+
+        assertThat(catchThrowableOfType(EventException.class,
+                () -> service.updateEvent(event.getId(), MEMBER, request(TOMORROW))).getReason())
+                .isEqualTo(Reason.FORBIDDEN);
+        assertThat(catchThrowableOfType(EventException.class,
+                () -> service.cancelEvent(event.getId(), MEMBER)).getMessage())
+                .isEqualTo("Only the organiser or a group admin can change this event");
+        assertThat(catchThrowableOfType(EventException.class,
+                () -> service.deleteEvent(event.getId(), MEMBER)).getReason()).isEqualTo(Reason.FORBIDDEN);
+        verifyNoInteractions(store);
+    }
+
+    @Test
+    void aGroupAdminOrOwnerMayCancelAnyEvent() {
+        UUID admin = UUID.fromString("00000000-0000-0000-0000-00000000000a");
+        UUID owner = UUID.randomUUID();
+        when(groupService.memberRole(GROUP, owner)).thenReturn(Optional.of("OWNER"));
+        EventEntity event = event(ORGANISER, TOMORROW);
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+        when(store.cancel(event.getId(), NOW_MICROS)).thenReturn(event);
+
+        service.cancelEvent(event.getId(), admin);
+        service.cancelEvent(event.getId(), owner);
+
+        verify(groupService).notifyGroup(eq(GROUP), eq(EventService.NOTIFY_CANCELLED), anyString(), anyString(),
+                eq(List.of(admin)), anyMap());
+        verify(groupService).notifyGroup(eq(GROUP), eq(EventService.NOTIFY_CANCELLED), anyString(), anyString(),
+                eq(List.of(owner)), anyMap());
+    }
+
+    @Test
+    void deletingAnEventThatIsOverTellsNobody() {
+        EventEntity over = event(ORGANISER, NOW.minus(2, ChronoUnit.DAYS));
+        when(eventRepository.findById(over.getId())).thenReturn(Optional.of(over));
+        when(store.delete(over.getId())).thenReturn(over);
+
+        service.deleteEvent(over.getId(), ORGANISER);
+
+        verify(store).delete(over.getId());
+        verify(groupService, never()).notifyGroup(any(), anyString(), anyString(), anyString(), any(), anyMap());
+    }
+
+    @Test
+    void theOrganiserMayEditTheirEvent() {
+        EventEntity event = event(ORGANISER, TOMORROW);
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+        when(store.update(eq(event.getId()), any(), eq(NOW_MICROS))).thenReturn(event);
+
+        service.updateEvent(event.getId(), ORGANISER, request(TOMORROW));
+
+        verify(store).update(event.getId(), new EventDetails("Picnic", null, null, TOMORROW, null), NOW_MICROS);
+        verify(groupService).notifyGroup(eq(GROUP), eq(EventService.NOTIFY_UPDATED), eq("Event updated"),
+                anyString(), eq(List.of(ORGANISER)), anyMap());
+    }
+
+    // --- RSVP ---
+
+    @Test
+    void anyMemberMayAnswer() {
+        EventEntity event = event(ORGANISER, TOMORROW);
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+
+        service.answer(event.getId(), MEMBER, RsvpResponse.MAYBE);
+
+        verify(store).answer(event.getId(), MEMBER, RsvpResponse.MAYBE, NOW_MICROS);
+    }
+
+    // --- Helpers ---
+
+    private static EventRequest request(Instant startsAt) {
+        return new EventRequest("Picnic", null, null, startsAt, null);
+    }
+
+    private static EventEntity event(UUID createdBy, Instant startsAt) {
+        EventEntity event = new EventEntity(GROUP, new EventDetails("Picnic", null, null, startsAt, null),
+                createdBy, NOW_MICROS);
+        ReflectionTestUtils.setField(event, "id", UUID.randomUUID());
+        return event;
+    }
+
+    private static EventRsvpRepository.RsvpCountRow row(UUID eventId, RsvpResponse response, long total) {
+        return new EventRsvpRepository.RsvpCountRow() {
+            @Override
+            public UUID getEventId() {
+                return eventId;
+            }
+
+            @Override
+            public RsvpResponse getResponse() {
+                return response;
+            }
+
+            @Override
+            public long getTotal() {
+                return total;
+            }
+        };
+    }
+}
