@@ -127,4 +127,75 @@ describe('TC-MED-03 and TC-MED-04 edge cases', () => {
       (err) => err.status === 400 && err.message.includes('empty')
     );
   });
+
+  it('TC-MED-06: returns zeroed group storage usage and fail-soft null thumbnailUrl when MinIO is null', async () => {
+    const emptyPool = {
+      async query(sql) {
+        if (sql.includes('FROM albums')) return { rows: [{ id: ALBUM_ID }] };
+        if (sql.includes('FROM media_items') && sql.includes('ORDER BY')) {
+          return {
+            rows: [{
+              id: '55555555-5555-5555-5555-555555555555',
+              album_id: ALBUM_ID,
+              group_id: GROUP_ID,
+              uploaded_by: ACTOR.userId,
+              object_key: `groups/${GROUP_ID}/albums/${ALBUM_ID}/p1.jpg`,
+              thumbnail_key: `thumbs/${GROUP_ID}/albums/${ALBUM_ID}/p1.jpg`,
+              content_type: 'image/jpeg',
+              size_bytes: '1024',
+              created_at: new Date('2026-12-22T00:00:00.000Z'),
+            }],
+          };
+        }
+        return { rows: [{ album_count: 0, item_count: 0, total_bytes: '0' }] };
+      },
+    };
+    const service = createPhotosService({
+      pool: emptyPool,
+      rulesService: {},
+      storage: null,
+    });
+
+    const usage = await service.getGroupStorageUsage(GROUP_ID);
+    assert.deepEqual(usage, {
+      groupId: GROUP_ID,
+      albumCount: 0,
+      itemCount: 0,
+      totalBytes: 0,
+    });
+
+    const list = await service.listAlbumPhotos(ALBUM_ID);
+    assert.equal(list.total, 1);
+    assert.equal(list.items[0].thumbnailUrl, null);
+  });
+
+  it('TC-MED-07: deleteGroupMedia is idempotent on empty group and deletePhoto returns 404 when missing', async () => {
+    let removeCalled = false;
+    const client = {
+      async query(sql) {
+        if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'ROLLBACK') return { rows: [] };
+        return { rows: [] };
+      },
+      release() {},
+    };
+    const service = createPhotosService({
+      pool: { async connect() { return client; } },
+      rulesService: {},
+      storage: {
+        async removeObjects() {
+          removeCalled = true;
+          return 0;
+        },
+      },
+    });
+
+    const delGroup = await service.deleteGroupMedia(GROUP_ID);
+    assert.deepEqual(delGroup, { deletedAlbumsCount: 0, deletedItemsCount: 0 });
+    assert.equal(removeCalled, false);
+
+    await assert.rejects(
+      () => service.deletePhoto('55555555-5555-5555-5555-555555555555', ACTOR),
+      (err) => err.status === 404
+    );
+  });
 });
