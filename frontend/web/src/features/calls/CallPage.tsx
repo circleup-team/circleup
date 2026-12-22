@@ -1,0 +1,466 @@
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, Badge, Button, Card, EmptyState, Spinner, useToast } from '../../components/ui/index.ts';
+import { useAuth } from '../../shared/auth/index.ts';
+import { createGroupsClient } from '../groups/groupsClient.ts';
+import type { GroupDto, GroupMemberDto } from '../groups/types.ts';
+import { formatApiErrorMessage } from '../groups/validation.ts';
+import { buildDisplayNames } from './callNames.ts';
+import type { CallRoomDisconnect } from './callRoomLogic.ts';
+import { clearAutoJoin, hasAutoJoin, useCalls } from './callsContext.ts';
+import { describeEndReason, formatCallDuration } from './callSignals.ts';
+import {
+  CallsApiError,
+  type CallDetailsDto,
+  type CallDto,
+  type CallEndReason,
+  type JoinCallResponse,
+  type UpdateMediaRequest,
+} from './types.ts';
+import './calls.css';
+
+const CallRoom = lazy(() => import('./CallRoom.tsx'));
+
+export interface CallPageProps {
+  callId: string;
+  onNavigate: (path: string) => void;
+}
+
+type Phase = 'loading' | 'prejoin' | 'joining' | 'in-call' | 'left' | 'ended' | 'error';
+
+/** Group roles, besides the caller, that Call Service lets end a call for everyone. */
+const ROLES_THAT_MAY_END = new Set(['OWNER', 'ADMIN']);
+
+/**
+ * Call screen (FR-CALL-03 to FR-CALL-07): loads the call, joins it through Call Service and
+ * connects to its LiveKit room. Leaving the page leaves the call.
+ */
+export function CallPage({ callId, onNavigate }: CallPageProps) {
+  const { client, setCurrentCallId, subscribe } = useCalls();
+  const { user, authorizedFetch, apiBaseUrl } = useAuth();
+  const { showToast } = useToast();
+  const groupsClient = useMemo(() => createGroupsClient(authorizedFetch, apiBaseUrl), [authorizedFetch, apiBaseUrl]);
+
+  const [autoJoin] = useState(() => hasAutoJoin(callId));
+  const [phase, setPhase] = useState<Phase>('loading');
+  const [details, setDetails] = useState<CallDetailsDto | null>(null);
+  const [group, setGroup] = useState<GroupDto | null>(null);
+  const [members, setMembers] = useState<GroupMemberDto[]>([]);
+  const [join, setJoin] = useState<JoinCallResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [micOn, setMicOn] = useState(true);
+  const [cameraOn, setCameraOn] = useState(true);
+  const [endedCall, setEndedCall] = useState<CallDto | null>(null);
+  const [endMessage, setEndMessage] = useState<string | null>(null);
+
+  const joinedRef = useRef(false);
+  const phaseRef = useRef<Phase>('loading');
+  useEffect(() => {
+    phaseRef.current = phase;
+  }, [phase]);
+
+  const call = join?.call ?? details?.call ?? null;
+  const groupId = call?.groupId ?? null;
+
+  const showEnded = useCallback((ended: CallDto | null, message?: string) => {
+    joinedRef.current = false;
+    setJoin(null);
+    setEndedCall(ended);
+    setEndMessage(message ?? null);
+    setPhase('ended');
+  }, []);
+
+  const refreshEnded = useCallback(
+    async (fallbackReason: CallEndReason | null = null) => {
+      try {
+        const latest = await client.getCall(callId);
+        setDetails(latest);
+        showEnded(latest.call.status === 'ENDED' ? latest.call : null, describeEndReason(latest.call.endReason ?? fallbackReason));
+      } catch {
+        showEnded(null, describeEndReason(fallbackReason));
+      }
+    },
+    [callId, client, showEnded],
+  );
+
+  const doJoin = useCallback(
+    async (choices: { micOn: boolean; cameraOn: boolean }, callType: CallDto['type'] | undefined) => {
+      setPhase('joining');
+      setError(null);
+      try {
+        const response = await client.joinCall(callId, {
+          muted: !choices.micOn,
+          // Leave videoOn out to let Call Service turn the camera on when video is allowed.
+          ...(callType === 'VIDEO' && !choices.cameraOn ? { videoOn: false } : {}),
+        });
+        joinedRef.current = true;
+        setJoin(response);
+        setPhase('in-call');
+      } catch (err) {
+        if (err instanceof CallsApiError && err.status === 409 && /ended/i.test(err.message)) {
+          await refreshEnded();
+          return;
+        }
+        setError(formatApiErrorMessage(err, 'Unable to join the call.'));
+        setPhase('error');
+      }
+    },
+    [callId, client, refreshEnded],
+  );
+
+  // Load the call, then join straight away when the user came from Accept / Start / Join.
+  useEffect(() => {
+    let cancelled = false;
+    clearAutoJoin(callId);
+    (async () => {
+      try {
+        const loaded = await client.getCall(callId);
+        if (cancelled) return;
+        setDetails(loaded);
+        if (loaded.call.status === 'ENDED') {
+          showEnded(loaded.call);
+          return;
+        }
+        setCameraOn(loaded.call.type === 'VIDEO');
+        if (autoJoin) {
+          await doJoin({ micOn: true, cameraOn: loaded.call.type === 'VIDEO' }, loaded.call.type);
+        } else {
+          setPhase('prejoin');
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(formatApiErrorMessage(err, 'Unable to load the call.'));
+          setPhase('error');
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [autoJoin, callId, client, doJoin, showEnded]);
+
+  // Group name and member names for the tiles; who may end the call.
+  useEffect(() => {
+    if (!groupId) return;
+    let cancelled = false;
+    groupsClient
+      .getGroup(groupId)
+      .then((g) => {
+        if (!cancelled) setGroup(g);
+      })
+      .catch(() => undefined);
+    groupsClient
+      .listGroupMembers(groupId)
+      .then((m) => {
+        if (!cancelled) setMembers(m);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [groupId, groupsClient]);
+
+  // No rings for the call on screen; leave the call when the page goes away.
+  useEffect(() => {
+    setCurrentCallId(callId);
+    const leaveOnPageHide = () => {
+      if (joinedRef.current) {
+        joinedRef.current = false;
+        client.leaveCall(callId, { keepalive: true }).catch(() => undefined);
+      }
+    };
+    window.addEventListener('pagehide', leaveOnPageHide);
+    return () => {
+      window.removeEventListener('pagehide', leaveOnPageHide);
+      setCurrentCallId(null);
+      if (joinedRef.current) {
+        joinedRef.current = false;
+        client.leaveCall(callId).catch(() => undefined);
+      }
+    };
+  }, [callId, client, setCurrentCallId]);
+
+  // The call ended elsewhere (caller ended it, max duration, everyone declined).
+  useEffect(
+    () =>
+      subscribe((signal) => {
+        if (signal.kind === 'ended' && signal.callId === callId && phaseRef.current !== 'ended') {
+          void refreshEnded(signal.endReason);
+        }
+      }),
+    [callId, refreshEnded, subscribe],
+  );
+
+  const handleLeave = useCallback(async () => {
+    setBusy(true);
+    try {
+      joinedRef.current = false;
+      const after = await client.leaveCall(callId);
+      setJoin(null);
+      if (after.status === 'ENDED') {
+        showEnded(after, 'You were the last one in the call, so it ended.');
+      } else {
+        setEndedCall(after);
+        setPhase('left');
+      }
+    } catch (err) {
+      setJoin(null);
+      if (err instanceof CallsApiError && err.status === 409) {
+        await refreshEnded();
+      } else {
+        setPhase('left');
+        showToast({ tone: 'warning', title: 'Left the call', message: formatApiErrorMessage(err, 'Unable to leave the call.') });
+      }
+    } finally {
+      setBusy(false);
+    }
+  }, [callId, client, refreshEnded, showEnded, showToast]);
+
+  const handleEnd = useCallback(async () => {
+    setBusy(true);
+    try {
+      const ended = await client.endCall(callId);
+      showEnded(ended, 'You ended the call for everyone.');
+    } catch (err) {
+      showToast({ tone: 'danger', title: 'Could not end the call', message: formatApiErrorMessage(err, 'Unable to end the call.') });
+    } finally {
+      setBusy(false);
+    }
+  }, [callId, client, showEnded, showToast]);
+
+  const handleDisconnected = useCallback(
+    (why: CallRoomDisconnect) => {
+      if (phaseRef.current !== 'in-call' || why === 'client') {
+        return;
+      }
+      if (why === 'room-closed') {
+        void refreshEnded();
+      } else if (why === 'removed') {
+        joinedRef.current = false;
+        setJoin(null);
+        setPhase('left');
+        setEndMessage('You were removed from the call, or joined it from another tab.');
+      } else {
+        setJoin(null);
+        setError('The connection to the call was lost.');
+        setPhase('error');
+      }
+    },
+    [refreshEnded],
+  );
+
+  const handleMediaChange = useCallback(
+    (request: UpdateMediaRequest) => {
+      client.updateMedia(callId, request).catch((err) => {
+        if (err instanceof CallsApiError && err.status === 403) {
+          showToast({ tone: 'warning', title: 'Camera not allowed', message: err.message });
+        }
+      });
+    },
+    [callId, client, showToast],
+  );
+
+  const handleDeviceError = useCallback(
+    (message: string) => showToast({ tone: 'warning', title: 'Device problem', message }),
+    [showToast],
+  );
+
+  const backToGroup = () => onNavigate(groupId ? `/groups/${encodeURIComponent(groupId)}` : '/groups');
+  const groupName = group?.name ?? 'Group call';
+  const names = useMemo(() => buildDisplayNames(members, user ? { id: user.id, name: user.name } : null), [members, user]);
+  const myRole = members.find((m) => m.userId === user?.id)?.role;
+  const canEnd = Boolean(
+    call &&
+      user &&
+      (call.startedBy === user.id || group?.ownerId === user.id || (myRole && ROLES_THAT_MAY_END.has(myRole))),
+  );
+
+  if (phase === 'loading' || phase === 'joining') {
+    return (
+      <Card>
+        <Spinner size="md" label={phase === 'joining' ? 'Joining the call...' : 'Loading call...'} />
+      </Card>
+    );
+  }
+
+  if (phase === 'error') {
+    return (
+      <Card title="Call unavailable" actions={<Button variant="secondary" size="sm" onClick={backToGroup}>Back to group</Button>}>
+        <Alert tone="danger" title="Could not open the call">
+          {error ?? 'Something went wrong.'}
+        </Alert>
+        {call && call.status !== 'ENDED' && (
+          <div className="cu-call-actions-row">
+            <Button variant="primary" onClick={() => void doJoin({ micOn, cameraOn }, call.type)}>
+              Try again
+            </Button>
+          </div>
+        )}
+      </Card>
+    );
+  }
+
+  if (phase === 'ended' || phase === 'left') {
+    return (
+      <CallEndedView
+        call={endedCall ?? call}
+        groupName={groupName}
+        left={phase === 'left'}
+        message={endMessage}
+        onBack={backToGroup}
+        onRejoin={phase === 'left' && call ? () => void doJoin({ micOn, cameraOn }, call.type) : undefined}
+      />
+    );
+  }
+
+  if (phase === 'prejoin' && details) {
+    return (
+      <CallPreJoinView
+        details={details}
+        groupName={groupName}
+        micOn={micOn}
+        cameraOn={cameraOn}
+        onToggleMic={() => setMicOn((v) => !v)}
+        onToggleCamera={() => setCameraOn((v) => !v)}
+        onJoin={() => void doJoin({ micOn, cameraOn }, details.call.type)}
+        onBack={backToGroup}
+      />
+    );
+  }
+
+  if (phase === 'in-call' && join && user) {
+    return (
+      <Suspense
+        fallback={
+          <Card>
+            <Spinner size="md" label="Connecting to the call..." />
+          </Card>
+        }
+      >
+        <CallRoom
+          join={join}
+          callType={join.call.type}
+          groupName={groupName}
+          selfId={user.id}
+          names={names}
+          canEnd={canEnd}
+          busy={busy}
+          onLeave={() => void handleLeave()}
+          onEnd={() => void handleEnd()}
+          onDisconnected={handleDisconnected}
+          onMediaChange={handleMediaChange}
+          onDeviceError={handleDeviceError}
+        />
+      </Suspense>
+    );
+  }
+
+  return null;
+}
+
+export interface CallPreJoinViewProps {
+  details: CallDetailsDto;
+  groupName: string;
+  micOn: boolean;
+  cameraOn: boolean;
+  onToggleMic: () => void;
+  onToggleCamera: () => void;
+  onJoin: () => void;
+  onBack: () => void;
+}
+
+/** Before joining: who is in the call, and whether to start with the mic and camera on. */
+export function CallPreJoinView({
+  details,
+  groupName,
+  micOn,
+  cameraOn,
+  onToggleMic,
+  onToggleCamera,
+  onJoin,
+  onBack,
+}: CallPreJoinViewProps) {
+  const isVideo = details.call.type === 'VIDEO';
+  const inCall = details.participants.length;
+  return (
+    <Card
+      title={groupName}
+      subtitle={`${isVideo ? 'Video' : 'Audio'} call · ${inCall} ${inCall === 1 ? 'person' : 'people'} in the call`}
+      actions={<Badge tone={details.call.status === 'RINGING' ? 'accent' : 'success'}>{details.call.status === 'RINGING' ? 'Ringing' : 'Live'}</Badge>}
+    >
+      <div className="cu-call-prejoin">
+        <div className="cu-call-prejoin-toggles" role="group" aria-label="Join with">
+          <button
+            type="button"
+            className={`cu-call-toggle${micOn ? ' cu-call-toggle-on' : ''}`}
+            aria-pressed={micOn}
+            onClick={onToggleMic}
+          >
+            {micOn ? 'Microphone on' : 'Microphone off'}
+          </button>
+          {isVideo && (
+            <button
+              type="button"
+              className={`cu-call-toggle${cameraOn ? ' cu-call-toggle-on' : ''}`}
+              aria-pressed={cameraOn}
+              onClick={onToggleCamera}
+            >
+              {cameraOn ? 'Camera on' : 'Camera off'}
+            </button>
+          )}
+        </div>
+        <div className="cu-call-actions-row">
+          <Button variant="secondary" onClick={onBack}>
+            Back to group
+          </Button>
+          <Button variant="primary" onClick={onJoin}>
+            Join call
+          </Button>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+export interface CallEndedViewProps {
+  call: CallDto | null;
+  groupName: string;
+  left?: boolean;
+  message?: string | null;
+  onBack: () => void;
+  onRejoin?: () => void;
+}
+
+/** After the call: why it ended and how long it lasted, or that you left it. */
+export function CallEndedView({ call, groupName, left = false, message, onBack, onRejoin }: CallEndedViewProps) {
+  const startedMs = call ? Date.parse(call.startedAt) : Number.NaN;
+  const endedMs = call?.endedAt ? Date.parse(call.endedAt) : Number.NaN;
+  const duration =
+    Number.isFinite(startedMs) && Number.isFinite(endedMs) ? formatCallDuration(endedMs - startedMs) : null;
+  const ended = !left || call?.status === 'ENDED';
+  const description =
+    message ??
+    (ended ? describeEndReason(call?.endReason) : 'You left the call. It is still going for the others.');
+
+  return (
+    <Card title={groupName}>
+      <EmptyState
+        icon={ended ? '■' : '↩'}
+        title={ended ? 'Call ended' : 'You left the call'}
+        description={duration && ended ? `${description} Duration ${duration}.` : description}
+        action={
+          <div className="cu-call-actions-row">
+            <Button variant="secondary" size="sm" onClick={onBack}>
+              Back to group
+            </Button>
+            {onRejoin && !ended && (
+              <Button variant="primary" size="sm" onClick={onRejoin}>
+                Rejoin
+              </Button>
+            )}
+          </div>
+        }
+      />
+    </Card>
+  );
+}

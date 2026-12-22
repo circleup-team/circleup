@@ -14,6 +14,7 @@ import {
   type TableColumn,
 } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
+import { CallButton } from '../calls/CallButton.tsx';
 import { GroupFormModal } from './GroupFormModal.tsx';
 import { createGroupsClient } from './groupsClient.ts';
 import { InviteSheetModal } from './InviteSheetModal.tsx';
@@ -379,6 +380,7 @@ export function GroupHomePage({ groupId, onBackToGroups }: GroupHomePageProps) {
             <Button variant="ghost" size="sm" onClick={onBackToGroups}>
               All groups
             </Button>
+            <CallButton groupId={group.id} />
             {isOwner && (
               <>
                 <Button variant="secondary" size="sm" onClick={() => setEditOpen(true)}>
