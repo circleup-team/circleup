@@ -25,7 +25,7 @@ export const options = {
 export function observe() {
   const pending = new Set(owners.map(o => o.shareId));
   received.add(0);
-  ws.connect(base.replace('https:', 'wss:') + '/ws/location?groupId=' + __ENV.GROUP_ID, {
+  ws.connect(base.replace(/^http/, 'ws') + '/ws/location?groupId=' + __ENV.GROUP_ID, {
     headers: { Origin: __ENV.ORIGIN || 'https://localhost:5173',
       'Sec-WebSocket-Protocol': 'bearer, ' + __ENV.VIEWER_TOKEN },
   }, socket => {
