@@ -1,12 +1,13 @@
 import { Router } from 'express';
 import { requireUser } from '../middleware/auth.js';
+import { noGroupAccessCheck } from '../security/groupAccess.js';
 import {
   validateCreateExpenseBody,
   validateSplitPreviewBody,
   validateUuid,
 } from './expensesValidation.js';
 
-export function createExpensesRouter(expensesService) {
+export function createExpensesRouter(expensesService, groupAccess = noGroupAccessCheck) {
   const router = Router();
 
   router.post('/api/v1/expenses/preview-split', requireUser, (req, res) => {
@@ -17,22 +18,31 @@ export function createExpensesRouter(expensesService) {
   router.post('/api/v1/groups/:groupId/expenses', requireUser, async (req, res) => {
     const groupId = validateUuid(req.params.groupId, 'groupId');
     const payload = validateCreateExpenseBody(req.body, req.currentUser.userId);
+    await groupAccess.requireMember(groupId, req.currentUser);
     const created = await expensesService.createExpense({ groupId, actor: req.currentUser, payload });
     res.status(201).json(created);
   });
 
   router.get('/api/v1/groups/:groupId/expenses', requireUser, async (req, res) => {
     const groupId = validateUuid(req.params.groupId, 'groupId');
+    await groupAccess.requireMember(groupId, req.currentUser);
     res.json(await expensesService.listGroupExpenses(groupId));
   });
 
   router.get('/api/v1/expenses/:expenseId', requireUser, async (req, res) => {
     const expenseId = validateUuid(req.params.expenseId, 'expenseId');
-    res.json(await expensesService.getExpense(expenseId));
+    const expense = await expensesService.getExpense(expenseId);
+    await groupAccess.requireMember(expense.groupId, req.currentUser);
+    res.json(expense);
   });
 
   router.delete('/api/v1/expenses/:expenseId', requireUser, async (req, res) => {
     const expenseId = validateUuid(req.params.expenseId, 'expenseId');
+    // Platform admins may cancel expenses of groups they are not in.
+    if (groupAccess.enforcing && req.currentUser.role !== 'ADMIN') {
+      const expense = await expensesService.getExpense(expenseId);
+      await groupAccess.requireMember(expense.groupId, req.currentUser);
+    }
     res.json(await expensesService.cancelExpense(expenseId, req.currentUser));
   });
 

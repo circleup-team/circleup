@@ -281,6 +281,15 @@ export function createPhotosService({
       return { items, total: items.length };
     },
 
+    // Group of a photo, for the membership check before it is read or deleted.
+    async getPhotoGroupId(photoId) {
+      const { rows } = await pool.query('SELECT group_id FROM media_items WHERE id = $1', [photoId]);
+      if (rows.length === 0) {
+        throw new HttpError(404, 'Not Found', 'Photo not found');
+      }
+      return rows[0].group_id;
+    },
+
     async getDownloadUrl(photoId) {
       const { rows } = await pool.query(
         `SELECT id, album_id, group_id, object_key, thumbnail_key, content_type, size_bytes

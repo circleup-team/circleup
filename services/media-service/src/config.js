@@ -36,6 +36,17 @@ export const config = {
     secretKey: process.env.MINIO_SECRET_KEY || process.env.MINIO_ROOT_PASSWORD || '',
     bucket: process.env.MINIO_BUCKET || 'circleup-media',
   },
+  // C-01 certificates: HTTPS for APISIX, mTLS gRPC server and Group Service client.
+  certsDir: process.env.CIRCLEUP_CERTS_DIR || '',
+  // Only for running on a laptop without certificates: plain HTTP, plaintext gRPC, X-User-*
+  // headers believed from anyone and no group membership check. Never set it in Docker.
+  insecureDev: process.env.CIRCLEUP_INSECURE_DEV === 'true',
+  groupService: {
+    host: process.env.GROUP_GRPC_HOST || 'group-service',
+    port: parsePositiveInt(process.env.GROUP_GRPC_PORT, 9087),
+    deadlineMs: parsePositiveInt(process.env.GROUP_GRPC_DEADLINE_MS, 3000),
+  },
   migrationsDir: path.join(serviceRoot, 'migrations'),
   protoPath: path.resolve(serviceRoot, '../../proto/src/main/proto/media.proto'),
+  groupProtoPath: path.resolve(serviceRoot, '../../proto/src/main/proto/group.proto'),
 };

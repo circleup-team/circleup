@@ -225,6 +225,36 @@ class LocationIntegrationTest {
     }
 
     @Test
+    void stopGroupSharesEndsOneMemberOrTheWholeGroupOnly() {
+        var leaver = new CurrentUser(actor, "USER", "south");
+        var stayer = new CurrentUser(UUID.randomUUID(), "USER", "south");
+        UUID group = UUID.randomUUID();
+        UUID otherGroup = UUID.randomUUID();
+        org.mockito.Mockito.when(groups.isMember(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+                .thenReturn(true);
+        var leaverLive = lifecycle.start(leaver, group, 15);
+        var leaverPin = lifecycle.pin(leaver, group, 1, 2, "meet here");
+        var leaverElsewhere = lifecycle.start(leaver, otherGroup, 15);
+        var stayerLive = lifecycle.start(stayer, group, 15);
+
+        // A member leaves: only their shares in that group end, and their pin is deleted.
+        assertThat(lifecycle.stopGroupShares(group, actor)).isEqualTo(2);
+        assertThat(shares.findById(leaverLive.id()).orElseThrow().isActive()).isFalse();
+        assertThat(shares.findById(leaverPin.id()).orElseThrow().isActive()).isFalse();
+        assertThat(pins.existsById(leaverPin.id())).isFalse();
+        assertThat(redis.hasKey("location:share:" + leaverLive.id())).isFalse();
+        assertThat(shares.findById(stayerLive.id()).orElseThrow().isActive()).isTrue();
+        assertThat(shares.findById(leaverElsewhere.id()).orElseThrow().isActive()).isTrue();
+        assertThat(lifecycle.stopGroupShares(group, actor)).isZero();
+
+        // The group is deleted: everyone's shares in it end, other groups are untouched.
+        assertThat(lifecycle.stopGroupShares(group, null)).isEqualTo(1);
+        assertThat(shares.findById(stayerLive.id()).orElseThrow().isActive()).isFalse();
+        assertThat(shares.findById(leaverElsewhere.id()).orElseThrow().isActive()).isTrue();
+        lifecycle.stop(leaver, leaverElsewhere.id(), ShareType.LIVE);
+    }
+
+    @Test
     void concurrentStartAndStop() throws Exception {
         var user = new CurrentUser(actor, "USER", "south");
         UUID group = UUID.randomUUID();
