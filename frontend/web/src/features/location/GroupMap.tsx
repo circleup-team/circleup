@@ -73,7 +73,7 @@ function Countdown({ end }: { end: string }) {
     return () => clearInterval(timer);
   }, []);
   const seconds = Math.max(0, Math.ceil((Date.parse(end) - now) / 1000));
-  return <strong>{Math.floor(seconds / 60)}m {seconds % 60}s left</strong>;
+  return <strong role="timer" aria-label="Sharing time remaining">{Math.floor(seconds / 60)}m {seconds % 60}s left</strong>;
 }
 
 function ShareSheet({ group, session, live, max, busy, tracking }: {
@@ -90,7 +90,7 @@ function ShareSheet({ group, session, live, max, busy, tracking }: {
   return <div className="cu-map-share">
     <p>Members of <b>{group}</b> can see your location until you stop or time runs out.
       Leaving or hiding this map pauses device updates. Your last position may remain visible.</p>
-    {live ? <div>
+    {live ? <div className="cu-map-session">
       <span>{tracking ? 'Sharing live' : 'Share active · device paused'}</span>
       <Countdown end={live.expiresAt!} />
       {!tracking && <Button disabled={busy} onClick={start}>Resume updates</Button>}
@@ -104,7 +104,7 @@ function ShareSheet({ group, session, live, max, busy, tracking }: {
         </select>
       </label>
       {choice === 'custom' && <label>Minutes (1–{max})
-        <input type="number" min="1" max={max} required value={minutes} onChange={e => change(e.target.value)} />
+        <input type="number" inputMode="numeric" min="1" max={max} required value={minutes} onChange={e => change(e.target.value)} />
       </label>}
       <Button type="submit" disabled={busy}>Start sharing</Button>
     </form>}
@@ -118,7 +118,7 @@ function PinButton({ markers, busy, session }: { markers: Marker[]; busy: boolea
   return <>
     <MapCanvas markers={markers} select={select} />
     <p>Click the map or enter coordinates to place a pin. OpenStreetMap receives tile requests for the area in view.</p>
-    <form autoComplete="off" key={version} onSubmit={event => {
+    <form className="cu-pin-form" autoComplete="off" key={version} onSubmit={event => {
       event.preventDefault();
       const data = new FormData(event.currentTarget);
       void session.pin({ lat: Number(data.get('lat')), lng: Number(data.get('lng')) }, String(data.get('label')));
@@ -138,7 +138,7 @@ export function Locations({ markers, user, busy, remove }: {
   return <ul>{markers.map(m => <li key={m.shareId}>
     <strong>{m.type === 'LIVE' ? 'Live' : 'Pin'}</strong>
     <span>{m.name} · {m.type === 'LIVE' ? 'Until ' + new Date(m.expiresAt!).toLocaleTimeString() : m.label || 'Unlabelled pin'}</span>
-    <span>{m.lat.toFixed(5)}, {m.lng.toFixed(5)}</span>
+    <span className="cu-map-coordinates">{m.lat.toFixed(5)}, {m.lng.toFixed(5)}</span>
     {m.type === 'PIN' && m.userId === user &&
       <Button size="sm" variant="danger" disabled={busy} onClick={() => remove(m.shareId)}>Delete pin</Button>}
   </li>)}</ul>;

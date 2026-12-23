@@ -1,5 +1,12 @@
-.cu-location { display: grid; gap: 1rem; min-width: 0; }
-.cu-location :is(header, form, li, .cu-map-share > div) {
+.cu-location {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  min-width: 0;
+  container-type: inline-size;
+  scroll-margin-top: calc(var(--shell-header-height, 60px) + 8px);
+}
+.cu-location :is(header, form, li), .cu-location .cu-map-session {
   display: flex; flex-wrap: wrap; align-items: center; gap: .8rem;
 }
 .cu-location :is(h2, p, ul) { margin: 0; padding: 0; overflow-wrap: anywhere; }
@@ -11,6 +18,76 @@
 .cu-location form { align-items: end; }
 .cu-location label { display: grid; font-size: .85rem; font-weight: 600; gap: .35rem; }
 .cu-location :is(input, select) { font: inherit; padding: .6rem; border: 1px solid #a2b6b7; border-radius: 8px; width: 10rem; }
-.cu-map-canvas { height: clamp(280px, 48vh, 540px); border-radius: 12px; isolation: isolate; }
+.cu-map-canvas { height: clamp(260px, 48dvh, 540px); border-radius: 12px; isolation: isolate; }
+.cu-location > button { justify-self: start; }
 .cu-location li { padding: .8rem 0; border-top: 1px solid #dae5e5; overflow-wrap: anywhere; }
 .cu-location li span:first-of-type { flex: 1; min-width: 8rem; }
+
+.cu-location :is(header, form, li, label, .cu-map-share, .cu-map-session) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cu-location :is(input, select, button) {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+  scroll-margin-block: calc(var(--shell-header-height, 60px) + 12px) 18vh;
+}
+.cu-location :is(input, select) {
+  font-size: max(16px, 1rem);
+  background: var(--bg);
+  color: var(--text-h);
+}
+.cu-location :is(button, input, select, a):focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+.cu-location .cu-map-session [role="timer"], .cu-map-coordinates {
+  font-variant-numeric: tabular-nums;
+}
+.cu-location .cu-map-session [role="timer"] { white-space: nowrap; }
+.cu-map-canvas .leaflet-popup-content {
+  margin: 12px 38px 12px 12px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.cu-map-canvas .leaflet-control-attribution { white-space: normal; }
+.cu-map-canvas.leaflet-container a.leaflet-popup-close-button {
+  width: 44px;
+  height: 44px;
+  line-height: 44px;
+  font-size: 22px;
+  text-align: right;
+  padding-right: 8px;
+  box-sizing: border-box;
+}
+.cu-map-canvas .leaflet-control-zoom a { width: 44px; height: 44px; line-height: 44px; }
+@container (max-width: 560px) {
+  .cu-location header { justify-content: space-between; gap: .5rem; }
+  .cu-location h2 { flex-basis: 100%; }
+  .cu-map-share { padding: .8rem; gap: .65rem; }
+  .cu-location form, .cu-location .cu-map-session {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+    gap: .65rem;
+  }
+  .cu-location :is(input, select) { width: 100%; }
+  .cu-location .cu-pin-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cu-pin-form :is(label:last-of-type, button) { grid-column: 1 / -1; }
+  .cu-location li { gap: .5rem; }
+  .cu-map-coordinates { flex-basis: 100%; }
+  .cu-location li button { width: 100%; }
+  .cu-map-session button { grid-column: 1 / -1; }
+  .cu-location .cu-map-session { grid-template-columns: minmax(0, 1fr) auto; }
+}
+@container (max-width: 330px) {
+  .cu-location .cu-pin-form { grid-template-columns: minmax(0, 1fr); }
+}
+@media (orientation: landscape) and (max-height: 520px) {
+  .cu-map-canvas { height: clamp(220px, calc(100dvh - 96px), 360px); }
+}
+@media (prefers-color-scheme: dark) {
+  .cu-location :is(.online, li strong) { color: #85e5d4; }
+  .cu-location [role=alert] { color: #ffb4ab; }
+}
