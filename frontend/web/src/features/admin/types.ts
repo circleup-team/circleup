@@ -1,6 +1,9 @@
 import type { ApiErrorPayload } from '../../shared/auth/index.ts';
 
 export type AdminSectionId =
+  | 'users'
+  | 'auth-rules'
+  | 'location-rules'
   | 'groups'
   | 'reports'
   | 'rules'

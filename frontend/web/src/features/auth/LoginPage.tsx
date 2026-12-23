@@ -17,13 +17,14 @@ export interface LoginPageProps {
   onNavigateRegister?: () => void;
   /** Optional notice shown above form (e.g. after sign-out or expired session). */
   notice?: string;
+  admin?: boolean;
 }
 
 /**
  * Login page authenticating email and password via {@code POST /api/v1/auth/login}.
  */
-export function LoginPage({ onSuccess, onNavigateRegister, notice }: LoginPageProps) {
-  const { login, takeDestination } = useAuth();
+export function LoginPage({ onSuccess, onNavigateRegister, notice, admin = false }: LoginPageProps) {
+  const { login, takeDestination, isAdmin, isAuthenticated, isInitializing, logout } = useAuth();
   const router = useContext(RouterContext);
   const submitting = useRef(false);
   const baseId = useId();
@@ -52,7 +53,8 @@ export function LoginPage({ onSuccess, onNavigateRegister, notice }: LoginPagePr
     try {
       const session = await login({ email: email.trim(), password });
       const destination = takeDestination();
-      if (router && destination) router.navigate(destination, { replace: true });
+      if (admin && (session.user.role !== 'ADMIN' || session.user.status !== 'ACTIVE')) return;
+      if (router && destination && (!admin || destination.startsWith('/admin/'))) router.navigate(destination, { replace: true });
       else onSuccess?.(session);
     } catch (err) {
       const presented = presentAuthError(err, 'Unable to sign in. Check your credentials and try again.');
@@ -69,12 +71,35 @@ export function LoginPage({ onSuccess, onNavigateRegister, notice }: LoginPagePr
     }
   }
 
+  if (admin && isInitializing) return <p role="status">Restoring session…</p>;
+  if (admin && isAuthenticated) {
+    return (
+      <main className="cu-auth-page">
+        <section className="cu-auth-card">
+          <h1 className="cu-auth-title">{isAdmin ? 'CircleUp administration' : 'Administrator access required'}</h1>
+          {isAdmin ? (
+            <button className="cu-auth-button cu-auth-button-primary" onClick={() => router?.navigate('/admin')}>
+              Open administration
+            </button>
+          ) : (
+            <>
+              <p role="alert">This account cannot access the admin portal.</p>
+              <button className="cu-auth-link-button" onClick={() => void logout().catch(() => setSubmitError('Sign out failed.'))}>
+                Sign out to use another account
+              </button>
+            </>
+          )}
+        </section>
+      </main>
+    );
+  }
+
   return (
     <main className="cu-auth-page">
       <section className="cu-auth-card" aria-labelledby={`${baseId}-title`}>
         <header className="cu-auth-header">
           <h1 id={`${baseId}-title`} className="cu-auth-title">
-            Sign in to CircleUp
+            {admin ? 'Administrator sign in' : 'Sign in to CircleUp'}
           </h1>
           <p className="cu-auth-subtitle">Enter your account email and password to continue.</p>
         </header>
@@ -147,7 +172,7 @@ export function LoginPage({ onSuccess, onNavigateRegister, notice }: LoginPagePr
           </button>
         </form>
 
-        <footer className="cu-auth-footer">
+        {!admin && <footer className="cu-auth-footer">
           <span>New to CircleUp?</span>
           <button
             type="button"
@@ -157,7 +182,7 @@ export function LoginPage({ onSuccess, onNavigateRegister, notice }: LoginPagePr
           >
             Create an account
           </button>
-        </footer>
+        </footer>}
       </section>
     </main>
   );

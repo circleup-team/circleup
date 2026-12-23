@@ -33,7 +33,7 @@ export function AppRouteView({ currentPath, onNavigate }: AppRouteViewProps) {
               title={`Sign in to view ${route.label}`}
               description="This section requires an active CircleUp session."
               action={
-                <Button variant="primary" size="sm" onClick={() => onNavigate('/login')}>
+                <Button variant="primary" size="sm" onClick={() => onNavigate(route.requiresAdmin ? '/admin/login' : '/login')}>
                   Sign in
                 </Button>
               }

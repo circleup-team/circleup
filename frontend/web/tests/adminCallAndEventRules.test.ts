@@ -416,7 +416,7 @@ test('active call totals, elapsed time and long ringing', () => {
 test('admin nav resolves each section from its path, and only from its own path', () => {
   assert.deepEqual(
     ADMIN_NAV_ITEMS.map((item) => item.id),
-    ['groups', 'reports', 'rules', 'call-rules', 'event-rules', 'calls'],
+    ['users', 'auth-rules', 'location-rules', 'groups', 'reports', 'rules', 'call-rules', 'event-rules', 'calls'],
   );
   assert.equal(resolveSectionFromPath('/admin'), 'groups');
   assert.equal(resolveSectionFromPath('/admin/reports'), 'reports');

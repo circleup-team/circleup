@@ -7,6 +7,9 @@ export interface AdminNavItem {
 }
 
 export const ADMIN_NAV_ITEMS: readonly AdminNavItem[] = [
+  { id: 'users', label: 'Users', path: '/admin/users' },
+  { id: 'auth-rules', label: 'Auth Rules', path: '/admin/auth-rules' },
+  { id: 'location-rules', label: 'Location Rules', path: '/admin/location-rules' },
   { id: 'groups', label: 'Groups', path: '/admin/groups' },
   { id: 'reports', label: 'Reports Queue', path: '/admin/reports' },
   { id: 'rules', label: 'Group Rules', path: '/admin/rules' },
