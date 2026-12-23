@@ -12,6 +12,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.*;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.data.redis.listener.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.server.*;
@@ -27,6 +28,12 @@ import tools.jackson.databind.ObjectMapper;
 @EnableWebSocket
 public class LocationSocket extends TextWebSocketHandler implements WebSocketConfigurer,
         HandshakeInterceptor, SubProtocolCapable {
+    // One atomic Redis round trip per position. A revoked viewer always takes precedence.
+    static final DefaultRedisScript<Long> POSITION_ACCESS = new DefaultRedisScript<>("""
+            if redis.call('EXISTS', KEYS[1]) == 1 then return -1 end
+            return redis.call('EXISTS', KEYS[2])
+            """, Long.class);
+
     record Subscription(UUID group, UUID user, long expiry, String jti) {}
     private final Map<String, Client> clients = new ConcurrentHashMap<>();
     private final GroupClient groups;
@@ -164,15 +171,32 @@ public class LocationSocket extends TextWebSocketHandler implements WebSocketCon
         void send() {
             worker = Thread.currentThread();
             try {
+                // Snapshot only the events already queued for this group and subscriber.
+                // Never carry a membership decision across batches or a blocked write.
+                var batch = new ArrayList<Event>(16);
                 while (clients.get(socket.getId()) == this) {
-                    Event event = queue.take();
-                    if (!allowed(sub)) break;
-                    if (event.type() == Kind.POSITION &&
-                            !Boolean.TRUE.equals(redis.hasKey("location:share:" + event.shareId()))) continue;
-                    if (clients.get(socket.getId()) != this || !socket.isOpen()) break;
-                    sendingSince = System.nanoTime();
-                    socket.sendMessage(new TextMessage(json.writeValueAsString(event)));
-                    sendingSince = 0;
+                    batch.clear();
+                    batch.add(queue.take());
+                    queue.drainTo(batch, 15);
+                    long checked = 0;
+                    for (Event event : batch) {
+                        if (checked == 0 || System.nanoTime() - checked >= TimeUnit.MILLISECONDS.toNanos(5)) {
+                            if (!groups.isMember(sub.group(), sub.user())) return;
+                            checked = System.nanoTime();
+                        }
+                        String blacklist = "auth:blacklist:" + sub.jti();
+                        if (event.type() == Kind.POSITION) {
+                            Long access = redis.execute(POSITION_ACCESS,
+                                    List.of(blacklist, "location:share:" + event.shareId()));
+                            if (Long.valueOf(0).equals(access)) continue;
+                            if (!Long.valueOf(1).equals(access)) return;
+                        } else if (!Boolean.FALSE.equals(redis.hasKey(blacklist))) return;
+                        if (clock.instant().getEpochSecond() >= sub.expiry()) return;
+                        if (clients.get(socket.getId()) != this || !socket.isOpen()) return;
+                        sendingSince = System.nanoTime();
+                        socket.sendMessage(new TextMessage(json.writeValueAsString(event)));
+                        sendingSince = 0;
+                    }
                 }
             } catch (Exception unavailable) {
                 // Fail closed without logging a payload or handshake headers.

@@ -47,6 +47,9 @@ A failed request or an empty initial map cannot satisfy the expiry assertion.
 
 ## Delivery latency
 
+See the [TC-LOC-06 measurements and gateway profiles](C18-location-performance.md)
+for the complete 25-run comparison and the limitations of this local benchmark.
+
 Follow the [C-12 fixture setup](C12-location.md#tc-loc-06) with 500 distinct synthetic owners
 and a separate observer. Keep the fixture file outside Git. Run on one load generator.
 
