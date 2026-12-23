@@ -15,6 +15,7 @@ import {
 } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
 import { CallButton } from '../calls/CallButton.tsx';
+import { GroupEventsPanel } from '../events/GroupEventsPanel.tsx';
 import { GroupFormModal } from './GroupFormModal.tsx';
 import { createGroupsClient } from './groupsClient.ts';
 import { InviteSheetModal } from './InviteSheetModal.tsx';
@@ -25,11 +26,13 @@ import './groups.css';
 export interface GroupHomePageProps {
   groupId: string;
   onBackToGroups: () => void;
+  /** Opens an event of the group; the Events tab is shown only when set. */
+  onOpenEvent?: (eventId: string) => void;
 }
 
-type GroupTabId = 'overview' | 'members' | 'invites';
+type GroupTabId = 'overview' | 'events' | 'members' | 'invites';
 
-export function GroupHomePage({ groupId, onBackToGroups }: GroupHomePageProps) {
+export function GroupHomePage({ groupId, onBackToGroups, onOpenEvent }: GroupHomePageProps) {
   const { authorizedFetch, apiBaseUrl, user } = useAuth();
   const { showToast } = useToast();
   const client = useMemo(
@@ -448,6 +451,15 @@ export function GroupHomePage({ groupId, onBackToGroups }: GroupHomePageProps) {
                 </div>
               ),
             },
+            ...(onOpenEvent
+              ? [
+                  {
+                    id: 'events' as const,
+                    label: 'Events',
+                    panel: <GroupEventsPanel groupId={group.id} onOpenEvent={onOpenEvent} />,
+                  },
+                ]
+              : []),
             {
               id: 'members',
               label: 'Members',

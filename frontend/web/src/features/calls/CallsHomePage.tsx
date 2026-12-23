@@ -6,13 +6,17 @@ import type { GroupDto } from '../groups/types.ts';
 import { formatApiErrorMessage } from '../groups/validation.ts';
 import { CallButton } from './CallButton.tsx';
 import { useCalls } from './callsContext.ts';
+import { RingAlertsSettings } from './RingAlertsPrompt.tsx';
 import './calls.css';
 
 export interface CallsHomePageProps {
   onNavigate: (path: string) => void;
 }
 
-/** {@code /calls}: the user's groups, each with its call button, so a call is one click away. */
+/**
+ * {@code /calls}: the user's groups, each with its call button, so a call is one click away; and
+ * the call alert settings of this device.
+ */
 export function CallsHomePage({ onNavigate }: CallsHomePageProps) {
   const { authorizedFetch, apiBaseUrl } = useAuth();
   const { connected } = useCalls();
@@ -39,49 +43,52 @@ export function CallsHomePage({ onNavigate }: CallsHomePageProps) {
   }, [groupsClient]);
 
   return (
-    <Card
-      title="Calls"
-      subtitle="Start an audio or video call with a group, or join one in progress."
-      actions={
-        <Badge tone={connected ? 'success' : 'neutral'}>{connected ? 'Ready for incoming calls' : 'Connecting...'}</Badge>
-      }
-    >
-      {error && (
-        <Alert tone="danger" title="Could not load groups">
-          {error}
-        </Alert>
-      )}
-      {groups === null ? (
-        <Spinner size="md" label="Loading groups..." />
-      ) : groups.length === 0 ? (
-        <EmptyState
-          title="No groups yet"
-          description="Calls happen inside a group. Create or join a group first."
-          action={
-            <Button variant="primary" size="sm" onClick={() => onNavigate('/groups')}>
-              Open Groups
-            </Button>
-          }
-        />
-      ) : (
-        <ul className="cu-call-group-list">
-          {groups.map((group) => (
-            <li key={group.id} className="cu-call-group-row">
-              <button
-                type="button"
-                className="cu-call-group-name"
-                onClick={() => onNavigate(`/groups/${encodeURIComponent(group.id)}`)}
-              >
-                <span>{group.name}</span>
-                <span className="cu-call-group-meta">
-                  {group.memberCount} {group.memberCount === 1 ? 'member' : 'members'}
-                </span>
-              </button>
-              <CallButton groupId={group.id} />
-            </li>
-          ))}
-        </ul>
-      )}
-    </Card>
+    <div className="cu-call-home">
+      <Card
+        title="Calls"
+        subtitle="Start an audio or video call with a group, or join one in progress."
+        actions={
+          <Badge tone={connected ? 'success' : 'neutral'}>{connected ? 'Ready for incoming calls' : 'Connecting...'}</Badge>
+        }
+      >
+        {error && (
+          <Alert tone="danger" title="Could not load groups">
+            {error}
+          </Alert>
+        )}
+        {groups === null ? (
+          <Spinner size="md" label="Loading groups..." />
+        ) : groups.length === 0 ? (
+          <EmptyState
+            title="No groups yet"
+            description="Calls happen inside a group. Create or join a group first."
+            action={
+              <Button variant="primary" size="sm" onClick={() => onNavigate('/groups')}>
+                Open Groups
+              </Button>
+            }
+          />
+        ) : (
+          <ul className="cu-call-group-list">
+            {groups.map((group) => (
+              <li key={group.id} className="cu-call-group-row">
+                <button
+                  type="button"
+                  className="cu-call-group-name"
+                  onClick={() => onNavigate(`/groups/${encodeURIComponent(group.id)}`)}
+                >
+                  <span>{group.name}</span>
+                  <span className="cu-call-group-meta">
+                    {group.memberCount} {group.memberCount === 1 ? 'member' : 'members'}
+                  </span>
+                </button>
+                <CallButton groupId={group.id} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+      <RingAlertsSettings />
+    </div>
   );
 }
