@@ -184,7 +184,7 @@ export function InviteAcceptPage({ initialToken = '', onNavigate }: InviteAccept
   const canRespond = Boolean(preview && preview.status === 'PENDING' && isAuthenticated && user);
 
   return (
-    <div className="cu-groups-stack">
+    <div className="cu-groups-stack cu-invite-accept-wrap">
       <Card
         title="Group Invite"
         subtitle="Preview a CircleUp group invitation before accepting or declining."
@@ -300,7 +300,7 @@ export function InviteAcceptPage({ initialToken = '', onNavigate }: InviteAccept
                 Sign in with your CircleUp account to accept or decline this invitation.
               </Alert>
             ) : (
-              <div className="cu-groups-actions">
+              <div className="cu-groups-actions cu-invite-actions">
                 <Button
                   variant="primary"
                   disabled={!canRespond || acting}

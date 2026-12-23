@@ -185,8 +185,10 @@
 
 .cu-card-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  max-width: 100%;
   flex-shrink: 0;
 }
 
@@ -523,6 +525,7 @@
   gap: 12px;
   padding: 18px 20px 14px;
   border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
 }
 
 .cu-modal-title {
@@ -539,8 +542,12 @@
 }
 
 .cu-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
   padding: 18px 20px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   color: var(--text);
 }
 
@@ -551,6 +558,8 @@
   gap: 10px;
   padding: 14px 20px;
   border-top: 1px solid var(--border);
+  flex-shrink: 0;
+  background: var(--bg);
 }
 
 /* Tabs */
@@ -580,6 +589,7 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
   padding: 10px 14px;
   border: none;
   border-bottom: 2px solid transparent;
@@ -767,6 +777,23 @@
 
   .cu-card-lg {
     padding: 18px 16px;
+  }
+
+  .cu-card-header {
+    gap: 10px;
+  }
+
+  .cu-card-actions {
+    flex: 1 1 100%;
+    justify-content: flex-start;
+  }
+
+  .cu-tablist {
+    scrollbar-width: none;
+  }
+
+  .cu-tablist::-webkit-scrollbar {
+    display: none;
   }
 
   .cu-empty {

@@ -69,6 +69,8 @@
   gap: 8px;
   padding: 12px 14px;
   border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+  background: var(--bg);
 }
 
 .cu-notif-popover-title {
@@ -79,8 +81,11 @@
 }
 
 .cu-notif-popover-list {
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;
 }
@@ -93,6 +98,7 @@
   padding: 10px 14px;
   border-top: 1px solid var(--border);
   background: var(--bg);
+  flex-shrink: 0;
 }
 
 .cu-notif-item {
@@ -147,6 +153,13 @@
   color: var(--text);
 }
 
+.cu-notif-item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
 .cu-notif-stack {
   display: flex;
   flex-direction: column;
@@ -189,5 +202,39 @@
     left: 12px;
     right: 12px;
     width: auto;
+    max-height: calc(
+      100svh - var(--shell-header-height, 60px) - 20px - env(safe-area-inset-bottom)
+    );
+  }
+
+  .cu-notif-popover-header {
+    flex-wrap: wrap;
+  }
+
+  .cu-notif-item {
+    padding: 14px;
+    gap: 8px;
+  }
+
+  .cu-notif-item-meta {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .cu-notif-item-actions {
+    width: 100%;
+  }
+
+  .cu-notif-item-actions > .cu-btn {
+    flex: 1 1 110px;
+    min-height: 42px;
+  }
+
+  .cu-notif-filters {
+    width: 100%;
+  }
+
+  .cu-notif-filters > .cu-btn {
+    flex: 1 1 140px;
   }
 }
