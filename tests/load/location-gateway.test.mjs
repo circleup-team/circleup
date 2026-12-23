@@ -21,6 +21,7 @@ test('bounded gateway keeps peer routes, TLS and forward-auth intact', t => {
   const [route] = generated.match(positionRoute);
   assert.match(route, /serverless-pre-function:[\s\S]*phase: access/);
   assert.match(route, /serverless-post-function:[\s\S]*phase: log/);
+  assert.match(route, /require\("ngx\.semaphore"\)\.new\(4\)/);
   assert.match(route, /permits:wait\(3\)/);
   assert.match(route, /position_permit:post\(1\)/);
   assert.equal(route.replace(/    serverless-pre-function:[\s\S]*?    forward-auth:/, '    forward-auth:')

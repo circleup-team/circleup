@@ -43,7 +43,7 @@ const admission = `    serverless-pre-function:
       phase: access
       functions:
       - |
-        local permits = require("ngx.semaphore").new(3)
+        local permits = require("ngx.semaphore").new(4)
         return function(conf, ctx)
           if ngx.req.get_method() ~= "PUT" or
              not ngx.var.uri:match("^/api/v1/location/shares/[^/]+/position$") then

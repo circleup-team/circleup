@@ -1,6 +1,58 @@
 # TC-LOC-06 delivery benchmark
 
-## Separate C-13 map integration check
+## Combined C-13 and C-18 verification on external power
+
+All ten measured bursts passed on the warmed combined build `be71a80`
+with external power. Each used 500 synthetic owners and one WSS observer.
+The service code is identical to the code in this branch. The workload was
+renamed to `tests/load/c18-location.js` to preserve Person D's separate D-17
+workload. The threshold remains strictly below 3 seconds at p95 with
+500 accepted and 500 delivered, one observer and zero HTTP errors per burst.
+
+Each count below is both accepted and received. The first series began on
+battery and transitioned to external power. It failed twice. A second series with the original three slots per worker ran entirely on external power. It delivered all 5,000 positions with no HTTP failures but missed p95 on run ten. Its p95 values were 2.58s, 2.37s, 2.12s, 2.3s, 2.58s, 2.54s, 2.2s, 2.04s, 1.95s, 3.07s. The final AC series in the table used **four slots per worker** on four APISIX workers and repeated the warm-up after gateway recreation. The server-side wait limit stayed at three seconds. Runs 1-7 use new connections, 8-10
+preconnect. No failed runs were replaced.
+
+| Run | First count | HTTP errors | First p95 | Result | AC count | HTTP errors | AC p95 | Result |
+|---:|---:|---:|---:|---|---:|---:|---:|---|
+| 1 | 500 | 0 | 3.43s | Fail | 500 | 0 | 2.8s | Pass |
+| 2 | 446 | 54 | 4.39s | Fail | 500 | 0 | 2.11s | Pass |
+| 3 | 500 | 0 | 2.52s | Pass | 500 | 0 | 2.21s | Pass |
+| 4 | 500 | 0 | 2.47s | Pass | 500 | 0 | 2.24s | Pass |
+| 5 | 500 | 0 | 2.28s | Pass | 500 | 0 | 2.11s | Pass |
+| 6 | 500 | 0 | 2.73s | Pass | 500 | 0 | 2.27s | Pass |
+| 7 | 500 | 0 | 2.24s | Pass | 500 | 0 | 2.18s | Pass |
+| 8 | 500 | 0 | 1.88s | Pass | 500 | 0 | 1.83s | Pass |
+| 9 | 500 | 0 | 2.21s | Pass | 500 | 0 | 2.24s | Pass |
+| 10 | 500 | 0 | 1.93s | Pass | 500 | 0 | 1.81s | Pass |
+
+The isolated gateway limits in-flight position requests. It does not change
+the deployed gateway. These results depend on available CPU and service warm-up.
+They do not establish the same capacity on battery or on the default stack.
+A discarded Java tiered-compilation experiment with two diagnostic bursts
+accepted only 180 and 71 writes. The first overlapped a scanner database download.
+We reverted that experiment before both series.
+
+### Warm-up and repeatability
+
+Follow the setup below, including separate CPU sets. Use an isolated gateway at
+https://localhost:19443 and Node 22+. Start on external power, finish unrelated
+builds and scans, and keep the same resources throughout. Warm up only the
+disposable synthetic shares. The warm-up writes three rounds of 500 positions
+with distinct coordinates, checks every acceptance, and waits past the
+two-second update interval. It runs before the observer starts. It does not
+enter the latency calculation. Use fresh credentials and a shell without
+preexisting GROUP_ID or VIEWER_TOKEN values.
+
+```powershell
+$env:NODE_EXTRA_CA_CERTS = (Resolve-Path ../ca.crt).Path
+$env:OWNERS_FILE = (Resolve-Path ../owners.json).Path
+node --env-file=../observer.env tests/load/warm-location.mjs
+if ($LASTEXITCODE) { throw 'Warm-up failed' }
+./tests/load/run-location-series.ps1 -OwnersFile ../owners.json -ObserverEnv ../observer.env -CaFile ../ca.crt -Network c18-perf_default -GeneratorCpus '4-7'
+```
+
+## Earlier C-13 map integration check on battery
 
 This worktree combines C-18 commit `fd4351d` with the map functionality from
 `df5765e` while retaining the current StopUserShares RPC. The C-18 checkout
@@ -38,8 +90,8 @@ They do not establish sustained throughput, cold-start performance or performanc
 on the shared gateway. The gateway profile is opt-in.
 
 The location service now reads all matching rule scopes in one transactional
-query. The bounded gateway uses four workers. Each admits three concurrent
-position PUTs and waits up to three seconds for a slot before returning 503.
+query. The earlier bounded profile used four workers. Each admitted three concurrent
+position PUTs and waited up to three seconds for a slot before returning 503.
 Queue time counts toward the original latency threshold. The location route
 reuses up to 16 idle forward-auth connections per worker. Every request still
 requires authorization. A separate check returned 401 for all 24 unauthenticated
