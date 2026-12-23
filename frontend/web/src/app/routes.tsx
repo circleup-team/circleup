@@ -6,12 +6,13 @@ import {
   LoginPage,
   RegisterPage,
 } from '../features/auth/index.ts';
+import { AdminPortalPage } from '../features/admin/index.ts';
 import { CallPage, CallsHomePage } from '../features/calls/index.ts';
 import { EventPage, EventsHomePage } from '../features/events/index.ts';
 import { GroupHomePage, GroupsListPage, InviteAcceptPage } from '../features/groups/index.ts';
 import { GroupMediaPage } from '../features/media/index.ts';
 import { NotificationsPage } from '../features/notifications/index.ts';
-import { FeaturePlaceholderPage, HomePage } from './FeaturePlaceholderPage.tsx';
+import { HomePage } from './FeaturePlaceholderPage.tsx';
 
 export type FeatureModuleId = 'groups' | 'calls' | 'events' | 'admin';
 
@@ -214,13 +215,8 @@ export const FEATURE_MODULE_ROUTES: Record<FeatureModuleId, readonly AppRouteDef
       requiresAuth: true,
       requiresAdmin: true,
       matchPrefix: true,
-      render: ({ navigate }) => (
-        <FeaturePlaceholderPage
-          title="Admin"
-          badgeText="Admin Slot"
-          description="Registered route for the Admin module (/admin). Role-protected rules and moderation views plug into FEATURE_MODULE_ROUTES."
-          onBackHome={() => navigate('/')}
-        />
+      render: ({ currentPath, navigate }) => (
+        <AdminPortalPage currentPath={currentPath} onNavigate={navigate} />
       ),
     },
   ],

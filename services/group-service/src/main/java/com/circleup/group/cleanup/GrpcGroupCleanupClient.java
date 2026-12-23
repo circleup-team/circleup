@@ -62,7 +62,7 @@ public class GrpcGroupCleanupClient implements GroupCleanupClient, DisposableBea
         this.injectedEventsStub = null;
     }
 
-    GrpcGroupCleanupClient(
+    public GrpcGroupCleanupClient(
             GroupCleanupProperties properties,
             LocationServiceGrpc.LocationServiceBlockingStub locationStub,
             MediaServiceGrpc.MediaServiceBlockingStub mediaStub,
