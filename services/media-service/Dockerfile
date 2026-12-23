@@ -17,6 +17,6 @@ USER node
 EXPOSE 8083 9083
 
 HEALTHCHECK --interval=15s --timeout=5s --retries=5 --start-period=15s \
-  CMD node -e "require('https').get({host:'127.0.0.1',port:8083,path:'/health',rejectUnauthorized:false},r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"
+  CMD ["node", "src/healthcheck.js"]
 
 CMD ["node", "src/server.js"]

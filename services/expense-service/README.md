@@ -33,7 +33,7 @@ Internally, `splitEngine.js` converts to exact integer hundredths to avoid JavaS
 
 Like the Java services, expense-service only trusts what it can verify:
 
-- **HTTPS for APISIX.** With `CIRCLEUP_CERTS_DIR` set (Docker Compose sets it), the REST port serves HTTPS with the `expense-service` certificate. The `X-User-*` identity headers count only on a connection that presented the APISIX certificate (`src/security/gatewayTrust.js`, the counterpart of `ApisixGatewayTrustVerifier`). Anyone else inside `circleup-net` who sends them gets `401`.
+- **HTTPS for APISIX.** With `CIRCLEUP_CERTS_DIR` set (Docker Compose sets it), the REST port serves HTTPS with the `expense-service` certificate and accepts only clients with a certificate from the CircleUp CA (APISIX, and the container health check `src/healthcheck.js`). The `X-User-*` identity headers count only on a connection that presented the APISIX certificate (`src/security/gatewayTrust.js`, the counterpart of `ApisixGatewayTrustVerifier`). Anyone else inside `circleup-net` who sends them gets `401`.
 - **mTLS gRPC server.** The gRPC port requires a client certificate issued by the CircleUp CA.
 - **Group membership over gRPC.** Group-scoped routes call `GroupService.IsMember` over mTLS (`GROUP_GRPC_HOST`, `GROUP_GRPC_PORT`, `GROUP_GRPC_DEADLINE_MS`). A user who is not in the group gets `403`; if Group Service cannot answer, the route returns `503` and does nothing. Platform admins can still cancel an expense of any group, but cannot read another group's data.
 

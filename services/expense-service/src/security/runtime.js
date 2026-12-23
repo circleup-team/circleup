@@ -49,11 +49,12 @@ export function createSecurityRuntime(config, log = console) {
     tls,
     gatewayTrust: createApisixGatewayTrust(tls.caCertificate),
     groupAccess: createGroupAccess(groupClient),
-    // requestCert without rejectUnauthorized: APISIX presents its certificate, while health
-    // checks inside the container connect without one (like client-auth: want in Spring).
+    // Every connection must present a certificate issued by the CircleUp CA: APISIX, and the
+    // container health check (src/healthcheck.js) with the service's own certificate.
+    // gatewayTrust then decides whether the X-User-* headers on it count.
     createHttpServer: (app) =>
       https.createServer(
-        { key: tls.key, cert: tls.cert, ca: tls.ca, requestCert: true, rejectUnauthorized: false },
+        { key: tls.key, cert: tls.cert, ca: tls.ca, requestCert: true, rejectUnauthorized: true },
         app
       ),
     close() {

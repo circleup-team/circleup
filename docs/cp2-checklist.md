@@ -1,6 +1,6 @@
 # T-04: Checkpoint CP2 (all services on real gRPC, one admin rule per service)
 
-**Status: PASSED on branch `test/t-04-cp2` (2026-12-23): 20/20 checks through APISIX.** The same script against `main` before this branch: 11/20.
+**Status: PASSED on branch `dev/person-d-t04` (2026-12-23): 21/21 checks through APISIX.** The same script against `main` before this branch: 11/20.
 
 CP2 asks two things of all seven services:
 
@@ -26,7 +26,7 @@ $env:GATEWAY_URL = "https://localhost:9443"
 node infra/scripts/cp2-smoke.mjs
 ```
 
-The last line should read `CP2 PASSED: 20/20 checks passed`. The script exits with code 1 if any check fails.
+The last line should read `CP2 PASSED: 21/21 checks passed`. The script exits with code 1 if any check fails.
 
 The script also runs `docker compose exec` for three things a user cannot do through the gateway:
 
@@ -50,9 +50,10 @@ Each run uses a new org (`cp2-xxxxxx`) and sets every rule for that org only, so
 | 4 | location -> group, `IsMember` | A starts a live share: `201`. C: `403`. |
 | 5 | media -> group, `IsMember` (**new**) | A creates an album and B lists it: `201`, `200`. C lists albums: `403`. |
 | 6 | expense -> group, `IsMember` (**new**) | A adds an expense and B reads balances: `201`, `200`. C reads balances: `403`. |
-| 7 | (identity headers) | Forged `X-User-*` headers sent straight to media and expense from inside `circleup-net`: `401` from both. |
-| 8 | group -> location, `StopUserShares` (**new**) | B shares location, then leaves the group: B's share is ended. |
-| 9 | group -> location, media, events: `StopUserShares`, `DeleteGroupMedia`, `CancelGroupEvents` | A deletes the group. Before: 1 active share, 1 album, 1 scheduled event. After: 0, 0, 0. |
+| 7 | (identity headers) | Another service sends forged `X-User-*` headers straight to media and expense, using its own valid certificate: `401` from both. |
+| 8 | (client certificates) | A caller without a CircleUp client certificate cannot even connect to media or expense: the TLS handshake fails. |
+| 9 | group -> location, `StopUserShares` (**new**) | B shares location, then leaves the group: B's share is ended. |
+| 10 | group -> location, media, events: `StopUserShares`, `DeleteGroupMedia`, `CancelGroupEvents` | A deletes the group. Before: 1 active share, 1 album, 1 scheduled event. After: 0, 0, 0. |
 
 ### Part 2: one admin rule per service
 
@@ -83,11 +84,11 @@ The script against `main` (`7b3f533`): **11/20**. Every media, expense and locat
 
 Fixes (same code in both services, under `src/security/` and `src/grpc/groupClient.js`):
 
-- **HTTPS.** With `CIRCLEUP_CERTS_DIR` set, the REST port serves HTTPS. `X-User-*` headers count only from a connection that presented the APISIX certificate (`gatewayTrust.js`, matching `ApisixGatewayTrustVerifier`).
+- **HTTPS.** With `CIRCLEUP_CERTS_DIR` set, the REST port serves HTTPS and only accepts clients with a CircleUp CA certificate (APISIX, and the Docker health check `src/healthcheck.js`). `X-User-*` headers count only from a connection that presented the APISIX certificate (`gatewayTrust.js`, matching `ApisixGatewayTrustVerifier`).
 - **mTLS gRPC server.** A client certificate from the CircleUp CA is required.
 - **Membership checks.** An mTLS client calls `GroupService.IsMember` on every group-scoped route. Non-members get `403`. If Group Service cannot answer, the route returns `503` and changes nothing. Platform admins can still delete or edit albums, photos and expenses (moderation), but cannot read another group's data.
 - **Startup.** Without certificates the service refuses to start, unless `CIRCLEUP_INSECURE_DEV=true` is set for a laptop run.
-- **Docker.** Compose mounts the certificates. The images now ship `group.proto`, and their health checks use HTTPS.
+- **Docker.** Compose mounts the certificates. The images now ship `group.proto`, and their health checks connect over HTTPS with the service's own certificate.
 
 ### Location (owner Person C)
 
@@ -98,8 +99,8 @@ Fixes (same code in both services, under `src/security/` and `src/grpc/groupClie
 
 | Check | Result |
 |---|---|
-| `node infra/scripts/cp2-smoke.mjs` against the full Compose stack | **PASS** (20/20) |
-| Same script, `main` images for media and expense, location not started (as on `main`) | 11/20 |
+| `node infra/scripts/cp2-smoke.mjs` against the full Compose stack | **PASS** (21/21) |
+| The 20-check version of the script, `main` images for media and expense, location not started (as on `main`) | 11/20 |
 | `npm test` in `services/media-service` | **PASS** (89/89, 22 new) |
 | `npm test` in `services/expense-service` | **PASS** (66/66, 23 new) |
 | `mvn -pl services/location-service -am test` (includes Testcontainers integration tests) | **PASS** (41/41) |

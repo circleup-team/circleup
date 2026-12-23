@@ -250,21 +250,38 @@ export async function runCp2Flow({
     return `outsider: ${describe(expect(await api(`/api/v1/groups/${g()}/balances`, { token: tokens.c }), 403, 'C reads balances'))}`;
   });
 
-  await check('identity headers sent straight to media and expense (not via APISIX) are rejected', async () => {
-    const probe = (fromService, host, port, urlPath) =>
-      docker(['exec', '-T', fromService, 'node', '-e', `
-        const req = require('https').request({ host: '${host}', port: ${port}, path: '${urlPath}',
-          rejectUnauthorized: false,
-          headers: { 'X-User-Id': '${users.a.id}', 'X-User-Role': 'ADMIN', 'X-User-Org': '${org}' } },
-          (res) => { console.log(res.statusCode); res.resume(); });
-        req.on('error', (e) => console.log('ERR ' + e.message));
-        req.end();`]);
-    const media = probe('expense-service', 'media-service', 8083, `/api/v1/groups/${g()}/albums`);
-    const expense = probe('media-service', 'expense-service', 8086, `/api/v1/groups/${g()}/expenses`);
+  // Probes run inside circleup-net from the other Node service's container. `withCert` presents
+  // that service's own valid certificate; without it the TLS handshake itself must fail.
+  const probe = (fromService, host, port, urlPath, { withCert }) =>
+    docker(['exec', '-T', fromService, 'node', '-e', `
+      const fs = require('fs');
+      const dir = '/etc/circleup/certs';
+      const options = { host: '${host}', port: ${port}, path: '${urlPath}', ca: fs.readFileSync(dir + '/ca/ca.crt'),
+        headers: { 'X-User-Id': '${users.a.id}', 'X-User-Role': 'ADMIN', 'X-User-Org': '${org}' } };
+      if (${withCert}) {
+        options.cert = fs.readFileSync(dir + '/${fromService}/${fromService}.crt');
+        options.key = fs.readFileSync(dir + '/${fromService}/${fromService}.key');
+      }
+      const req = require('https').request(options, (res) => { console.log(res.statusCode); res.resume(); });
+      req.on('error', (e) => console.log('ERR ' + (e.code || e.message)));
+      req.end();`]);
+
+  await check('another service with a valid certificate cannot send identity headers to media or expense', async () => {
+    const media = probe('expense-service', 'media-service', 8083, `/api/v1/groups/${g()}/albums`, { withCert: true });
+    const expense = probe('media-service', 'expense-service', 8086, `/api/v1/groups/${g()}/expenses`, { withCert: true });
     if (media !== '401' || expense !== '401') {
       throw new Error(`expected 401 from both, got media ${media}, expense ${expense}`);
     }
     return 'media 401, expense 401';
+  });
+
+  await check('media and expense refuse connections without a CircleUp client certificate', async () => {
+    const media = probe('expense-service', 'media-service', 8083, '/health', { withCert: false });
+    const expense = probe('media-service', 'expense-service', 8086, '/health', { withCert: false });
+    if (!media.startsWith('ERR') || !expense.startsWith('ERR')) {
+      throw new Error(`expected the TLS handshake to fail, got media ${media}, expense ${expense}`);
+    }
+    return `media ${media}, expense ${expense}`;
   });
 
   // ---- Part 2: one admin rule per service ----------------------------------------------------
