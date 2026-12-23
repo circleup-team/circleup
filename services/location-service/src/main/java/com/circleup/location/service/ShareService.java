@@ -98,6 +98,26 @@ public class ShareService {
         end(row);
     }
 
+    /**
+     * Ends the active live shares and pins of a group: those of one user when they leave or are
+     * removed, or everyone's when the group is deleted ({@code user} null). Called by Group Service
+     * through the StopUserShares RPC.
+     *
+     * @return how many shares were ended
+     */
+    @Transactional
+    public int stopGroupShares(UUID group, UUID user) {
+        Objects.requireNonNull(group, "group must not be null");
+        var rows = shares.lockActiveByGroup(group).stream()
+                .filter(row -> user == null || user.equals(row.getUserId()))
+                .toList();
+        for (var row : rows) {
+            if (row.getType() == ShareType.PIN) pins.deleteById(row.getId());
+            end(row);
+        }
+        return rows.size();
+    }
+
     private void end(LocationShareEntity row) {
         row.stop(clock.instant());
         events.publishEvent(new ShareEnded(row.getId(), row.getGroupId(), row.getUserId(), row.getStoppedAt()));

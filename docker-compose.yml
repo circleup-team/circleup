@@ -4,6 +4,7 @@ include:
   - infra/compose/expense.compose.yml
   - infra/compose/auth.compose.yml
   - infra/compose/group.compose.yml
+  - infra/compose/location.compose.yml
   - infra/compose/call.compose.yml
   - infra/compose/events.compose.yml
 

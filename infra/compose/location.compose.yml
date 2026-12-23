@@ -1,5 +1,5 @@
 # Location Service Docker Compose definition (owner: Person C, Task C-03).
-# Intended to be included by root docker-compose.yml once services/location-service/Dockerfile exists.
+# Included by the root docker-compose.yml (T-04, CP2).
 networks:
   circleup-net:
     driver: bridge
@@ -14,8 +14,8 @@ services:
     expose:
       - "8085"
       - "9085"
-    # Runtime gRPC dependencies (auth-service, group-service) are resolved on circleup-net when enabled;
-    # until those services and mock-free integration are active, depends_on stays on core infra services.
+    # group-service (IsMember over mTLS gRPC) is reached on circleup-net on first use, so depends_on
+    # stays on core infra services.
     depends_on:
       postgres:
         condition: service_healthy
@@ -29,7 +29,7 @@ services:
       CIRCLEUP_CERTS_DIR: /etc/circleup/certs
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${LOCATION_DB_NAME:-location_db}
       SPRING_DATASOURCE_USERNAME: ${LOCATION_DB_USER:-location_user}
-      SPRING_DATASOURCE_PASSWORD: ${LOCATION_DB_PASSWORD:?Set LOCATION_DB_PASSWORD in .env}
+      SPRING_DATASOURCE_PASSWORD: ${LOCATION_DB_PASSWORD:-location_pass}
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_PORT: 6379
     volumes:

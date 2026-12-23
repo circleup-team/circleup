@@ -23,6 +23,12 @@ public interface LocationShareRepository extends JpaRepository<LocationShareEnti
 
     Optional<LocationShareEntity> findByIdAndUserId(UUID id, UUID userId);
     List<LocationShareEntity> findByGroupIdAndActiveTrue(UUID groupId);
+
+    /** Active shares of a group, locked so the expiry job cannot end the same row at the same time. */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.Query(
+            "SELECT s FROM LocationShareEntity s WHERE s.groupId = ?1 AND s.active = true ORDER BY s.id")
+    List<LocationShareEntity> lockActiveByGroup(UUID groupId);
     List<LocationShareEntity> findByUserIdAndActiveTrue(UUID userId);
     List<LocationShareEntity> findByTypeAndActiveTrueAndExpiresAtLessThanEqual(ShareType type, Instant cutoff);
 }
