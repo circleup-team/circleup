@@ -41,6 +41,15 @@ public class GroupEntity {
     @Column(name = "metadata", nullable = false, columnDefinition = "jsonb")
     private Map<String, Object> metadata = new LinkedHashMap<>();
 
+    @Column(name = "frozen", nullable = false)
+    private boolean frozen = false;
+
+    @Column(name = "frozen_at")
+    private Instant frozenAt;
+
+    @Column(name = "frozen_reason")
+    private String frozenReason;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -133,5 +142,29 @@ public class GroupEntity {
 
     public void setUpdatedAt(Instant updatedAt) {
         this.updatedAt = updatedAt;
+    }
+
+    public boolean isFrozen() {
+        return frozen;
+    }
+
+    public void setFrozen(boolean frozen) {
+        this.frozen = frozen;
+    }
+
+    public Instant getFrozenAt() {
+        return frozenAt;
+    }
+
+    public void setFrozenAt(Instant frozenAt) {
+        this.frozenAt = frozenAt;
+    }
+
+    public String getFrozenReason() {
+        return frozenReason;
+    }
+
+    public void setFrozenReason(String frozenReason) {
+        this.frozenReason = frozenReason;
     }
 }
