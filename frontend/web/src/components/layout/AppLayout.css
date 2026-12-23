@@ -300,3 +300,15 @@
     padding: 14px 12px 28px;
   }
 }
+
+@media (max-width: 390px) {
+  .cu-header .cu-brand { min-width: 44px; min-height: 44px; justify-content: center; }
+  .cu-header .cu-brand span:not(.cu-brand-mark) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+  .cu-header-right button { min-height: 44px; }
+}
