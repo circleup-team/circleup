@@ -32,6 +32,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -56,6 +57,7 @@ class ReminderDispatcherTest {
             properties, Clock.fixed(NOW, ZoneOffset.UTC));
 
     @Test
+    @Tag("TC-EVT-05")
     void sendsADueReminderToAttendeesStillInTheGroupAndTakesItOffTheSchedule() {
         UUID id = UUID.randomUUID();
         when(queue.due(NOW_MICROS, 0, 2)).thenReturn(List.of(id));
@@ -90,6 +92,7 @@ class ReminderDispatcherTest {
     }
 
     @Test
+    @Tag("TC-EVT-05")
     void aFailedSendUndoesTheClaimAndKeepsTheReminderForTheNextRun() {
         UUID id = UUID.randomUUID();
         when(queue.due(NOW_MICROS, 0, 2)).thenReturn(List.of(id));
@@ -121,6 +124,7 @@ class ReminderDispatcherTest {
     }
 
     @Test
+    @Tag("TC-EVT-05")
     void aReminderTooLateIsDroppedNotSent() {
         UUID late = UUID.randomUUID();
         UUID afterStart = UUID.randomUUID();

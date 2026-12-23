@@ -21,6 +21,7 @@ import com.circleup.common.rules.RuleScope;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -45,6 +46,7 @@ class CallRuleServiceTest {
     }
 
     @Test
+    @Tag("TC-CALL-01")
     void takesEachRuleFromTheNarrowestScopeThatSetsIt() {
         when(cache.get(RuleScope.ORG, "org-1"))
                 .thenReturn(Optional.of(new CallRuleValues(null, 12, null, null)));
@@ -70,6 +72,7 @@ class CallRuleServiceTest {
     }
 
     @Test
+    @Tag("TC-CALL-01")
     void usesTheDocumentedDefaultsIfEvenTheGlobalRowIsMissing() {
         assertThat(service.getEffectiveRules(null, null)).isEqualTo(new EffectiveCallRules(true, 8, 60, true));
     }

@@ -42,6 +42,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -86,6 +87,7 @@ class EventCallServiceTest {
     // --- CALL ---
 
     @Test
+    @Tag("TC-EVT-06")
     void startsAnAudioCallForTheEventAsTheOrganiser() {
         StartedCall started = new StartedCall(CALL, GROUP, "AUDIO", "RINGING", ORGANISER, NOW);
         when(callService.startCall(GROUP, ORGANISER, CallServiceClient.Type.AUDIO, event.getId(), "IN-KL", "org-1"))
@@ -169,6 +171,7 @@ class EventCallServiceTest {
     // --- NOTIFY ---
 
     @Test
+    @Tag("TC-EVT-06")
     void notifiesTheOtherMembersWithTheEvent() {
         when(groupService.notifyGroup(eq(GROUP), eq(EventCallService.NOTIFY_CALL), anyString(), anyString(),
                 eq(List.of(ORGANISER)), any())).thenReturn(4);
@@ -218,6 +221,7 @@ class EventCallServiceTest {
 
     @ParameterizedTest
     @EnumSource(EventCallMode.class)
+    @Tag("TC-EVT-06")
     void anOrdinaryMemberMayNotCallTheGroup(EventCallMode mode) {
         CurrentUser member = new CurrentUser(MEMBER, "USER", "IN-KL", "org-1");
 
@@ -261,6 +265,16 @@ class EventCallServiceTest {
     }
 
     @Test
+    @Tag("TC-EVT-06")
+    void justBeforeEndTheOrganiserCanStillNotifyTheGroup() {
+        event = stored(NOW.minus(1, ChronoUnit.HOURS), NOW.plusSeconds(1));
+        when(groupService.notifyGroup(any(), anyString(), anyString(), anyString(), any(), any())).thenReturn(2);
+
+        assertThat(service.callGroup(USER, event.getId(), NOTIFY).notifiedCount()).isEqualTo(2);
+    }
+
+    @Test
+    @Tag("TC-EVT-06")
     void anEventThatIsOverCannotCallTheGroup() {
         event = stored(NOW.minus(3, ChronoUnit.HOURS), NOW);
 

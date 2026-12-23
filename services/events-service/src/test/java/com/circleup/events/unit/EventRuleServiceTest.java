@@ -21,6 +21,7 @@ import com.circleup.events.rules.UpdateEventRulesRequest;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -45,6 +46,7 @@ class EventRuleServiceTest {
     }
 
     @Test
+    @Tag("TC-EVT-01")
     void takesEachRuleFromTheNarrowestScopeThatSetsIt() {
         when(cache.get(RuleScope.ORG, "org-1"))
                 .thenReturn(Optional.of(new EventRuleValues(null, 50, null)));
@@ -70,6 +72,7 @@ class EventRuleServiceTest {
     }
 
     @Test
+    @Tag("TC-EVT-01")
     void keepsAnOverrideOfZeroRemindersInsteadOfFallingBack() {
         when(cache.get(RuleScope.REGION, "IN-KL"))
                 .thenReturn(Optional.of(new EventRuleValues(null, null, 0)));

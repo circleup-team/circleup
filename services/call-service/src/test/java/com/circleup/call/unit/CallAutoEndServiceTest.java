@@ -29,6 +29,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -77,8 +78,19 @@ class CallAutoEndServiceTest {
     }
 
     @Test
+    @Tag("TC-CALL-08")
+    void beforeRingTimeoutTheCallKeepsRinging() {
+        CallEntity ringing = call(NOW.minusSeconds(59));
+        when(calls.findOpenStartedBy(any(), any(), any(), anyInt())).thenReturn(List.of(ringing));
+
+        assertThat(autoEnd.endDueCalls()).isZero();
+        verify(store, never()).endAutomatically(any(), any(), any());
+    }
+
+    @Test
+    @Tag("TC-CALL-08")
     void endsARingThatNobodyAnswered() {
-        CallEntity ringing = call(NOW.minusSeconds(61));
+        CallEntity ringing = call(NOW.minusSeconds(60));
         when(calls.findOpenStartedBy(any(), any(), any(), anyInt())).thenReturn(List.of(ringing));
 
         assertThat(autoEnd.endDueCalls()).isOne();
@@ -88,6 +100,7 @@ class CallAutoEndServiceTest {
     }
 
     @Test
+    @Tag("TC-CALL-08")
     void anAnsweredCallRunsUntilItsMaxDuration() {
         CallEntity active = call(NOW.minus(Duration.ofMinutes(59)));
         active.answer();
