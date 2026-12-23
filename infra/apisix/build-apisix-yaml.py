@@ -39,6 +39,7 @@ def build_base_config() -> dict:
             }
         ],
         "global_rules": [
+            {"id": "gateway-metrics", "plugins": {"prometheus": {"prefer_name": False}}},
             {
                 "id": "strip-untrusted-identity-headers",
                 "plugins": {
