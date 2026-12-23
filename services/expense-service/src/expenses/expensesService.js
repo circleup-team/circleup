@@ -25,6 +25,103 @@ function toExpenseJson(row, splitRows = []) {
 }
 
 export function createExpensesService({ pool, rulesService, balanceCache = null }) {
+  async function saveExpense(groupId, actor, payload, expenseId = null) {
+    const rules = await rulesService.getEffectiveRules(actor.orgId, actor.region);
+    if (!rules.expensesEnabled) {
+      throw new HttpError(403, 'Forbidden', 'Expenses are disabled (R-EXP-1)');
+    }
+
+    const calc = computeSplits({
+      amount: payload.amount,
+      splitType: payload.splitType,
+      participants: payload.participants,
+    });
+
+    if (calc.amountUnits > rules.maxExpenseAmountCents) {
+      throw new HttpError(
+        400,
+        'Bad Request',
+        `Max allowed amount is ${formatRupees(rules.maxExpenseAmountCents)} ${payload.currency} (R-EXP-2)`
+      );
+    }
+    if (calc.splits.length > rules.maxParticipantsPerExpense) {
+      throw new HttpError(
+        400,
+        'Bad Request',
+        `Max allowed participants is ${rules.maxParticipantsPerExpense} (R-EXP-3)`
+      );
+    }
+
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+
+      let expense;
+      if (expenseId) {
+        // Serialize balance changes with settlement recording in the same group.
+        await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text, 0))', [groupId]);
+        const { rows } = await client.query(
+          'SELECT * FROM expenses WHERE id = $1 AND group_id = $2 FOR UPDATE',
+          [expenseId, groupId]
+        );
+        const current = rows[0];
+        if (!current) throw new HttpError(404, 'Not Found', 'Expense not found');
+        if (actor.role !== 'ADMIN' && current.paid_by !== actor.userId.toLowerCase()) {
+          throw new HttpError(403, 'Forbidden', 'Only the payer or an admin can edit this expense');
+        }
+        if (current.status !== 'OPEN') {
+          throw new HttpError(409, 'Conflict', 'Only open expenses can be edited');
+        }
+        if (payload.paidBy.toLowerCase() !== current.paid_by) {
+          throw new HttpError(400, 'Bad Request', 'The payer cannot be changed');
+        }
+        payload.paidBy = current.paid_by;
+        const updated = await client.query(
+          `UPDATE expenses SET title = $2, description = $3, amount_cents = $4,
+             currency = $5, updated_at = NOW() WHERE id = $1 RETURNING *`,
+          [expenseId, payload.title, payload.description, calc.amountUnits, payload.currency]
+        );
+        expense = updated.rows[0];
+        await client.query('DELETE FROM expense_splits WHERE expense_id = $1', [expenseId]);
+      } else {
+        const expRes = await client.query(
+          `INSERT INTO expenses (group_id, paid_by, title, description, amount_cents, currency, status)
+           VALUES ($1, $2, $3, $4, $5, $6, 'OPEN')
+           RETURNING *`,
+          [groupId, payload.paidBy, payload.title, payload.description, calc.amountUnits, payload.currency]
+        );
+        expense = expRes.rows[0];
+      }
+
+      const splitRows = [];
+      for (const item of calc.splits) {
+        const isPayer = item.userId === payload.paidBy;
+        const sRes = await client.query(
+          `INSERT INTO expense_splits (expense_id, user_id, share_cents, settled, settled_at)
+           VALUES ($1, $2, $3, $4, $5)
+           RETURNING *`,
+          [expense.id, item.userId, item.shareUnits, isPayer, isPayer ? new Date() : null]
+        );
+        splitRows.push(sRes.rows[0]);
+      }
+
+      await client.query('COMMIT');
+      if (balanceCache) {
+        await balanceCache.invalidate(groupId);
+      }
+      return {
+        ...toExpenseJson(expense, splitRows),
+        splitType: calc.splitType,
+        leftoverDistributed: calc.leftoverDistributed,
+      };
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
   return {
     // Just calculate splits without saving to DB.
     previewSplit({ amount, currency, splitType, participants }) {
@@ -38,73 +135,12 @@ export function createExpensesService({ pool, rulesService, balanceCache = null 
       };
     },
 
-    // Save expense and its splits in one transaction.
-    async createExpense({ groupId, actor, payload }) {
-      const rules = await rulesService.getEffectiveRules(actor.orgId, actor.region);
-      if (!rules.expensesEnabled) {
-        throw new HttpError(403, 'Forbidden', 'Expenses are disabled (R-EXP-1)');
-      }
+    createExpense({ groupId, actor, payload }) {
+      return saveExpense(groupId, actor, payload);
+    },
 
-      const calc = computeSplits({
-        amount: payload.amount,
-        splitType: payload.splitType,
-        participants: payload.participants,
-      });
-
-      if (calc.amountUnits > rules.maxExpenseAmountCents) {
-        throw new HttpError(
-          400,
-          'Bad Request',
-          `Max allowed amount is ${formatRupees(rules.maxExpenseAmountCents)} ${payload.currency} (R-EXP-2)`
-        );
-      }
-      if (calc.splits.length > rules.maxParticipantsPerExpense) {
-        throw new HttpError(
-          400,
-          'Bad Request',
-          `Max allowed participants is ${rules.maxParticipantsPerExpense} (R-EXP-3)`
-        );
-      }
-
-      const client = await pool.connect();
-      try {
-        await client.query('BEGIN');
-
-        const expRes = await client.query(
-          `INSERT INTO expenses (group_id, paid_by, title, description, amount_cents, currency, status)
-           VALUES ($1, $2, $3, $4, $5, $6, 'OPEN')
-           RETURNING *`,
-          [groupId, payload.paidBy, payload.title, payload.description, calc.amountUnits, payload.currency]
-        );
-        const expense = expRes.rows[0];
-
-        const splitRows = [];
-        for (const item of calc.splits) {
-          const isPayer = item.userId === payload.paidBy;
-          const sRes = await client.query(
-            `INSERT INTO expense_splits (expense_id, user_id, share_cents, settled, settled_at)
-             VALUES ($1, $2, $3, $4, $5)
-             RETURNING *`,
-            [expense.id, item.userId, item.shareUnits, isPayer, isPayer ? new Date() : null]
-          );
-          splitRows.push(sRes.rows[0]);
-        }
-
-        await client.query('COMMIT');
-        if (balanceCache) {
-          await balanceCache.invalidate(groupId);
-        }
-        return {
-          ...toExpenseJson(expense, splitRows),
-          splitType: calc.splitType,
-          leftoverDistributed: calc.leftoverDistributed,
-        };
-      } catch (err) {
-        await client.query('ROLLBACK');
-        throw err;
-      } finally {
-        client.release();
-      }
+    updateExpense({ expenseId, groupId, actor, payload }) {
+      return saveExpense(groupId, actor, payload, expenseId);
     },
 
     // List all expenses in a group.
