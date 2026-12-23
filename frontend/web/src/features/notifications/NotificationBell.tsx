@@ -176,7 +176,7 @@ export function NotificationBell({ onNavigate }: NotificationBellProps) {
                 <p className="cu-notif-item-msg">{item.message}</p>
                 <div className="cu-notif-item-meta">
                   <span>{new Date(item.createdAt).toLocaleString()}</span>
-                  <div style={{ display: 'flex', gap: 6 }}>
+                  <div className="cu-notif-item-actions">
                     {!item.read && (
                       <Button
                         variant="ghost"

@@ -546,12 +546,80 @@ export function GroupHomePage({ groupId, onBackToGroups, onOpenEvent }: GroupHom
               badge: group.memberCount,
               panel: (
                 <div className="cu-groups-stack">
-                  <Table
-                    columns={memberColumns}
-                    rows={effectiveMembers}
-                    rowKey={(row) => row.userId}
-                    caption="Group members"
-                  />
+                  <div className="cu-groups-desktop-table">
+                    <Table
+                      columns={memberColumns}
+                      rows={effectiveMembers}
+                      rowKey={(row) => row.userId}
+                      caption="Group members"
+                    />
+                  </div>
+
+                  <div className="cu-groups-mobile-list" aria-label="Group members">
+                    {effectiveMembers.map((row) => {
+                      const isRowOwner = row.role === 'OWNER' || row.userId === group.ownerId;
+                      const isSelf = row.userId === user?.id;
+                      return (
+                        <div key={row.userId} className="cu-groups-mobile-card">
+                          <div className="cu-groups-mobile-card-head">
+                            <div style={{ minWidth: 0 }}>
+                              {(row.displayName || isSelf) && (
+                                <div style={{ fontWeight: 600, color: 'var(--text-h)' }}>
+                                  {row.displayName ?? `${user?.name ?? 'You'} (You)`}
+                                </div>
+                              )}
+                              <div className="cu-groups-mono">{row.userId}</div>
+                            </div>
+                            <Badge
+                              tone={
+                                row.role === 'OWNER'
+                                  ? 'accent'
+                                  : row.role === 'ADMIN'
+                                    ? 'warning'
+                                    : 'neutral'
+                              }
+                            >
+                              {row.role}
+                            </Badge>
+                          </div>
+                          <div className="cu-groups-mobile-card-meta">
+                            Joined {row.joinedAt ? new Date(row.joinedAt).toLocaleDateString() : '—'}
+                          </div>
+                          {(isOwner || canManageMembers || isSelf) && !isRowOwner && (
+                            <div className="cu-groups-mobile-card-actions">
+                              {isOwner && (
+                                <Button
+                                  variant="secondary"
+                                  size="sm"
+                                  onClick={() => setConfirmTransferTarget(row.userId)}
+                                >
+                                  Make owner
+                                </Button>
+                              )}
+                              {canManageMembers && !isSelf && (
+                                <Button
+                                  variant="danger"
+                                  size="sm"
+                                  onClick={() => setConfirmRemoveTarget(row.userId)}
+                                >
+                                  Remove
+                                </Button>
+                              )}
+                              {isSelf && (
+                                <Button
+                                  variant="secondary"
+                                  size="sm"
+                                  onClick={() => setConfirmLeaveOpen(true)}
+                                >
+                                  Leave
+                                </Button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
 
                   {canManageMembers && (
                     <div className="cu-groups-member-form">
@@ -616,14 +684,71 @@ export function GroupHomePage({ groupId, onBackToGroups, onOpenEvent }: GroupHom
                       {invitesError}
                     </Alert>
                   )}
-                  <Table
-                    columns={inviteColumns}
-                    rows={invites}
-                    rowKey={(row) => row.id}
-                    emptyTitle="No invites sent"
-                    emptyDescription="Create a shareable link, email, or phone invite to add members."
-                    caption="Group invites"
-                  />
+                  <div className="cu-groups-desktop-table">
+                    <Table
+                      columns={inviteColumns}
+                      rows={invites}
+                      rowKey={(row) => row.id}
+                      emptyTitle="No invites sent"
+                      emptyDescription="Create a shareable link, email, or phone invite to add members."
+                      caption="Group invites"
+                    />
+                  </div>
+
+                  <div className="cu-groups-mobile-list" aria-label="Group invites">
+                    {invites.length === 0 ? (
+                      <EmptyState
+                        title="No invites sent"
+                        description="Create a shareable link, email, or phone invite to add members."
+                      />
+                    ) : (
+                      invites.map((row) => (
+                        <div key={row.id} className="cu-groups-mobile-card">
+                          <div className="cu-groups-mobile-card-head">
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                              <Badge tone="neutral">{row.channel}</Badge>
+                              <Badge
+                                tone={
+                                  row.status === 'PENDING'
+                                    ? 'accent'
+                                    : row.status === 'ACCEPTED'
+                                      ? 'success'
+                                      : 'neutral'
+                                }
+                              >
+                                {row.status}
+                              </Badge>
+                            </div>
+                            <span className="cu-groups-mobile-card-meta">
+                              Exp {new Date(row.expiresAt).toLocaleDateString()}
+                            </span>
+                          </div>
+                          {row.inviteeContact && (
+                            <div className="cu-groups-mobile-card-meta">{row.inviteeContact}</div>
+                          )}
+                          <div className="cu-groups-mobile-card-actions">
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => void handleCopyInviteLink(row.token)}
+                            >
+                              Copy link
+                            </Button>
+                            {row.status === 'PENDING' && (
+                              <Button
+                                variant="danger"
+                                size="sm"
+                                disabled={actionBusy}
+                                onClick={() => void handleCancelInvite(row.id)}
+                              >
+                                Revoke
+                              </Button>
+                            )}
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
                 </div>
               ) : (
                 <EmptyState

@@ -182,7 +182,7 @@ export function NotificationsPage({ onNavigate }: NotificationsPageProps) {
                 <p className="cu-notif-item-msg">{item.message}</p>
                 <div className="cu-notif-item-meta">
                   <span>{new Date(item.createdAt).toLocaleString()}</span>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                  <div className="cu-notif-item-actions">
                     {targetGroupId && (
                       <Button
                         variant="secondary"
