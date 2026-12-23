@@ -5,6 +5,11 @@ import { SharedArray } from 'k6/data';
 import { Counter, Trend } from 'k6/metrics';
 
 const count = Number(__ENV.CALLS || 500);
+const ramp = Number(__ENV.RAMP_SECONDS || 0);
+const hold = Number(__ENV.HOLD_SECONDS || 20);
+if (!Number.isInteger(ramp) || ramp < 0 || !Number.isInteger(hold) || hold <= ramp) {
+  throw new Error('Use whole seconds with HOLD_SECONDS > RAMP_SECONDS >= 0');
+}
 const base = __ENV.BASE || 'https://localhost:9443';
 const groups = new SharedArray('call groups', () => {
   const rows = JSON.parse(open(__ENV.GROUPS_FILE));
@@ -23,7 +28,7 @@ const viewed = new Counter('views_ok');
 const ended = new Counter('calls_ended');
 const latency = new Trend('join_ms', true);
 export const options = {
-  scenarios: { calls: { executor: 'per-vu-iterations', vus: count, iterations: 1, maxDuration: '2m' } },
+  scenarios: { calls: { executor: 'per-vu-iterations', vus: count, iterations: 1, maxDuration: (ramp + hold + 100) + 's' } },
   batchPerHost: 10,
   systemTags: ['method', 'name', 'status', 'scenario', 'expected_response', 'error_code'],
   thresholds: {
@@ -46,6 +51,7 @@ function body(response) {
 }
 
 export default function () {
+  if (ramp) sleep(ramp * exec.scenario.iterationInTest / count);
   const { groupId, tokens } = groups[exec.scenario.iterationInTest];
   const start = http.post(base + '/api/v1/groups/' + groupId + '/calls',
     JSON.stringify({ type: 'AUDIO' }), params(tokens[0], 'start'));
@@ -69,7 +75,7 @@ export default function () {
         viewed.add(res.status === 200 && data.call && data.call.callId === id ? 1 : 0);
       }
     });
-    sleep(20);
+    sleep(hold);
   } finally {
     const end = http.post(url + '/end', null, params(tokens[0], 'end'));
     ended.add(end.status === 200 && body(end).endReason === 'ENDED_BY_USER' ? 1 : 0);

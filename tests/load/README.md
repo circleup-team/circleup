@@ -42,3 +42,32 @@ k6 run tests/load/calls.js
 Record both exit codes, counts, peak active calls, latency and deployment
 configuration in the [load report](../../docs/D17-load-report.md).
 Revoke test tokens and stop synthetic shares after testing.
+
+For the D-17 deployment run, use 20 groups of 25 owners and one distinct
+viewer each. Add groupId to each owner object. Set VIEWERS_FILE to a private
+JSON array of objects with groupId and token fields, one per group. This
+replaces GROUP_ID and VIEWER_TOKEN and fits the default 50-member limit.
+The same 5,000 users can hold both call and location memberships.
+
+For the staggered profile run calls.js with RAMP_SECONDS=90 and HOLD_SECONDS=120.
+Start location.js 83 seconds after calls.js starts. Its senders begin after
+ten seconds. Use different k6 API ports if sharing a network namespace.
+For the burst profile omit both timing variables and start both scripts
+together. Allow previous calls to end and location rate limits to expire
+before repeating. Check for timed-out starts that created server-side rooms.
+
+For steady traffic set RAMP_SECONDS=120 and HOLD_SECONDS=150. Start location.js
+113 seconds later with SPREAD_SECONDS=2 so the 500 senders are distributed
+over one default update interval. The latency timer starts after the stagger.
+Zero spread is the default synchronized burst.
+
+During the overlap, sample the isolated call database before the first
+scheduled end. Use a clean database or scope the query to the test groups.
+
+```sql
+SELECT status, count(*) FROM calls WHERE ended_at IS NULL GROUP BY status;
+```
+
+Afterward confirm zero open calls. To distinguish successful HTTP responses
+from persisted starts, compare the start counter with rows created in the
+run window. RINGING rows do not prove that participants joined.
