@@ -16,6 +16,7 @@ export function createApp({
   rulesService,
   expensesService = null,
   balancesService = null,
+  settlementsRouter = null,
   gatewayTrust = undefined,
   groupAccess = noGroupAccessCheck,
 }) {
@@ -38,6 +39,8 @@ export function createApp({
   if (balancesService) {
     app.use(createBalancesRouter(balancesService, groupAccess));
   }
+
+  if (settlementsRouter) app.use(settlementsRouter);
 
   // 404 handler in CircleUp ApiError format.
   app.use((req, res) => {
