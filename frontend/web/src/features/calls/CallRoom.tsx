@@ -13,14 +13,24 @@ import {
   useLocalParticipant,
   useParticipants,
   useConnectionState,
+  useRoomContext,
   useTracks,
   VideoTrack,
   isTrackReference,
 } from '@livekit/components-react';
 import '@livekit/components-styles';
-import { ConnectionState, Track } from 'livekit-client';
-import { useEffect, useRef, useState } from 'react';
+import { ConnectionState, RoomEvent, Track, type LocalTrackPublication } from 'livekit-client';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Badge, Button } from '../../components/ui/index.ts';
+import {
+  canShareScreen,
+  findSpeakerRoutes,
+  PHONE_MEDIA_QUERY,
+  type SpeakerRoutes,
+  resolveLiveKitUrl,
+  useMediaQuery,
+  useScreenWakeLock,
+} from './callEnvironment.ts';
 import { displayNameFor, initialsFor } from './callNames.ts';
 import { classifyDisconnect, diffMediaState, type CallRoomDisconnect } from './callRoomLogic.ts';
 import { formatCallDuration } from './callSignals.ts';
@@ -67,10 +77,14 @@ export default function CallRoom({
     audio: !join.participant.muted,
     video: isVideo && join.participant.videoOn,
   }));
+  const [serverUrl] = useState(() => resolveLiveKitUrl(join.url));
+  const [screenShare] = useState(() => isVideo && canShareScreen());
+  const phone = useMediaQuery(PHONE_MEDIA_QUERY);
+  useScreenWakeLock(true);
 
   return (
     <LiveKitRoom
-      serverUrl={join.url}
+      serverUrl={serverUrl}
       token={join.token}
       connect
       audio={initialMedia.audio}
@@ -97,25 +111,28 @@ export default function CallRoom({
           <CallGrid selfId={selfId} names={names} isVideo={isVideo} />
         </div>
         <div className="cu-call-controls">
-          <ControlBar
-            variation="verbose"
-            saveUserChoices={false}
-            controls={{
-              microphone: true,
-              camera: isVideo,
-              screenShare: isVideo,
-              chat: false,
-              settings: false,
-              leave: false,
-            }}
-            onDeviceError={({ source }) =>
-              onDeviceError(
-                source === Track.Source.Camera
-                  ? 'Could not turn the camera on. Video may not be allowed in this call.'
-                  : 'Could not change the microphone or screen share.',
-              )
-            }
-          />
+          <div className="cu-call-media-row">
+            <ControlBar
+              variation={phone ? 'minimal' : 'verbose'}
+              saveUserChoices={false}
+              controls={{
+                microphone: true,
+                camera: isVideo,
+                screenShare,
+                chat: false,
+                settings: false,
+                leave: false,
+              }}
+              onDeviceError={({ source }) =>
+                onDeviceError(
+                  source === Track.Source.Camera
+                    ? 'Could not turn the camera on. Video may not be allowed in this call.'
+                    : 'Could not change the microphone or screen share.',
+                )
+              }
+            />
+            <SpeakerToggle isVideo={isVideo} micStartsOn={initialMedia.audio} onDeviceError={onDeviceError} />
+          </div>
           <div className="cu-call-end-actions">
             <Button variant="secondary" onClick={onLeave} loading={busy}>
               Leave
@@ -222,6 +239,127 @@ function CallTileContent({ selfId, names, isVideo }: { selfId: string; names: Re
         )}
       </div>
     </div>
+  );
+}
+
+/**
+ * Loudspeaker / earpiece switch for phones. Shown only where the browser offers both routes (Chrome
+ * on Android); video calls start on the loudspeaker unless a headset is connected.
+ */
+function SpeakerToggle({
+  isVideo,
+  micStartsOn,
+  onDeviceError,
+}: {
+  isVideo: boolean;
+  micStartsOn: boolean;
+  onDeviceError: (message: string) => void;
+}) {
+  const room = useRoomContext();
+  const connectionState = useConnectionState();
+  const [routes, setRoutes] = useState<SpeakerRoutes | null>(null);
+  const [speakerOn, setSpeakerOn] = useState(false);
+  const [switching, setSwitching] = useState(false);
+  const defaultApplied = useRef(false);
+  const connected = connectionState === ConnectionState.Connected;
+
+  const select = useCallback(
+    async (on: boolean, found: SpeakerRoutes) => {
+      setSwitching(true);
+      try {
+        // Resolves false when the browser reports a different device id than the one asked for,
+        // which Android can do for route devices even though the route changed; errors throw.
+        await room.switchActiveDevice(found.kind, on ? found.speakerId : found.earpieceId);
+        setSpeakerOn(on);
+      } catch {
+        onDeviceError('Could not switch between the speaker and the earpiece.');
+      } finally {
+        setSwitching(false);
+      }
+    },
+    [room, onDeviceError],
+  );
+  // The device-list effect runs once per connection; it reads the latest select through this ref.
+  const selectRef = useRef(select);
+  useEffect(() => {
+    selectRef.current = select;
+  }, [select]);
+
+  useEffect(() => {
+    const mediaDevices = typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined;
+    if (!connected || !mediaDevices?.enumerateDevices) return undefined;
+    let cancelled = false;
+    let stopWaiting = () => {};
+    // Switching while the joining microphone is still being published loses the switch (the publish
+    // reopens the default mic), so wait for it. A muted join publishes nothing: the switch then just
+    // sets the device the microphone will use once turned on.
+    const applyOnceMicIsUp = (apply: () => void) => {
+      const micUp = () => Boolean(room.localParticipant.getTrackPublication(Track.Source.Microphone)?.track);
+      if (!micStartsOn || micUp()) {
+        apply();
+        return;
+      }
+      const onPublished = (publication: LocalTrackPublication) => {
+        if (publication.source !== Track.Source.Microphone) return;
+        stopWaiting();
+        if (!cancelled) apply();
+      };
+      room.on(RoomEvent.LocalTrackPublished, onPublished);
+      stopWaiting = () => room.off(RoomEvent.LocalTrackPublished, onPublished);
+    };
+    const refresh = () => {
+      mediaDevices
+        .enumerateDevices()
+        .then((devices) => {
+          if (cancelled) return;
+          const found = findSpeakerRoutes(devices);
+          setRoutes(found);
+          // Video calls start on the loudspeaker, like phone apps do, unless a headset is in use.
+          if (found && !defaultApplied.current) {
+            defaultApplied.current = true;
+            if (isVideo && !found.headset) applyOnceMicIsUp(() => void selectRef.current(true, found));
+          }
+        })
+        .catch(() => undefined);
+    };
+    refresh();
+    mediaDevices.addEventListener?.('devicechange', refresh);
+    return () => {
+      cancelled = true;
+      stopWaiting();
+      mediaDevices.removeEventListener?.('devicechange', refresh);
+    };
+  }, [connected, isVideo, micStartsOn, room]);
+
+  if (!routes) return null;
+  return (
+    <button
+      type="button"
+      className="lk-button cu-call-speaker"
+      aria-label="Speaker"
+      aria-pressed={speakerOn}
+      disabled={switching}
+      onClick={() => void select(!speakerOn, routes)}
+      title={speakerOn ? 'Using the loudspeaker: tap for the earpiece' : 'Using the earpiece: tap for the loudspeaker'}
+    >
+      <SpeakerIcon on={speakerOn} />
+    </button>
+  );
+}
+
+function SpeakerIcon({ on }: { on: boolean }) {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M11 5 6 9H3v6h3l5 4V5z" fill="currentColor" />
+      {on ? (
+        <>
+          <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+          <path d="M18.5 5.5a9 9 0 0 1 0 13" />
+        </>
+      ) : (
+        <path d="M15.5 10.5a2 2 0 0 1 0 3" />
+      )}
+    </svg>
   );
 }
 

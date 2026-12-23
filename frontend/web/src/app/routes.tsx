@@ -7,6 +7,7 @@ import {
   RegisterPage,
 } from '../features/auth/index.ts';
 import { CallPage, CallsHomePage } from '../features/calls/index.ts';
+import { EventPage, EventsHomePage } from '../features/events/index.ts';
 import { GroupHomePage, GroupsListPage, InviteAcceptPage } from '../features/groups/index.ts';
 import { GroupMediaPage } from '../features/media/index.ts';
 import { NotificationsPage } from '../features/notifications/index.ts';
@@ -115,6 +116,7 @@ export const FEATURE_MODULE_ROUTES: Record<FeatureModuleId, readonly AppRouteDef
           key={params.groupId ?? ''}
           groupId={params.groupId ?? ''}
           onBackToGroups={() => navigate('/groups')}
+          onOpenEvent={(eventId) => navigate(`/events/${encodeURIComponent(eventId)}`)}
         />
       ),
     },
@@ -188,14 +190,17 @@ export const FEATURE_MODULE_ROUTES: Record<FeatureModuleId, readonly AppRouteDef
       section: 'workspace',
       showInNav: true,
       requiresAuth: true,
-      matchPrefix: true,
-      render: ({ navigate }) => (
-        <FeaturePlaceholderPage
-          title="Events"
-          badgeText="Feature Slot"
-          description="Registered route for the Events module (/events). Feature views plug into FEATURE_MODULE_ROUTES without modifying the shell."
-          onBackHome={() => navigate('/')}
-        />
+      render: ({ navigate }) => <EventsHomePage onNavigate={navigate} />,
+    },
+    {
+      id: 'events-detail',
+      path: '/events/:eventId',
+      label: 'Event',
+      section: 'workspace',
+      showInNav: false,
+      requiresAuth: true,
+      render: ({ params, navigate }) => (
+        <EventPage key={params.eventId ?? ''} eventId={params.eventId ?? ''} onNavigate={navigate} />
       ),
     },
   ],

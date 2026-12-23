@@ -61,40 +61,73 @@ export function IncomingCallScreen({
         aria-describedby={descId}
         data-call-id={call.callId}
       >
-        <div className="cu-call-incoming-avatar" aria-hidden="true">
-          <span className="cu-call-ring-pulse" />
-          <span className="cu-call-ring-pulse cu-call-ring-pulse-delay" />
-          <span className="cu-call-incoming-initials">{initialsFor(group)}</span>
+        <div className="cu-call-incoming-info">
+          <div className="cu-call-incoming-avatar" aria-hidden="true">
+            <span className="cu-call-ring-pulse" />
+            <span className="cu-call-ring-pulse cu-call-ring-pulse-delay" />
+            <span className="cu-call-incoming-initials">{initialsFor(group)}</span>
+          </div>
+          <p className="cu-call-incoming-kind">{isVideo ? 'Incoming video call' : 'Incoming audio call'}</p>
+          <h2 id={titleId} className="cu-call-incoming-title">
+            {group}
+          </h2>
+          <p id={descId} className="cu-call-incoming-desc">
+            {caller} is calling the group.
+            {call.eventId ? ' This call was started for an event.' : ''}
+          </p>
         </div>
-        <p className="cu-call-incoming-kind">{isVideo ? 'Incoming video call' : 'Incoming audio call'}</p>
-        <h2 id={titleId} className="cu-call-incoming-title">
-          {group}
-        </h2>
-        <p id={descId} className="cu-call-incoming-desc">
-          {caller} is calling the group.
-          {call.eventId ? ' This call was started for an event.' : ''}
-        </p>
-        <div className="cu-call-incoming-actions">
-          <Button variant="danger" size="lg" onClick={onDecline} disabled={busy} aria-label="Decline call">
-            Decline
-          </Button>
-          <button
-            ref={acceptRef}
-            type="button"
-            className="cu-btn cu-btn-primary cu-btn-lg cu-call-accept"
-            onClick={onAccept}
-            disabled={busy}
-            aria-label={isVideo ? 'Accept video call' : 'Accept audio call'}
-          >
-            <span>Accept</span>
-          </button>
+        <div className="cu-call-incoming-footer">
+          <div className="cu-call-incoming-actions">
+            <Button
+              variant="danger"
+              size="lg"
+              className="cu-call-decline"
+              onClick={onDecline}
+              disabled={busy}
+              aria-label="Decline call"
+            >
+              <span className="cu-call-action-icon" aria-hidden="true">
+                <PhoneIcon hangUp />
+              </span>
+              <span>Decline</span>
+            </Button>
+            <button
+              ref={acceptRef}
+              type="button"
+              className="cu-btn cu-btn-primary cu-btn-lg cu-call-accept"
+              onClick={onAccept}
+              disabled={busy}
+              aria-label={isVideo ? 'Accept video call' : 'Accept audio call'}
+            >
+              <span className="cu-call-action-icon" aria-hidden="true">
+                <PhoneIcon />
+              </span>
+              <span>Accept</span>
+            </button>
+          </div>
+          {onDismiss && (
+            <button type="button" className="cu-call-incoming-dismiss" onClick={onDismiss} disabled={busy}>
+              Not now
+            </button>
+          )}
         </div>
-        {onDismiss && (
-          <button type="button" className="cu-call-incoming-dismiss" onClick={onDismiss} disabled={busy}>
-            Not now
-          </button>
-        )}
       </div>
     </div>
+  );
+}
+
+/** Handset glyph for Accept, and turned down for Decline. */
+function PhoneIcon({ hangUp = false }: { hangUp?: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="20"
+      height="20"
+      fill="currentColor"
+      focusable="false"
+      style={hangUp ? { transform: 'rotate(135deg)' } : undefined}
+    >
+      <path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z" />
+    </svg>
   );
 }

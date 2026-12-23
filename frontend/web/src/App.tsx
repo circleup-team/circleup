@@ -5,6 +5,7 @@ import { matchRoute, NAV_ITEMS } from './app/routes.tsx';
 import { AppLayout } from './components/layout/index.ts';
 import { ToastProvider } from './components/ui/index.ts';
 import { CallsProvider } from './features/calls/index.ts';
+import { EventNotices } from './features/events/index.ts';
 import { NotificationBell, NotificationsProvider } from './features/notifications/index.ts';
 import { AuthProvider, useAuth } from './shared/auth/index.ts';
 
@@ -25,6 +26,7 @@ function WebShell() {
         >
           <AppRouteView currentPath={currentPath} onNavigate={navigate} />
         </AppLayout>
+        <EventNotices onNavigate={navigate} />
       </CallsProvider>
     </NotificationsProvider>
   );
