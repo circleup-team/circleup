@@ -46,6 +46,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -86,6 +87,7 @@ class CallServiceTest {
     }
 
     @Test
+    @Tag("TC-CALL-02")
     void startsARingingCallInItsOwnLiveKitRoomAndRingsTheOtherMembers() {
         CallDto call = callService.startCall(command(CallType.VIDEO));
 
@@ -149,6 +151,7 @@ class CallServiceTest {
     }
 
     @Test
+    @Tag("TC-CALL-02")
     void refusesWhenCallsAreTurnedOff() {
         when(ruleService.getEffectiveRules("org-1", "IN-KL")).thenReturn(new EffectiveCallRules(false, 8, 60, true));
 
@@ -168,6 +171,7 @@ class CallServiceTest {
     }
 
     @Test
+    @Tag("TC-CALL-02")
     void refusesSomeoneWhoIsNotAMember() {
         when(groupService.isMember(GROUP, CALLER)).thenReturn(false);
 
@@ -177,6 +181,7 @@ class CallServiceTest {
     }
 
     @Test
+    @Tag("TC-CALL-03")
     void refusesASecondCallWhileOneIsOpen() {
         when(callRepository.findOpenCall(GROUP)).thenReturn(Optional.of(openCall()));
 
@@ -187,6 +192,7 @@ class CallServiceTest {
     }
 
     @Test
+    @Tag("TC-CALL-03")
     void aStartThatLosesTheRaceForTheGroupIsAConflict() {
         // Both starts saw no open call; the other one committed first.
         when(callRepository.findOpenCall(GROUP)).thenReturn(Optional.empty(), Optional.of(openCall()));
@@ -208,6 +214,7 @@ class CallServiceTest {
     }
 
     @Test
+    @Tag("TC-CALL-03")
     void endsTheCallAgainWhenLiveKitCannotCreateTheRoom() {
         doThrow(new LiveKitException("connection refused", null))
                 .when(liveKit).createRoom(anyString(), anyInt(), any(), anyMap());

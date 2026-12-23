@@ -46,6 +46,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -84,6 +85,7 @@ class EventServiceTest {
     // --- Create ---
 
     @Test
+    @Tag("TC-EVT-02")
     void createsWithTheOrganisersLimitAndTellsTheOtherMembers() {
         when(ruleService.getEffectiveRules("org-1", "IN-KL")).thenReturn(new EffectiveEventRules(true, 7, 3));
         EventEntity saved = event(ORGANISER, TOMORROW);
@@ -119,6 +121,7 @@ class EventServiceTest {
     }
 
     @Test
+    @Tag("TC-EVT-02")
     void refusesSomeoneOutsideTheGroup() {
         when(groupService.memberRole(GROUP, ORGANISER)).thenReturn(Optional.empty());
 
@@ -152,6 +155,7 @@ class EventServiceTest {
     }
 
     @Test
+    @Tag("TC-EVT-02")
     void checksTheTimes() {
         assertThatThrownBy(() -> service.createEvent(USER, GROUP, request(NOW)))
                 .isInstanceOf(IllegalArgumentException.class).hasMessage("startsAt must be in the future");
@@ -180,6 +184,7 @@ class EventServiceTest {
     }
 
     @Test
+    @Tag("TC-EVT-04")
     void addsTheCountsAndTheViewersOwnAnswer() {
         EventEntity event = event(ORGANISER, TOMORROW);
         when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
@@ -212,6 +217,7 @@ class EventServiceTest {
     // --- Edit, cancel, delete ---
 
     @Test
+    @Tag("TC-EVT-03")
     void aPlainMemberMayNotChangeSomeoneElsesEvent() {
         EventEntity event = event(ORGANISER, TOMORROW);
         when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
@@ -228,6 +234,7 @@ class EventServiceTest {
     }
 
     @Test
+    @Tag("TC-EVT-03")
     void aGroupAdminOrOwnerMayCancelAnyEvent() {
         UUID admin = UUID.fromString("00000000-0000-0000-0000-00000000000a");
         UUID owner = UUID.randomUUID();
@@ -258,6 +265,7 @@ class EventServiceTest {
     }
 
     @Test
+    @Tag("TC-EVT-03")
     void theOrganiserMayEditTheirEvent() {
         EventEntity event = event(ORGANISER, TOMORROW);
         when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
@@ -273,6 +281,7 @@ class EventServiceTest {
     // --- RSVP ---
 
     @Test
+    @Tag("TC-EVT-04")
     void anyMemberMayAnswer() {
         EventEntity event = event(ORGANISER, TOMORROW);
         when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
@@ -368,6 +377,7 @@ class EventServiceTest {
     }
 
     @Test
+    @Tag("TC-EVT-03")
     void cancellingOrDeletingAnEventTakesItsRemindersOffTheSchedule() {
         EventEntity event = event(ORGANISER, TOMORROW);
         when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));

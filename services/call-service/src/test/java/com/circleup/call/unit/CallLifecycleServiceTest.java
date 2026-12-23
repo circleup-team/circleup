@@ -55,6 +55,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -103,6 +104,7 @@ class CallLifecycleServiceTest {
     // FR-CALL-03 join token
 
     @Test
+    @Tag("TC-CALL-04")
     void joiningGivesATokenForTheCallsRoomOnly() {
         CallParticipantEntity participant = new CallParticipantEntity(call.getId(), MEMBER_ID, NOW, false, true);
         call.answer();
@@ -136,6 +138,7 @@ class CallLifecycleServiceTest {
     }
 
     @Test
+    @Tag("TC-CALL-04")
     void anAudioCallTokenCannotPublishTheCamera() {
         CallEntity audio = call(CallType.AUDIO);
         when(callRepository.findById(audio.getId())).thenReturn(Optional.of(audio));
@@ -161,6 +164,7 @@ class CallLifecycleServiceTest {
     }
 
     @Test
+    @Tag("TC-CALL-04")
     void theCallsOwnRulesSetHowManyMayBeInIt() {
         when(ruleService.getEffectiveRules("org-1", "IN-KL")).thenReturn(new EffectiveCallRules(true, 3, 60, true));
         when(store.join(any(), any(), any(), anyInt(), anyBoolean(), any())).thenReturn(new CallStateStore.Joined(
@@ -247,6 +251,7 @@ class CallLifecycleServiceTest {
     }
 
     @Test
+    @Tag("TC-CALL-05")
     void whenTheLastMemberDeclinesTheCallEndsAndItsRoomCloses() {
         when(groupService.getMemberIds(GROUP)).thenReturn(Set.of(CALLER, MEMBER_ID));
         when(store.decline(any(), any(), any(), any())).thenAnswer(invocation -> {
@@ -289,6 +294,7 @@ class CallLifecycleServiceTest {
     }
 
     @Test
+    @Tag("TC-CALL-05")
     void decliningAgainTellsNobody() {
         when(store.decline(any(), any(), any(), any())).thenReturn(new CallStateStore.Outcome(call, false, false));
 
@@ -300,6 +306,7 @@ class CallLifecycleServiceTest {
     // FR-CALL-05 leave
 
     @Test
+    @Tag("TC-CALL-06")
     void leavingDisconnectsTheUserFromTheRoom() {
         call.answer();
         when(store.leave(call.getId(), MEMBER_ID, NOW)).thenReturn(new CallStateStore.Outcome(call, true, false));
@@ -314,6 +321,7 @@ class CallLifecycleServiceTest {
     }
 
     @Test
+    @Tag("TC-CALL-06")
     void theLastOneOutEndsTheCall() {
         when(store.leave(call.getId(), CALLER, NOW)).thenAnswer(invocation -> {
             call.end(NOW, CallEndReason.EVERYONE_LEFT, null);
@@ -363,6 +371,7 @@ class CallLifecycleServiceTest {
     // FR-CALL-06 end
 
     @Test
+    @Tag("TC-CALL-07")
     void theCallerEndsTheCallForEveryone() {
         when(store.endByUser(call.getId(), CALLER, NOW)).thenAnswer(invocation -> {
             call.end(NOW, CallEndReason.ENDED_BY_USER, CALLER);
@@ -384,6 +393,7 @@ class CallLifecycleServiceTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"OWNER", "ADMIN"})
+    @Tag("TC-CALL-07")
     void aGroupOwnerOrAdminMayEndSomeoneElsesCall(String role) {
         when(groupService.memberRole(GROUP, MEMBER_ID)).thenReturn(Optional.of(role));
         when(store.endByUser(call.getId(), MEMBER_ID, NOW)).thenReturn(new CallStateStore.Outcome(call, true, true));
@@ -395,6 +405,7 @@ class CallLifecycleServiceTest {
     }
 
     @Test
+    @Tag("TC-CALL-07")
     void anOrdinaryMemberMayNotEndSomeoneElsesCall() {
         assertRefused(() -> lifecycle.end(call.getId(), MEMBER_ID), Reason.FORBIDDEN,
                 "Only the person who started the call or a group admin can end it for everyone");
@@ -411,6 +422,7 @@ class CallLifecycleServiceTest {
     }
 
     @Test
+    @Tag("TC-CALL-07")
     void endingAnEndedCallChangesNothing() {
         call.end(NOW.minusSeconds(5), CallEndReason.EVERYONE_LEFT, null);
         when(store.endByUser(call.getId(), CALLER, NOW)).thenReturn(new CallStateStore.Outcome(call, false, false));
