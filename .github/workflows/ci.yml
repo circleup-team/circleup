@@ -113,10 +113,26 @@ jobs:
           MINIO_ROOT_PASSWORD: ${{ env.B19_MINIO_SECRET_KEY }}
         run: |
           docker run -d --name b19-minio -p 127.0.0.1:9000:9000 \
+            --tmpfs /data:rw,uid=65532,gid=65532,mode=0700 \
             -e MINIO_ROOT_USER -e MINIO_ROOT_PASSWORD \
-            cgr.dev/chainguard/minio:latest server /data
-          curl --fail --silent --show-error --retry 20 --retry-delay 2 --retry-connrefused \
-            --max-time 3 "$B19_MINIO_URL/minio/health/ready"
+            cgr.dev/chainguard/minio:latest server /data --address :9000 --console-address :9001
+
+          # Docker can accept and reset connections before MinIO binds its API port.
+          for attempt in {1..30}; do
+            if curl --fail --silent --show-error --max-time 3 \
+              "$B19_MINIO_URL/minio/health/ready"; then
+              exit 0
+            fi
+            if [[ "$(docker inspect --format '{{.State.Running}}' b19-minio)" != "true" ]]; then
+              echo "The test MinIO container stopped before it was ready."
+              docker logs b19-minio
+              exit 1
+            fi
+            sleep 2
+          done
+          echo "The test MinIO readiness probe timed out."
+          docker logs b19-minio
+          exit 1
       - name: Run Media tests
         working-directory: services/media-service
         run: |
