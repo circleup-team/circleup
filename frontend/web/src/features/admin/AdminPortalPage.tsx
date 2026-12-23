@@ -9,6 +9,9 @@ import { AdminGroupsSection } from './AdminGroupsSection.tsx';
 import { AdminReportsSection } from './AdminReportsSection.tsx';
 import { AdminRulesSection } from './AdminRulesSection.tsx';
 import { ADMIN_NAV_ITEMS, resolveSectionFromPath } from './adminNav.ts';
+import { AdminUsersSection } from './AdminUsersSection.tsx';
+import { AdminServiceRulesSection } from './AdminServiceRulesSection.tsx';
+import { createAccountAdmin } from './accountAdmin.ts';
 import './admin.css';
 
 export interface AdminPortalPageProps {
@@ -24,6 +27,7 @@ export function AdminPortalPage({ currentPath, onNavigate }: AdminPortalPageProp
   );
   const [selectedReportGroupId, setSelectedReportGroupId] = useState('');
 
+  const accounts = useMemo(() => createAccountAdmin(authorizedFetch), [authorizedFetch]);
   const activeSection = resolveSectionFromPath(currentPath);
 
   function handleSelectSection(item: (typeof ADMIN_NAV_ITEMS)[number]) {
@@ -48,8 +52,7 @@ export function AdminPortalPage({ currentPath, onNavigate }: AdminPortalPageProp
         }
       >
         <span style={{ fontSize: '0.88rem', color: 'var(--text)' }}>
-          Manage platform groups, moderate user reports, configure group, call and event rules, and
-          watch live calls.
+          Manage users and groups, moderate reports, configure service rules and watch live calls.
         </span>
       </Card>
 
@@ -78,6 +81,9 @@ export function AdminPortalPage({ currentPath, onNavigate }: AdminPortalPageProp
         </aside>
 
         <div>
+          {activeSection === 'users' && user && <AdminUsersSection client={accounts} selfId={user.id} />}
+          {activeSection === 'auth-rules' && <AdminServiceRulesSection key="auth" {...accounts.auth} />}
+          {activeSection === 'location-rules' && <AdminServiceRulesSection key="location" {...accounts.location} />}
           {activeSection === 'groups' && (
             <AdminGroupsSection
               client={client}

@@ -33,6 +33,7 @@ export interface AdminServiceRulesSectionProps<
   T extends ServiceRuleRowBase & RuleValues<K>,
 > {
   config: ServiceRulesConfig<K>;
+  requireLoadedRules?: boolean;
   loadRules: () => Promise<ServiceRulesListDto<T>>;
   saveRules: (scope: RuleScope, scopeId: string, values: RuleValues<K>) => Promise<T>;
 }
@@ -47,7 +48,7 @@ const SCOPE_TONE: Record<RuleScope, 'accent' | 'warning' | 'success'> = {
 export function AdminServiceRulesSection<
   K extends string,
   T extends ServiceRuleRowBase & RuleValues<K>,
->({ config, loadRules, saveRules }: AdminServiceRulesSectionProps<K, T>) {
+>({ config, loadRules, saveRules, requireLoadedRules }: AdminServiceRulesSectionProps<K, T>) {
   const scopeSelectId = useId();
   const editorId = useId();
   const { showToast } = useToast();
@@ -137,8 +138,11 @@ export function AdminServiceRulesSection<
     }
   }
 
+  const unavailable = requireLoadedRules && (loading || !!loadError);
+
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
+    if (unavailable || saving) return;
     setSaveError(null);
     const result = validateRuleForm(config.fields, scope, scopeId, form);
     setFormErrors(result.errors);
@@ -403,7 +407,7 @@ export function AdminServiceRulesSection<
           )}
 
           <div className="cu-admin-actions">
-            <Button type="submit" variant="primary" loading={saving}>
+            <Button type="submit" variant="primary" loading={saving} disabled={unavailable}>
               Save {scope} {config.noun.toLowerCase()} rules
             </Button>
             <Button

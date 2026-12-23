@@ -28,7 +28,7 @@ export function resolveAdminGatewayRoot(apiBaseUrl: string): string {
   return apiBaseUrl.trim().replace(/\/+$/, '').replace(/\/api\/v1$/i, '');
 }
 
-async function parseJsonOrThrow<T>(response: Response, fallbackMessage: string): Promise<T> {
+export async function parseJsonOrThrow<T>(response: Response, fallbackMessage: string): Promise<T> {
   if (response.ok) {
     if (response.status === 204) {
       return undefined as T;

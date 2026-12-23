@@ -207,6 +207,15 @@ export const FEATURE_MODULE_ROUTES: Record<FeatureModuleId, readonly AppRouteDef
   ],
   admin: [
     {
+      id: 'admin-login',
+      path: '/admin/login',
+      label: 'Admin sign in',
+      section: 'admin',
+      showInNav: false,
+      requiresAuth: false,
+      render: ({ navigate }) => <LoginPage admin onSuccess={() => navigate('/admin')} />,
+    },
+    {
       id: 'admin',
       path: '/admin',
       label: 'Admin',
