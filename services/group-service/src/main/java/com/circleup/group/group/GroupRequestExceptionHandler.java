@@ -6,6 +6,7 @@ import com.circleup.group.invites.InviteController;
 import com.circleup.group.notifications.NotificationController;
 import com.circleup.group.reports.AdminReportController;
 import com.circleup.group.reports.ReportController;
+import com.circleup.group.rules.AdminRulesController;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Clock;
 import java.time.Instant;
@@ -22,8 +23,8 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 
 /**
  * Translates Spring MVC request binding and deserialization errors for {@link GroupController},
- * {@link InviteController}, and {@link NotificationController} into standard {@link ApiError} payloads
- * alongside {@code GlobalExceptionHandler}.
+ * {@link InviteController}, {@link NotificationController}, report, and admin controllers into
+ * standard {@link ApiError} payloads alongside {@code GlobalExceptionHandler}.
  */
 @Order(Ordered.HIGHEST_PRECEDENCE)
 @RestControllerAdvice(assignableTypes = {
@@ -32,7 +33,8 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
         NotificationController.class,
         ReportController.class,
         AdminReportController.class,
-        AdminGroupController.class
+        AdminGroupController.class,
+        AdminRulesController.class
 })
 public class GroupRequestExceptionHandler {
 
