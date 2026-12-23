@@ -11,10 +11,13 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.circleup.call.calls.AdminCallDto;
+import com.circleup.call.calls.AdminCallsResponse;
 import com.circleup.call.calls.CallDto;
 import com.circleup.call.calls.CallEndReason;
 import com.circleup.call.calls.CallEntity;
@@ -46,6 +49,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.test.util.ReflectionTestUtils;
 
 class CallServiceTest {
@@ -256,6 +261,53 @@ class CallServiceTest {
         when(groupService.isMember(GROUP, stranger)).thenReturn(false);
         CallException ex = catchThrowableOfType(CallException.class, () -> callService.getActiveCall(GROUP, stranger));
         assertThat(ex.getReason()).isEqualTo(CallException.Reason.FORBIDDEN);
+    }
+
+    @Test
+    void listsEveryOpenCallNewestFirstWithItsParticipantsForAdmins() {
+        CallEntity ringing = openCall();
+        CallEntity active = new CallEntity(UUID.randomUUID(), "call-other", CallType.AUDIO, CALLER, "EU", "org-9",
+                null, NOW.minusSeconds(300));
+        ReflectionTestUtils.setField(active, "id", UUID.randomUUID());
+        active.answer();
+        UUID anna = UUID.randomUUID();
+        when(callRepository.findByStatusNot(eq(CallStatus.ENDED), any(Pageable.class)))
+                .thenReturn(List.of(ringing, active));
+        when(callRepository.countByStatusNot(CallStatus.ENDED)).thenReturn(7L);
+        when(presence.participantIds(ringing.getId())).thenReturn(List.of());
+        when(presence.participantIds(active.getId())).thenReturn(List.of(CALLER, anna));
+
+        AdminCallsResponse response = callService.listOpenCalls(50);
+
+        assertThat(response.total()).isEqualTo(7);
+        assertThat(response.items()).containsExactly(
+                AdminCallDto.of(ringing, List.of()),
+                AdminCallDto.of(active, List.of(CALLER, anna)));
+        AdminCallDto second = response.items().get(1);
+        assertThat(second.status()).isEqualTo(CallStatus.ACTIVE);
+        assertThat(second.region()).isEqualTo("EU");
+        assertThat(second.orgId()).isEqualTo("org-9");
+
+        ArgumentCaptor<Pageable> page = ArgumentCaptor.forClass(Pageable.class);
+        verify(callRepository).findByStatusNot(eq(CallStatus.ENDED), page.capture());
+        assertThat(page.getValue().getPageNumber()).isZero();
+        assertThat(page.getValue().getPageSize()).isEqualTo(50);
+        assertThat(page.getValue().getSort())
+                .isEqualTo(Sort.by(Sort.Order.desc("startedAt"), Sort.Order.asc("id")));
+        verifyNoInteractions(groupService);
+    }
+
+    @Test
+    void bringsTheAdminListLimitIntoRange() {
+        when(callRepository.findByStatusNot(eq(CallStatus.ENDED), any(Pageable.class))).thenReturn(List.of());
+
+        callService.listOpenCalls(0);
+        callService.listOpenCalls(10_000);
+
+        ArgumentCaptor<Pageable> pages = ArgumentCaptor.forClass(Pageable.class);
+        verify(callRepository, times(2)).findByStatusNot(eq(CallStatus.ENDED), pages.capture());
+        assertThat(pages.getAllValues()).extracting(Pageable::getPageSize)
+                .containsExactly(1, CallService.MAX_ADMIN_CALLS);
     }
 
     @Test

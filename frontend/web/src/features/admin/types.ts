@@ -1,6 +1,12 @@
 import type { ApiErrorPayload } from '../../shared/auth/index.ts';
 
-export type AdminSectionId = 'groups' | 'reports' | 'rules';
+export type AdminSectionId =
+  | 'groups'
+  | 'reports'
+  | 'rules'
+  | 'call-rules'
+  | 'event-rules'
+  | 'calls';
 
 export type ReportStatus = 'OPEN' | 'IN_REVIEW' | 'RESOLVED' | 'DISMISSED';
 
@@ -66,6 +72,64 @@ export interface UpdateRulesRequestDto {
   scope: RuleScope;
   scopeId?: string;
   rules: RuleSetDto;
+}
+
+/** Fields every row of a per-service {@code rules} table has (Call and Events Service). */
+export interface ServiceRuleRowBase {
+  id: string;
+  scope: RuleScope;
+  scopeId: string;
+  updatedBy: string | null;
+  updatedAt: string;
+}
+
+/** R-CALL-1 to R-CALL-4 as stored at one scope; null means "inherit from the wider scope". */
+export interface CallRuleValuesDto {
+  callsEnabled: boolean | null;
+  maxParticipants: number | null;
+  maxDurationMinutes: number | null;
+  videoAllowed: boolean | null;
+}
+
+/** One row of {@code GET /api/v1/admin/call/rules}. */
+export type CallRuleDto = ServiceRuleRowBase & CallRuleValuesDto;
+
+/** R-EVT-1 to R-EVT-3 as stored at one scope; null means "inherit from the wider scope". */
+export interface EventRuleValuesDto {
+  eventsEnabled: boolean | null;
+  maxUpcomingEventsPerGroup: number | null;
+  maxRemindersPerEvent: number | null;
+}
+
+/** One row of {@code GET /api/v1/admin/events/rules}. */
+export type EventRuleDto = ServiceRuleRowBase & EventRuleValuesDto;
+
+export interface ServiceRulesListDto<T> {
+  items: T[];
+  total: number;
+}
+
+export type AdminCallType = 'AUDIO' | 'VIDEO';
+export type AdminCallStatus = 'RINGING' | 'ACTIVE';
+
+/** One open call in {@code GET /api/v1/admin/calls/active}. */
+export interface AdminCallDto {
+  callId: string;
+  groupId: string;
+  type: AdminCallType;
+  status: AdminCallStatus;
+  startedBy: string;
+  eventId: string | null;
+  region: string;
+  orgId: string | null;
+  startedAt: string;
+  participantIds: string[];
+}
+
+/** {@code total} counts every open call; it exceeds {@code items.length} when the list was cut. */
+export interface AdminCallsResponseDto {
+  items: AdminCallDto[];
+  total: number;
 }
 
 export interface ListAdminGroupsParams {

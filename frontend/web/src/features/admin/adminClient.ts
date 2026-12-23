@@ -1,7 +1,13 @@
 import type { ApiErrorPayload } from '../../shared/auth/index.ts';
 import {
   AdminApiError,
+  type AdminCallsResponseDto,
   type AdminGroupDto,
+  type CallRuleDto,
+  type CallRuleValuesDto,
+  type EventRuleDto,
+  type EventRuleValuesDto,
+  type ServiceRulesListDto,
   type ListAdminGroupsParams,
   type ListAdminReportsParams,
   type PagedResponseDto,
@@ -75,6 +81,24 @@ export interface AdminClient {
   getRules(scope: RuleScope, scopeId?: string): Promise<RuleResponseDto>;
   updateRules(request: UpdateRulesRequestDto): Promise<RuleResponseDto>;
   getEffectiveRules(orgId?: string, regionId?: string): Promise<RuleSetDto>;
+  listCallRules(): Promise<ServiceRulesListDto<CallRuleDto>>;
+  updateCallRules(scope: RuleScope, scopeId: string, values: CallRuleValuesDto): Promise<CallRuleDto>;
+  listEventRules(): Promise<ServiceRulesListDto<EventRuleDto>>;
+  updateEventRules(
+    scope: RuleScope,
+    scopeId: string,
+    values: EventRuleValuesDto,
+  ): Promise<EventRuleDto>;
+  listActiveCalls(limit?: number): Promise<AdminCallsResponseDto>;
+}
+
+/** Call and Events Service keep the GLOBAL row under the scope ID {@code GLOBAL}. */
+export const GLOBAL_SCOPE_ID = 'GLOBAL';
+
+/** Path segment for {@code PUT .../rules/{scope}/{scopeId}}. */
+export function serviceRulesPath(scope: RuleScope, scopeId: string): string {
+  const id = scope === 'GLOBAL' ? GLOBAL_SCOPE_ID : scopeId.trim();
+  return `${encodeURIComponent(scope)}/${encodeURIComponent(id)}`;
 }
 
 export function createAdminClient(
@@ -196,6 +220,38 @@ export function createAdminClient(
         `${root}/api/rules/effective${query ? `?${query}` : ''}`,
       );
       return parseJsonOrThrow<RuleSetDto>(response, 'Unable to resolve effective rules.');
+    },
+
+    async listCallRules() {
+      const response = await authorizedFetch(`${root}/api/v1/admin/call/rules`);
+      return parseJsonOrThrow<ServiceRulesListDto<CallRuleDto>>(response, 'Unable to load call rules.');
+    },
+
+    async updateCallRules(scope, scopeId, values) {
+      const response = await authorizedFetch(
+        `${root}/api/v1/admin/call/rules/${serviceRulesPath(scope, scopeId)}`,
+        { method: 'PUT', body: JSON.stringify(values) },
+      );
+      return parseJsonOrThrow<CallRuleDto>(response, 'Unable to save call rules.');
+    },
+
+    async listEventRules() {
+      const response = await authorizedFetch(`${root}/api/v1/admin/events/rules`);
+      return parseJsonOrThrow<ServiceRulesListDto<EventRuleDto>>(response, 'Unable to load event rules.');
+    },
+
+    async updateEventRules(scope, scopeId, values) {
+      const response = await authorizedFetch(
+        `${root}/api/v1/admin/events/rules/${serviceRulesPath(scope, scopeId)}`,
+        { method: 'PUT', body: JSON.stringify(values) },
+      );
+      return parseJsonOrThrow<EventRuleDto>(response, 'Unable to save event rules.');
+    },
+
+    async listActiveCalls(limit) {
+      const query = limit !== undefined ? `?limit=${encodeURIComponent(String(limit))}` : '';
+      const response = await authorizedFetch(`${root}/api/v1/admin/calls/active${query}`);
+      return parseJsonOrThrow<AdminCallsResponseDto>(response, 'Unable to load active calls.');
     },
   };
 }

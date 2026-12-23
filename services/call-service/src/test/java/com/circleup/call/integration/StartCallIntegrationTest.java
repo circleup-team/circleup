@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import com.circleup.call.calls.ActiveCallDto;
+import com.circleup.call.calls.AdminCallDto;
+import com.circleup.call.calls.AdminCallsResponse;
 import com.circleup.call.calls.CallDto;
 import com.circleup.call.calls.CallService;
 import com.circleup.call.calls.CallStatus;
@@ -274,6 +276,38 @@ class StartCallIntegrationTest {
         CallDto call = callService.startCall(command(CALLER, CallType.AUDIO));
 
         assertThat(callService.getActiveCall(GROUP, CALLER)).map(ActiveCallDto::call).contains(call);
+    }
+
+    @Test
+    void adminsSeeEveryOpenCallNewestFirstButNoEndedOnes() {
+        CallDto newest = callService.startCall(command(CALLER, CallType.VIDEO));
+        UUID olderGroup = UUID.randomUUID();
+        UUID older = UUID.randomUUID();
+        jdbc.update("INSERT INTO calls (id, group_id, room_name, type, status, started_by, region, org_id, started_at) "
+                        + "VALUES (?, ?, 'call-older', 'AUDIO', 'ACTIVE', ?, 'EU', NULL, NOW() - INTERVAL '10 minutes')",
+                older, olderGroup, CALLER);
+        jdbc.update("INSERT INTO calls (id, group_id, room_name, type, status, started_by, region, started_at, ended_at) "
+                        + "VALUES (?, ?, 'call-ended', 'AUDIO', 'ENDED', ?, 'EU', NOW() - INTERVAL '1 minute', NOW())",
+                UUID.randomUUID(), UUID.randomUUID(), CALLER);
+
+        AdminCallsResponse all = callService.listOpenCalls(CallService.DEFAULT_ADMIN_CALLS);
+
+        assertThat(all.total()).isEqualTo(2);
+        assertThat(all.items()).extracting(AdminCallDto::callId).containsExactly(newest.callId(), older);
+        AdminCallDto first = all.items().getFirst();
+        assertThat(first.groupId()).isEqualTo(GROUP);
+        assertThat(first.status()).isEqualTo(CallStatus.RINGING);
+        assertThat(first.region()).isEqualTo("IN-KL");
+        assertThat(first.orgId()).isEqualTo("org-1");
+        assertThat(first.participantIds()).isEmpty();
+        AdminCallDto second = all.items().get(1);
+        assertThat(second.groupId()).isEqualTo(olderGroup);
+        assertThat(second.status()).isEqualTo(CallStatus.ACTIVE);
+        assertThat(second.orgId()).isNull();
+
+        AdminCallsResponse cut = callService.listOpenCalls(1);
+        assertThat(cut.total()).isEqualTo(2);
+        assertThat(cut.items()).extracting(AdminCallDto::callId).containsExactly(newest.callId());
     }
 
     private static StartCallCommand command(UUID caller, CallType type) {

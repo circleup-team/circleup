@@ -159,6 +159,143 @@
   display: block;
 }
 
+/* Call / event rules and active calls (D-15) */
+.cu-admin-muted {
+  font-size: 0.86rem;
+  color: var(--text);
+}
+
+.cu-admin-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.cu-admin-scope-cell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* Shortened IDs and scope IDs stay on one line; the full value is in the title / inspect view. */
+.cu-admin-id {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+.cu-admin-scope-id {
+  display: inline-block;
+  max-width: 18ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  vertical-align: bottom;
+}
+
+.cu-admin-nowrap {
+  white-space: nowrap;
+}
+
+.cu-admin-rule-legend {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  gap: 8px 16px;
+  font-size: 0.86rem;
+  color: var(--text);
+}
+
+.cu-admin-rule-legend-item {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.cu-admin-rule-code {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.cu-admin-dl-wide {
+  grid-template-columns: minmax(180px, 260px) 1fr;
+}
+
+.cu-admin-dl-row {
+  display: contents;
+}
+
+.cu-admin-effective-value {
+  font-weight: 600;
+}
+
+.cu-admin-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.86rem;
+  color: var(--text-h);
+  cursor: pointer;
+  user-select: none;
+}
+
+.cu-admin-switch input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
+
+.cu-admin-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr));
+  gap: 12px;
+}
+
+.cu-admin-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+  box-shadow: var(--shadow);
+}
+
+.cu-admin-stat-value {
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--text-h);
+  font-variant-numeric: tabular-nums;
+}
+
+.cu-admin-stat-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--text);
+}
+
+.cu-admin-id-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
 .cu-admin-mobile-list {
   display: none;
 }
@@ -228,8 +365,15 @@
 }
 
 @media (max-width: 900px) {
+  /* minmax(0, ...) and min-width: 0 stop the sidebar's scrolling nav row from widening the column. */
   .cu-admin-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cu-admin-layout > *,
+  .cu-admin-sidebar,
+  .cu-admin-nav {
+    min-width: 0;
   }
 
   .cu-admin-nav {
@@ -271,9 +415,14 @@
     font-size: 1rem;
   }
 
-  .cu-admin-dl {
+  .cu-admin-dl,
+  .cu-admin-dl-wide {
     grid-template-columns: 1fr;
     gap: 4px;
+  }
+
+  .cu-admin-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .cu-admin-actions > .cu-btn {

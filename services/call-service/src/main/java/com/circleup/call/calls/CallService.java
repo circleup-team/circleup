@@ -22,6 +22,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 
 /**
@@ -43,6 +45,14 @@ public class CallService {
     static final String MSG_CALL_IN_PROGRESS = "This group already has a call in progress";
     static final String MSG_GROUP_UNAVAILABLE = "Could not reach Group Service. Try again";
     static final String MSG_LIVEKIT_UNAVAILABLE = "Could not reach the call server. Try again";
+
+    /** How many open calls the admin list returns unless asked for another number. */
+    public static final int DEFAULT_ADMIN_CALLS = 100;
+    /** The most open calls the admin list returns at once. */
+    public static final int MAX_ADMIN_CALLS = 500;
+
+    /** Ties on the start time are broken by ID so the order never changes between two reads. */
+    private static final Sort NEWEST_FIRST = Sort.by(Sort.Order.desc("startedAt"), Sort.Order.asc("id"));
 
     private static final Logger log = LoggerFactory.getLogger(CallService.class);
 
@@ -141,6 +151,21 @@ public class CallService {
         requireMember(groupId, userId);
         return callRepository.findOpenCall(groupId)
                 .map(call -> ActiveCallDto.of(CallDto.from(call), presence.participantIds(call.getId())));
+    }
+
+    /**
+     * Lists every ringing or active call across all groups, newest first, with who is in each one
+     * now. For admins only: nothing here checks membership.
+     *
+     * @param limit how many calls to return, brought into 1 to {@value #MAX_ADMIN_CALLS}
+     */
+    public AdminCallsResponse listOpenCalls(int limit) {
+        int size = Math.clamp(limit, 1, MAX_ADMIN_CALLS);
+        List<AdminCallDto> items = callRepository.findByStatusNot(CallStatus.ENDED, PageRequest.of(0, size, NEWEST_FIRST))
+                .stream()
+                .map(call -> AdminCallDto.of(call, presence.participantIds(call.getId())))
+                .toList();
+        return new AdminCallsResponse(items, callRepository.countByStatusNot(CallStatus.ENDED));
     }
 
     /**
