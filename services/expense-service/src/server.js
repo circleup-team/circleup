@@ -1,4 +1,3 @@
-import http from 'node:http';
 import { createApp } from './app.js';
 import { createBalancesService } from './balances/balancesService.js';
 import { config } from './config.js';
@@ -8,8 +7,10 @@ import { createExpenseGrpcServer, startGrpcServer } from './grpc/expenseGrpcServ
 import { runMigrations } from './migrate.js';
 import { connectRedis, createBalanceCache, createRulesCache } from './redis.js';
 import { createRulesService } from './rules/rulesService.js';
+import { createSecurityRuntime } from './security/runtime.js';
 
 async function main() {
+  const security = createSecurityRuntime(config);
   const pool = createPool();
   const executed = await runMigrations(pool);
   console.log(
@@ -32,20 +33,27 @@ async function main() {
   const expensesService = createExpensesService({ pool, rulesService, balanceCache });
   const balancesService = createBalancesService({ pool, balanceCache });
 
-  const app = createApp({ rulesService, expensesService, balancesService });
-  const httpServer = http.createServer(app);
+  const app = createApp({
+    rulesService,
+    expensesService,
+    balancesService,
+    gatewayTrust: security.gatewayTrust,
+    groupAccess: security.groupAccess,
+  });
+  const httpServer = security.createHttpServer(app);
   httpServer.listen(config.port, () => {
-    console.log(`expense-service HTTP listening on port ${config.port}`);
+    console.log(`expense-service ${security.tls ? 'HTTPS' : 'HTTP'} listening on port ${config.port}`);
   });
 
   const grpcServer = createExpenseGrpcServer(rulesService);
-  const grpcPort = await startGrpcServer(grpcServer, config.grpcPort);
-  console.log(`expense-service gRPC listening on port ${grpcPort}`);
+  const grpcPort = await startGrpcServer(grpcServer, config.grpcPort, security.tls);
+  console.log(`expense-service gRPC (${security.tls ? 'mTLS' : 'plaintext'}) listening on port ${grpcPort}`);
 
   const shutdown = async () => {
     console.log('Shutting down expense-service...');
     grpcServer.tryShutdown(() => {});
     httpServer.close();
+    security.close();
     if (redisClient?.isOpen) {
       await redisClient.quit();
     }

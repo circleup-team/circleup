@@ -9,9 +9,21 @@ export class HttpError extends Error {
   }
 }
 
+// The server sets app.locals.gatewayTrust (see security/gatewayTrust.js) so X-User-* headers
+// count only on a connection that presented the APISIX certificate. Apps built without it
+// (unit tests with fake services) trust the headers.
+function isFromTrustedGateway(req) {
+  const gatewayTrust = req.app?.locals?.gatewayTrust;
+  return typeof gatewayTrust !== 'function' || gatewayTrust(req) === true;
+}
+
 export function extractCurrentUser(req) {
   const userId = req.header('X-User-Id')?.trim() || '';
   if (!userId) return null;
+
+  if (!isFromTrustedGateway(req)) {
+    throw new HttpError(401, 'Unauthorized', 'Identity headers are accepted only from the API gateway');
+  }
 
   if (!UUID_RE.test(userId)) {
     throw new HttpError(401, 'Unauthorized', 'Invalid X-User-Id header');

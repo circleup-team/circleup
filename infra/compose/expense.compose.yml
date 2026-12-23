@@ -27,5 +27,14 @@ services:
       EXPENSE_DB_USER: ${EXPENSE_DB_USER:-expense_user}
       EXPENSE_DB_PASSWORD: ${EXPENSE_DB_PASSWORD:-expense_pass}
       REDIS_URL: redis://redis:6379
+      # C-01 certificates: HTTPS for APISIX (identity headers only from the APISIX cert),
+      # mTLS gRPC server, and mTLS client of Group Service.
+      CIRCLEUP_CERTS_DIR: /etc/circleup/certs
+      GROUP_GRPC_HOST: group-service
+      GROUP_GRPC_PORT: ${GROUP_GRPC_PORT:-9087}
+    volumes:
+      - ../certs/ca/ca.crt:/etc/circleup/certs/ca/ca.crt:ro
+      - ../certs/expense-service/expense-service.crt:/etc/circleup/certs/expense-service/expense-service.crt:ro
+      - ../certs/expense-service/expense-service.key:/etc/circleup/certs/expense-service/expense-service.key:ro
     networks:
       - circleup-net

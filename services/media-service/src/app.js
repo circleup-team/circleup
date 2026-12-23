@@ -3,10 +3,25 @@ import { createAlbumsRouter } from './albums/albumsRoutes.js';
 import { HttpError } from './middleware/auth.js';
 import { createPhotosRouter } from './photos/photosRoutes.js';
 import { createRulesRouter } from './rules/rulesRoutes.js';
+import { noGroupAccessCheck } from './security/groupAccess.js';
 
-export function createApp({ rulesService, albumsService = null, photosService = null }) {
+/**
+ * @param {object} deps
+ * @param {(req) => boolean} [deps.gatewayTrust] decides whether X-User-* headers came from APISIX;
+ *        the server always passes one (security/gatewayTrust.js). Unit tests leave it out.
+ * @param {object} [deps.groupAccess] Group Service membership check (security/groupAccess.js);
+ *        defaults to no check for unit tests with fake services.
+ */
+export function createApp({
+  rulesService,
+  albumsService = null,
+  photosService = null,
+  gatewayTrust = undefined,
+  groupAccess = noGroupAccessCheck,
+}) {
   const app = express();
   app.disable('x-powered-by');
+  app.locals.gatewayTrust = gatewayTrust;
   app.use(express.json({ limit: '100kb' }));
 
   // Health endpoints (matches APISIX and Spring Actuator conventions).
@@ -18,10 +33,10 @@ export function createApp({ rulesService, albumsService = null, photosService = 
 
   app.use(createRulesRouter(rulesService));
   if (albumsService) {
-    app.use(createAlbumsRouter(albumsService));
+    app.use(createAlbumsRouter(albumsService, groupAccess));
   }
   if (photosService) {
-    app.use(createPhotosRouter(photosService));
+    app.use(createPhotosRouter(photosService, groupAccess, albumsService));
   }
 
   // 404 handler in CircleUp ApiError format.

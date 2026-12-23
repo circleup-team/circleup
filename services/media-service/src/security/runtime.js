@@ -1,0 +1,63 @@
+import http from 'node:http';
+import https from 'node:https';
+import { createGroupClient } from '../grpc/groupClient.js';
+import { allowAllGatewayTrust, createApisixGatewayTrust } from './gatewayTrust.js';
+import { createGroupAccess, noGroupAccessCheck } from './groupAccess.js';
+import { loadServiceTls } from './tls.js';
+
+/**
+ * Builds what the server needs to talk to APISIX and the other services the same way the
+ * Java services do:
+ *  - HTTPS with the service certificate; X-User-* headers believed only from APISIX's cert
+ *  - TLS material for the mTLS gRPC server (client certificate required)
+ *  - an mTLS Group Service client for membership checks
+ *
+ * Without CIRCLEUP_CERTS_DIR the service refuses to start, unless CIRCLEUP_INSECURE_DEV=true
+ * (laptop runs only: plain HTTP and gRPC, headers believed, no membership check).
+ */
+export function createSecurityRuntime(config, log = console) {
+  const tls = loadServiceTls(config.serviceName, config.certsDir);
+  if (!tls) {
+    if (!config.insecureDev) {
+      throw new Error(
+        'CIRCLEUP_CERTS_DIR is not set. Point it at the C-01 certificates (infra/certs), '
+          + 'or set CIRCLEUP_INSECURE_DEV=true for a local run without TLS.'
+      );
+    }
+    log.warn(
+      'CIRCLEUP_INSECURE_DEV=true: plain HTTP and gRPC, X-User-* headers are believed from any caller '
+        + 'and group membership is NOT checked. Never use this in Docker or a shared environment.'
+    );
+    return {
+      tls: null,
+      gatewayTrust: allowAllGatewayTrust,
+      groupAccess: noGroupAccessCheck,
+      createHttpServer: (app) => http.createServer(app),
+      close() {},
+    };
+  }
+
+  const groupClient = createGroupClient({
+    host: config.groupService.host,
+    port: config.groupService.port,
+    deadlineMs: config.groupService.deadlineMs,
+    protoPath: config.groupProtoPath,
+    tls,
+  });
+
+  return {
+    tls,
+    gatewayTrust: createApisixGatewayTrust(tls.caCertificate),
+    groupAccess: createGroupAccess(groupClient),
+    // requestCert without rejectUnauthorized: APISIX presents its certificate, while health
+    // checks inside the container connect without one (like client-auth: want in Spring).
+    createHttpServer: (app) =>
+      https.createServer(
+        { key: tls.key, cert: tls.cert, ca: tls.ca, requestCert: true, rejectUnauthorized: false },
+        app
+      ),
+    close() {
+      groupClient.close();
+    },
+  };
+}

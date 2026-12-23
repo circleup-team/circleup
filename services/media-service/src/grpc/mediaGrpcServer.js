@@ -161,11 +161,20 @@ export function createMediaGrpcServer(
   return server;
 }
 
-export function startGrpcServer(server, port = config.grpcPort) {
+/**
+ * @param {{ ca: Buffer, key: Buffer, cert: Buffer } | null} [tls] with TLS material the server
+ *        requires a client certificate issued by the CircleUp CA (mTLS, like MtlsServerConfig
+ *        in the Java services). Without it, it listens in plaintext: unit tests and
+ *        CIRCLEUP_INSECURE_DEV only.
+ */
+export function startGrpcServer(server, port = config.grpcPort, tls = null) {
+  const credentials = tls
+    ? grpc.ServerCredentials.createSsl(tls.ca, [{ private_key: tls.key, cert_chain: tls.cert }], true)
+    : grpc.ServerCredentials.createInsecure();
   return new Promise((resolve, reject) => {
     server.bindAsync(
       `0.0.0.0:${port}`,
-      grpc.ServerCredentials.createInsecure(),
+      credentials,
       (err, boundPort) => {
         if (err) {
           reject(err);

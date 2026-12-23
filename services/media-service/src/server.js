@@ -1,4 +1,3 @@
-import http from 'node:http';
 import { createAlbumsService } from './albums/albumsService.js';
 import { createApp } from './app.js';
 import { config } from './config.js';
@@ -9,8 +8,10 @@ import { createMinioClient, createStorageHelper } from './minio.js';
 import { createPhotosService } from './photos/photosService.js';
 import { connectRedis, createAlbumCache, createRulesCache } from './redis.js';
 import { createRulesService } from './rules/rulesService.js';
+import { createSecurityRuntime } from './security/runtime.js';
 
 async function main() {
+  const security = createSecurityRuntime(config);
   const pool = createPool();
   const executed = await runMigrations(pool);
   console.log(
@@ -48,20 +49,27 @@ async function main() {
   const albumsService = createAlbumsService({ pool, rulesService, storage, albumCache });
   const photosService = createPhotosService({ pool, rulesService, storage, albumCache });
 
-  const app = createApp({ rulesService, albumsService, photosService });
-  const httpServer = http.createServer(app);
+  const app = createApp({
+    rulesService,
+    albumsService,
+    photosService,
+    gatewayTrust: security.gatewayTrust,
+    groupAccess: security.groupAccess,
+  });
+  const httpServer = security.createHttpServer(app);
   httpServer.listen(config.port, () => {
-    console.log(`media-service HTTP listening on port ${config.port}`);
+    console.log(`media-service ${security.tls ? 'HTTPS' : 'HTTP'} listening on port ${config.port}`);
   });
 
   const grpcServer = createMediaGrpcServer(rulesService, config.protoPath, albumsService, photosService);
-  const grpcPort = await startGrpcServer(grpcServer, config.grpcPort);
-  console.log(`media-service gRPC listening on port ${grpcPort}`);
+  const grpcPort = await startGrpcServer(grpcServer, config.grpcPort, security.tls);
+  console.log(`media-service gRPC (${security.tls ? 'mTLS' : 'plaintext'}) listening on port ${grpcPort}`);
 
   const shutdown = async () => {
     console.log('Shutting down media-service...');
     grpcServer.tryShutdown(() => {});
     httpServer.close();
+    security.close();
     if (redisClient?.isOpen) {
       await redisClient.quit();
     }

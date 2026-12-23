@@ -35,5 +35,14 @@ services:
       MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-minioadmin}
       MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin123}
       MINIO_BUCKET: ${MINIO_BUCKET:-circleup-media}
+      # C-01 certificates: HTTPS for APISIX (identity headers only from the APISIX cert),
+      # mTLS gRPC server, and mTLS client of Group Service.
+      CIRCLEUP_CERTS_DIR: /etc/circleup/certs
+      GROUP_GRPC_HOST: group-service
+      GROUP_GRPC_PORT: ${GROUP_GRPC_PORT:-9087}
+    volumes:
+      - ../certs/ca/ca.crt:/etc/circleup/certs/ca/ca.crt:ro
+      - ../certs/media-service/media-service.crt:/etc/circleup/certs/media-service/media-service.crt:ro
+      - ../certs/media-service/media-service.key:/etc/circleup/certs/media-service/media-service.key:ro
     networks:
       - circleup-net

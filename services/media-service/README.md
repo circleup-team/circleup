@@ -54,6 +54,16 @@ CircleUp Media Service — Tasks **B-04** (V1 schema + rules `R-MED-1` to `R-MED
 | `MINIO_SECRET_KEY` | `MINIO_ROOT_PASSWORD` | Set from `.env` |
 | `MINIO_BUCKET` | `circleup-media` | Auto-created on startup if missing |
 
+## Security and Group Service (T-04, CP2)
+
+Like the Java services, media-service only trusts what it can verify:
+
+- **HTTPS for APISIX.** With `CIRCLEUP_CERTS_DIR` set (Docker Compose sets it), the REST port serves HTTPS with the `media-service` certificate. The `X-User-*` identity headers count only on a connection that presented the APISIX certificate (`src/security/gatewayTrust.js`, the counterpart of `ApisixGatewayTrustVerifier`). Anyone else inside `circleup-net` who sends them gets `401`.
+- **mTLS gRPC server.** The gRPC port requires a client certificate issued by the CircleUp CA.
+- **Group membership over gRPC.** Group-scoped routes call `GroupService.IsMember` over mTLS (`GROUP_GRPC_HOST`, `GROUP_GRPC_PORT`, `GROUP_GRPC_DEADLINE_MS`). A user who is not in the group gets `403`; if Group Service cannot answer, the route returns `503` and does nothing. Platform admins can still edit or delete albums and delete photos of any group, but cannot read another group's data.
+
+Without `CIRCLEUP_CERTS_DIR` the service does not start. For a quick run on a laptop without certificates, set `CIRCLEUP_INSECURE_DEV=true`: plain HTTP and gRPC, identity headers are believed from anyone, and membership is **not** checked. Never set it in Docker.
+
 ## Run & Test Locally
 
 ```powershell
@@ -66,5 +76,9 @@ $env:MEDIA_DB_PASSWORD = "<your-local-password>"
 npm run migrate
 
 # Start server (runs migrations, connects Redis & MinIO, starts HTTP + gRPC)
+# Start the server. Without certificates it needs the insecure dev switch:
+$env:CIRCLEUP_INSECURE_DEV = "true"
 npm start
 ```
+
+To run it with TLS like Docker does, point `CIRCLEUP_CERTS_DIR` at `infra/certs` instead (and `GROUP_GRPC_HOST=localhost` with group-service running).
