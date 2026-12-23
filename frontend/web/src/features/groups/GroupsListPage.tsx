@@ -6,7 +6,6 @@ import {
   Card,
   EmptyState,
   Input,
-  Spinner,
 } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
 import { GroupFormModal } from './GroupFormModal.tsx';
@@ -20,6 +19,8 @@ export interface GroupsListPageProps {
   onOpenInvites: () => void;
 }
 
+const PAGE_SIZE = 12;
+
 export function GroupsListPage({ onOpenGroup, onOpenInvites }: GroupsListPageProps) {
   const sortSelectId = useId();
   const { authorizedFetch, apiBaseUrl, user } = useAuth();
@@ -29,6 +30,10 @@ export function GroupsListPage({ onOpenGroup, onOpenInvites }: GroupsListPagePro
   );
 
   const [groups, setGroups] = useState<GroupDto[]>([]);
+  const [page, setPage] = useState(0);
+  const [totalPages, setTotalPages] = useState(0);
+  const [totalElements, setTotalElements] = useState(0);
+  const [isLastPage, setIsLastPage] = useState(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
@@ -40,15 +45,18 @@ export function GroupsListPage({ onOpenGroup, onOpenInvites }: GroupsListPagePro
     let cancelled = false;
     client
       .listGroups({
-        page: 0,
-        size: 50,
+        page,
+        size: PAGE_SIZE,
         sortBy,
         sortDir: sortBy === 'name' ? 'asc' : 'desc',
         search,
       })
-      .then((page) => {
+      .then((res) => {
         if (!cancelled) {
-          setGroups(page.content);
+          setGroups(res.content);
+          setTotalPages(res.totalPages);
+          setTotalElements(res.totalElements);
+          setIsLastPage(res.last);
           setError(null);
         }
       })
@@ -66,18 +74,26 @@ export function GroupsListPage({ onOpenGroup, onOpenInvites }: GroupsListPagePro
     return () => {
       cancelled = true;
     };
-  }, [client, search, sortBy, reloadNonce]);
+  }, [client, page, search, sortBy, reloadNonce]);
 
   function handleSearchChange(nextSearch: string) {
     setLoading(true);
     setError(null);
+    setPage(0);
     setSearch(nextSearch);
   }
 
   function handleSortChange(nextSort: NonNullable<ListGroupsParams['sortBy']>) {
     setLoading(true);
     setError(null);
+    setPage(0);
     setSortBy(nextSort);
+  }
+
+  function handlePageChange(nextPage: number) {
+    setLoading(true);
+    setError(null);
+    setPage(Math.max(0, nextPage));
   }
 
   function handleRetry() {
@@ -132,9 +148,15 @@ export function GroupsListPage({ onOpenGroup, onOpenInvites }: GroupsListPagePro
       </Card>
 
       {loading && (
-        <Card>
-          <Spinner size="md" label="Loading groups..." />
-        </Card>
+        <div className="cu-groups-grid" aria-busy="true" aria-label="Loading groups">
+          {[0, 1, 2].map((idx) => (
+            <Card key={idx}>
+              <div className="cu-skeleton cu-skeleton-title" />
+              <div className="cu-skeleton cu-skeleton-line" />
+              <div className="cu-skeleton cu-skeleton-line cu-skeleton-line-short" />
+            </Card>
+          ))}
+        </div>
       )}
 
       {!loading && error && (
@@ -179,41 +201,71 @@ export function GroupsListPage({ onOpenGroup, onOpenInvites }: GroupsListPagePro
       )}
 
       {!loading && !error && groups.length > 0 && (
-        <div className="cu-groups-grid">
-          {groups.map((group) => {
-            const isOwner = user?.id === group.ownerId;
-            return (
-              <Card
-                key={group.id}
-                title={group.name}
-                actions={
-                  isOwner ? (
-                    <Badge tone="accent">Owner</Badge>
-                  ) : (
-                    <Badge tone="neutral">Member</Badge>
-                  )
-                }
-                footer={
-                  <div className="cu-groups-actions">
-                    <Button variant="primary" size="sm" onClick={() => onOpenGroup(group.id)}>
-                      Open group
-                    </Button>
+        <>
+          <div className="cu-groups-grid">
+            {groups.map((group) => {
+              const isOwner = user?.id === group.ownerId;
+              return (
+                <Card
+                  key={group.id}
+                  title={group.name}
+                  actions={
+                    isOwner ? (
+                      <Badge tone="accent">Owner</Badge>
+                    ) : (
+                      <Badge tone="neutral">Member</Badge>
+                    )
+                  }
+                  footer={
+                    <div className="cu-groups-actions">
+                      <Button variant="primary" size="sm" onClick={() => onOpenGroup(group.id)}>
+                        Open group
+                      </Button>
+                    </div>
+                  }
+                >
+                  <div className="cu-groups-card-meta">
+                    <Badge tone="neutral">
+                      {group.memberCount} {group.memberCount === 1 ? 'member' : 'members'}
+                    </Badge>
+                    <span>Updated {new Date(group.updatedAt).toLocaleDateString()}</span>
                   </div>
-                }
-              >
-                <div className="cu-groups-card-meta">
-                  <Badge tone="neutral">
-                    {group.memberCount} {group.memberCount === 1 ? 'member' : 'members'}
-                  </Badge>
-                  <span>Updated {new Date(group.updatedAt).toLocaleDateString()}</span>
+                  <p className="cu-groups-desc">
+                    {group.description?.trim() ? group.description : 'No description added yet.'}
+                  </p>
+                </Card>
+              );
+            })}
+          </div>
+
+          {totalPages > 1 && (
+            <Card>
+              <div className="cu-groups-pagination">
+                <span style={{ fontSize: '0.86rem', color: 'var(--text)' }}>
+                  Page {page + 1} of {totalPages} ({totalElements} total)
+                </span>
+                <div className="cu-groups-actions">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={page === 0}
+                    onClick={() => handlePageChange(page - 1)}
+                  >
+                    Previous
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={isLastPage}
+                    onClick={() => handlePageChange(page + 1)}
+                  >
+                    Next
+                  </Button>
                 </div>
-                <p className="cu-groups-desc">
-                  {group.description?.trim() ? group.description : 'No description added yet.'}
-                </p>
-              </Card>
-            );
-          })}
-        </div>
+              </div>
+            </Card>
+          )}
+        </>
       )}
 
       <GroupFormModal

@@ -6,18 +6,36 @@ import {
   Card,
   EmptyState,
   Input,
-  Spinner,
   useToast,
 } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
 import { createGroupsClient } from './groupsClient.ts';
-import type { InvitePreviewDto } from './types.ts';
+import { GroupsApiError, type InviteDto, type InvitePreviewDto } from './types.ts';
 import { extractInviteToken, formatApiErrorMessage } from './validation.ts';
 import './groups.css';
 
 export interface InviteAcceptPageProps {
   initialToken?: string;
   onNavigate: (path: string) => void;
+}
+
+interface DetailedErrorState {
+  status?: number;
+  code?: string;
+  message: string;
+}
+
+function toDetailedError(err: unknown, fallback: string): DetailedErrorState {
+  if (err instanceof GroupsApiError) {
+    return {
+      status: err.status,
+      code: err.error,
+      message: formatApiErrorMessage(err, fallback),
+    };
+  }
+  return {
+    message: formatApiErrorMessage(err, fallback),
+  };
 }
 
 export function InviteAcceptPage({ initialToken = '', onNavigate }: InviteAcceptPageProps) {
@@ -33,10 +51,13 @@ export function InviteAcceptPage({ initialToken = '', onNavigate }: InviteAccept
   const [activeToken, setActiveToken] = useState(startToken);
   const [preview, setPreview] = useState<InvitePreviewDto | null>(null);
   const [loading, setLoading] = useState(Boolean(startToken) && isAuthenticated);
-  const [previewError, setPreviewError] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [previewError, setPreviewError] = useState<DetailedErrorState | null>(null);
+  const [actionError, setActionError] = useState<DetailedErrorState | null>(null);
   const [acting, setActing] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(0);
+
+  const [myInvites, setMyInvites] = useState<InviteDto[]>([]);
+  const [myInvitesLoading, setMyInvitesLoading] = useState(false);
 
   useEffect(() => {
     const trimmed = activeToken.trim();
@@ -56,7 +77,7 @@ export function InviteAcceptPage({ initialToken = '', onNavigate }: InviteAccept
       .catch((err) => {
         if (!cancelled) {
           setPreview(null);
-          setPreviewError(formatApiErrorMessage(err, 'Invite not found or unavailable.'));
+          setPreviewError(toDetailedError(err, 'Invite not found or unavailable.'));
         }
       })
       .finally(() => {
@@ -77,12 +98,45 @@ export function InviteAcceptPage({ initialToken = '', onNavigate }: InviteAccept
     onNavigate('/login');
   }
 
+  useEffect(() => {
+    if (!isAuthenticated || !user?.id) {
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      setMyInvitesLoading(true);
+      client
+        .listMyInvites(0, 20, 'PENDING')
+        .then((page) => {
+          if (!cancelled) {
+            setMyInvites(page.content);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setMyInvites([]);
+          }
+        })
+        .finally(() => {
+          if (!cancelled) {
+            setMyInvitesLoading(false);
+          }
+        });
+    }, 0);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [client, isAuthenticated, user?.id, reloadNonce]);
+
   function handleLookup(event: FormEvent) {
     event.preventDefault();
     const token = extractInviteToken(tokenInput);
     if (!token) {
       setPreview(null);
-      setPreviewError('Enter an invite token or code.');
+      setPreviewError({ message: 'Enter an invite token or code.' });
       return;
     }
     setTokenInput(token);
@@ -109,7 +163,7 @@ export function InviteAcceptPage({ initialToken = '', onNavigate }: InviteAccept
       });
       onNavigate(`/groups/${accepted.groupId}`);
     } catch (err) {
-      setActionError(formatApiErrorMessage(err, 'Unable to accept invite.'));
+      setActionError(toDetailedError(err, 'Unable to accept invite.'));
     } finally {
       setActing(false);
     }
@@ -131,7 +185,7 @@ export function InviteAcceptPage({ initialToken = '', onNavigate }: InviteAccept
       setLoading(true);
       setReloadNonce((n) => n + 1);
     } catch (err) {
-      setActionError(formatApiErrorMessage(err, 'Unable to decline invite.'));
+      setActionError(toDetailedError(err, 'Unable to decline invite.'));
     } finally {
       setActing(false);
     }
@@ -166,8 +220,10 @@ export function InviteAcceptPage({ initialToken = '', onNavigate }: InviteAccept
       </Card>
 
       {loading && (
-        <Card>
-          <Spinner size="md" label="Loading invite preview..." />
+        <Card aria-busy="true" aria-label="Loading invite preview">
+          <div className="cu-skeleton cu-skeleton-title" />
+          <div className="cu-skeleton cu-skeleton-line" />
+          <div className="cu-skeleton cu-skeleton-line cu-skeleton-line-short" />
         </Card>
       )}
 
@@ -187,7 +243,13 @@ export function InviteAcceptPage({ initialToken = '', onNavigate }: InviteAccept
 
       {!loading && previewError && (
         <Alert tone="danger" title="Invite unavailable">
-          {previewError}
+          {previewError.status && (
+            <div className="cu-groups-error-meta">
+              <Badge tone="danger">HTTP {previewError.status}</Badge>
+              {previewError.code && <Badge tone="neutral">{previewError.code}</Badge>}
+            </div>
+          )}
+          <div>{previewError.message}</div>
         </Alert>
       )}
 
@@ -233,7 +295,13 @@ export function InviteAcceptPage({ initialToken = '', onNavigate }: InviteAccept
 
             {actionError && (
               <Alert tone="danger" title="Cannot join group">
-                {actionError}
+                {actionError.status && (
+                  <div className="cu-groups-error-meta">
+                    <Badge tone="danger">HTTP {actionError.status}</Badge>
+                    {actionError.code && <Badge tone="neutral">{actionError.code}</Badge>}
+                  </div>
+                )}
+                <div>{actionError.message}</div>
               </Alert>
             )}
 
@@ -274,6 +342,41 @@ export function InviteAcceptPage({ initialToken = '', onNavigate }: InviteAccept
                 </Button>
               </div>
             )}
+          </div>
+        </Card>
+      )}
+
+      {isAuthenticated && !myInvitesLoading && myInvites.length > 0 && (
+        <Card
+          title="Pending invites for you"
+          subtitle="Direct invitations addressed to your CircleUp account."
+        >
+          <div className="cu-groups-grid">
+            {myInvites.map((item) => (
+              <Card
+                key={item.id}
+                title={item.groupName}
+                actions={<Badge tone="accent">{item.channel}</Badge>}
+                footer={
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={() => {
+                      setTokenInput(item.token);
+                      setActiveToken(item.token);
+                      setLoading(true);
+                      onNavigate(`/invites/${encodeURIComponent(item.token)}`);
+                    }}
+                  >
+                    Review invite
+                  </Button>
+                }
+              >
+                <div className="cu-groups-card-meta">
+                  <span>Expires {new Date(item.expiresAt).toLocaleDateString()}</span>
+                </div>
+              </Card>
+            ))}
           </div>
         </Card>
       )}

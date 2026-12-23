@@ -1,8 +1,11 @@
 package com.circleup.group.group;
 
 import com.circleup.common.error.ApiError;
+import com.circleup.group.admin.AdminGroupController;
 import com.circleup.group.invites.InviteController;
 import com.circleup.group.notifications.NotificationController;
+import com.circleup.group.reports.AdminReportController;
+import com.circleup.group.reports.ReportController;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Clock;
 import java.time.Instant;
@@ -23,7 +26,14 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
  * alongside {@code GlobalExceptionHandler}.
  */
 @Order(Ordered.HIGHEST_PRECEDENCE)
-@RestControllerAdvice(assignableTypes = {GroupController.class, InviteController.class, NotificationController.class})
+@RestControllerAdvice(assignableTypes = {
+        GroupController.class,
+        InviteController.class,
+        NotificationController.class,
+        ReportController.class,
+        AdminReportController.class,
+        AdminGroupController.class
+})
 public class GroupRequestExceptionHandler {
 
     private final Clock clock;

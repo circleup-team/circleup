@@ -1,5 +1,6 @@
 package com.circleup.group.group;
 
+import com.circleup.group.cleanup.GroupCleanupClient;
 import com.circleup.group.grpc.GroupMemberCache;
 import io.grpc.Status;
 import java.time.Clock;
@@ -25,19 +26,27 @@ public class GroupService {
     private final GroupRepository groupRepository;
     private final GroupMemberRepository groupMemberRepository;
     private final GroupMemberCache groupMemberCache;
+    private final GroupCleanupClient groupCleanupClient;
     private final Clock clock;
 
     @Autowired
     public GroupService(
             GroupRepository groupRepository,
             GroupMemberRepository groupMemberRepository,
-            GroupMemberCache groupMemberCache
+            GroupMemberCache groupMemberCache,
+            GroupCleanupClient groupCleanupClient
     ) {
-        this(groupRepository, groupMemberRepository, groupMemberCache, Clock.systemUTC());
+        this(
+                groupRepository,
+                groupMemberRepository,
+                groupMemberCache,
+                groupCleanupClient,
+                Clock.systemUTC()
+        );
     }
 
     public GroupService(GroupRepository groupRepository, GroupMemberRepository groupMemberRepository) {
-        this(groupRepository, groupMemberRepository, null, Clock.systemUTC());
+        this(groupRepository, groupMemberRepository, null, GroupCleanupClient.NOOP, Clock.systemUTC());
     }
 
     public GroupService(
@@ -45,7 +54,7 @@ public class GroupService {
             GroupMemberRepository groupMemberRepository,
             Clock clock
     ) {
-        this(groupRepository, groupMemberRepository, null, clock);
+        this(groupRepository, groupMemberRepository, null, GroupCleanupClient.NOOP, clock);
     }
 
     public GroupService(
@@ -54,12 +63,26 @@ public class GroupService {
             GroupMemberCache groupMemberCache,
             Clock clock
     ) {
+        this(groupRepository, groupMemberRepository, groupMemberCache, GroupCleanupClient.NOOP, clock);
+    }
+
+    public GroupService(
+            GroupRepository groupRepository,
+            GroupMemberRepository groupMemberRepository,
+            GroupMemberCache groupMemberCache,
+            GroupCleanupClient groupCleanupClient,
+            Clock clock
+    ) {
         this.groupRepository = Objects.requireNonNull(groupRepository, "groupRepository must not be null");
         this.groupMemberRepository = Objects.requireNonNull(
                 groupMemberRepository,
                 "groupMemberRepository must not be null"
         );
         this.groupMemberCache = groupMemberCache;
+        this.groupCleanupClient = Objects.requireNonNull(
+                groupCleanupClient,
+                "groupCleanupClient must not be null"
+        );
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
     }
 
@@ -185,6 +208,7 @@ public class GroupService {
         }
 
         GroupEntity group = findGroupOrThrow(groupId);
+        requireNotFrozen(group);
         requireOwner(group, actorId, "update");
 
         if (request.name() != null) {
@@ -217,6 +241,7 @@ public class GroupService {
         if (groupMemberCache != null) {
             groupMemberCache.invalidate(groupId);
         }
+        groupCleanupClient.cleanupDeletedGroup(groupId);
     }
 
     /**
@@ -230,6 +255,7 @@ public class GroupService {
         Objects.requireNonNull(actorId, "actorId must not be null");
 
         GroupEntity group = findGroupOrThrow(groupId);
+        requireNotFrozen(group);
         requireOwnerOrAdmin(group, actorId, "remove members from this group");
 
         if (group.getOwnerId().equals(targetUserId)) {
@@ -253,6 +279,7 @@ public class GroupService {
         if (groupMemberCache != null) {
             groupMemberCache.removeMember(groupId, targetUserId);
         }
+        groupCleanupClient.stopUserShares(groupId, targetUserId);
     }
 
     /**
@@ -266,6 +293,7 @@ public class GroupService {
         Objects.requireNonNull(actorId, "actorId must not be null");
 
         GroupEntity group = findGroupOrThrow(groupId);
+        requireNotFrozen(group);
         requireOwner(group, actorId, "transfer ownership of");
 
         if (newOwnerId.equals(actorId)) {
@@ -326,6 +354,7 @@ public class GroupService {
         if (groupMemberCache != null) {
             groupMemberCache.removeMember(groupId, actorId);
         }
+        groupCleanupClient.stopUserShares(groupId, actorId);
     }
 
     private GroupEntity findGroupOrThrow(UUID groupId) {
@@ -333,6 +362,14 @@ public class GroupService {
                 .orElseThrow(() -> Status.NOT_FOUND
                         .withDescription("Group not found: " + groupId)
                         .asRuntimeException());
+    }
+
+    private static void requireNotFrozen(GroupEntity group) {
+        if (group.isFrozen()) {
+            throw Status.FAILED_PRECONDITION
+                    .withDescription("Group is currently frozen: " + group.getId())
+                    .asRuntimeException();
+        }
     }
 
     private void requireOwnerOrAdmin(GroupEntity group, UUID actorId, String action) {

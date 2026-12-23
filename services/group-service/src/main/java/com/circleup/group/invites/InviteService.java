@@ -141,6 +141,11 @@ public class InviteService {
         }
 
         GroupEntity group = findGroupOrThrow(groupId);
+        if (group.isFrozen()) {
+            throw Status.FAILED_PRECONDITION
+                    .withDescription("Group is currently frozen: " + group.getId())
+                    .asRuntimeException();
+        }
         requireOwnerOrAdmin(group, actorId, "create invites");
 
         String normalizedContact = normalizeContact(request.channel(), request.contact(), request.inviteeUserId());
@@ -319,6 +324,11 @@ public class InviteService {
         }
 
         GroupEntity group = findGroupOrThrow(invite.getGroupId());
+        if (group.isFrozen()) {
+            throw Status.FAILED_PRECONDITION
+                    .withDescription("Group is currently frozen: " + group.getId())
+                    .asRuntimeException();
+        }
         if (groupMemberRepository.existsByGroupIdAndUserId(group.getId(), userId)) {
             throw Status.ALREADY_EXISTS
                     .withDescription("User is already a member of group: " + group.getId())

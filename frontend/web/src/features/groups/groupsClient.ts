@@ -64,6 +64,11 @@ export interface GroupsClient {
     size?: number,
     status?: InviteStatus,
   ): Promise<PagedResponseDto<InviteDto>>;
+  listMyInvites(
+    page?: number,
+    size?: number,
+    status?: InviteStatus,
+  ): Promise<PagedResponseDto<InviteDto>>;
   createInvite(groupId: string, request: CreateInviteRequest): Promise<InviteDto>;
   cancelInvite(groupId: string, inviteId: string): Promise<InviteDto>;
   previewInvite(token: string): Promise<InvitePreviewDto>;
@@ -126,9 +131,6 @@ export function createGroupsClient(
 
     async listGroupMembers(groupId) {
       const response = await authorizedFetch(`${root}/api/groups/${encodeURIComponent(groupId)}/members`);
-      if (response.status === 404 || response.status === 405) {
-        return [];
-      }
       const data = await parseJsonOrThrow<GroupMemberDto[] | PagedResponseDto<GroupMemberDto>>(
         response,
         'Unable to load members.',
@@ -175,6 +177,18 @@ export function createGroupsClient(
         `${root}/api/groups/${encodeURIComponent(groupId)}/invites?${searchParams.toString()}`,
       );
       return parseJsonOrThrow<PagedResponseDto<InviteDto>>(response, 'Unable to load group invites.');
+    },
+
+    async listMyInvites(page = 0, size = 20, status) {
+      const searchParams = new URLSearchParams({
+        page: String(page),
+        size: String(size),
+      });
+      if (status) {
+        searchParams.set('status', status);
+      }
+      const response = await authorizedFetch(`${root}/api/invites?${searchParams.toString()}`);
+      return parseJsonOrThrow<PagedResponseDto<InviteDto>>(response, 'Unable to load your invites.');
     },
 
     async createInvite(groupId, request) {
