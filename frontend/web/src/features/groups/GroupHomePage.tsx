@@ -7,7 +7,6 @@ import {
   EmptyState,
   Input,
   Modal,
-  Spinner,
   Table,
   Tabs,
   useToast,
@@ -40,6 +39,7 @@ export function GroupHomePage({ groupId, onBackToGroups }: GroupHomePageProps) {
   const [group, setGroup] = useState<GroupDto | null>(null);
   const [members, setMembers] = useState<GroupMemberDto[]>([]);
   const [invites, setInvites] = useState<InviteDto[]>([]);
+  const [invitesError, setInvitesError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<GroupTabId>('overview');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -50,6 +50,7 @@ export function GroupHomePage({ groupId, onBackToGroups }: GroupHomePageProps) {
   const [inviteOpen, setInviteOpen] = useState(false);
   const [manualUserId, setManualUserId] = useState('');
   const [manualError, setManualError] = useState<string | null>(null);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false);
   const [confirmTransferTarget, setConfirmTransferTarget] = useState<string | null>(null);
   const [confirmRemoveTarget, setConfirmRemoveTarget] = useState<string | null>(null);
@@ -62,28 +63,36 @@ export function GroupHomePage({ groupId, onBackToGroups }: GroupHomePageProps) {
     let cancelled = false;
     (async () => {
       try {
-        const loadedGroup = await client.getGroup(groupId);
+        const [loadedGroup, loadedMembers] = await Promise.all([
+          client.getGroup(groupId),
+          client.listGroupMembers(groupId),
+        ]);
         if (cancelled) return;
         setGroup(loadedGroup);
+        setMembers(loadedMembers);
         setError(null);
 
-        const loadedMembers = await client.listGroupMembers(groupId);
-        if (cancelled) return;
-        setMembers(loadedMembers);
+        const myRole = loadedMembers.find((member) => member.userId === currentUserId)?.role;
+        const canViewInvites =
+          Boolean(currentUserId) &&
+          (currentUserId === loadedGroup.ownerId || myRole === 'OWNER' || myRole === 'ADMIN');
 
-        if (currentUserId && currentUserId === loadedGroup.ownerId) {
+        if (canViewInvites) {
           try {
             const invitePage = await client.listGroupInvites(groupId, 0, 50);
             if (!cancelled) {
               setInvites(invitePage.content);
+              setInvitesError(null);
             }
-          } catch {
+          } catch (inviteErr) {
             if (!cancelled) {
               setInvites([]);
+              setInvitesError(formatApiErrorMessage(inviteErr, 'Unable to load group invites.'));
             }
           }
         } else {
           setInvites([]);
+          setInvitesError(null);
         }
       } catch (err) {
         if (!cancelled) {
@@ -103,6 +112,12 @@ export function GroupHomePage({ groupId, onBackToGroups }: GroupHomePageProps) {
 
   function refreshGroupData() {
     setActionError(null);
+    setReloadNonce((n) => n + 1);
+  }
+
+  function retryLoad() {
+    setLoading(true);
+    setError(null);
     setReloadNonce((n) => n + 1);
   }
 
@@ -134,6 +149,31 @@ export function GroupHomePage({ groupId, onBackToGroups }: GroupHomePageProps) {
     return synthesized;
   }, [members, group, user]);
 
+  const myMembership = effectiveMembers.find((member) => member.userId === user?.id);
+  const canManageMembers = isOwner || myMembership?.role === 'ADMIN';
+  const canManageInvites = isOwner || myMembership?.role === 'ADMIN';
+
+  async function handleDeleteGroup() {
+    if (!group) return;
+    setActionBusy(true);
+    setActionError(null);
+    try {
+      await client.deleteGroup(group.id);
+      setConfirmDeleteOpen(false);
+      showToast({
+        tone: 'info',
+        title: 'Group deleted',
+        message: `"${group.name}" has been deleted.`,
+      });
+      onBackToGroups();
+    } catch (err) {
+      setConfirmDeleteOpen(false);
+      setActionError(formatApiErrorMessage(err, 'Unable to delete group.'));
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
   async function handleRemoveMember(targetUserId: string) {
     setActionBusy(true);
     setActionError(null);
@@ -147,6 +187,7 @@ export function GroupHomePage({ groupId, onBackToGroups }: GroupHomePageProps) {
       });
       refreshGroupData();
     } catch (err) {
+      setConfirmRemoveTarget(null);
       setActionError(formatApiErrorMessage(err, 'Unable to remove member.'));
     } finally {
       setActionBusy(false);
@@ -167,6 +208,7 @@ export function GroupHomePage({ groupId, onBackToGroups }: GroupHomePageProps) {
       });
       refreshGroupData();
     } catch (err) {
+      setConfirmTransferTarget(null);
       setActionError(formatApiErrorMessage(err, 'Unable to transfer ownership.'));
     } finally {
       setActionBusy(false);
@@ -232,9 +274,18 @@ export function GroupHomePage({ groupId, onBackToGroups }: GroupHomePageProps) {
 
   if (loading) {
     return (
-      <Card>
-        <Spinner size="md" label="Loading group..." />
-      </Card>
+      <div className="cu-groups-stack" aria-busy="true" aria-label="Loading group">
+        <Card>
+          <div className="cu-skeleton cu-skeleton-title" />
+          <div className="cu-skeleton cu-skeleton-line" />
+          <div className="cu-skeleton cu-skeleton-line cu-skeleton-line-short" />
+        </Card>
+        <Card>
+          <div className="cu-skeleton cu-skeleton-line" />
+          <div className="cu-skeleton cu-skeleton-line" />
+          <div className="cu-skeleton cu-skeleton-line cu-skeleton-line-short" />
+        </Card>
+      </div>
     );
   }
 
@@ -243,9 +294,14 @@ export function GroupHomePage({ groupId, onBackToGroups }: GroupHomePageProps) {
       <Card
         title="Group unavailable"
         actions={
-          <Button variant="secondary" size="sm" onClick={onBackToGroups}>
-            Back to groups
-          </Button>
+          <div className="cu-groups-actions">
+            <Button variant="secondary" size="sm" onClick={retryLoad}>
+              Retry
+            </Button>
+            <Button variant="secondary" size="sm" onClick={onBackToGroups}>
+              Back to groups
+            </Button>
+          </div>
         }
       >
         <Alert tone="danger" title="Could not load group">
@@ -261,7 +317,9 @@ export function GroupHomePage({ groupId, onBackToGroups }: GroupHomePageProps) {
       header: 'Member',
       render: (row) => (
         <div>
-          {row.displayName && <div>{row.displayName}</div>}
+          {(row.displayName || row.userId === user?.id) && (
+            <div>{row.displayName ?? `${user?.name ?? 'You'} (You)`}</div>
+          )}
           <div className="cu-groups-mono">{row.userId}</div>
         </div>
       ),
@@ -276,6 +334,11 @@ export function GroupHomePage({ groupId, onBackToGroups }: GroupHomePageProps) {
       ),
     },
     {
+      key: 'joinedAt',
+      header: 'Joined',
+      render: (row) => (row.joinedAt ? new Date(row.joinedAt).toLocaleDateString() : '—'),
+    },
+    {
       key: 'actions',
       header: 'Actions',
       align: 'right',
@@ -285,22 +348,22 @@ export function GroupHomePage({ groupId, onBackToGroups }: GroupHomePageProps) {
         return (
           <div className="cu-groups-actions" style={{ justifyContent: 'flex-end' }}>
             {isOwner && !isRowOwner && (
-              <>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setConfirmTransferTarget(row.userId)}
-                >
-                  Make owner
-                </Button>
-                <Button
-                  variant="danger"
-                  size="sm"
-                  onClick={() => setConfirmRemoveTarget(row.userId)}
-                >
-                  Remove
-                </Button>
-              </>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setConfirmTransferTarget(row.userId)}
+              >
+                Make owner
+              </Button>
+            )}
+            {canManageMembers && !isRowOwner && !isSelf && (
+              <Button
+                variant="danger"
+                size="sm"
+                onClick={() => setConfirmRemoveTarget(row.userId)}
+              >
+                Remove
+              </Button>
             )}
             {isSelf && !isRowOwner && (
               <Button variant="secondary" size="sm" onClick={() => setConfirmLeaveOpen(true)}>
@@ -382,20 +445,22 @@ export function GroupHomePage({ groupId, onBackToGroups }: GroupHomePageProps) {
             </Button>
             <CallButton groupId={group.id} />
             {isOwner && (
-              <>
-                <Button variant="secondary" size="sm" onClick={() => setEditOpen(true)}>
-                  Edit
-                </Button>
-                <Button variant="primary" size="sm" onClick={() => setInviteOpen(true)}>
-                  Invite
-                </Button>
-              </>
+              <Button variant="secondary" size="sm" onClick={() => setEditOpen(true)}>
+                Edit
+              </Button>
+            )}
+            {canManageInvites && (
+              <Button variant="primary" size="sm" onClick={() => setInviteOpen(true)}>
+                Invite
+              </Button>
             )}
           </div>
         }
       >
         <div className="cu-groups-card-meta">
-          <Badge tone={isOwner ? 'accent' : 'neutral'}>{isOwner ? 'Owner' : 'Member'}</Badge>
+          <Badge tone={isOwner ? 'accent' : 'neutral'}>
+            {isOwner ? 'Owner' : myMembership?.role ?? 'Member'}
+          </Badge>
           <Badge tone="neutral">
             {group.memberCount} {group.memberCount === 1 ? 'member' : 'members'}
           </Badge>
@@ -432,7 +497,7 @@ export function GroupHomePage({ groupId, onBackToGroups }: GroupHomePageProps) {
                     <dd>{new Date(group.updatedAt).toLocaleString()}</dd>
                   </dl>
                   <div className="cu-groups-actions">
-                    {isOwner && (
+                    {canManageInvites && (
                       <Button variant="primary" size="sm" onClick={() => setInviteOpen(true)}>
                         Create invite
                       </Button>
@@ -444,6 +509,15 @@ export function GroupHomePage({ groupId, onBackToGroups }: GroupHomePageProps) {
                     >
                       Leave group
                     </Button>
+                    {isOwner && (
+                      <Button
+                        variant="danger"
+                        size="sm"
+                        onClick={() => setConfirmDeleteOpen(true)}
+                      >
+                        Delete group
+                      </Button>
+                    )}
                   </div>
                 </div>
               ),
@@ -461,7 +535,7 @@ export function GroupHomePage({ groupId, onBackToGroups }: GroupHomePageProps) {
                     caption="Group members"
                   />
 
-                  {isOwner && (
+                  {canManageMembers && (
                     <div className="cu-groups-member-form">
                       <div className="cu-groups-member-form-field">
                         <Input
@@ -475,19 +549,21 @@ export function GroupHomePage({ groupId, onBackToGroups }: GroupHomePageProps) {
                           }}
                         />
                       </div>
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => {
-                          if (!isValidUuid(manualUserId)) {
-                            setManualError('Enter a valid member UUID.');
-                            return;
-                          }
-                          setConfirmTransferTarget(manualUserId.trim());
-                        }}
-                      >
-                        Transfer ownership
-                      </Button>
+                      {isOwner && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => {
+                            if (!isValidUuid(manualUserId)) {
+                              setManualError('Enter a valid member UUID.');
+                              return;
+                            }
+                            setConfirmTransferTarget(manualUserId.trim());
+                          }}
+                        >
+                          Transfer ownership
+                        </Button>
+                      )}
                       <Button
                         variant="danger"
                         size="sm"
@@ -510,13 +586,18 @@ export function GroupHomePage({ groupId, onBackToGroups }: GroupHomePageProps) {
               id: 'invites',
               label: 'Invites',
               badge: invites.filter((inv) => inv.status === 'PENDING').length,
-              panel: isOwner ? (
+              panel: canManageInvites ? (
                 <div className="cu-groups-stack">
                   <div className="cu-groups-actions">
                     <Button variant="primary" size="sm" onClick={() => setInviteOpen(true)}>
                       New invite
                     </Button>
                   </div>
+                  {invitesError && (
+                    <Alert tone="danger" title="Could not load invites">
+                      {invitesError}
+                    </Alert>
+                  )}
                   <Table
                     columns={inviteColumns}
                     rows={invites}
@@ -554,6 +635,36 @@ export function GroupHomePage({ groupId, onBackToGroups }: GroupHomePageProps) {
         groupName={group.name}
         onCreated={(invite) => setInvites((prev) => [invite, ...prev])}
       />
+
+      <Modal
+        open={confirmDeleteOpen}
+        onClose={() => setConfirmDeleteOpen(false)}
+        title="Delete group"
+        subtitle={`Permanently delete "${group.name}"?`}
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              onClick={() => setConfirmDeleteOpen(false)}
+              disabled={actionBusy}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              loading={actionBusy}
+              onClick={() => void handleDeleteGroup()}
+            >
+              Delete group
+            </Button>
+          </>
+        }
+      >
+        <p className="cu-groups-desc">
+          All memberships, pending invites, active group shares, and related group media or
+          scheduled events will be cleaned up. This action cannot be undone.
+        </p>
+      </Modal>
 
       <Modal
         open={confirmLeaveOpen}

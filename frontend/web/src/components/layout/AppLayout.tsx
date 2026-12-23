@@ -18,6 +18,7 @@ export interface AppLayoutProps {
   currentPath: string;
   navItems: readonly NavItem[];
   onNavigate: (path: string) => void;
+  headerActions?: ReactNode;
   children: ReactNode;
 }
 
@@ -41,6 +42,7 @@ export function AppLayout({
   currentPath,
   navItems,
   onNavigate,
+  headerActions,
   children,
 }: AppLayoutProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -121,6 +123,7 @@ export function AppLayout({
         </div>
 
         <div className="cu-header-right">
+          {headerActions}
           {isAuthenticated && user ? (
             <>
               <Badge tone={isAdmin ? 'accent' : 'neutral'} className="cu-header-role-badge">

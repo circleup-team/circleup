@@ -9,6 +9,7 @@ import {
 import { CallPage, CallsHomePage } from '../features/calls/index.ts';
 import { GroupHomePage, GroupsListPage, InviteAcceptPage } from '../features/groups/index.ts';
 import { GroupMediaPage } from '../features/media/index.ts';
+import { NotificationsPage } from '../features/notifications/index.ts';
 import { FeaturePlaceholderPage, HomePage } from './FeaturePlaceholderPage.tsx';
 
 export type FeatureModuleId = 'groups' | 'calls' | 'events' | 'admin';
@@ -242,6 +243,15 @@ export function buildAppRoutes(
       render: ({ navigate }) => <HomePage onNavigate={navigate} />,
     },
     ...modules.groups,
+    {
+      id: 'notifications',
+      path: '/notifications',
+      label: 'Notifications',
+      section: 'workspace',
+      showInNav: true,
+      requiresAuth: true,
+      render: ({ navigate }) => <NotificationsPage onNavigate={navigate} />,
+    },
     ...modules.calls,
     ...modules.events,
     ...modules.admin,
