@@ -56,6 +56,7 @@ circleup:<domain-or-service>:<entity>:<identifier>[:<sub-key>]
 | `circleup:media:url:<mediaId>` | Person B (`media-service`) | Cached presigned MinIO download URLs | `<` URL expiry |
 | `circleup:media:rules:org:<orgId\|_>:region:<regionCode\|_>` | Person B (`media-service`) | Media-specific resolved rules (`R-MED-1`..`4`) | `15m` (`900s`) |
 | `circleup:expense:balance:<groupId>` | Person B (`expense-service`) | Cached group net balances | `2m`–`5m` (invalidate on write) |
+| `circleup:expense:settlements:<groupId>:<senderId>:<key>` | Person B (`expense-service`) | Committed settlement receipt for retry checks, backed by PostgreSQL | 24h |
 | `circleup:expense:summary:<groupId>` | Person B (`expense-service`) | Cached group balance summary | `2m`–`5m` (invalidate on write) |
 | `circleup:expense:rules:org:<orgId\|_>:region:<regionCode\|_>` | Person B (`expense-service`) | Expense-specific resolved rules (`R-EXP-1`..`3`) | `15m` (`900s`) |
 | `circleup:call:active:<groupId>` | Person D (`call-service`) | Active/ringing call state for a group | Call duration / `5m` heartbeat |

@@ -1,5 +1,6 @@
 import { createApp } from './app.js';
 import { createBalancesService } from './balances/balancesService.js';
+import { createSettlementsRouter } from './balances/settlementsRoutes.js';
 import { config } from './config.js';
 import { createPool } from './db.js';
 import { createExpensesService } from './expenses/expensesService.js';
@@ -37,6 +38,7 @@ async function main() {
     rulesService,
     expensesService,
     balancesService,
+    settlementsRouter: createSettlementsRouter({ pool, redisClient, balanceCache, groupAccess: security.groupAccess }),
     gatewayTrust: security.gatewayTrust,
     groupAccess: security.groupAccess,
   });
