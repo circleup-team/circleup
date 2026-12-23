@@ -1,0 +1,16 @@
+.cu-location { display: grid; gap: 1rem; min-width: 0; }
+.cu-location :is(header, form, li, .cu-map-share > div) {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .8rem;
+}
+.cu-location :is(h2, p, ul) { margin: 0; padding: 0; overflow-wrap: anywhere; }
+.cu-location header h2 { margin-right: auto; font-size: 1.2rem; }
+.cu-location :is(header span, p) { font-size: .9rem; line-height: 1.55; }
+.cu-location :is(.online, li strong) { color: #08695f; font-weight: 600; }
+.cu-location [role=alert] { color: #ab3024; }
+.cu-map-share { display: grid; gap: .8rem; background: #edf7f6; padding: 1rem; border-radius: 12px; color: #173d39; }
+.cu-location form { align-items: end; }
+.cu-location label { display: grid; font-size: .85rem; font-weight: 600; gap: .35rem; }
+.cu-location :is(input, select) { font: inherit; padding: .6rem; border: 1px solid #a2b6b7; border-radius: 8px; width: 10rem; }
+.cu-map-canvas { height: clamp(280px, 48vh, 540px); border-radius: 12px; isolation: isolate; }
+.cu-location li { padding: .8rem 0; border-top: 1px solid #dae5e5; overflow-wrap: anywhere; }
+.cu-location li span:first-of-type { flex: 1; min-width: 8rem; }
