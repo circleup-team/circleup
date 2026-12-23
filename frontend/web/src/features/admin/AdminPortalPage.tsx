@@ -2,31 +2,18 @@ import { useMemo, useState } from 'react';
 import { Badge, Button, Card } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
 import { createAdminClient } from './adminClient.ts';
+import { AdminActiveCallsSection } from './AdminActiveCallsSection.tsx';
+import { AdminCallRulesSection } from './AdminCallRulesSection.tsx';
+import { AdminEventRulesSection } from './AdminEventRulesSection.tsx';
 import { AdminGroupsSection } from './AdminGroupsSection.tsx';
 import { AdminReportsSection } from './AdminReportsSection.tsx';
 import { AdminRulesSection } from './AdminRulesSection.tsx';
-import type { AdminSectionId } from './types.ts';
+import { ADMIN_NAV_ITEMS, resolveSectionFromPath } from './adminNav.ts';
 import './admin.css';
 
 export interface AdminPortalPageProps {
   currentPath: string;
   onNavigate: (path: string) => void;
-}
-
-const ADMIN_NAV_ITEMS: readonly { id: AdminSectionId; label: string; path: string }[] = [
-  { id: 'groups', label: 'Groups', path: '/admin/groups' },
-  { id: 'reports', label: 'Reports Queue', path: '/admin/reports' },
-  { id: 'rules', label: 'Group Rules', path: '/admin/rules' },
-];
-
-function resolveSectionFromPath(currentPath: string): AdminSectionId {
-  if (currentPath.startsWith('/admin/reports')) {
-    return 'reports';
-  }
-  if (currentPath.startsWith('/admin/rules')) {
-    return 'rules';
-  }
-  return 'groups';
 }
 
 export function AdminPortalPage({ currentPath, onNavigate }: AdminPortalPageProps) {
@@ -61,7 +48,8 @@ export function AdminPortalPage({ currentPath, onNavigate }: AdminPortalPageProp
         }
       >
         <span style={{ fontSize: '0.88rem', color: 'var(--text)' }}>
-          Manage platform groups, moderate user reports, and configure scoped rule overrides.
+          Manage platform groups, moderate user reports, configure group, call and event rules, and
+          watch live calls.
         </span>
       </Card>
 
@@ -109,6 +97,12 @@ export function AdminPortalPage({ currentPath, onNavigate }: AdminPortalPageProp
           )}
 
           {activeSection === 'rules' && <AdminRulesSection client={client} />}
+
+          {activeSection === 'call-rules' && <AdminCallRulesSection client={client} />}
+
+          {activeSection === 'event-rules' && <AdminEventRulesSection client={client} />}
+
+          {activeSection === 'calls' && <AdminActiveCallsSection client={client} />}
         </div>
       </div>
     </div>

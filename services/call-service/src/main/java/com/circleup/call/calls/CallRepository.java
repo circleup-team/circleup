@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -26,6 +27,11 @@ public interface CallRepository extends JpaRepository<CallEntity, UUID> {
     default Optional<CallEntity> findOpenCall(UUID groupId) {
         return findFirstByGroupIdAndStatusNot(groupId, CallStatus.ENDED);
     }
+
+    /** Calls not in {@code status}, in the order and number the page asks for. For the admin list. */
+    List<CallEntity> findByStatusNot(CallStatus status, Pageable page);
+
+    long countByStatusNot(CallStatus status);
 
     /**
      * One page of the calls that have not ended and started at or before {@code startedBy}, oldest
