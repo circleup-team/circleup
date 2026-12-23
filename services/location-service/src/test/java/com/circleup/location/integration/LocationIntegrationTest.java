@@ -22,6 +22,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.Map;
+import java.util.Set;
+import com.circleup.location.service.LocationMapService;
+import com.circleup.proto.auth.v1.UserSummary;
+import com.circleup.proto.auth.v1.UserStatus;
+import static org.mockito.Mockito.when;
 import java.util.concurrent.*;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -83,6 +89,124 @@ class LocationIntegrationTest {
     @Autowired com.circleup.location.scheduler.ShareExpiryJob job;
     @org.springframework.test.context.bean.override.mockito.MockitoBean
     com.circleup.location.grpc.client.GroupClient groups;
+
+    @Autowired LocationMapService maps;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    com.circleup.location.grpc.client.AuthClient auth;
+
+    private UserSummary profile(UUID id, String org, String region) {
+        return UserSummary.newBuilder().setUserId(id.toString()).setName("Synthetic")
+                .setOrgId(org).setRegion(region).setStatus(UserStatus.USER_STATUS_ACTIVE).build();
+    }
+
+    @Test void currentMapAndGroupCleanup() {
+        UUID group = UUID.randomUUID(), other = UUID.randomUUID(), peer = UUID.randomUUID();
+        var owner = new CurrentUser(actor, "USER", "south");
+        var viewer = new CurrentUser(peer, "USER", "south");
+        when(groups.isMember(group, actor)).thenReturn(true);
+        when(groups.isMember(group, peer)).thenReturn(true);
+        when(groups.isMember(other, actor)).thenReturn(true);
+        when(groups.memberIds(group)).thenReturn(Set.of(actor.toString(), peer.toString()));
+        when(auth.profiles(Set.of(actor, peer))).thenReturn(Map.of(actor, profile(actor, "a", "south"),
+                peer, profile(peer, "b", "south")));
+        var live = lifecycle.start(owner, group, 15);
+        var pin = lifecycle.pin(owner, group, 3, 4, "meeting");
+        var kept = lifecycle.pin(viewer, group, 5, 6, "peer");
+        var outside = lifecycle.pin(owner, other, 7, 8, "outside");
+        assertThat(maps.map(viewer, group)).extracting(LocationMapService.Marker::shareId)
+                .containsExactlyInAnyOrder(pin.id(), kept.id());
+        assertThat(positions.update(owner, live.id(), 1.25, 2.5)).isTrue();
+        var markers = maps.map(viewer, group);
+        assertThat(markers).hasSize(3).allMatch(m -> m.name().equals("Synthetic"));
+        assertThat(markers).anySatisfy(m -> {
+            assertThat(m.shareId()).isEqualTo(live.id());
+            assertThat(m.lat()).isCloseTo(1.25, within(0.00001));
+            assertThat(m.lng()).isCloseTo(2.5, within(0.00001));
+        });
+        assertThat(markers).anyMatch(m -> "meeting".equals(m.label()) && m.lat() == 3);
+        when(groups.memberIds(group)).thenReturn(Set.of(peer.toString()));
+        when(groups.isMember(group, actor)).thenReturn(false);
+        assertThat(maps.map(viewer, group)).extracting(LocationMapService.Marker::shareId).containsExactly(kept.id());
+        assertThatThrownBy(() -> maps.map(owner, group)).isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        assertThatThrownBy(() -> positions.update(owner, live.id(), 1, 2))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        assertThat(lifecycle.stopGroup(group, actor).count()).isEqualTo(2);
+        assertThat(lifecycle.stopGroup(group, actor).count()).isZero();
+        assertThat(redis.hasKey("location:share:" + live.id())).isFalse();
+        assertThat(redis.hasKey("location:pos:" + group)).isFalse();
+        assertThat(pins.existsById(pin.id())).isFalse();
+        assertThat(pins.existsById(kept.id())).isTrue();
+        assertThat(lifecycle.stopGroup(group, null).count()).isOne();
+        assertThat(lifecycle.stopGroup(group, null).count()).isZero();
+        assertThat(pins.existsById(outside.id())).isTrue();
+        lifecycle.stopGroup(other, null);
+    }
+
+    @Test void concurrentGroupCleanupCannotResurrectLivePosition() throws Exception {
+        UUID group = UUID.randomUUID();
+        var user = new CurrentUser(actor, "USER", "south");
+        when(groups.isMember(group, actor)).thenReturn(true);
+        var live = lifecycle.start(user, group, 15);
+        var barrier = new CyclicBarrier(2);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var upload = pool.submit(() -> {
+                barrier.await(10, TimeUnit.SECONDS);
+                try {
+                    assertThat(positions.update(user, live.id(), 1, 2)).isTrue();
+                } catch (org.springframework.web.server.ResponseStatusException stopped) {
+                    assertThat(stopped.getStatusCode().value()).isEqualTo(410);
+                }
+                return true;
+            });
+            barrier.await(10, TimeUnit.SECONDS);
+            assertThat(lifecycle.stopGroup(group, actor).count()).isOne();
+            upload.get(15, TimeUnit.SECONDS);
+        }
+        assertThat(redis.hasKey("location:pos:" + group)).isFalse();
+        assertThat(redis.hasKey("location:share:" + live.id())).isFalse();
+    }
+
+    @Test void expiredAndStoppedRowsHideStaleGeo() {
+        UUID group = UUID.randomUUID();
+        var user = new CurrentUser(actor, "USER", "south");
+        when(groups.isMember(group, actor)).thenReturn(true);
+        when(groups.memberIds(group)).thenReturn(Set.of(actor.toString()));
+        when(auth.profiles(Set.of(actor))).thenReturn(Map.of(actor, profile(actor, "a", "south")));
+        var live = lifecycle.start(user, group, 15);
+        positions.update(user, live.id(), 1, 2);
+        assertThat(maps.map(user, group)).hasSize(1);
+        sql.update("UPDATE location_shares SET started_at=now()-interval '2 minutes', expires_at=now()-interval '1 minute' WHERE id=?", live.id());
+        assertThat(maps.map(user, group)).isEmpty();
+        lifecycle.stopGroup(group, null);
+        redis.opsForGeo().add("location:pos:" + group, new org.springframework.data.geo.Point(2, 1), live.id().toString());
+        assertThat(maps.map(user, group)).isEmpty();
+        redis.delete("location:pos:" + group);
+    }
+
+    @Test void effectiveDisablementPreservesOverridesAndNeverRevives() {
+        UUID group = UUID.randomUUID(), peer = UUID.randomUUID(), north = UUID.randomUUID();
+        var one = new CurrentUser(actor, "USER", "south", "team");
+        var two = new CurrentUser(peer, "USER", "south", "other");
+        var three = new CurrentUser(north, "USER", "north", "other");
+        for (var user : java.util.List.of(one, two, three)) when(groups.isMember(group, user.userId())).thenReturn(true);
+        var first = lifecycle.start(one, group, 15);
+        var second = lifecycle.pin(two, group, 1, 2, "two");
+        var third = lifecycle.start(three, group, 15);
+        var records = Map.of(actor, profile(actor, "team", "south"), peer, profile(peer, "other", "south"),
+                north, profile(north, "other", "north"));
+        when(auth.profiles(org.mockito.ArgumentMatchers.anySet())).thenReturn(records);
+        service.update(actor, "ORG", "team", new LocationRuleValues(true, null, null));
+        service.update(actor, "REGION", "south", new LocationRuleValues(false, null, null));
+        assertThat(pins.existsById(second.id())).isFalse();
+        assertThat(shares.findById(first.id()).orElseThrow().isActive()).isTrue();
+        assertThat(shares.findById(third.id()).orElseThrow().isActive()).isTrue();
+        service.update(actor, "ORG", "team", new LocationRuleValues(false, null, null));
+        assertThat(redis.hasKey("location:share:" + first.id())).isFalse();
+        service.update(actor, "GLOBAL", "GLOBAL", new LocationRuleValues(false, 480, 2));
+        assertThat(redis.hasKey("location:share:" + third.id())).isFalse();
+        service.update(actor, "GLOBAL", "GLOBAL", DEFAULTS);
+        assertThat(shares.findById(third.id()).orElseThrow().isActive()).isFalse();
+    }
 
     @Autowired com.circleup.location.service.PositionService positions;
     @Autowired com.circleup.location.service.PositionStream stream;
@@ -202,7 +326,8 @@ class LocationIntegrationTest {
         int max = service.effective(null, "south").maxLiveShareDurationMinutes();
         assertThatThrownBy(() -> lifecycle.start(user, group, max + 1))
                 .isInstanceOf(com.circleup.location.rules.LocationRuleViolation.class);
-        assertThat(shares.findByGroupIdAndActiveTrue(group)).isEmpty();
+        var afterRejection = tx.execute(status -> shares.findByGroupIdAndActiveTrue(group));
+        assertThat(afterRejection).isEmpty();
         var boundary = lifecycle.start(user, group, max);
         assertThat(boundary.id()).isNotNull();
         lifecycle.stop(user, boundary.id(), ShareType.LIVE);
@@ -229,7 +354,8 @@ class LocationIntegrationTest {
         job.run();
         assertThat(shares.findById(live.id()).orElseThrow().getStoppedAt()).isNotNull();
         // TC-LOC-04: the active group query retains the pin but drops the expired LIVE row.
-        assertThat(shares.findByGroupIdAndActiveTrue(group))
+        var afterExpiry = tx.execute(status -> shares.findByGroupIdAndActiveTrue(group));
+        assertThat(afterExpiry)
                 .extracting(LocationShareEntity::getId).containsExactly(pin.id());
         assertThat(redis.hasKey(key)).isFalse();
         assertThat(pins.existsById(pin.id())).isTrue();
@@ -303,6 +429,8 @@ class LocationIntegrationTest {
 
     @AfterEach
     void resetIsolatedFixtures() {
+        sql.update("DELETE FROM pins");
+        sql.update("DELETE FROM location_shares");
         sql.update("DELETE FROM audit_log");
         sql.update("DELETE FROM rules WHERE scope <> 'GLOBAL'");
         sql.update("UPDATE rules SET location_enabled=true, max_live_share_duration_minutes=480,"

@@ -1,6 +1,34 @@
 # TC-LOC-06 delivery benchmark
 
-## Final local validation
+## Separate C-13 map integration check
+
+This worktree combines C-18 commit `fd4351d` with the map functionality from
+`df5765e` while retaining the current StopUserShares RPC. The C-18 checkout
+alone returned 404 on the group map. Both live gateway tests passed with
+the map present, including marker visibility before and after expiry.
+
+Only one of ten bursts passed on this combined stack. The laptop was on
+battery during these trials. Windows reported reduced CPU performance.
+Both the service build and machine conditions differed from the C-18 run,
+so the measurements cannot isolate the cause. The first three runs had
+gateway queue timeouts. Runs 4-9 delivered all updates but missed the p95
+limit. Runs 8-10 used preconnected senders. The same runner and thresholds
+were used throughout.
+
+| Run | Accepted | Received | HTTP failures | p95 | Result |
+|---:|---:|---:|---:|---:|---|
+| 1 | 250 | 250 | 250 | 5.48s | Fail |
+| 2 | 383 | 383 | 117 | 4.81s | Fail |
+| 3 | 460 | 460 | 40 | 4.69s | Fail |
+| 4 | 500 | 500 | 0 | 4.44s | Fail |
+| 5 | 500 | 500 | 0 | 4s | Fail |
+| 6 | 500 | 500 | 0 | 4s | Fail |
+| 7 | 500 | 500 | 0 | 3.76s | Fail |
+| 8 | 500 | 500 | 0 | 3.37s | Fail |
+| 9 | 500 | 500 | 0 | 3.32s | Fail |
+| 10 | 500 | 500 | 0 | 2.99s | Pass |
+
+## C-18 validation before map integration
 
 All ten runs passed with the bounded gateway and separate CPU sets for APISIX
 and k6. Each run used 500 distinct senders and one observer. All 5,000 writes

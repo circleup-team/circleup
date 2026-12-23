@@ -26,10 +26,26 @@ public class LocationRuleService {
     private final ObjectMapper json;
     private final Clock clock;
     private final TransactionTemplate transaction;
+    private final org.springframework.context.ApplicationEventPublisher events;
+
+    public record EnablementChanged(RuleScope scope, String id) {
+        public boolean appliesTo(String org, String region) {
+            RuleContext context = RuleContext.of(org, region);
+            return scope == GLOBAL || (scope == ORG && id.equals(context.orgId()))
+                    || (scope == REGION && id.equals(context.regionCode()));
+        }
+    }
+
+    // Acquire the rule seed before any share lock. Writers hold it through commit.
+    public void lockPolicy() { requireSeed(rules.findSharedByScope(GLOBAL)); }
+
+    public void lockForCleanup() { requireSeed(rules.findExclusiveByScope(GLOBAL)); }
 
     public LocationRuleService(LocationRuleRepository rules, LocationAuditLogRepository audits,
                                LocationRuleCache cache, ObjectMapper json, Clock clock,
-                               PlatformTransactionManager transactions) {
+                               PlatformTransactionManager transactions,
+                               org.springframework.context.ApplicationEventPublisher events) {
+        this.events = events;
         this.rules = rules;
         this.audits = audits;
         this.cache = cache;
@@ -63,6 +79,7 @@ public class LocationRuleService {
 
         LocationRuleEntity global = requireSeed(rules.findExclusiveByScope(GLOBAL));
         LocationRuleEntity row = scope == GLOBAL ? global : rules.findByScopeAndScopeId(scope, id).orElse(null);
+        Boolean previous = row == null ? null : row.values().locationEnabled();
         String before = row == null ? null : json.writeValueAsString(row.values());
         if (row == null) {
             row = new LocationRuleEntity(scope, id);
@@ -73,6 +90,9 @@ public class LocationRuleService {
 
         // Delete while the exclusive lock is held. A missed read cannot refill until commit
         // or rollback. A Redis failure aborts the transaction. Never publish a pending value.
+        if (!Objects.equals(previous, values.locationEnabled()) && !Boolean.TRUE.equals(values.locationEnabled())) {
+            events.publishEvent(new EnablementChanged(scope, id));
+        }
         cache.invalidate(scope, id);
         return result;
     }

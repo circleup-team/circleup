@@ -50,6 +50,7 @@ public class ShareService {
 
     @Transactional
     public Share start(CurrentUser user, UUID group, int minutes) {
+        rules.lockPolicy();
         requireMember(user, group);
         rules.validateDuration(user.orgId(), user.region(), minutes);
         shares.findByUserIdAndGroupIdAndTypeAndActiveTrue(user.userId(), group, ShareType.LIVE).ifPresent(old -> {
@@ -73,6 +74,7 @@ public class ShareService {
 
     @Transactional
     public Share pin(CurrentUser user, UUID group, double lat, double lng, String label) {
+        rules.lockPolicy();
         requireMember(user, group);
         rules.requireEnabled(user.orgId(), user.region());
         var row = shares.save(new LocationShareEntity(user.userId(), group, ShareType.PIN, clock.instant(), null));
@@ -94,7 +96,6 @@ public class ShareService {
         var row = shares.findByIdAndUserIdAndType(id, user.userId(), type)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         if (!row.isActive()) return;
-        if (type == ShareType.PIN) pins.deleteById(id);
         end(row);
     }
 
@@ -108,18 +109,36 @@ public class ShareService {
     @Transactional
     public int stopGroupShares(UUID group, UUID user) {
         Objects.requireNonNull(group, "group must not be null");
-        var rows = shares.lockActiveByGroup(group).stream()
-                .filter(row -> user == null || user.equals(row.getUserId()))
-                .toList();
-        for (var row : rows) {
-            if (row.getType() == ShareType.PIN) pins.deleteById(row.getId());
-            end(row);
-        }
-        return rows.size();
+        return stopGroup(group, user).count();
     }
 
-    private void end(LocationShareEntity row) {
-        row.stop(clock.instant());
+    public record Stopped(int count, Instant at) {}
+
+    @Transactional
+    public Stopped stopGroup(UUID group, UUID owner) {
+        // Serialize group cleanup against in-flight starts, including new rows.
+        rules.lockForCleanup();
+        var rows = shares.findByGroupIdAndActiveTrueOrderById(group);
+        return terminate(rows, row -> owner == null || owner.equals(row.getUserId()));
+    }
+
+    Stopped terminate(List<LocationShareEntity> rows, java.util.function.Predicate<LocationShareEntity> affected) {
+        Instant now = clock.instant();
+        int count = 0;
+        for (var row : rows) {
+            if (row.isActive() && affected.test(row)) {
+                end(row, now);
+                count++;
+            }
+        }
+        return new Stopped(count, now);
+    }
+
+    private void end(LocationShareEntity row) { end(row, clock.instant()); }
+
+    private void end(LocationShareEntity row, Instant at) {
+        if (row.getType() == ShareType.PIN) pins.deleteById(row.getId());
+        row.stop(at);
         events.publishEvent(new ShareEnded(row.getId(), row.getGroupId(), row.getUserId(), row.getStoppedAt()));
     }
 
