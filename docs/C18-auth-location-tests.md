@@ -26,7 +26,7 @@ node --test tests/load/*.test.mjs
 | TC-LOC-03 | Two distinct member sessions receive the same position frame | LocationSocketTest with mocked sockets, LocationIntegrationTest for Redis publication |
 | TC-LOC-04 | Expiry removes the live row from active group results while retaining pins | LocationIntegrationTest, live gateway test for the actual map |
 | TC-LOC-05 | A non-member handshake gets 403 without a subscription | LocationSocketTest |
-| TC-LOC-06 | 500 accepted and delivered positions, p95 below 3000 ms | tests/load/location.js on an isolated deployment |
+| TC-LOC-06 | 500 accepted and delivered positions, p95 below 3000 ms | tests/load/c18-location.js on an isolated deployment |
 
 ## Live gateway checks
 
@@ -54,7 +54,7 @@ Follow the [C-12 fixture setup](C12-location.md#tc-loc-06) with 500 distinct syn
 and a separate observer. Keep the fixture file outside Git. Run on one load generator.
 
 ```powershell
-k6 run tests/load/location.js
+k6 run tests/load/c18-location.js
 ```
 
 Record the commit, gateway environment, observer_connected, accepted_positions,

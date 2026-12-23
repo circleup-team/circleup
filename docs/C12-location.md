@@ -54,7 +54,7 @@ socket.onmessage = event => renderSyntheticEvent(JSON.parse(event.data))
 
 ## TC-LOC-06
 
-Use one isolated synthetic group and one load generator. Prepare 500 distinct owners with active LIVE shares and unused allowances. Set OWNERS_FILE to a private JSON file outside the repo containing 500 objects like `[{"shareId":"<uuid>","token":"<synthetic access token>"}]`. Set GROUP_ID and a distinct member's VIEWER_TOKEN in the process environment. Optional BASE and ORIGIN default to the gateway and viewer origins above. Run `k6 run tests/load/location.js` with a trusted CA. Remove temporary credentials afterward.
+Use one isolated synthetic group and one load generator. Prepare 500 distinct owners with active LIVE shares and unused allowances. Set OWNERS_FILE to a private JSON file outside the repo containing 500 objects like `[{"shareId":"<uuid>","token":"<synthetic access token>"}]`. Set GROUP_ID and a distinct member's VIEWER_TOKEN in the process environment. Optional BASE and ORIGIN default to the gateway and viewer origins above. Run `k6 run tests/load/c18-location.js` with a trusted CA. Remove temporary credentials afterward.
 
 The observer connects ten seconds before a burst of 500 PUTs. Synthetic longitude encodes the sender's millisecond timestamp modulo 100 seconds, longer than the measurement window. The receiver records time on frame arrival for each distinct expected share. Require 500 acceptances, 500 deliveries and p95 under 3000 ms. Missing deliveries fail the count even when observed latency looks good. This is a one-viewer burst test. Sustained and many-viewer throughput need separate measurements.
 

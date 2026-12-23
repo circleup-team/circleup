@@ -28,7 +28,7 @@ foreach ($run in 1..10) {
         '--mount', "type=bind,source=$owners,target=/data/owners.json,readonly"
         '--mount', "type=bind,source=$ca,target=/data/ca.crt,readonly"
         'grafana/k6:1.3.0', 'run', '-q', '--summary-trend-stats', 'avg,med,p(90),p(95),p(99),max'
-        '/suite/location.js'
+        '/suite/c18-location.js'
     )
     docker @options
     if ($LASTEXITCODE -ne 0) { $failed += $run }
