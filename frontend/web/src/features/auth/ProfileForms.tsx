@@ -62,30 +62,30 @@ export function ProfileForms() {
       {ready && <>
         <details>
           <summary>Edit profile</summary>
-          <form className="cu-auth-form" onSubmit={event => submit(event, false)}>
+          <form aria-busy={busy} className="cu-auth-form" onSubmit={event => submit(event, false)}>
             <label className="cu-auth-field">Name
               <input className="cu-auth-input" name="name" defaultValue={user.name} autoComplete="name" maxLength={120} required />
             </label>
             <label className="cu-auth-field">Email
-              <input className="cu-auth-input" name="email" type="email" defaultValue={user.email} autoComplete="email" maxLength={255} required />
+              <input className="cu-auth-input" name="email" type="email" autoCapitalize="none" spellCheck={false} defaultValue={user.email} autoComplete="email" maxLength={255} required />
             </label>
             <label className="cu-auth-field">Phone
               <input className="cu-auth-input" name="phone" type="tel" defaultValue={user.phone} autoComplete="tel" maxLength={32} required />
             </label>
             <label className="cu-auth-field">Avatar URL (optional)
-              <input className="cu-auth-input" name="avatarUrl" type="url" defaultValue={user.avatarUrl ?? ''} maxLength={512} />
+              <input className="cu-auth-input" name="avatarUrl" type="url" autoCapitalize="none" spellCheck={false} defaultValue={user.avatarUrl ?? ''} maxLength={512} />
             </label>
             <button className="cu-auth-button cu-auth-button-primary" disabled={busy}>Save profile</button>
           </form>
         </details>
         <details>
           <summary>Change password</summary>
-          <form className="cu-auth-form" onSubmit={event => submit(event, true)}>
+          <form aria-busy={busy} className="cu-auth-form" onSubmit={event => submit(event, true)}>
             <p>Use at least eight characters and one number. You'll need to sign in again.</p>
             {(['currentPassword', 'newPassword', 'confirm'] as const).map((name, index) => (
               <label key={name} className="cu-auth-field">
                 {['Current password', 'New password', 'Confirm new password'][index]}
-                <input className="cu-auth-input" type="password" name={name} required
+                <input className="cu-auth-input" type="password" name={name} required enterKeyHint={index === 2 ? 'done' : 'next'}
                   autoComplete={index === 0 ? 'current-password' : 'new-password'} />
               </label>
             ))}

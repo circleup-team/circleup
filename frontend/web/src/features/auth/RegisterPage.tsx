@@ -1,3 +1,4 @@
+import { useFormFeedback } from './useFormFeedback.ts';
 import { RouterContext } from '../../app/routerContext.ts';
 import { useContext, useId, useRef, useState, type FormEvent } from 'react';
 import {
@@ -39,6 +40,7 @@ export function RegisterPage({ onSuccess, onNavigateLogin }: RegisterPageProps) 
 
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<RegisterFieldName, string>>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const form = useFormFeedback(fieldErrors, submitError);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const hasMinLength = password.length >= 8;
@@ -95,9 +97,9 @@ export function RegisterPage({ onSuccess, onNavigateLogin }: RegisterPageProps) 
           </p>
         </header>
 
-        <form className="cu-auth-form" onSubmit={handleSubmit} noValidate>
+        <form ref={form} aria-busy={isSubmitting} className="cu-auth-form" onSubmit={handleSubmit} noValidate>
           {submitError && (
-            <div className="cu-auth-banner cu-auth-banner-error" role="alert">
+            <div className="cu-auth-banner cu-auth-banner-error" role="alert" tabIndex={-1}>
               {submitError}
             </div>
           )}
@@ -117,11 +119,12 @@ export function RegisterPage({ onSuccess, onNavigateLogin }: RegisterPageProps) 
               value={name}
               onChange={(e) => setName(e.target.value)}
               aria-invalid={Boolean(fieldErrors.name)}
+              aria-describedby={fieldErrors.name ? `${baseId}-name-error` : undefined}
               className={`cu-auth-input${fieldErrors.name ? ' cu-auth-input-invalid' : ''}`}
               placeholder="Aarav Nair"
             />
             {fieldErrors.name && (
-              <span className="cu-auth-field-error" role="alert">
+              <span id={`${baseId}-name-error`} className="cu-auth-field-error" role="alert">
                 {fieldErrors.name}
               </span>
             )}
@@ -134,7 +137,7 @@ export function RegisterPage({ onSuccess, onNavigateLogin }: RegisterPageProps) 
             <input
               id={`${baseId}-email`}
               name="email"
-              type="email"
+              type="email" autoCapitalize="none" spellCheck={false}
               autoComplete="email"
               maxLength={255}
               required
@@ -142,11 +145,12 @@ export function RegisterPage({ onSuccess, onNavigateLogin }: RegisterPageProps) 
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               aria-invalid={Boolean(fieldErrors.email)}
+              aria-describedby={fieldErrors.email ? `${baseId}-email-error` : undefined}
               className={`cu-auth-input${fieldErrors.email ? ' cu-auth-input-invalid' : ''}`}
               placeholder="aarav@example.com"
             />
             {fieldErrors.email && (
-              <span className="cu-auth-field-error" role="alert">
+              <span id={`${baseId}-email-error`} className="cu-auth-field-error" role="alert">
                 {fieldErrors.email}
               </span>
             )}
@@ -168,11 +172,12 @@ export function RegisterPage({ onSuccess, onNavigateLogin }: RegisterPageProps) 
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 aria-invalid={Boolean(fieldErrors.phone)}
+                aria-describedby={fieldErrors.phone ? `${baseId}-phone-error` : undefined}
                 className={`cu-auth-input${fieldErrors.phone ? ' cu-auth-input-invalid' : ''}`}
                 placeholder="+919876543210"
               />
               {fieldErrors.phone && (
-                <span className="cu-auth-field-error" role="alert">
+                <span id={`${baseId}-phone-error`} className="cu-auth-field-error" role="alert">
                   {fieldErrors.phone}
                 </span>
               )}
@@ -185,17 +190,18 @@ export function RegisterPage({ onSuccess, onNavigateLogin }: RegisterPageProps) 
               <input
                 id={`${baseId}-dob`}
                 name="dateOfBirth"
-                type="date"
+                type="date" autoComplete="bday"
                 max={todayIso}
                 required
                 disabled={isSubmitting}
                 value={dateOfBirth}
                 onChange={(e) => setDateOfBirth(e.target.value)}
                 aria-invalid={Boolean(fieldErrors.dateOfBirth)}
+                aria-describedby={fieldErrors.dateOfBirth ? `${baseId}-dateOfBirth-error` : undefined}
                 className={`cu-auth-input${fieldErrors.dateOfBirth ? ' cu-auth-input-invalid' : ''}`}
               />
               {fieldErrors.dateOfBirth && (
-                <span className="cu-auth-field-error" role="alert">
+                <span id={`${baseId}-dateOfBirth-error`} className="cu-auth-field-error" role="alert">
                   {fieldErrors.dateOfBirth}
                 </span>
               )}
@@ -218,6 +224,7 @@ export function RegisterPage({ onSuccess, onNavigateLogin }: RegisterPageProps) 
                 value={region}
                 onChange={(e) => setRegion(e.target.value)}
                 aria-invalid={Boolean(fieldErrors.region)}
+                aria-describedby={fieldErrors.region ? `${baseId}-region-error` : undefined}
                 className={`cu-auth-input${fieldErrors.region ? ' cu-auth-input-invalid' : ''}`}
                 placeholder="in-south"
               />
@@ -227,7 +234,7 @@ export function RegisterPage({ onSuccess, onNavigateLogin }: RegisterPageProps) 
                 ))}
               </datalist>
               {fieldErrors.region && (
-                <span className="cu-auth-field-error" role="alert">
+                <span id={`${baseId}-region-error`} className="cu-auth-field-error" role="alert">
                   {fieldErrors.region}
                 </span>
               )}
@@ -246,11 +253,12 @@ export function RegisterPage({ onSuccess, onNavigateLogin }: RegisterPageProps) 
                 value={orgId}
                 onChange={(e) => setOrgId(e.target.value)}
                 aria-invalid={Boolean(fieldErrors.orgId)}
+                aria-describedby={fieldErrors.orgId ? `${baseId}-orgId-error` : undefined}
                 className={`cu-auth-input${fieldErrors.orgId ? ' cu-auth-input-invalid' : ''}`}
                 placeholder="org-demo"
               />
               {fieldErrors.orgId && (
-                <span className="cu-auth-field-error" role="alert">
+                <span id={`${baseId}-orgId-error`} className="cu-auth-field-error" role="alert">
                   {fieldErrors.orgId}
                 </span>
               )}
@@ -273,8 +281,9 @@ export function RegisterPage({ onSuccess, onNavigateLogin }: RegisterPageProps) 
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               aria-invalid={Boolean(fieldErrors.password)}
+              aria-describedby={fieldErrors.password ? `${baseId}-password-error` : undefined}
               className={`cu-auth-input${fieldErrors.password ? ' cu-auth-input-invalid' : ''}`}
-              placeholder="At least 8 characters and 1 number"
+              placeholder="8+ characters, 1 number"
             />
             <ul className="cu-auth-hint-list" aria-label="Password requirements">
               <li className={hasMinLength ? 'cu-auth-hint-ok' : 'cu-auth-hint-pending'}>
@@ -285,7 +294,7 @@ export function RegisterPage({ onSuccess, onNavigateLogin }: RegisterPageProps) 
               </li>
             </ul>
             {fieldErrors.password && (
-              <span className="cu-auth-field-error" role="alert">
+              <span id={`${baseId}-password-error`} className="cu-auth-field-error" role="alert">
                 {fieldErrors.password}
               </span>
             )}
