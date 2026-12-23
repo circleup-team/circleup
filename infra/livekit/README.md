@@ -40,3 +40,5 @@ node infra/livekit/test-room/server.mjs
 3. Each tab should list the other user and show two videos.
 
 The test page is for this laptop only: browsers allow the camera on `localhost` or HTTPS, not on a plain `http://` LAN address.
+
+To call between a laptop and a phone with the real web app, use `npm run dev:lan` in `frontend/web` (HTTPS, and LiveKit signalling proxied at `/livekit`). See [docs/D14-laptop-phone-call-test.md](../../docs/D14-laptop-phone-call-test.md).

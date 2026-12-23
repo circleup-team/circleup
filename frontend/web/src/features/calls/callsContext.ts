@@ -1,6 +1,19 @@
 import { createContext, useContext } from 'react';
 import type { CallsClient } from './callsClient.ts';
+import type { NotificationPayload } from './callSignals.ts';
+import type { RingAlertPermission } from './ringAlerts.ts';
 import type { CallSignal, IncomingCall } from './types.ts';
+
+/** Ring alerts outside the page: system notifications and the ringtone (D-14). */
+export interface RingAlertsControls {
+  permission: RingAlertPermission;
+  soundOn: boolean;
+  /** Asks for notification permission; call it from a click. */
+  enable: () => Promise<RingAlertPermission>;
+  setSoundOn: (on: boolean) => void;
+  /** Shows a sample notification; resolves false when it could not be shown. */
+  sendTest: () => Promise<boolean>;
+}
 
 export interface CallsContextValue {
   client: CallsClient;
@@ -21,8 +34,11 @@ export interface CallsContextValue {
   setCurrentCallId: (callId: string | null) => void;
   /** Listens for call signals from the notification stream; returns the unsubscribe function. */
   subscribe: (listener: (signal: CallSignal) => void) => () => void;
+  /** Listens for every notification on the stream (not only calls); returns the unsubscribe function. */
+  subscribeNotifications: (listener: (notification: NotificationPayload) => void) => () => void;
   /** Whether the notification stream is connected. */
   connected: boolean;
+  ringAlerts: RingAlertsControls;
 }
 
 export const CallsContext = createContext<CallsContextValue | null>(null);

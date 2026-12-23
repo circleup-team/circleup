@@ -8,11 +8,45 @@ export { CallsProvider } from './CallsProvider.tsx';
 export type { CallsProviderProps } from './CallsProvider.tsx';
 export { IncomingCallScreen } from './IncomingCallScreen.tsx';
 export type { IncomingCallScreenProps } from './IncomingCallScreen.tsx';
+export { RingAlertsPrompt, RingAlertsSettings, RingAlertsSettingsView } from './RingAlertsPrompt.tsx';
+export type { RingAlertsPromptProps, RingAlertsSettingsViewProps } from './RingAlertsPrompt.tsx';
+export {
+  buildMissedNotification,
+  buildRingNotification,
+  buildTestNotification,
+  createRingtone,
+  createSystemNotifier,
+  describeRingAlertPermission,
+  dismissRingPrompt,
+  isRingPromptDismissed,
+  isRingSoundOn,
+  parseOpenPathMessage,
+  parseRingActionMessage,
+  ringDocumentTitle,
+  ringTag,
+  missedTag,
+  RING_ACTION_MESSAGE,
+  RING_PERIOD_MS,
+  RING_SW_PATH,
+  setRingSoundOn,
+  shouldShowSystemRing,
+} from './ringAlerts.ts';
+export type {
+  NotifierEnvironment,
+  RingAction,
+  RingAlertPermission,
+  RingNotification,
+  Ringtone,
+  RingtoneEnvironment,
+  SystemNotifier,
+} from './ringAlerts.ts';
+export { canShareScreen, findSpeakerRoutes, PHONE_MEDIA_QUERY, resolveLiveKitUrl } from './callEnvironment.ts';
+export type { MediaDeviceLike, SpeakerRoutes } from './callEnvironment.ts';
 export { buildDisplayNames, displayNameFor, initialsFor } from './callNames.ts';
 export { createCallsClient, resolveCallsApiRoot } from './callsClient.ts';
 export type { CallsClient } from './callsClient.ts';
 export { CallsContext, useCalls, useOptionalCalls } from './callsContext.ts';
-export type { CallsContextValue } from './callsContext.ts';
+export type { CallsContextValue, RingAlertsControls } from './callsContext.ts';
 export {
   buildNotificationsSocketUrl,
   callPath,
@@ -21,9 +55,11 @@ export {
   formatCallDuration,
   isRingFresh,
   parseCallSignal,
+  parseNotificationPayload,
   reconnectDelayMs,
   RING_TIMEOUT_MS,
 } from './callSignals.ts';
+export type { NotificationPayload } from './callSignals.ts';
 export {
   CallsApiError,
   type ActiveCallDto,

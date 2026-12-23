@@ -24,6 +24,15 @@ spring:
 
 server:
   port: ${SERVER_PORT:8082}
+  # HTTPS with the call-service certificate: APISIX reaches services over TLS (upstream scheme https)
+  # and verifies them against the CircleUp CA. On in Docker (infra/compose/call.compose.yml); off by
+  # default so tests and `mvn spring-boot:run` need no certificates.
+  ssl:
+    enabled: ${CALL_HTTPS_ENABLED:false}
+    certificate: file:${circleup.certs.dir}/call-service/call-service.crt
+    certificate-private-key: file:${circleup.certs.dir}/call-service/call-service.key
+    trust-certificate: file:${circleup.certs.dir}/ca/ca.crt
+    client-auth: want
 
 circleup:
   certs:

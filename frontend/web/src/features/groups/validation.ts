@@ -75,6 +75,27 @@ export function buildInviteShareUrl(token: string): string {
   return `${window.location.origin}${path}`;
 }
 
+/**
+ * Accepts what people actually paste: a bare token, an invite link
+ * (https://host/invites/TOKEN), or a link that was itself URL-encoded into the
+ * path. Returns just the token.
+ */
+export function extractInviteToken(input: string): string {
+  let value = input.trim();
+  for (let i = 0; i < 3 && /%[0-9a-f]{2}/i.test(value); i++) {
+    try {
+      value = decodeURIComponent(value);
+    } catch {
+      break;
+    }
+  }
+  const marker = value.lastIndexOf('/invites/');
+  if (marker >= 0) {
+    value = value.slice(marker + '/invites/'.length);
+  }
+  return value.split(/[/?#]/)[0].trim();
+}
+
 export function formatApiErrorMessage(err: unknown, fallback: string): string {
   if (err && typeof err === 'object' && 'message' in err && typeof err.message === 'string') {
     const raw = err.message.trim();
