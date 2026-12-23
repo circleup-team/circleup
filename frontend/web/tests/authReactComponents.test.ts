@@ -163,3 +163,18 @@ test('guard waits for initialization and allows an active member', async () => {
   assert.doesNotMatch(loading, /MEMBER_ONLY|Please sign in/);
   assert.match(guarded(makeSession('USER')), /MEMBER_ONLY/);
 });
+
+test('mobile auth forms identify input purpose and expose pending state', async () => {
+  const { AuthClient, AuthProvider } = await vite.ssrLoadModule('/src/shared/auth/index.ts');
+  const { LoginPage, RegisterPage } = await vite.ssrLoadModule('/src/features/auth/index.ts');
+  for (const Page of [LoginPage, RegisterPage]) {
+    const html = renderToStaticMarkup(React.createElement(
+      AuthProvider, { client: new AuthClient({ storage: null }), initialSession: null },
+      React.createElement(Page),
+    ));
+    assert.match(html, /<form[^>]+aria-busy="false"/);
+    assert.match(html, /type="email"[^>]*autoCapitalize="none"/i);
+    if (Page === RegisterPage) assert.match(html, /type="date"[^>]*autoComplete="bday"/i);
+    assert.match(html, Page === LoginPage ? /current-password/ : /new-password/);
+  }
+});

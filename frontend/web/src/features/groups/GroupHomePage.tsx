@@ -14,6 +14,7 @@ import {
   type TableColumn,
 } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
+import { GroupMap } from '../location/GroupMap.tsx';
 import { CallButton } from '../calls/CallButton.tsx';
 import { GroupEventsPanel } from '../events/GroupEventsPanel.tsx';
 import { GroupFormModal } from './GroupFormModal.tsx';
@@ -30,7 +31,7 @@ export interface GroupHomePageProps {
   onOpenEvent?: (eventId: string) => void;
 }
 
-type GroupTabId = 'overview' | 'events' | 'members' | 'invites';
+type GroupTabId = 'overview' | 'events' | 'map' | 'members' | 'invites';
 
 export function GroupHomePage({ groupId, onBackToGroups, onOpenEvent }: GroupHomePageProps) {
   const { authorizedFetch, apiBaseUrl, user } = useAuth();
@@ -460,6 +461,11 @@ export function GroupHomePage({ groupId, onBackToGroups, onOpenEvent }: GroupHom
                   },
                 ]
               : []),
+            {
+              id: 'map',
+              label: 'Map',
+              panel: group.id === groupId ? <GroupMap groupId={group.id} groupName={group.name} /> : null,
+            },
             {
               id: 'members',
               label: 'Members',
