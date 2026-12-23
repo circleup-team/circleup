@@ -195,6 +195,20 @@ class LocationIntegrationTest {
     }
 
     @Test
+    void tcLoc01OverLimitCreatesNoShare() {
+        UUID group = UUID.randomUUID();
+        org.mockito.Mockito.when(groups.isMember(group, actor)).thenReturn(true);
+        var user = new CurrentUser(actor, "USER", "south");
+        int max = service.effective(null, "south").maxLiveShareDurationMinutes();
+        assertThatThrownBy(() -> lifecycle.start(user, group, max + 1))
+                .isInstanceOf(com.circleup.location.rules.LocationRuleViolation.class);
+        assertThat(shares.findByGroupIdAndActiveTrue(group)).isEmpty();
+        var boundary = lifecycle.start(user, group, max);
+        assertThat(boundary.id()).isNotNull();
+        lifecycle.stop(user, boundary.id(), ShareType.LIVE);
+    }
+
+    @Test
     void ownershipExpiryAndCache() {
         var user = new CurrentUser(actor, "USER", "south");
         var other = new CurrentUser(UUID.randomUUID(), "USER", "south");
@@ -214,6 +228,9 @@ class LocationIntegrationTest {
         job.run();
         job.run();
         assertThat(shares.findById(live.id()).orElseThrow().getStoppedAt()).isNotNull();
+        // TC-LOC-04: the active group query retains the pin but drops the expired LIVE row.
+        assertThat(shares.findByGroupIdAndActiveTrue(group))
+                .extracting(LocationShareEntity::getId).containsExactly(pin.id());
         assertThat(redis.hasKey(key)).isFalse();
         assertThat(pins.existsById(pin.id())).isTrue();
         lifecycle.stop(user, pin.id(), ShareType.PIN);

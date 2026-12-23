@@ -1,13 +1,16 @@
 import http from 'k6/http';
+import { validateFixtures } from './location-fixtures.mjs';
 import ws from 'k6/ws';
 import { Counter, Trend } from 'k6/metrics';
 import { SharedArray } from 'k6/data';
 import exec from 'k6/execution';
 
 // One isolated synthetic group, 500 existing LIVE sessions and a distinct observer.
-const owners = new SharedArray('owners', () => JSON.parse(open(__ENV.OWNERS_FILE)));
+const owners = new SharedArray('owners', () =>
+  validateFixtures(JSON.parse(open(__ENV.OWNERS_FILE)), __ENV.GROUP_ID, __ENV.VIEWER_TOKEN));
 const base = __ENV.BASE || 'https://localhost:9443';
 const latency = new Trend('position_delivery_ms', true);
+const connected = new Counter('observer_connected');
 const received = new Counter('received_positions');
 const accepted = new Counter('accepted_positions');
 export const options = {
@@ -17,22 +20,25 @@ export const options = {
   },
   thresholds: {
     position_delivery_ms: ['p(95)<3000'],
+    observer_connected: ['count==1'],
     accepted_positions: ['count==500'],
     received_positions: ['count==500'],
   },
 };
 
 export function observe() {
-  const pending = new Set(owners.map(o => o.shareId));
+  const pending = new Set(owners.map(o => o.shareId.toLowerCase()));
   received.add(0);
-  ws.connect(base.replace('https:', 'wss:') + '/ws/location?groupId=' + __ENV.GROUP_ID, {
+  connected.add(0);
+  const response = ws.connect(base.replace('https:', 'wss:') + '/ws/location?groupId=' + __ENV.GROUP_ID, {
     headers: { Origin: __ENV.ORIGIN || 'https://localhost:5173',
       'Sec-WebSocket-Protocol': 'bearer, ' + __ENV.VIEWER_TOKEN },
   }, socket => {
     socket.on('message', raw => {
       const now = Date.now();
       const event = JSON.parse(raw);
-      if (event.type !== 'POSITION' || !pending.delete(event.shareId)) return;
+      if (event.type !== 'POSITION' || event.groupId !== __ENV.GROUP_ID.toLowerCase() ||
+          event.lat !== 1.25 || !Number.isFinite(event.lng) || !pending.delete(event.shareId)) return;
       // Synthetic longitude encodes the same load generator's send time modulo 100 seconds.
       latency.add((now - Math.round(event.lng * 1000) + 100000) % 100000);
       received.add(1);
@@ -40,6 +46,7 @@ export function observe() {
     });
     socket.setTimeout(() => socket.close(), 55000);
   });
+  if (response && response.status === 101) connected.add(1);
 }
 
 export function send() {

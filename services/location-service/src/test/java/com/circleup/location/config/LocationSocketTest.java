@@ -69,6 +69,46 @@ class LocationSocketTest {
         assertThat(attrs).isEmpty();
     }
 
+    @Test void tcLoc05NonMemberGetsForbiddenWithoutSubscription() throws Exception {
+        authenticate();
+        when(groups.isMember(group, viewer)).thenReturn(false);
+        assertThat(handler.beforeHandshake(request, response, handler, attrs)).isFalse();
+        verify(groups).isMember(group, viewer);
+        verify(response).setStatusCode(org.springframework.http.HttpStatus.FORBIDDEN);
+        assertThat(attrs).isEmpty();
+    }
+
+    @Test void tcLoc03SecondSubscriberReceivesTheSamePosition() throws Exception {
+        authenticate();
+        assertThat(handler.beforeHandshake(request, response, handler, attrs)).isTrue();
+        handler.afterConnectionEstablished(socket);
+        var second = mock(WebSocketSession.class);
+        var secondAttrs = new HashMap<String, Object>();
+        when(second.getId()).thenReturn("second");
+        when(second.getAttributes()).thenReturn(secondAttrs);
+        when(second.isOpen()).thenReturn(true);
+        UUID member = UUID.randomUUID();
+        when(groups.isMember(group, member)).thenReturn(true);
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                new CurrentUser(member, "USER", "south"), null, List.of()));
+        String claims = json.writeValueAsString(Map.of("exp", 4102444800L, "sub", member, "jti", "second"));
+        headers.set("Sec-WebSocket-Protocol", "bearer, header." +
+                Base64.getUrlEncoder().withoutPadding().encodeToString(claims.getBytes(StandardCharsets.UTF_8)) + ".sig");
+        assertThat(handler.beforeHandshake(request, response, handler, secondAttrs)).isTrue();
+        handler.afterConnectionEstablished(second);
+        try {
+            var event = new Event(Kind.POSITION, id, group, UUID.randomUUID(), 1.25, 2.5);
+            handler.dispatch("location:group:" + group, json.writeValueAsBytes(event));
+            for (var subscriber : List.of(socket, second)) {
+                var frame = org.mockito.ArgumentCaptor.forClass(TextMessage.class);
+                verify(subscriber, timeout(3000)).sendMessage(frame.capture());
+                assertThat(json.readValue(frame.getValue().getPayload(), Event.class)).isEqualTo(event);
+            }
+        } finally {
+            handler.afterConnectionClosed(second, CloseStatus.NORMAL);
+        }
+    }
+
     @Test void orderedEventsAndRevocation() throws Exception {
         authenticate();
         assertThat(handler.beforeHandshake(request, response, handler, attrs)).isTrue();
