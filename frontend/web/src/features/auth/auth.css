@@ -45,7 +45,7 @@
 
 .cu-auth-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
 
@@ -90,7 +90,8 @@
 
 .cu-auth-field-error {
   font-size: 0.8rem;
-  color: #dc2626;
+  line-height: 1.4;
+  color: #b91c1c;
 }
 
 .cu-auth-hint-list {
@@ -181,7 +182,7 @@
 
 .cu-auth-dl {
   display: grid;
-  grid-template-columns: 110px 1fr;
+  grid-template-columns: 110px minmax(0, 1fr);
   gap: 8px 12px;
   margin: 0 0 18px;
   font-size: 0.9rem;
@@ -208,10 +209,6 @@
   .cu-auth-page {
     padding: 8px 0 20px;
   }
-
-  .cu-auth-input {
-    font-size: 1rem;
-  }
 }
 
 @media (max-width: 520px) {
@@ -235,14 +232,52 @@
   }
 }
 
-
 .cu-profile details {
   border-top: 1px solid var(--border, #e5e4e7);
-  padding: 14px 0;
+  padding: 6px 0;
 }
 .cu-profile summary {
   cursor: pointer;
   font-weight: 600;
+  min-height: 44px;
+  padding-block: 10px;
+  box-sizing: border-box;
 }
 .cu-profile form { margin-top: 14px; }
-.cu-auth-dl dd { overflow-wrap: anywhere; }
+
+.cu-auth-card, .cu-auth-banner, .cu-auth-field, .cu-auth-input {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cu-auth-card :is(input, summary, button, [role="alert"]) {
+  scroll-margin-block: calc(var(--shell-header-height, 60px) + 12px) 20vh;
+}
+.cu-auth-card :is(button, summary, [tabindex]):focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+.cu-auth-card button {
+  min-height: 44px;
+  max-width: 100%;
+  white-space: normal;
+  line-height: 1.35;
+}
+
+@media (max-width: 820px), (pointer: coarse) {
+  .cu-auth-page { padding-bottom: max(28px, env(safe-area-inset-bottom)); }
+  .cu-auth-input { font-size: max(16px, 1rem); }
+  .cu-auth-link-button { padding-inline: 8px; }
+  .cu-auth-actions > button { flex: 1 1 10rem; }
+}
+@media (max-width: 420px) {
+  .cu-auth-footer { flex-direction: column; gap: 0; padding-top: 10px; }
+  .cu-auth-title { font-size: 1.4rem; }
+  .cu-auth-dl dd { margin-bottom: 8px; }
+  .cu-auth-actions { flex-direction: column; }
+  .cu-auth-actions > button { flex: auto; }
+}
+@media (prefers-color-scheme: dark) {
+  .cu-auth-field-error, .cu-auth-banner-error { color: #ffb4ab; }
+  .cu-auth-hint-ok { color: #8dd9a7; }
+  .cu-auth-button-primary { color: #16171d; }
+}

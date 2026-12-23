@@ -1,3 +1,4 @@
+import { useFormFeedback } from './useFormFeedback.ts';
 import { RouterContext } from '../../app/routerContext.ts';
 import { useContext, useId, useRef, useState, type FormEvent } from 'react';
 import {
@@ -31,6 +32,7 @@ export function LoginPage({ onSuccess, onNavigateRegister, notice }: LoginPagePr
   const [password, setPassword] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<LoginFieldName, string>>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const form = useFormFeedback(fieldErrors, submitError);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -77,7 +79,7 @@ export function LoginPage({ onSuccess, onNavigateRegister, notice }: LoginPagePr
           <p className="cu-auth-subtitle">Enter your account email and password to continue.</p>
         </header>
 
-        <form className="cu-auth-form" onSubmit={handleSubmit} noValidate>
+        <form ref={form} aria-busy={isSubmitting} className="cu-auth-form" onSubmit={handleSubmit} noValidate>
           {notice && (
             <div className="cu-auth-banner cu-auth-banner-info" role="status">
               {notice}
@@ -85,7 +87,7 @@ export function LoginPage({ onSuccess, onNavigateRegister, notice }: LoginPagePr
           )}
 
           {submitError && (
-            <div className="cu-auth-banner cu-auth-banner-error" role="alert">
+            <div className="cu-auth-banner cu-auth-banner-error" role="alert" tabIndex={-1}>
               {submitError}
             </div>
           )}
@@ -97,18 +99,19 @@ export function LoginPage({ onSuccess, onNavigateRegister, notice }: LoginPagePr
             <input
               id={`${baseId}-email`}
               name="email"
-              type="email"
+              type="email" autoCapitalize="none" spellCheck={false}
               autoComplete="email"
               required
               disabled={isSubmitting}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               aria-invalid={Boolean(fieldErrors.email)}
+              aria-describedby={fieldErrors.email ? `${baseId}-email-error` : undefined}
               className={`cu-auth-input${fieldErrors.email ? ' cu-auth-input-invalid' : ''}`}
               placeholder="alex@example.com"
             />
             {fieldErrors.email && (
-              <span className="cu-auth-field-error" role="alert">
+              <span id={`${baseId}-email-error`} className="cu-auth-field-error" role="alert">
                 {fieldErrors.email}
               </span>
             )}
@@ -128,11 +131,12 @@ export function LoginPage({ onSuccess, onNavigateRegister, notice }: LoginPagePr
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               aria-invalid={Boolean(fieldErrors.password)}
+              aria-describedby={fieldErrors.password ? `${baseId}-password-error` : undefined}
               className={`cu-auth-input${fieldErrors.password ? ' cu-auth-input-invalid' : ''}`}
               placeholder="Your password"
             />
             {fieldErrors.password && (
-              <span className="cu-auth-field-error" role="alert">
+              <span id={`${baseId}-password-error`} className="cu-auth-field-error" role="alert">
                 {fieldErrors.password}
               </span>
             )}

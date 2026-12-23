@@ -11,7 +11,7 @@ import {
 import { useAuth } from '../../shared/auth/index.ts';
 import { createGroupsClient } from './groupsClient.ts';
 import { GroupsApiError, type InviteDto, type InvitePreviewDto } from './types.ts';
-import { formatApiErrorMessage } from './validation.ts';
+import { extractInviteToken, formatApiErrorMessage } from './validation.ts';
 import './groups.css';
 
 export interface InviteAcceptPageProps {
@@ -39,17 +39,18 @@ function toDetailedError(err: unknown, fallback: string): DetailedErrorState {
 }
 
 export function InviteAcceptPage({ initialToken = '', onNavigate }: InviteAcceptPageProps) {
-  const { authorizedFetch, apiBaseUrl, isAuthenticated, user } = useAuth();
+  const { authorizedFetch, apiBaseUrl, isAuthenticated, user, rememberDestination } = useAuth();
   const { showToast } = useToast();
   const client = useMemo(
     () => createGroupsClient(authorizedFetch, apiBaseUrl),
     [authorizedFetch, apiBaseUrl],
   );
 
-  const [tokenInput, setTokenInput] = useState(initialToken);
-  const [activeToken, setActiveToken] = useState(initialToken.trim());
+  const startToken = extractInviteToken(initialToken);
+  const [tokenInput, setTokenInput] = useState(startToken);
+  const [activeToken, setActiveToken] = useState(startToken);
   const [preview, setPreview] = useState<InvitePreviewDto | null>(null);
-  const [loading, setLoading] = useState(Boolean(initialToken.trim()));
+  const [loading, setLoading] = useState(Boolean(startToken) && isAuthenticated);
   const [previewError, setPreviewError] = useState<DetailedErrorState | null>(null);
   const [actionError, setActionError] = useState<DetailedErrorState | null>(null);
   const [acting, setActing] = useState(false);
@@ -60,7 +61,8 @@ export function InviteAcceptPage({ initialToken = '', onNavigate }: InviteAccept
 
   useEffect(() => {
     const trimmed = activeToken.trim();
-    if (!trimmed) {
+    // The gateway only answers signed-in users, so wait for a session.
+    if (!trimmed || !isAuthenticated) {
       return;
     }
     let cancelled = false;
@@ -87,7 +89,14 @@ export function InviteAcceptPage({ initialToken = '', onNavigate }: InviteAccept
     return () => {
       cancelled = true;
     };
-  }, [activeToken, client, reloadNonce]);
+  }, [activeToken, client, reloadNonce, isAuthenticated]);
+
+  function goToSignIn() {
+    if (activeToken) {
+      rememberDestination(`/invites/${encodeURIComponent(activeToken)}`);
+    }
+    onNavigate('/login');
+  }
 
   useEffect(() => {
     if (!isAuthenticated || !user?.id) {
@@ -124,18 +133,19 @@ export function InviteAcceptPage({ initialToken = '', onNavigate }: InviteAccept
 
   function handleLookup(event: FormEvent) {
     event.preventDefault();
-    const trimmed = tokenInput.trim();
-    if (!trimmed) {
+    const token = extractInviteToken(tokenInput);
+    if (!token) {
       setPreview(null);
       setPreviewError({ message: 'Enter an invite token or code.' });
       return;
     }
-    setLoading(true);
+    setTokenInput(token);
+    setLoading(isAuthenticated);
     setPreviewError(null);
     setActionError(null);
-    setActiveToken(trimmed);
+    setActiveToken(token);
     setReloadNonce((n) => n + 1);
-    onNavigate(`/invites/${encodeURIComponent(trimmed)}`);
+    onNavigate(`/invites/${encodeURIComponent(token)}`);
   }
 
   async function handleAccept() {
@@ -217,6 +227,20 @@ export function InviteAcceptPage({ initialToken = '', onNavigate }: InviteAccept
         </Card>
       )}
 
+      {!isAuthenticated && activeToken && (
+        <Alert
+          tone="info"
+          title="Sign in to see this invite"
+          actions={
+            <Button variant="primary" size="sm" onClick={goToSignIn}>
+              Sign in
+            </Button>
+          }
+        >
+          Sign in or create a CircleUp account, then you will come back here to accept or decline.
+        </Alert>
+      )}
+
       {!loading && previewError && (
         <Alert tone="danger" title="Invite unavailable">
           {previewError.status && (
@@ -229,7 +253,7 @@ export function InviteAcceptPage({ initialToken = '', onNavigate }: InviteAccept
         </Alert>
       )}
 
-      {!loading && !previewError && !preview && (
+      {!loading && !previewError && !preview && !(activeToken && !isAuthenticated) && (
         <Card>
           <EmptyState
             icon="I"
@@ -292,7 +316,7 @@ export function InviteAcceptPage({ initialToken = '', onNavigate }: InviteAccept
                 tone="info"
                 title="Sign in required to respond"
                 actions={
-                  <Button variant="primary" size="sm" onClick={() => onNavigate('/login')}>
+                  <Button variant="primary" size="sm" onClick={goToSignIn}>
                     Sign in
                   </Button>
                 }

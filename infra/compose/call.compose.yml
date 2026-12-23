@@ -28,6 +28,8 @@ services:
       SPRING_APPLICATION_NAME: call-service
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-local}
       SERVER_PORT: 8082
+      # HTTPS for APISIX (upstream scheme https, verified against the CircleUp CA).
+      CALL_HTTPS_ENABLED: "true"
       CIRCLEUP_CERTS_DIR: /etc/circleup/certs
       # gRPC server of call.proto (StartCall, GetActiveCall, GetRules), mTLS with the call-service certificate.
       CALL_GRPC_ENABLED: "true"

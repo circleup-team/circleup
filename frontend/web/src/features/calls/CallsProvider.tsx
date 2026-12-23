@@ -18,6 +18,24 @@ import {
   type WebSocketLike,
 } from './callSignals.ts';
 import { IncomingCallScreen } from './IncomingCallScreen.tsx';
+import {
+  buildMissedNotification,
+  buildRingNotification,
+  buildTestNotification,
+  createRingtone,
+  createSystemNotifier,
+  dismissRingPrompt,
+  isRingPromptDismissed,
+  isRingSoundOn,
+  ringDocumentTitle,
+  ringTag,
+  setRingSoundOn,
+  shouldShowSystemRing,
+  type RingAlertPermission,
+  type Ringtone,
+  type SystemNotifier,
+} from './ringAlerts.ts';
+import { RingAlertsPrompt } from './RingAlertsPrompt.tsx';
 import { CallsApiError, type CallSignal, type IncomingCall } from './types.ts';
 
 export interface CallsProviderProps {
@@ -29,6 +47,21 @@ export interface CallsProviderProps {
   initialIncomingCall?: IncomingCall | null;
   /** Set false to skip the notification WebSocket (tests, SSR). */
   enableSocket?: boolean;
+  /** Test seam: system notifications; defaults to the browser's, through the ring service worker. */
+  notifier?: SystemNotifier;
+  /** Test seam: the ringtone; defaults to a Web Audio tone. */
+  ringtone?: Ringtone;
+}
+
+/** How often the tab title flips while a call rings. */
+const TITLE_FLASH_MS = 1_000;
+
+function pageIsHidden(): boolean {
+  return typeof document !== 'undefined' && document.visibilityState === 'hidden';
+}
+
+function pageHasFocus(): boolean {
+  return typeof document === 'undefined' || typeof document.hasFocus !== 'function' || document.hasFocus();
 }
 
 /**
@@ -41,6 +74,8 @@ export function CallsProvider({
   client: clientOverride,
   initialIncomingCall = null,
   enableSocket = true,
+  notifier: notifierOverride,
+  ringtone: ringtoneOverride,
 }: CallsProviderProps) {
   const { authorizedFetch, apiBaseUrl, isAuthenticated, session, refreshSession, user } = useAuth();
   const { showToast } = useToast();
@@ -60,9 +95,25 @@ export function CallsProvider({
   const [incomingBusy, setIncomingBusy] = useState(false);
   const [connected, setConnected] = useState(false);
 
+  // Ring alerts outside the page: system notification, ringtone, tab title (D-14).
+  const notifier = useMemo(() => notifierOverride ?? createSystemNotifier(), [notifierOverride]);
+  const ringtone = useMemo(() => ringtoneOverride ?? createRingtone(), [ringtoneOverride]);
+  const [alertPermission, setAlertPermission] = useState<RingAlertPermission>(() => notifier.permission());
+  const [soundOn, setSoundOnState] = useState(() => isRingSoundOn());
+  const [promptDismissed, setPromptDismissed] = useState(() => isRingPromptDismissed());
+  /** The ring that went to the system, and with which names, so it is not re-sent for nothing. */
+  const systemRingRef = useRef<{ callId: string; label: string } | null>(null);
+  const ringNamesRef = useRef<{ groupName: string | null; callerName: string | null }>({
+    groupName: null,
+    callerName: null,
+  });
+
   const listenersRef = useRef(new Set<(signal: CallSignal) => void>());
+  const notificationListenersRef = useRef(new Set<(notification: NotificationPayload) => void>());
   const handledRef = useRef(new Set<string>());
   const currentCallIdRef = useRef<string | null>(null);
+  /** The call screen is open: no alerts prompt over the call controls. */
+  const [onCallScreen, setOnCallScreen] = useState(false);
   const incomingRef = useRef<IncomingCall | null>(initialIncomingCall);
   const sessionRef = useRef(session);
   const userIdRef = useRef<string | null>(user?.id ?? null);
@@ -115,12 +166,27 @@ export function CallsProvider({
     [apiBaseUrl, authorizedFetch],
   );
 
+  /** A ring stopped unanswered: swap its system notification for a "missed call" one. */
+  const reportMissed = useCallback(
+    (call: { callId: string; groupId: string }, message?: string) => {
+      const wentToSystem = systemRingRef.current?.callId === call.callId;
+      void notifier.close(ringTag(call.callId));
+      if (wentToSystem && (pageIsHidden() || !pageHasFocus())) {
+        void notifier.show(buildMissedNotification(call, ringNamesRef.current.groupName, message));
+      }
+    },
+    [notifier],
+  );
+
   const handleSignal = useCallback(
     (signal: CallSignal) => {
       if (signal.kind === 'ringing') {
         showRing(signal.call);
       } else if (signal.kind === 'ended') {
         const wasRinging = incomingRef.current?.callId === signal.callId;
+        if (wasRinging) {
+          reportMissed({ callId: signal.callId, groupId: signal.groupId }, signal.message);
+        }
         handledRef.current.add(signal.callId);
         clearRing(signal.callId);
         if (wasRinging) {
@@ -133,7 +199,7 @@ export function CallsProvider({
         listener(signal);
       }
     },
-    [clearRing, showRing, showToast],
+    [clearRing, reportMissed, showRing, showToast],
   );
 
   /** Rings sent while the socket was down (page load, reconnect) are found among unread notifications. */
@@ -191,6 +257,11 @@ export function CallsProvider({
         return buildNotificationsSocketUrl(apiBaseUrl, current.accessToken, override);
       },
       onSignal: handleSignal,
+      onNotification: (notification) => {
+        for (const listener of Array.from(notificationListenersRef.current)) {
+          listener(notification);
+        }
+      },
       onOpen: () => {
         setConnected(true);
         void catchUpRings();
@@ -247,15 +318,100 @@ export function CallsProvider({
     }
     const remaining = Math.max(0, RING_TIMEOUT_MS - (Date.now() - incomingCall.receivedAt));
     const timer = setTimeout(() => {
+      reportMissed(incomingCall);
       handledRef.current.add(incomingCall.callId);
       clearRing(incomingCall.callId);
     }, remaining);
     return () => clearTimeout(timer);
-  }, [incomingCall, clearRing]);
+  }, [incomingCall, clearRing, reportMissed]);
 
   const namesForRing = incomingCall && ringNames?.callId === incomingCall.callId ? ringNames : null;
   const incomingGroupName = namesForRing?.groupName ?? null;
   const incomingCallerName = namesForRing?.callerName ?? null;
+
+  useEffect(() => {
+    ringNamesRef.current = { groupName: incomingGroupName, callerName: incomingCallerName };
+  }, [incomingGroupName, incomingCallerName]);
+
+  /**
+   * Sends the ring to the system when the page is in the background, and updates it once the
+   * group and caller names are known. Called on every ring change and when the page loses sight.
+   */
+  const syncSystemRing = useCallback(() => {
+    const call = incomingRef.current;
+    if (!call) return;
+    const permission = notifier.permission();
+    if (!shouldShowSystemRing({ permission, hidden: pageIsHidden(), focused: pageHasFocus() })) return;
+    const { groupName, callerName } = ringNamesRef.current;
+    const label = `${groupName ?? ''}|${callerName ?? ''}`;
+    const previous = systemRingRef.current;
+    if (previous?.callId === call.callId && previous.label === label) return;
+    const notification = buildRingNotification(call, groupName, callerName);
+    if (previous?.callId === call.callId) {
+      // Same ring, names now known: replace it quietly.
+      notification.options.renotify = false;
+      notification.options.silent = true;
+    }
+    systemRingRef.current = { callId: call.callId, label };
+    void notifier.show(notification);
+  }, [notifier]);
+
+  useEffect(() => {
+    if (incomingCall) syncSystemRing();
+  }, [incomingCall, incomingGroupName, incomingCallerName, syncSystemRing]);
+
+  // While a call rings: ringtone, flashing tab title, and the system notification if the user
+  // switches away. All of it stops when the ring is answered, declined, missed or hidden.
+  useEffect(() => {
+    if (!incomingCall || !isAuthenticated) return undefined;
+    const { callId } = incomingCall;
+    if (soundOn) ringtone.start();
+
+    let titleTimer: ReturnType<typeof setInterval> | null = null;
+    let originalTitle: string | null = null;
+    if (typeof document !== 'undefined') {
+      originalTitle = document.title;
+      let flip = false;
+      titleTimer = setInterval(() => {
+        flip = !flip;
+        document.title = flip ? ringDocumentTitle(incomingCall, ringNamesRef.current.groupName) : (originalTitle ?? '');
+      }, TITLE_FLASH_MS);
+    }
+
+    const onLookAway = () => syncSystemRing();
+    if (typeof window !== 'undefined') {
+      window.addEventListener('blur', onLookAway);
+      document.addEventListener('visibilitychange', onLookAway);
+    }
+
+    return () => {
+      ringtone.stop();
+      if (titleTimer !== null) clearInterval(titleTimer);
+      if (originalTitle !== null) document.title = originalTitle;
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('blur', onLookAway);
+        document.removeEventListener('visibilitychange', onLookAway);
+      }
+      void notifier.close(ringTag(callId));
+      if (systemRingRef.current?.callId === callId) systemRingRef.current = null;
+    };
+  }, [incomingCall, isAuthenticated, notifier, ringtone, soundOn, syncSystemRing]);
+
+  // Browsers only play sound after a click or key press on the page: unlock the ringtone on the first one.
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const unlock = () => {
+      ringtone.unlock();
+      window.removeEventListener('pointerdown', unlock, true);
+      window.removeEventListener('keydown', unlock, true);
+    };
+    window.addEventListener('pointerdown', unlock, true);
+    window.addEventListener('keydown', unlock, true);
+    return () => {
+      window.removeEventListener('pointerdown', unlock, true);
+      window.removeEventListener('keydown', unlock, true);
+    };
+  }, [ringtone]);
 
   const openCall = useCallback(
     (callId: string, options?: { autoJoin?: boolean }) => {
@@ -310,6 +466,55 @@ export function CallsProvider({
     clearRing();
   }, [clearRing]);
 
+  // Accept / Decline pressed in the system notification, or a missed-call notification opened.
+  useEffect(() => {
+    const offAction = notifier.onAction((callId, action) => {
+      const ringing = incomingRef.current?.callId === callId;
+      if (action === 'accept') {
+        if (ringing) acceptIncoming();
+        else openCall(callId);
+      } else if (action === 'decline') {
+        if (ringing) void declineIncoming();
+        else {
+          handledRef.current.add(callId);
+          client.declineCall(callId).catch(() => undefined);
+        }
+      }
+      // 'open': the service worker already focused the tab, where the ring is on screen.
+    });
+    const offPath = notifier.onOpenPath((path) => onNavigate(path));
+    return () => {
+      offAction();
+      offPath();
+    };
+  }, [notifier, acceptIncoming, declineIncoming, openCall, client, onNavigate]);
+
+  const enableRingAlerts = useCallback(async () => {
+    ringtone.unlock();
+    const result = await notifier.requestPermission();
+    setAlertPermission(result);
+    if (result !== 'default') {
+      dismissRingPrompt();
+      setPromptDismissed(true);
+    }
+    return result;
+  }, [notifier, ringtone]);
+
+  const dismissRingAlertsPrompt = useCallback(() => {
+    dismissRingPrompt();
+    setPromptDismissed(true);
+  }, []);
+
+  const setRingSound = useCallback((on: boolean) => {
+    setRingSoundOn(on);
+    setSoundOnState(on);
+  }, []);
+
+  const sendTestAlert = useCallback(async () => {
+    ringtone.unlock();
+    return notifier.show(buildTestNotification());
+  }, [notifier, ringtone]);
+
   const startCall = useCallback(
     async (groupId: string, type: 'AUDIO' | 'VIDEO') => {
       const call = await client.startCall(groupId, type);
@@ -321,6 +526,7 @@ export function CallsProvider({
   const setCurrentCallId = useCallback(
     (callId: string | null) => {
       currentCallIdRef.current = callId;
+      setOnCallScreen(callId !== null);
       if (callId) {
         handledRef.current.add(callId);
         clearRing(callId);
@@ -333,6 +539,13 @@ export function CallsProvider({
     listenersRef.current.add(listener);
     return () => {
       listenersRef.current.delete(listener);
+    };
+  }, []);
+
+  const subscribeNotifications = useCallback((listener: (notification: NotificationPayload) => void) => {
+    notificationListenersRef.current.add(listener);
+    return () => {
+      notificationListenersRef.current.delete(listener);
     };
   }, []);
 
@@ -350,7 +563,15 @@ export function CallsProvider({
       openCall,
       setCurrentCallId,
       subscribe,
+      subscribeNotifications,
       connected,
+      ringAlerts: {
+        permission: alertPermission,
+        soundOn,
+        enable: enableRingAlerts,
+        setSoundOn: setRingSound,
+        sendTest: sendTestAlert,
+      },
     }),
     [
       client,
@@ -365,13 +586,25 @@ export function CallsProvider({
       openCall,
       setCurrentCallId,
       subscribe,
+      subscribeNotifications,
       connected,
+      alertPermission,
+      soundOn,
+      enableRingAlerts,
+      setRingSound,
+      sendTestAlert,
     ],
   );
+
+  const showPrompt =
+    isAuthenticated && !incomingCall && !onCallScreen && alertPermission === 'default' && !promptDismissed;
 
   return (
     <CallsContext.Provider value={value}>
       {children}
+      {showPrompt && (
+        <RingAlertsPrompt onEnable={() => void enableRingAlerts()} onDismiss={dismissRingAlertsPrompt} />
+      )}
       {incomingCall && isAuthenticated && (
         <IncomingCallScreen
           call={incomingCall}

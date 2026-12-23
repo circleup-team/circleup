@@ -215,8 +215,8 @@ export function createGroupsClient(
     },
 
     async previewInvite(token) {
-      const url = `${root}/api/invites/${encodeURIComponent(token.trim())}`;
-      const response = await fetch(url, {
+      // The gateway protects /api/invites/*, so the preview needs the bearer token too.
+      const response = await authorizedFetch(`${root}/api/invites/${encodeURIComponent(token.trim())}`, {
         headers: { Accept: 'application/json' },
       });
       return parseJsonOrThrow<InvitePreviewDto>(response, 'Unable to preview invite.');
