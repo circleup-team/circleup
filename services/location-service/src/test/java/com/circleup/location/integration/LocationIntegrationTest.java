@@ -385,6 +385,20 @@ class LocationIntegrationTest {
     }
 
     @Test
+    void transactionalLookupResolvesOnlyMatchingScopesAndSeesLocalWrites() {
+        tx.executeWithoutResult(status -> {
+            service.update(actor, "REGION", "south", new LocationRuleValues(false, 45, null));
+            service.update(actor, "ORG", "team", new LocationRuleValues(true, null, 7));
+            assertThat(service.effective("team", "south")).isEqualTo(new LocationRuleValues(true, 45, 7));
+            assertThat(service.effective("other", "south")).isEqualTo(new LocationRuleValues(false, 45, 2));
+            assertThat(service.effective("team", null)).isEqualTo(new LocationRuleValues(true, 480, 7));
+            assertThat(service.effective(null, null)).isEqualTo(DEFAULTS);
+            status.setRollbackOnly();
+        });
+        assertThat(service.effective("team", "south")).isEqualTo(DEFAULTS);
+    }
+
+    @Test
     void grpcAndRestResolveTheSamePersistedRules() {
         service.update(actor, "REGION", "south", new LocationRuleValues(null, 45, 7));
         service.update(actor, "ORG", "team", new LocationRuleValues(false, null, null));

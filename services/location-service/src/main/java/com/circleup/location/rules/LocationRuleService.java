@@ -6,6 +6,7 @@ import com.circleup.common.rules.RuleContext;
 import com.circleup.common.rules.RuleScope;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -78,6 +79,20 @@ public class LocationRuleService {
 
     public LocationRuleValues effective(String orgId, String region) {
         RuleContext context = RuleContext.of(orgId, region);
+        // Position writes already hold a share lock. Read all scopes from one database
+        // snapshot, including uncommitted changes, without publishing any of them to Redis.
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            if (context.hasOrg()) validateId(ORG, context.orgId());
+            if (context.hasRegion()) validateId(REGION, context.regionCode());
+            var rows = new EnumMap<RuleScope, LocationRuleEntity>(RuleScope.class);
+            for (var row : rules.findApplicable(context.regionCode(), context.orgId())) {
+                rows.put(row.scope(), row);
+            }
+            var global = requireSeed(rows.get(GLOBAL)).values();
+            var regional = rows.containsKey(REGION) ? rows.get(REGION).values() : LocationRuleValues.EMPTY;
+            var org = rows.containsKey(ORG) ? rows.get(ORG).values() : LocationRuleValues.EMPTY;
+            return org.inherit(regional).inherit(global);
+        }
         LocationRuleValues org = context.hasOrg() ? load(ORG, context.orgId()) : LocationRuleValues.EMPTY;
         LocationRuleValues regional = context.hasRegion() ? load(REGION, context.regionCode()) : LocationRuleValues.EMPTY;
         return org.inherit(regional).inherit(load(GLOBAL, "GLOBAL"));
@@ -85,10 +100,6 @@ public class LocationRuleService {
 
     private LocationRuleValues load(RuleScope scope, String id) {
         validateId(scope, id);
-        // A caller's transaction can see its own uncommitted edits. Never cache those.
-        if (TransactionSynchronizationManager.isActualTransactionActive()) {
-            return read(scope, id);
-        }
         return cache.get(scope, id).orElseGet(() -> transaction.execute(status -> {
             LocationRuleEntity seed = requireSeed(rules.findSharedByScope(GLOBAL));
             LocationRuleValues values = scope == GLOBAL ? seed.values() : read(scope, id);

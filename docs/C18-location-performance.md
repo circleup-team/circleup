@@ -1,5 +1,44 @@
 # TC-LOC-06 delivery benchmark
 
+## Final local validation
+
+All ten runs passed with the bounded gateway and separate CPU sets for APISIX
+and k6. Each run used 500 distinct senders and one observer. All 5,000 writes
+were accepted and delivered with zero HTTP failures. Run p95 ranged from
+1.93 to 2.70 seconds. These are burst measurements with warm services.
+They do not establish sustained throughput, cold-start performance or performance
+on the shared gateway. The gateway profile is opt-in.
+
+The location service now reads all matching rule scopes in one transactional
+query. The bounded gateway uses four workers. Each admits three concurrent
+position PUTs and waits up to three seconds for a slot before returning 503.
+Queue time counts toward the original latency threshold. The location route
+reuses up to 16 idle forward-auth connections per worker. Every request still
+requires authorization. A separate check returned 401 for all 24 unauthenticated
+PUTs followed by 200 for an authorized PUT.
+
+Both series below used this profile and pinned APISIX to CPUs 0-3. Leaving
+k6 unrestricted produced one latency failure. Pinning k6 to CPUs 4-7 kept
+the load generator off the gateway CPUs. All 20 runs met all delivery counts
+and had no HTTP failures.
+
+| Run | Sender connections | Unrestricted k6 p95 | Separate CPUs p95 |
+|---:|---|---:|---:|
+| 1 | Fresh | 2.85s | 2.25s |
+| 2 | Fresh | 2.23s | 2.42s |
+| 3 | Fresh | 2.62s | 2.68s |
+| 4 | Fresh | 2.42s | 2.49s |
+| 5 | Fresh | 3.36s (fail) | 2.7s |
+| 6 | Fresh | 2.14s | 2.65s |
+| 7 | Fresh | 2.25s | 2.13s |
+| 8 | Preconnected | 2.55s | 2.08s |
+| 9 | Preconnected | 2s | 1.93s |
+| 10 | Preconnected | 1.89s | 2.37s |
+
+Earlier tuning runs with two workers and eight slots per worker measured
+3.63, 3.63 and 3.18 seconds. Initial four-worker trials measured 3.28, 2.19
+and 2.30 seconds. The table reports the two complete ten-run series.
+
 ## Method
 
 One k6 1.3.0 process connects a separate observer over WSS, then 500 virtual users
@@ -11,7 +50,7 @@ counts the first matching position per expected share. Each run requires
 requests and p95 strictly below 3000 ms. A failed run stays in the table even when
 the observed subset is fast.
 
-The test uses the C-18 branch with the WebSocket changes in this commit. The local
+The test uses the C-18 branch with the WebSocket changes from 0e8cb19. The local
 Docker engine reported eight CPUs and 1.92 GiB of memory. APISIX 3.9.1, Auth,
 Group, Location, PostgreSQL 16, Redis 7 and k6 ran on the same machine.
 The services ran the locally packaged Java 21 jars. API registration and login
@@ -27,38 +66,42 @@ delivery ran through the real services. No mocked transport was used.
    Use a disposable stack with the standard service DNS names and development mTLS
    certificates. The CP1-only stack lacks Location. No map endpoint is needed.
 2. Generate separate gateway files with
-   `node tests/load/location-gateway.mjs ../c18-perf-gateway fast`. The destination
+   `node tests/load/location-gateway.mjs ../c18-perf-gateway bounded`. The destination
    must be new. Mount its config.yaml and apisix.yaml read-only in place of the two
    APISIX config files for this lab only. Leave the entry point and certificates intact.
-   The profiles use a 512-entry forward-auth connection pool. They do not cache
-   authorization decisions. The position-only queue admits a burst of 500.
-   Requests above the queue capacity can receive 429. Do not apply these settings
-   to a shared deployment without separate capacity testing.
-3. Small uses two workers and 225 requests/s, Medium four and 220/s, Fast two and
-   300/s. The gateway used the same number of CPUs as workers. Each JVM used
+3. Set APISIX Compose `cpuset` to `"0-3"` on the eight-CPU engine. Each JVM used
    `-XX:ActiveProcessorCount=2 -XX:+UseSerialGC -Xmx128m -XX:TieredStopAtLevel=1 -Xss512k`
    with Netty direct arenas 2, maxOrder 7 and Tomcat max threads 24, accept count 600.
 4. Prepare the [500 owner fixtures](C12-location.md#tc-loc-06). Use fresh tokens and
    verify that all 500 shares are active. Set BASE, GROUP_ID, VIEWER_TOKEN and
    OWNERS_FILE and trust the development CA in the load generator. Keep all
    tokens out of Git and logs.
-5. Run `k6 run --summary-trend-stats 'avg,med,p(90),p(95),p(99),max' tests/load/location.js`
-   repeatedly with a fresh process each time. Keep PRECONNECT unset for the original burst.
-   The second and third profile series used 180 preliminary position writes to
-   exercise the restarted gateway before the first measured run. No k6 PUT
-   is excluded from the reported runs.
-6. For the separate active-client check, set `PRECONNECT=1`. Each sender first
+5. With the stack warm, create a private observer.env with GROUP_ID and
+   VIEWER_TOKEN on separate KEY=value lines. Run from the repository root,
+   substituting the actual paths and network. The runner starts a new k6
+   container for every burst and fails if any run misses a threshold.
+
+   ```powershell
+   ./tests/load/run-location-series.ps1 -OwnersFile ../owners.json -ObserverEnv ../observer.env -CaFile ../ca.crt -Network c18-perf_default -GeneratorCpus '4-7'
+   ```
+
+6. Runs 1-7 use fresh connections. Runs 8-10 set `PRECONNECT=1`. Each sender first
    retrieves its own shares over HTTPS. Only the preparation GETs are staggered.
    All 500 measured PUTs use one common start deadline. A failed GET or a missed
    deadline fails the run. There are 1,000 HTTP requests in this profile.
 
-## Measurements
+## Limits
 
 Values are rounded by k6. Runs use one observer, so this does not establish
 capacity for 500 simultaneous viewers. Independent cold starts, sustained traffic
 and deployment on different hardware can give different results.
 
-## Result
+## Historical comparison before the bounded profile
+
+The earlier Small, Medium and Fast profiles used fixed rates of 225, 220
+and 300 requests/s respectively, two, four and two workers, and a 512-entry
+forward-auth connection pool. The second and third profiles used 180 preliminary
+writes before measurement. No measured PUTs were excluded.
 
 The initial unmodified run accepted and delivered all 500 positions at 14.42 s p95.
 A repeat lost 454 requests to forward-auth timeouts. These two baselines preceded
