@@ -7,6 +7,10 @@ import {
   type CallRuleValuesDto,
   type EventRuleDto,
   type EventRuleValuesDto,
+  type MediaRuleDto,
+  type MediaRuleValuesDto,
+  type ExpenseRuleDto,
+  type ExpenseRuleValuesDto,
   type ServiceRulesListDto,
   type ListAdminGroupsParams,
   type ListAdminReportsParams,
@@ -89,6 +93,18 @@ export interface AdminClient {
     scopeId: string,
     values: EventRuleValuesDto,
   ): Promise<EventRuleDto>;
+  listMediaRules(): Promise<ServiceRulesListDto<MediaRuleDto>>;
+  updateMediaRules(
+    scope: RuleScope,
+    scopeId: string,
+    values: MediaRuleValuesDto,
+  ): Promise<MediaRuleDto>;
+  listExpenseRules(): Promise<ServiceRulesListDto<ExpenseRuleDto>>;
+  updateExpenseRules(
+    scope: RuleScope,
+    scopeId: string,
+    values: ExpenseRuleValuesDto,
+  ): Promise<ExpenseRuleDto>;
   listActiveCalls(limit?: number): Promise<AdminCallsResponseDto>;
 }
 
@@ -246,6 +262,32 @@ export function createAdminClient(
         { method: 'PUT', body: JSON.stringify(values) },
       );
       return parseJsonOrThrow<EventRuleDto>(response, 'Unable to save event rules.');
+    },
+
+    async listMediaRules() {
+      const response = await authorizedFetch(`${root}/api/v1/admin/media/rules`);
+      return parseJsonOrThrow<ServiceRulesListDto<MediaRuleDto>>(response, 'Unable to load media rules.');
+    },
+
+    async updateMediaRules(scope, scopeId, values) {
+      const response = await authorizedFetch(
+        `${root}/api/v1/admin/media/rules/${serviceRulesPath(scope, scopeId)}`,
+        { method: 'PUT', body: JSON.stringify(values) },
+      );
+      return parseJsonOrThrow<MediaRuleDto>(response, 'Unable to save media rules.');
+    },
+
+    async listExpenseRules() {
+      const response = await authorizedFetch(`${root}/api/v1/admin/expense/rules`);
+      return parseJsonOrThrow<ServiceRulesListDto<ExpenseRuleDto>>(response, 'Unable to load expense rules.');
+    },
+
+    async updateExpenseRules(scope, scopeId, values) {
+      const response = await authorizedFetch(
+        `${root}/api/v1/admin/expense/rules/${serviceRulesPath(scope, scopeId)}`,
+        { method: 'PUT', body: JSON.stringify(values) },
+      );
+      return parseJsonOrThrow<ExpenseRuleDto>(response, 'Unable to save expense rules.');
     },
 
     async listActiveCalls(limit) {

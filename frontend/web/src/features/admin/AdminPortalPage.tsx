@@ -5,6 +5,8 @@ import { createAdminClient } from './adminClient.ts';
 import { AdminActiveCallsSection } from './AdminActiveCallsSection.tsx';
 import { AdminCallRulesSection } from './AdminCallRulesSection.tsx';
 import { AdminEventRulesSection } from './AdminEventRulesSection.tsx';
+import { AdminExpenseRulesSection } from './AdminExpenseRulesSection.tsx';
+import { AdminMediaRulesSection } from './AdminMediaRulesSection.tsx';
 import { AdminGroupsSection } from './AdminGroupsSection.tsx';
 import { AdminReportsSection } from './AdminReportsSection.tsx';
 import { AdminRulesSection } from './AdminRulesSection.tsx';
@@ -107,6 +109,8 @@ export function AdminPortalPage({ currentPath, onNavigate }: AdminPortalPageProp
           {activeSection === 'call-rules' && <AdminCallRulesSection client={client} />}
 
           {activeSection === 'event-rules' && <AdminEventRulesSection client={client} />}
+          {activeSection === 'expense-rules' && <AdminExpenseRulesSection client={client} />}
+          {activeSection === 'media-rules' && <AdminMediaRulesSection client={client} />}
 
           {activeSection === 'calls' && <AdminActiveCallsSection client={client} />}
         </div>
