@@ -60,6 +60,13 @@ upstreams:
   pass_host: node
   nodes:
     media-service:8083: 1
+- id: media-storage-upstream
+  name: media-storage-minio
+  type: roundrobin
+  scheme: http
+  pass_host: node
+  nodes:
+    minio:9000: 1
 - id: events-service-upstream
   name: events-service
   type: roundrobin
@@ -348,6 +355,16 @@ routes:
       phase: access
       functions:
       - "return function(conf, ctx)\n    local core = require(\"apisix.core\")\n    local role = core.request.header(ctx, \"X-User-Role\")\n    if not role or string.upper(role) ~= \"ADMIN\" then\n        return 403, '{\"error\":\"FORBIDDEN\",\"message\":\"Admin role required\"}'\n    end\nend\n"
+- id: media-storage-presigned
+  name: media-storage-presigned
+  uri: /circleup-media/*
+  methods:
+  - GET
+  - HEAD
+  - PUT
+  - OPTIONS
+  priority: 30
+  upstream_id: media-storage-upstream
 - id: events-group-scoped
   name: events-group-scoped
   uri: /api/v1/groups/*

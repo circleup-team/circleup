@@ -66,7 +66,7 @@ export function createNotificationsClient(
       if (params.unreadOnly) {
         searchParams.set('unreadOnly', 'true');
       }
-      const response = await authorizedFetch(`${root}/api/notifications?${searchParams.toString()}`);
+      const response = await authorizedFetch(`${root}/api/v1/notifications?${searchParams.toString()}`);
       return parseJsonOrThrow<PagedNotificationsDto>(
         response,
         'Unable to load notifications.',
@@ -74,7 +74,7 @@ export function createNotificationsClient(
     },
 
     async getUnreadCount() {
-      const response = await authorizedFetch(`${root}/api/notifications/unread-count`);
+      const response = await authorizedFetch(`${root}/api/v1/notifications/unread-count`);
       const body = await parseJsonOrThrow<UnreadCountResponseDto>(
         response,
         'Unable to load unread notification count.',
@@ -84,7 +84,7 @@ export function createNotificationsClient(
 
     async markAsRead(notificationId) {
       const response = await authorizedFetch(
-        `${root}/api/notifications/${encodeURIComponent(notificationId)}/read`,
+        `${root}/api/v1/notifications/${encodeURIComponent(notificationId)}/read`,
         { method: 'POST' },
       );
       return parseJsonOrThrow<NotificationDto>(
@@ -94,7 +94,7 @@ export function createNotificationsClient(
     },
 
     async markAllAsRead() {
-      const response = await authorizedFetch(`${root}/api/notifications/read-all`, {
+      const response = await authorizedFetch(`${root}/api/v1/notifications/read-all`, {
         method: 'POST',
       });
       const body = await parseJsonOrThrow<MarkAllReadResponseDto>(

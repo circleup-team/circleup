@@ -37,6 +37,8 @@ export default defineConfig(({ mode }) => {
       proxy: {
         '/api': toGateway(),
         '/ws/': toGateway(true),
+        // Presigned photo uploads/downloads; APISIX forwards them to MinIO.
+        '/circleup-media/': toGateway(),
         '/livekit': {
           target: livekit,
           changeOrigin: true,
