@@ -75,6 +75,21 @@ public class MessageEntity {
         return new MessageEntity(groupId, senderId, MessageType.TEXT, body, clientMessageId, now);
     }
 
+    /** A message from CircleUp itself, such as "Video call started". It has no sender. */
+    public static MessageEntity system(UUID groupId, String body, Instant now) {
+        return new MessageEntity(groupId, null, MessageType.SYSTEM, body, null, now);
+    }
+
+    /**
+     * Clears the text and records who deleted it and when. The row stays, so the history keeps its
+     * place and apps can show "message deleted".
+     */
+    public void markDeleted(UUID deletedBy, Instant now) {
+        this.body = null;
+        this.deletedAt = now;
+        this.deletedBy = deletedBy;
+    }
+
     public UUID getId() {
         return id;
     }

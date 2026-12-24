@@ -18,6 +18,7 @@ import static org.mockito.Mockito.when;
 
 import com.circleup.call.calls.AdminCallDto;
 import com.circleup.call.calls.AdminCallsResponse;
+import com.circleup.call.calls.CallChatAnnouncer;
 import com.circleup.call.calls.CallDto;
 import com.circleup.call.calls.CallEndReason;
 import com.circleup.call.calls.CallEntity;
@@ -114,6 +115,18 @@ class CallServiceTest {
                         "callType", "VIDEO",
                         "startedBy", CALLER.toString()));
         verify(presence).callStarted(call.callId(), Duration.ofMinutes(60));
+    }
+
+    @Test
+    void postsCallStartedIntoTheGroupChat() {
+        CallChatAnnouncer chat = mock(CallChatAnnouncer.class);
+        callService.setChatAnnouncer(chat);
+
+        callService.startCall(command(CallType.VIDEO));
+
+        ArgumentCaptor<CallEntity> started = ArgumentCaptor.forClass(CallEntity.class);
+        verify(chat).callStarted(started.capture());
+        assertThat(started.getValue().getGroupId()).isEqualTo(GROUP);
     }
 
     @Test

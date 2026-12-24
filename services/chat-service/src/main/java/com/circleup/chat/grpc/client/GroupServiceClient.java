@@ -1,12 +1,18 @@
 package com.circleup.chat.grpc.client;
 
+import com.circleup.proto.group.GetGroupRequest;
+import com.circleup.proto.group.GetMemberIdsRequest;
 import com.circleup.proto.group.GroupServiceGrpc;
 import com.circleup.proto.group.IsMemberRequest;
 import com.circleup.proto.group.IsMemberResponse;
+import com.circleup.proto.group.NotifyGroupRequest;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import java.time.Duration;
+import java.util.Collection;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -56,5 +62,72 @@ public class GroupServiceClient {
             return Optional.empty();
         }
         return Optional.of(response.getRole().trim().toUpperCase(Locale.ROOT));
+    }
+
+    /**
+     * @return the IDs of the group's members; empty if the group does not exist
+     * @throws GroupServiceException if Group Service cannot answer
+     */
+    public List<UUID> memberIds(UUID groupId) {
+        GetMemberIdsRequest request = GetMemberIdsRequest.newBuilder().setGroupId(groupId.toString()).build();
+        try {
+            return stub().getMemberIds(request).getUserIdsList().stream().map(UUID::fromString).toList();
+        } catch (StatusRuntimeException ex) {
+            if (ex.getStatus().getCode() == Status.Code.NOT_FOUND) {
+                return List.of();
+            }
+            throw new GroupServiceException("GetMemberIds", ex);
+        }
+    }
+
+    /**
+     * @return the group's name; empty if the group does not exist
+     * @throws GroupServiceException if Group Service cannot answer
+     */
+    public Optional<String> groupName(UUID groupId) {
+        GetGroupRequest request = GetGroupRequest.newBuilder().setGroupId(groupId.toString()).build();
+        try {
+            String name = stub().getGroup(request).getGroupName();
+            return name.isBlank() ? Optional.empty() : Optional.of(name.trim());
+        } catch (StatusRuntimeException ex) {
+            if (ex.getStatus().getCode() == Status.Code.NOT_FOUND) {
+                return Optional.empty();
+            }
+            throw new GroupServiceException("GetGroup", ex);
+        }
+    }
+
+    /**
+     * Stores a notification (the bell list) for every member of the group except
+     * {@code excludeUserIds}, and pushes it to their open apps.
+     *
+     * @return how many members were notified
+     * @throws GroupServiceException if Group Service cannot answer
+     */
+    public int notifyGroup(
+            UUID groupId,
+            String notificationType,
+            String title,
+            String message,
+            Collection<UUID> excludeUserIds,
+            Map<String, String> data
+    ) {
+        NotifyGroupRequest request = NotifyGroupRequest.newBuilder()
+                .setGroupId(groupId.toString())
+                .setNotificationType(notificationType)
+                .setTitle(title)
+                .setMessage(message)
+                .addAllExcludeUserIds(excludeUserIds.stream().map(UUID::toString).toList())
+                .putAllData(data)
+                .build();
+        try {
+            return stub().notifyGroup(request).getNotifiedCount();
+        } catch (StatusRuntimeException ex) {
+            throw new GroupServiceException("NotifyGroup", ex);
+        }
+    }
+
+    private GroupServiceGrpc.GroupServiceBlockingStub stub() {
+        return stub.withDeadlineAfter(deadline.toMillis(), TimeUnit.MILLISECONDS);
     }
 }

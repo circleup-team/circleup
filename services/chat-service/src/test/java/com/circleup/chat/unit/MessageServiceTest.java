@@ -16,6 +16,10 @@ import com.circleup.chat.exception.ChatException;
 import com.circleup.chat.exception.ChatException.Reason;
 import com.circleup.chat.grpc.client.GroupServiceClient;
 import com.circleup.chat.grpc.client.GroupServiceException;
+import com.circleup.chat.live.ChatEvent;
+import com.circleup.chat.live.ChatEventPublisher;
+import com.circleup.chat.membership.MembershipGuard;
+import com.circleup.chat.messages.MessageDto;
 import com.circleup.chat.messages.MessageEntity;
 import com.circleup.chat.messages.MessageHistoryResponse;
 import com.circleup.chat.messages.MessageRepository;
@@ -23,6 +27,8 @@ import com.circleup.chat.messages.MessageService;
 import com.circleup.chat.messages.MessageType;
 import com.circleup.chat.messages.SendRateLimiter;
 import com.circleup.chat.messages.SendResult;
+import com.circleup.chat.notify.OfflineMemberNotifier;
+import com.circleup.chat.reads.ChatReadStore;
 import com.circleup.chat.rules.ChatRuleService;
 import com.circleup.chat.rules.EffectiveChatRules;
 import com.circleup.common.security.CurrentUser;
@@ -53,8 +59,11 @@ class MessageServiceTest {
     private final GroupServiceClient groups = mock(GroupServiceClient.class);
     private final ChatRuleService rules = mock(ChatRuleService.class);
     private final SendRateLimiter rateLimiter = mock(SendRateLimiter.class);
-    private final MessageService service = new MessageService(
-            repository, groups, rules, rateLimiter, Clock.fixed(NOW, ZoneOffset.UTC));
+    private final ChatReadStore readStore = mock(ChatReadStore.class);
+    private final ChatEventPublisher events = mock(ChatEventPublisher.class);
+    private final OfflineMemberNotifier notifier = mock(OfflineMemberNotifier.class);
+    private final MessageService service = new MessageService(repository, new MembershipGuard(groups), rules,
+            rateLimiter, readStore, events, notifier, Clock.fixed(NOW, ZoneOffset.UTC));
 
     @BeforeEach
     void memberWithDefaultRules() {
@@ -143,8 +152,96 @@ class MessageServiceTest {
 
         assertThat(result.created()).isFalse();
         assertThat(result.message().messageId()).isEqualTo(stored.getId());
-        verifyNoInteractions(rateLimiter);
+        verifyNoInteractions(rateLimiter, events, notifier);
         verify(repository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void aNewMessageGoesLiveNotifiesTheAwayMembersAndCountsAsReadForTheSender() {
+        MessageDto sent = service.send(USER, GROUP, "on my way", null).message();
+
+        verify(events).publish(ChatEvent.message(sent));
+        verify(notifier).messageSent(sent);
+        verify(readStore).advance(GROUP, USER_ID, sent.messageId(), sent.createdAt(), sent.createdAt());
+        verify(notifier).chatRead(GROUP, USER_ID);
+    }
+
+    @Test
+    void aSendIsStoredEvenIfTheReadPositionCannotBeMoved() {
+        doThrow(new IllegalStateException("db hiccup")).when(readStore).advance(any(), any(), any(), any(), any());
+
+        SendResult result = service.send(USER, GROUP, "still sent", null);
+
+        assertThat(result.created()).isTrue();
+        verify(events).publish(any());
+    }
+
+    @Test
+    void deletesOwnMessageAndTellsTheOpenChats() {
+        MessageEntity mine = withId(MessageEntity.text(GROUP, USER_ID, "oops", null, NOW));
+        when(repository.findByIdAndGroupId(mine.getId(), GROUP)).thenReturn(Optional.of(mine));
+
+        MessageDto deleted = service.delete(USER_ID, GROUP, mine.getId());
+
+        assertThat(deleted.deleted()).isTrue();
+        assertThat(deleted.body()).isNull();
+        assertThat(mine.getDeletedBy()).isEqualTo(USER_ID);
+        assertThat(mine.getDeletedAt()).isEqualTo(Instant.parse("2026-12-24T09:30:00.123456Z"));
+        verify(events).publish(ChatEvent.deleted(deleted));
+    }
+
+    @Test
+    void deletingAgainChangesNothing() {
+        MessageEntity mine = withId(MessageEntity.text(GROUP, USER_ID, "oops", null, NOW));
+        mine.markDeleted(USER_ID, NOW);
+        when(repository.findByIdAndGroupId(mine.getId(), GROUP)).thenReturn(Optional.of(mine));
+
+        assertThat(service.delete(USER_ID, GROUP, mine.getId()).deleted()).isTrue();
+
+        verify(repository, never()).saveAndFlush(any());
+        verifyNoInteractions(events);
+    }
+
+    @Test
+    void refusesToDeleteSomeoneElsesOrASystemMessage() {
+        MessageEntity theirs = withId(MessageEntity.text(GROUP, UUID.randomUUID(), "mine", null, NOW));
+        MessageEntity system = withId(MessageEntity.system(GROUP, "Video call started", NOW));
+        when(repository.findByIdAndGroupId(theirs.getId(), GROUP)).thenReturn(Optional.of(theirs));
+        when(repository.findByIdAndGroupId(system.getId(), GROUP)).thenReturn(Optional.of(system));
+
+        ChatException ex = assertReason(() -> service.delete(USER_ID, GROUP, theirs.getId()), Reason.FORBIDDEN);
+        assertReason(() -> service.delete(USER_ID, GROUP, system.getId()), Reason.FORBIDDEN);
+
+        assertThat(ex.getMessage()).isEqualTo("You can only delete your own messages");
+        assertThat(theirs.isDeleted()).isFalse();
+        verifyNoInteractions(events);
+    }
+
+    @Test
+    void deleteAnswersNotFoundForAMessageOfAnotherGroupAndForbiddenForANonMember() {
+        UUID elsewhere = UUID.randomUUID();
+        when(repository.findByIdAndGroupId(elsewhere, GROUP)).thenReturn(Optional.empty());
+
+        assertReason(() -> service.delete(USER_ID, GROUP, elsewhere), Reason.NOT_FOUND);
+        assertReason(() -> service.delete(UUID.randomUUID(), GROUP, elsewhere), Reason.FORBIDDEN);
+    }
+
+    @Test
+    void aSystemMessageHasNoSenderGoesLiveAndNotifiesNobody() {
+        MessageDto posted = service.postSystemMessage(GROUP, "  Video call started ");
+
+        assertThat(posted.type()).isEqualTo(MessageType.SYSTEM);
+        assertThat(posted.senderId()).isNull();
+        assertThat(posted.body()).isEqualTo("Video call started");
+        verify(events).publish(ChatEvent.message(posted));
+        verifyNoInteractions(notifier, groups);
+    }
+
+    @Test
+    void refusesAnEmptyOrTooLongSystemMessage() {
+        assertReason(() -> service.postSystemMessage(GROUP, " "), Reason.BAD_REQUEST);
+        assertReason(() -> service.postSystemMessage(GROUP, "x".repeat(4001)), Reason.BAD_REQUEST);
+        assertThat(service.postSystemMessage(GROUP, "x".repeat(4000)).body()).hasSize(4000);
     }
 
     @Test

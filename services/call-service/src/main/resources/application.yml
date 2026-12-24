@@ -62,6 +62,13 @@ circleup:
       host: ${GROUP_GRPC_HOST:localhost}
       port: ${GROUP_GRPC_PORT:9087}
       deadline: ${GROUP_GRPC_DEADLINE:PT2S}
+    # Chat Service gRPC (PostSystemMessage): "Video call started" / "call ended" lines in the group
+    # chat (D-20), over mTLS with the call-service certificate. Best effort.
+    chat-service:
+      enabled: ${CALL_CHAT_ENABLED:true}
+      host: ${CHAT_GRPC_HOST:localhost}
+      port: ${CHAT_GRPC_PORT:9088}
+      deadline: ${CHAT_GRPC_DEADLINE:PT1S}
     livekit:
       # HTTP address of LiveKit's server API (http://livekit:7880 inside Docker).
       api-url: ${LIVEKIT_API_URL:http://localhost:7880}
