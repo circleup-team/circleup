@@ -779,7 +779,7 @@
   bottom: 0;
   width: 26%;
   height: 26%;
-  border: 2px solid var(--surface);
+  border: 2px solid var(--panel);
   border-radius: 50%;
   background: var(--success);
 }
