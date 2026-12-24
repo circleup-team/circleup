@@ -1,0 +1,28 @@
+# Overlay for docker-compose.yml. Keep the APISIX exporter inside circleup-net.
+services:
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    depends_on: [apisix]
+    networks: [circleup-net]
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./infra/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+
+  grafana:
+    image: grafana/grafana:12.1.1
+    depends_on: [prometheus]
+    networks: [circleup-net]
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD for first startup}
+    volumes:
+      - ./infra/monitoring/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/monitoring/dashboards:/etc/grafana/circleup:ro
+      - grafana_data:/var/lib/grafana
+
+volumes:
+  prometheus_data:
+  grafana_data:

@@ -1,0 +1,6 @@
+apiVersion: 1
+providers:
+  - name: CircleUp
+    type: file
+    options:
+      path: /etc/grafana/circleup
