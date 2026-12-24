@@ -1,0 +1,58 @@
+spring:
+  application:
+    name: chat-service
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://${CHAT_DB_HOST:localhost}:${CHAT_DB_PORT:5432}/${CHAT_DB_NAME:chat_db}}
+    username: ${SPRING_DATASOURCE_USERNAME:${CHAT_DB_USER:chat_user}}
+    password: ${SPRING_DATASOURCE_PASSWORD:${CHAT_DB_PASSWORD:}}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:localhost}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+      password: ${SPRING_DATA_REDIS_PASSWORD:}
+
+server:
+  port: ${SERVER_PORT:8088}
+  # HTTPS with the chat-service certificate: APISIX reaches services over TLS (upstream scheme https)
+  # and verifies them against the CircleUp CA. On in Docker (infra/compose/chat.compose.yml); off by
+  # default so tests and `mvn spring-boot:run` need no certificates.
+  ssl:
+    enabled: ${CHAT_HTTPS_ENABLED:false}
+    certificate: file:${circleup.certs.dir}/chat-service/chat-service.crt
+    certificate-private-key: file:${circleup.certs.dir}/chat-service/chat-service.key
+    trust-certificate: file:${circleup.certs.dir}/ca/ca.crt
+    client-auth: want
+
+circleup:
+  certs:
+    dir: ${CIRCLEUP_CERTS_DIR:/etc/circleup/certs}
+  # GetRules for other services (chat.proto), over mTLS with the chat-service certificate.
+  grpc:
+    port: ${CHAT_GRPC_PORT:9088}
+    enabled: ${CHAT_GRPC_ENABLED:true}
+    shutdown-timeout: ${CHAT_GRPC_SHUTDOWN_TIMEOUT:PT10S}
+  chat:
+    rules:
+      cache-ttl: ${CHAT_RULES_CACHE_TTL:PT15M}
+    # Membership checks (IsMember), over mTLS with the chat-service certificate.
+    group-service:
+      host: ${GROUP_GRPC_HOST:localhost}
+      port: ${GROUP_GRPC_PORT:9087}
+      deadline: ${GROUP_GRPC_DEADLINE:PT2S}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

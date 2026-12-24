@@ -1,0 +1,221 @@
+package com.circleup.chat.unit;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import com.circleup.chat.exception.ChatException;
+import com.circleup.chat.exception.ChatException.Reason;
+import com.circleup.chat.grpc.client.GroupServiceClient;
+import com.circleup.chat.grpc.client.GroupServiceException;
+import com.circleup.chat.messages.MessageEntity;
+import com.circleup.chat.messages.MessageHistoryResponse;
+import com.circleup.chat.messages.MessageRepository;
+import com.circleup.chat.messages.MessageService;
+import com.circleup.chat.messages.MessageType;
+import com.circleup.chat.messages.SendRateLimiter;
+import com.circleup.chat.messages.SendResult;
+import com.circleup.chat.rules.ChatRuleService;
+import com.circleup.chat.rules.EffectiveChatRules;
+import com.circleup.common.security.CurrentUser;
+import io.grpc.Status;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Pageable;
+import org.springframework.test.util.ReflectionTestUtils;
+
+class MessageServiceTest {
+
+    private static final UUID GROUP = UUID.randomUUID();
+    private static final UUID USER_ID = UUID.randomUUID();
+    private static final CurrentUser USER = new CurrentUser(USER_ID, "USER", "IN-KL", "org-1");
+    private static final Instant NOW = Instant.parse("2026-12-24T09:30:00.123456789Z");
+    private static final EffectiveChatRules DEFAULTS = new EffectiveChatRules(true, 2000, 30);
+
+    private final MessageRepository repository = mock(MessageRepository.class);
+    private final GroupServiceClient groups = mock(GroupServiceClient.class);
+    private final ChatRuleService rules = mock(ChatRuleService.class);
+    private final SendRateLimiter rateLimiter = mock(SendRateLimiter.class);
+    private final MessageService service = new MessageService(
+            repository, groups, rules, rateLimiter, Clock.fixed(NOW, ZoneOffset.UTC));
+
+    @BeforeEach
+    void memberWithDefaultRules() {
+        when(groups.isMember(GROUP, USER_ID)).thenReturn(true);
+        when(rules.getEffectiveRules("org-1", "IN-KL")).thenReturn(DEFAULTS);
+        when(rateLimiter.tryAcquire(any(), any(), anyInt())).thenReturn(true);
+        when(repository.saveAndFlush(any())).thenAnswer(call -> withId(call.getArgument(0)));
+    }
+
+    @Test
+    void storesTheTrimmedMessageAtMicrosecondPrecision() {
+        SendResult result = service.send(USER, GROUP, "  hello Goa  \n", null);
+
+        assertThat(result.created()).isTrue();
+        assertThat(result.message().body()).isEqualTo("hello Goa");
+        assertThat(result.message().groupId()).isEqualTo(GROUP);
+        assertThat(result.message().senderId()).isEqualTo(USER_ID);
+        assertThat(result.message().type()).isEqualTo(MessageType.TEXT);
+        assertThat(result.message().createdAt()).isEqualTo(Instant.parse("2026-12-24T09:30:00.123456Z"));
+        assertThat(result.message().deleted()).isFalse();
+        verify(rateLimiter).tryAcquire(GROUP, USER_ID, 30);
+    }
+
+    @Test
+    void refusesAnEmptyMessageBeforeAskingGroupService() {
+        for (String body : new String[]{null, "", "   \n\t"}) {
+            assertReason(() -> service.send(USER, GROUP, body, null), Reason.BAD_REQUEST);
+        }
+        verifyNoInteractions(groups, repository);
+    }
+
+    @Test
+    void refusesANonMember() {
+        when(groups.isMember(GROUP, USER_ID)).thenReturn(false);
+
+        ChatException ex = assertReason(() -> service.send(USER, GROUP, "hi", null), Reason.FORBIDDEN);
+
+        assertThat(ex.getMessage()).isEqualTo("You are not a member of this group");
+        verify(repository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void answersUnavailableWhenGroupServiceIsDown() {
+        when(groups.isMember(GROUP, USER_ID)).thenThrow(new GroupServiceException(
+                "IsMember", Status.UNAVAILABLE.asRuntimeException()));
+
+        assertReason(() -> service.send(USER, GROUP, "hi", null), Reason.UNAVAILABLE);
+        assertReason(() -> service.history(USER_ID, GROUP, null, null), Reason.UNAVAILABLE);
+    }
+
+    @Test
+    void refusesWhenChatIsTurnedOff() {
+        when(rules.getEffectiveRules("org-1", "IN-KL")).thenReturn(new EffectiveChatRules(false, 2000, 30));
+
+        ChatException ex = assertReason(() -> service.send(USER, GROUP, "hi", null), Reason.FORBIDDEN);
+
+        assertThat(ex.getMessage()).isEqualTo("Chat is turned off");
+        verify(repository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void countsCharactersNotUtf16Units() {
+        when(rules.getEffectiveRules("org-1", "IN-KL")).thenReturn(new EffectiveChatRules(true, 3, 30));
+
+        assertThat(service.send(USER, GROUP, "\uD83C\uDF34\uD83C\uDF34\uD83C\uDF34", null).created()).isTrue();
+        ChatException ex = assertReason(() -> service.send(USER, GROUP, "abcd", null), Reason.BAD_REQUEST);
+        assertThat(ex.getMessage()).isEqualTo("Message must be at most 3 characters");
+    }
+
+    @Test
+    void refusesPastTheRateLimit() {
+        when(rateLimiter.tryAcquire(GROUP, USER_ID, 30)).thenReturn(false);
+
+        assertReason(() -> service.send(USER, GROUP, "hi", null), Reason.TOO_MANY_REQUESTS);
+        verify(repository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void aRetryReturnsTheStoredMessageWithoutCountingIt() {
+        UUID clientId = UUID.randomUUID();
+        MessageEntity stored = withId(MessageEntity.text(GROUP, USER_ID, "hi", clientId, NOW));
+        when(repository.findByGroupIdAndSenderIdAndClientMessageId(GROUP, USER_ID, clientId))
+                .thenReturn(Optional.of(stored));
+
+        SendResult result = service.send(USER, GROUP, "hi", clientId);
+
+        assertThat(result.created()).isFalse();
+        assertThat(result.message().messageId()).isEqualTo(stored.getId());
+        verifyNoInteractions(rateLimiter);
+        verify(repository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void aRetryThatLosesTheRaceReturnsTheWinner() {
+        UUID clientId = UUID.randomUUID();
+        MessageEntity winner = withId(MessageEntity.text(GROUP, USER_ID, "hi", clientId, NOW));
+        when(repository.findByGroupIdAndSenderIdAndClientMessageId(GROUP, USER_ID, clientId))
+                .thenReturn(Optional.empty(), Optional.of(winner));
+        doThrow(new DataIntegrityViolationException("duplicate")).when(repository).saveAndFlush(any());
+
+        SendResult result = service.send(USER, GROUP, "hi", clientId);
+
+        assertThat(result.created()).isFalse();
+        assertThat(result.message().messageId()).isEqualTo(winner.getId());
+    }
+
+    @Test
+    void historyRefusesALimitOutOfRangeAndANonMember() {
+        assertReason(() -> service.history(USER_ID, GROUP, null, 0), Reason.BAD_REQUEST);
+        assertReason(() -> service.history(USER_ID, GROUP, null, 101), Reason.BAD_REQUEST);
+        assertReason(() -> service.history(UUID.randomUUID(), GROUP, null, 10), Reason.FORBIDDEN);
+    }
+
+    @Test
+    void historyRefusesACursorFromAnotherGroup() {
+        UUID before = UUID.randomUUID();
+        when(repository.findByIdAndGroupId(before, GROUP)).thenReturn(Optional.empty());
+
+        assertReason(() -> service.history(USER_ID, GROUP, before, 10), Reason.BAD_REQUEST);
+    }
+
+    @Test
+    void historyReturnsOldestFirstAndPointsAtTheNextPage() {
+        List<MessageEntity> newestFirst = new ArrayList<>();
+        for (int i = 3; i >= 1; i--) {
+            newestFirst.add(withId(MessageEntity.text(GROUP, USER_ID, "m" + i, null, NOW.plusSeconds(i))));
+        }
+        ArgumentCaptor<Pageable> page = ArgumentCaptor.forClass(Pageable.class);
+        when(repository.findNewest(eq(GROUP), page.capture())).thenReturn(newestFirst);
+
+        MessageHistoryResponse response = service.history(USER_ID, GROUP, null, 2);
+
+        assertThat(page.getValue().getPageSize()).isEqualTo(3);
+        assertThat(response.items()).extracting(m -> m.body()).containsExactly("m2", "m3");
+        assertThat(response.hasMore()).isTrue();
+        assertThat(response.nextBefore()).isEqualTo(response.items().getFirst().messageId());
+    }
+
+    @Test
+    void historyHasNoNextPageWhenEverythingFits() {
+        when(repository.findNewest(eq(GROUP), any()))
+                .thenReturn(List.of(withId(MessageEntity.text(GROUP, USER_ID, "only", null, NOW))));
+
+        MessageHistoryResponse response = service.history(USER_ID, GROUP, null, null);
+
+        assertThat(response.items()).hasSize(1);
+        assertThat(response.hasMore()).isFalse();
+        assertThat(response.nextBefore()).isNull();
+    }
+
+    private static MessageEntity withId(MessageEntity entity) {
+        if (entity.getId() == null) {
+            ReflectionTestUtils.setField(entity, "id", UUID.randomUUID());
+        }
+        return entity;
+    }
+
+    private static ChatException assertReason(Runnable call, Reason reason) {
+        ChatException ex = catchThrowableOfType(ChatException.class, call::run);
+        assertThat(ex).as("expected a ChatException").isNotNull();
+        assertThat(ex.getReason()).isEqualTo(reason);
+        return ex;
+    }
+}
