@@ -1,0 +1,13 @@
+{
+  "name": "@circleup/cp3-demo",
+  "private": true,
+  "description": "T-05 Checkpoint CP3: two-device demo flow through the real web app (laptop + phone-sized Chrome, playwright-core)",
+  "type": "module",
+  "scripts": {
+    "cp3": "node cp3-demo.mjs"
+  },
+  "dependencies": {
+    "playwright-core": "^1.66.1",
+    "sharp": "^0.35.6"
+  }
+}
