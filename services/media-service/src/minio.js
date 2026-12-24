@@ -11,6 +11,19 @@ export function createMinioClient(minioConfig = config.minio) {
   });
 }
 
+export function createPublicMinioClient(minioConfig = config.minio) {
+  if (!minioConfig?.publicEndPoint) {
+    return null;
+  }
+  return new Client({
+    endPoint: minioConfig.publicEndPoint,
+    port: minioConfig.publicPort ?? minioConfig.port,
+    useSSL: minioConfig.publicUseSSL ?? minioConfig.useSSL,
+    accessKey: minioConfig.accessKey,
+    secretKey: minioConfig.secretKey,
+  });
+}
+
 /**
  * Rewrites a presigned URL for the browser: keeps its path and signed query, swaps the internal
  * origin for {@code publicUrl}. "/" gives a same-origin path. null or undefined keeps the URL.
@@ -21,7 +34,13 @@ export function toPublicUrl(signedUrl, publicUrl = config.minio.publicUrl) {
   return `${String(publicUrl).replace(/\/+$/, '')}${pathname}${search}`;
 }
 
-export function createStorageHelper(client, bucket = config.minio.bucket, publicUrl = config.minio.publicUrl) {
+export function createStorageHelper(
+  client,
+  bucket = config.minio.bucket,
+  publicUrl = config.minio.publicUrl,
+  presignClient = null
+) {
+  const signer = presignClient || client;
   return {
     bucket,
 
@@ -43,17 +62,17 @@ export function createStorageHelper(client, bucket = config.minio.bucket, public
     },
 
     async presignedPutUrl(objectKey, expirySeconds = 600) {
-      if (!client) {
+      if (!signer) {
         throw new Error('MinIO storage client is not configured');
       }
-      return toPublicUrl(await client.presignedPutObject(bucket, objectKey, expirySeconds), publicUrl);
+      return toPublicUrl(await signer.presignedPutObject(bucket, objectKey, expirySeconds), publicUrl);
     },
 
     async presignedGetUrl(objectKey, expirySeconds = 600) {
-      if (!client) {
+      if (!signer) {
         throw new Error('MinIO storage client is not configured');
       }
-      return toPublicUrl(await client.presignedGetObject(bucket, objectKey, expirySeconds), publicUrl);
+      return toPublicUrl(await signer.presignedGetObject(bucket, objectKey, expirySeconds), publicUrl);
     },
 
     async statObject(objectKey) {
