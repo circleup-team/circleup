@@ -16,10 +16,10 @@ flowchart LR
     APISIX -->|"forward-auth\n:8081/api/v1/auth/verify"| Auth["auth-service\nHTTPS :8081 | gRPC :9081"]
     APISIX -->|"HTTPS + APISIX Client Cert\n+ X-User-* headers"| Group["group-service\nHTTPS :8087 | gRPC :9087"]
     APISIX -->|"HTTPS"| Call["call-service\nHTTPS :8082 | gRPC :9082"]
-    APISIX -->|"HTTPS"| Media["media-service\nHTTP :8083 | gRPC :9083"]
+    APISIX -->|"HTTPS"| Media["media-service\nHTTPS :8083 | gRPC :9083"]
     APISIX -->|"HTTPS"| Events["events-service\nHTTPS :8084 | gRPC :9084"]
     APISIX -->|"HTTPS"| Location["location-service\nHTTPS :8085 | gRPC :9085"]
-    APISIX -->|"HTTPS"| Expense["expense-service\nHTTP :8086 | gRPC :9086"]
+    APISIX -->|"HTTPS"| Expense["expense-service\nHTTPS :8086 | gRPC :9086"]
 
     Auth --> PG[("PostgreSQL 16\nPer-Service DBs")]
     Group --> PG
@@ -48,10 +48,10 @@ flowchart LR
 | `frontend/web` | React 19, TypeScript, Vite 8, LiveKit Client, Leaflet | Vite dev / static bundle | — | — | Unified SPA for Auth, Groups, Invites, Notifications, Location Map, Calls, Events, Admin Console |
 | `auth-service` | Java 21, Spring Boot | `8081` (HTTPS) | `9081` (mTLS) | `auth_db` (`V1`–`V2`) | Registration, login, JWT/refresh token rotation & revocation, forward-auth verification, user lookups, auth rules |
 | `call-service` | Java 21, Spring Boot | `8082` (HTTPS) | `9082` (mTLS) | `call_db` (`V1`–`V3`) | 1:1 & group audio/video call state, LiveKit token issuance, ring/auto-end lifecycle, call rules |
-| `media-service` | Node.js | `8083` (HTTP) | `9083` | `media_db` (`V1`–`V2`) | Group/event photo albums, media uploads & thumbnails via MinIO (`circleup-media`), storage quotas & media rules |
+| `media-service` | Node.js 22, Express 5 ([ADR-007](adr/ADR-007-nodejs-media-and-expense-services.md)) | `8083` (HTTPS) | `9083` (mTLS) | `media_db` (`V1`–`V2`) | Group/event photo albums, media uploads & thumbnails via MinIO (`circleup-media`), storage quotas & media rules |
 | `events-service` | Java 21, Spring Boot | `8084` (HTTPS) | `9084` (mTLS) | `events_db` (`V1`) | Group events, RSVPs, Redis-scheduled due reminders, starting event calls, event rules |
 | `location-service` | Java 21, Spring Boot | `8085` (HTTPS + `/ws/location*`) | `9085` (mTLS) | `location_db` (`V1`) | Live group location sharing, fixed pins, WebSocket broadcast updates, location rules |
-| `expense-service` | Node.js | `8086` (HTTP) | `9086` | `expense_db` (`V1`) | Group expenses, split calculation, debt simplification, balance settlements, expense rules |
+| `expense-service` | Node.js 22, Express 5 ([ADR-007](adr/ADR-007-nodejs-media-and-expense-services.md)) | `8086` (HTTPS) | `9086` (mTLS) | `expense_db` (`V1`–`V2`) | Group expenses, split calculation, debt simplification, balance settlements, expense rules |
 | `group-service` | Java 21, Spring Boot | `8087` (HTTPS + `/ws/notifications*`) | `9087` (mTLS) | `group_db` (`V1`–`V2`) | Groups, membership & roles, invites, notification persistence & WS fan-out, moderation reports, scoped rule engine |
 
 Shared Java platform libraries live in [`libs/common`](../libs/common) (`ApiError`, `GlobalExceptionHandler`, `GrpcStatusHttpMapper`, `RuleResolver`, `RedisRulesCache`, `SecurityConfigBase`, `GatewayHeaderFilter`, `ApisixGatewayTrustVerifier`, `MtlsChannelFactory`), and shared gRPC contracts live in [`proto`](../proto).
@@ -87,7 +87,7 @@ Each stateful backend component maintains strict ownership of its own schema:
 
 - **PostgreSQL 16 (`postgres:16-alpine`)**:
   - Provisioned cleanly on boot by [`infra/postgres/init.sql`](../infra/postgres/init.sql) with one database and role per microservice (`auth_db`, `location_db`, `group_db`, `media_db`, `expense_db`, `call_db`, `events_db`).
-  - Java services manage schema evolution through **Flyway** (`classpath:db/migration/V*.sql`); Node.js services (`media-service`, `expense-service`) run SQL migrations in `migrations/` via `migrate.js`.
+  - Java services manage schema evolution through **Flyway** (`classpath:db/migration/V*.sql`); Node.js services (`media-service`, `expense-service`) run SQL migrations in `migrations/` via `migrate.js`, a small runner that keeps Flyway's `V<n>__*.sql` naming, per-file transactions and checksum checks ([ADR-007](adr/ADR-007-nodejs-media-and-expense-services.md)).
   - All primary/foreign keys are `UUID`, all timestamps are UTC `TIMESTAMPTZ`, and rich payloads (such as group metadata, rules, notification data, and `audit_log` `before_state`/`after_state`) use `JSONB`.
 - **Redis 7 (`redis:7-alpine`)**:
   - Shared cache and coordination layer on `circleup-net:6379`:
