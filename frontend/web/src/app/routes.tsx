@@ -106,7 +106,7 @@ export const FEATURE_MODULE_ROUTES: Record<FeatureModuleId, readonly AppRouteDef
       requiresAuth: true,
       render: ({ navigate }) => (
         <GroupsListPage
-          onOpenGroup={(groupId) => navigate(`/groups/${encodeURIComponent(groupId)}`)}
+          onOpenGroup={(groupId) => navigate(groupTabPath(groupId, 'chat'))}
           onOpenInvites={() => navigate('/invites')}
         />
       ),

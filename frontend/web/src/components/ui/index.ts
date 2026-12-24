@@ -1,6 +1,7 @@
 export { Alert } from './Alert.tsx';
 export type { AlertProps, AlertTone } from './Alert.tsx';
-export { Avatar, nameColourIndex } from './Avatar.tsx';
+export { Avatar } from './Avatar.tsx';
+export { colourIndex } from './avatarColours.ts';
 export type { AvatarProps } from './Avatar.tsx';
 export { Badge } from './Badge.tsx';
 export type { BadgeProps, BadgeTone } from './Badge.tsx';

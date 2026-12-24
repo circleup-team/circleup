@@ -9,13 +9,13 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 38px;
-  min-height: 38px;
-  padding: 6px 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
   background: transparent;
-  color: var(--text-h);
+  color: var(--text);
   cursor: pointer;
   transition: background-color 0.15s ease, border-color 0.15s ease;
 }
@@ -31,8 +31,8 @@
 
 .cu-notif-badge {
   position: absolute;
-  top: -5px;
-  right: -5px;
+  top: 0;
+  right: 0;
   min-width: 18px;
   height: 18px;
   padding: 0 5px;
@@ -51,7 +51,7 @@
   top: calc(100% + 8px);
   right: 0;
   z-index: 60;
-  width: min(380px, calc(100vw - 24px));
+  width: min(356px, calc(100vw - 24px));
   max-height: min(460px, 75svh);
   display: flex;
   flex-direction: column;
