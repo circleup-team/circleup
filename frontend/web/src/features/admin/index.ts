@@ -34,6 +34,7 @@ export {
 export type { AdminClient } from './adminClient.ts';
 export {
   CALL_RULES_CONFIG,
+  CHAT_RULES_CONFIG,
   EVENT_RULES_CONFIG,
   findRuleRow,
   formatRuleValue,
@@ -44,6 +45,7 @@ export {
 } from './serviceRules.ts';
 export type {
   CallRuleKey,
+  ChatRuleKey,
   EventRuleKey,
   ResolvedRule,
   RuleFieldSpec,
@@ -70,6 +72,8 @@ export type {
   AdminGroupDto,
   CallRuleDto,
   CallRuleValuesDto,
+  ChatRuleDto,
+  ChatRuleValuesDto,
   EventRuleDto,
   EventRuleValuesDto,
   ServiceRuleRowBase,

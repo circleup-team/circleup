@@ -1,0 +1,102 @@
+import type { ApiErrorPayload } from '../../shared/auth/index.ts';
+import {
+  ChatApiError,
+  type ChatHistoryDto,
+  type ChatMessageDto,
+  type ChatUnreadDto,
+  type EffectiveChatRulesDto,
+} from './types.ts';
+
+export type AuthorizedFetch = (pathOrUrl: string, init?: RequestInit) => Promise<Response>;
+
+/** Chat Service is under {@code /api/v1} on APISIX ({@code infra/apisix/routes/chat.yaml}). */
+export function resolveChatApiRoot(apiBaseUrl: string): string {
+  const origin = apiBaseUrl.trim().replace(/\/+$/, '').replace(/\/api\/v1$/i, '');
+  return `${origin}/api/v1`;
+}
+
+async function parseJsonOrThrow<T>(response: Response, fallbackMessage: string): Promise<T> {
+  if (response.ok) {
+    return (await response.json()) as T;
+  }
+  let payload: ApiErrorPayload | null = null;
+  try {
+    payload = (await response.json()) as ApiErrorPayload;
+  } catch {
+    payload = null;
+  }
+  throw new ChatApiError({
+    status: payload?.status ?? response.status,
+    error: payload?.error ?? (response.statusText || 'ERROR'),
+    message: payload?.message || fallbackMessage,
+  });
+}
+
+export interface ChatClient {
+  /** Newest page when {@code before} is absent; limit 1 to 100 (Chat Service default 50). */
+  listMessages(groupId: string, options?: { before?: string | null; limit?: number }): Promise<ChatHistoryDto>;
+  /** A retry with the same {@code clientMessageId} returns the stored message instead of a second one. */
+  sendMessage(groupId: string, body: string, clientMessageId?: string): Promise<ChatMessageDto>;
+  /** Only your own message; returns it without its text. */
+  deleteMessage(groupId: string, messageId: string): Promise<ChatMessageDto>;
+  getUnread(groupId: string): Promise<ChatUnreadDto>;
+  markRead(groupId: string, messageId: string): Promise<ChatUnreadDto>;
+  getEffectiveRules(): Promise<EffectiveChatRulesDto>;
+}
+
+export function createChatClient(authorizedFetch: AuthorizedFetch, apiBaseUrl: string): ChatClient {
+  const root = resolveChatApiRoot(apiBaseUrl);
+  const messagesUrl = (groupId: string, suffix = '') =>
+    `${root}/groups/${encodeURIComponent(groupId)}/messages${suffix}`;
+
+  return {
+    async listMessages(groupId, options = {}) {
+      const query = new URLSearchParams();
+      if (options.before) query.set('before', options.before);
+      if (options.limit !== undefined) query.set('limit', String(options.limit));
+      const text = query.toString();
+      const suffix = text ? `?${text}` : '';
+      return parseJsonOrThrow<ChatHistoryDto>(
+        await authorizedFetch(messagesUrl(groupId, suffix)),
+        'Unable to load messages.',
+      );
+    },
+
+    async sendMessage(groupId, body, clientMessageId) {
+      const response = await authorizedFetch(messagesUrl(groupId), {
+        method: 'POST',
+        body: JSON.stringify(clientMessageId ? { body, clientMessageId } : { body }),
+      });
+      return parseJsonOrThrow<ChatMessageDto>(response, 'Unable to send the message.');
+    },
+
+    async deleteMessage(groupId, messageId) {
+      const response = await authorizedFetch(messagesUrl(groupId, `/${encodeURIComponent(messageId)}`), {
+        method: 'DELETE',
+      });
+      return parseJsonOrThrow<ChatMessageDto>(response, 'Unable to delete the message.');
+    },
+
+    async getUnread(groupId) {
+      return parseJsonOrThrow<ChatUnreadDto>(
+        await authorizedFetch(messagesUrl(groupId, '/unread')),
+        'Unable to load the unread count.',
+      );
+    },
+
+    async markRead(groupId, messageId) {
+      const response = await authorizedFetch(messagesUrl(groupId, '/read'), {
+        method: 'PUT',
+        body: JSON.stringify({ messageId }),
+      });
+      return parseJsonOrThrow<ChatUnreadDto>(response, 'Unable to mark the chat as read.');
+    },
+
+    async getEffectiveRules() {
+      return parseJsonOrThrow<EffectiveChatRulesDto>(
+        await authorizedFetch(`${root}/chat/rules/effective`),
+        'Unable to load chat rules.',
+      );
+    },
+  };
+}

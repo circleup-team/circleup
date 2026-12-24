@@ -1,0 +1,162 @@
+import type { ChatMessageDto, ChatServerFrame, EffectiveChatRulesDto } from './types.ts';
+
+/** What Chat Service applies when its rules cannot be loaded (the GLOBAL defaults). */
+export const DEFAULT_CHAT_RULES: EffectiveChatRulesDto = {
+  chatEnabled: true,
+  maxMessageLength: 2000,
+  maxMessagesPerMinute: 30,
+};
+
+/** Characters as Chat Service counts them (R-CHAT-2): an emoji is one, not two UTF-16 units. */
+export function characterCount(text: string): number {
+  return Array.from(text).length;
+}
+
+export type DraftCheck = { ok: true; body: string } | { ok: false; error: string | null };
+
+/**
+ * Checks a draft the way Chat Service will: trimmed, not empty and at most {@code maxLength}
+ * characters. An empty draft is not an error worth showing, so its error is null.
+ */
+export function checkDraft(draft: string, maxLength: number): DraftCheck {
+  const body = draft.trim();
+  if (!body) {
+    return { ok: false, error: null };
+  }
+  const length = characterCount(body);
+  if (length > maxLength) {
+    return { ok: false, error: `${length - maxLength} characters over the limit of ${maxLength}.` };
+  }
+  return { ok: true, body };
+}
+
+function compareMessages(a: ChatMessageDto, b: ChatMessageDto): number {
+  const byTime = Date.parse(a.createdAt) - Date.parse(b.createdAt);
+  if (byTime !== 0) return byTime;
+  return a.messageId < b.messageId ? -1 : a.messageId > b.messageId ? 1 : 0;
+}
+
+/**
+ * Adds {@code incoming} to {@code existing}, oldest first, each message once. A message that arrives
+ * twice (the send response and its live echo, a reload after reconnecting) keeps the newer copy,
+ * and a deletion is never undone by an older copy.
+ */
+export function mergeMessages(
+  existing: readonly ChatMessageDto[],
+  incoming: readonly ChatMessageDto[],
+): ChatMessageDto[] {
+  const byId = new Map<string, ChatMessageDto>();
+  for (const message of existing) byId.set(message.messageId, message);
+  for (const message of incoming) {
+    const previous = byId.get(message.messageId);
+    byId.set(message.messageId, previous?.deleted && !message.deleted ? previous : message);
+  }
+  return [...byId.values()].sort(compareMessages);
+}
+
+/** Parses one {@code /ws/chat} frame; null for anything that is not one. */
+export function parseChatFrame(raw: unknown): ChatServerFrame | null {
+  let value: unknown = raw;
+  if (typeof raw === 'string') {
+    try {
+      value = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  if (!value || typeof value !== 'object') return null;
+  const frame = value as Record<string, unknown>;
+  switch (frame.type) {
+    case 'MESSAGE':
+    case 'DELETED': {
+      const message = frame.message as Record<string, unknown> | undefined;
+      if (
+        typeof frame.groupId !== 'string' ||
+        !message ||
+        typeof message.messageId !== 'string' ||
+        typeof message.createdAt !== 'string' ||
+        (message.type !== 'TEXT' && message.type !== 'SYSTEM')
+      ) {
+        return null;
+      }
+      return { type: frame.type, groupId: frame.groupId, message: message as unknown as ChatMessageDto };
+    }
+    case 'SUBSCRIBED':
+    case 'UNSUBSCRIBED':
+      return typeof frame.groupId === 'string' ? { type: frame.type, groupId: frame.groupId } : null;
+    case 'PONG':
+      return { type: 'PONG' };
+    case 'ERROR':
+      return {
+        type: 'ERROR',
+        groupId: typeof frame.groupId === 'string' ? frame.groupId : undefined,
+        message: typeof frame.message === 'string' ? frame.message : 'Chat error',
+      };
+    default:
+      return null;
+  }
+}
+
+/**
+ * {@code wss://} address of {@code /ws/chat} through APISIX, with the access token as
+ * {@code ?token=} (browsers cannot set headers on a WebSocket). A relative API base
+ * ({@code /api/v1}, the LAN dev proxy) gets the page's host.
+ */
+export function buildChatSocketUrl(
+  apiBaseUrl: string,
+  accessToken: string,
+  pageHost: string | undefined = (globalThis as { location?: { host?: string } }).location?.host,
+): string {
+  let base = `${apiBaseUrl.trim().replace(/\/+$/, '').replace(/\/api\/v1$/i, '')}/ws/chat`;
+  if (base.startsWith('/') && !base.startsWith('//') && pageHost) {
+    base = `wss://${pageHost}${base}`;
+  }
+  return `${base.replace(/^(?:https?|wss?):\/\//i, 'wss://')}?token=${encodeURIComponent(accessToken)}`;
+}
+
+/** Reconnect delay: 1 s, 2 s, 4 s ... at most 30 s. */
+export function chatReconnectDelayMs(attempt: number): number {
+  return Math.min(30_000, 1_000 * 2 ** Math.max(0, Math.min(attempt, 5)));
+}
+
+/** Badge text for the Chat tab: nothing at 0, "99+" past 99. */
+export function formatUnreadBadge(count: number): string | undefined {
+  if (!Number.isFinite(count) || count <= 0) return undefined;
+  return count > 99 ? '99+' : String(Math.floor(count));
+}
+
+/** Only the sender may delete, and only a TEXT message that is not deleted yet. */
+export function canDeleteMessage(message: ChatMessageDto, currentUserId: string | null | undefined): boolean {
+  return Boolean(currentUserId) && message.type === 'TEXT' && !message.deleted && message.senderId === currentUserId;
+}
+
+/**
+ * "You", the name in {@code namesById} (every current member is in it), or "Former member" for
+ * someone who has left the group since.
+ */
+export function senderLabel(
+  message: ChatMessageDto,
+  namesById: ReadonlyMap<string, string>,
+  currentUserId: string | null | undefined,
+): string {
+  if (!message.senderId) return 'CircleUp';
+  if (message.senderId === currentUserId) return 'You';
+  return namesById.get(message.senderId) ?? 'Former member';
+}
+
+/** "14:05" for today, "23 Dec, 14:05" for earlier days, in the viewer's time zone. */
+export function formatMessageTime(iso: string, now: Date = new Date()): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const time = `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+  const sameDay =
+    date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && date.getDate() === now.getDate();
+  if (sameDay) return time;
+  const month = date.toLocaleString('en-GB', { month: 'short' });
+  return `${date.getDate()} ${month}, ${time}`;
+}
+
+/** The newest message loaded: what marking the chat read points at. */
+export function newestMessageId(messages: readonly ChatMessageDto[]): string | null {
+  return messages.length ? messages[messages.length - 1]!.messageId : null;
+}

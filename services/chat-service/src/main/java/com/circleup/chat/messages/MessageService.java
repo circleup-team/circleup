@@ -1,0 +1,226 @@
+package com.circleup.chat.messages;
+
+import com.circleup.chat.exception.ChatException;
+import com.circleup.chat.exception.ChatException.Reason;
+import com.circleup.chat.live.ChatEvent;
+import com.circleup.chat.live.ChatEventPublisher;
+import com.circleup.chat.membership.MembershipGuard;
+import com.circleup.chat.notify.OfflineMemberNotifier;
+import com.circleup.chat.reads.ChatReadStore;
+import com.circleup.chat.rules.ChatRuleService;
+import com.circleup.chat.rules.EffectiveChatRules;
+import com.circleup.common.security.CurrentUser;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.stereotype.Service;
+
+/**
+ * Sends, deletes and reads chat messages. Only members of the group can do any of it, and a message
+ * must pass the chat rules R-CHAT-1 to R-CHAT-3 of the sender. Each new or deleted message is
+ * published to the members who have the chat open ({@code /ws/chat}); the others are notified.
+ */
+@Service
+public class MessageService {
+
+    public static final int DEFAULT_PAGE_SIZE = 50;
+    public static final int MAX_PAGE_SIZE = 100;
+    /** Longest SYSTEM message, in characters (the most R-CHAT-2 allows a member). */
+    public static final int MAX_SYSTEM_MESSAGE_LENGTH = 4000;
+
+    private static final Logger log = LoggerFactory.getLogger(MessageService.class);
+
+    private final MessageRepository messageRepository;
+    private final MembershipGuard membership;
+    private final ChatRuleService ruleService;
+    private final SendRateLimiter rateLimiter;
+    private final ChatReadStore readStore;
+    private final ChatEventPublisher events;
+    private final OfflineMemberNotifier notifier;
+    private final Clock clock;
+
+    public MessageService(
+            MessageRepository messageRepository,
+            MembershipGuard membership,
+            ChatRuleService ruleService,
+            SendRateLimiter rateLimiter,
+            ChatReadStore readStore,
+            ChatEventPublisher events,
+            OfflineMemberNotifier notifier,
+            Clock clock
+    ) {
+        this.messageRepository = messageRepository;
+        this.membership = membership;
+        this.ruleService = ruleService;
+        this.rateLimiter = rateLimiter;
+        this.readStore = readStore;
+        this.events = events;
+        this.notifier = notifier;
+        this.clock = clock;
+    }
+
+    /**
+     * Stores a message from {@code sender} in the group, publishes it to the members who have the
+     * chat open and notifies the others. The sender's read position moves to it.
+     *
+     * @return the stored message; {@code created} is false when {@code clientMessageId} names a
+     *         message the sender already stored in this group
+     * @throws ChatException BAD_REQUEST for an empty or too long message, FORBIDDEN for a non-member
+     *                       or when chat is off, TOO_MANY_REQUESTS past R-CHAT-3, UNAVAILABLE when
+     *                       Group Service cannot answer
+     */
+    public SendResult send(CurrentUser sender, UUID groupId, String rawBody, UUID clientMessageId) {
+        String body = rawBody == null ? "" : rawBody.strip();
+        if (body.isEmpty()) {
+            throw new ChatException(Reason.BAD_REQUEST, "Message must not be empty");
+        }
+        membership.requireMember(groupId, sender.userId());
+
+        EffectiveChatRules rules = ruleService.getEffectiveRules(sender.orgId(), sender.region());
+        if (!rules.chatEnabled()) {
+            throw new ChatException(Reason.FORBIDDEN, "Chat is turned off");
+        }
+        if (body.codePointCount(0, body.length()) > rules.maxMessageLength()) {
+            throw new ChatException(Reason.BAD_REQUEST,
+                    "Message must be at most " + rules.maxMessageLength() + " characters");
+        }
+
+        if (clientMessageId != null) {
+            Optional<MessageEntity> stored = findRetry(groupId, sender.userId(), clientMessageId);
+            if (stored.isPresent()) {
+                return new SendResult(MessageDto.from(stored.get()), false);
+            }
+        }
+        if (!rateLimiter.tryAcquire(groupId, sender.userId(), rules.maxMessagesPerMinute())) {
+            throw new ChatException(Reason.TOO_MANY_REQUESTS,
+                    "You can send " + rules.maxMessagesPerMinute() + " messages a minute; wait a moment");
+        }
+
+        MessageEntity message = MessageEntity.text(groupId, sender.userId(), body, clientMessageId, now());
+        MessageDto stored;
+        try {
+            stored = MessageDto.from(messageRepository.saveAndFlush(message));
+        } catch (DataIntegrityViolationException ex) {
+            // A retry with the same clientMessageId got in first.
+            if (clientMessageId != null) {
+                Optional<MessageEntity> first = findRetry(groupId, sender.userId(), clientMessageId);
+                if (first.isPresent()) {
+                    return new SendResult(MessageDto.from(first.get()), false);
+                }
+            }
+            throw ex;
+        }
+        markOwnMessageRead(stored);
+        events.publish(ChatEvent.message(stored));
+        notifier.messageSent(stored);
+        return new SendResult(stored, true);
+    }
+
+    /**
+     * Deletes one of the user's own messages: its text is cleared and members with the chat open
+     * see it go. Deleting a message again returns it unchanged.
+     *
+     * @return the deleted message, without its text
+     * @throws ChatException FORBIDDEN for a non-member or someone else's (or a SYSTEM) message,
+     *                       NOT_FOUND if the group has no such message, UNAVAILABLE when Group
+     *                       Service cannot answer
+     */
+    public MessageDto delete(UUID userId, UUID groupId, UUID messageId) {
+        membership.requireMember(groupId, userId);
+        MessageEntity message = messageRepository.findByIdAndGroupId(messageId, groupId)
+                .orElseThrow(() -> new ChatException(Reason.NOT_FOUND, "There is no such message in this group"));
+        if (!userId.equals(message.getSenderId())) {
+            throw new ChatException(Reason.FORBIDDEN, "You can only delete your own messages");
+        }
+        if (message.isDeleted()) {
+            return MessageDto.from(message);
+        }
+        message.markDeleted(userId, now());
+        MessageDto deleted = MessageDto.from(messageRepository.saveAndFlush(message));
+        events.publish(ChatEvent.deleted(deleted));
+        return deleted;
+    }
+
+    /**
+     * Stores a SYSTEM message from CircleUp itself (no sender), such as "Video call started", and
+     * publishes it like any other. Nobody is notified: whoever caused it notifies on its own.
+     *
+     * @throws ChatException BAD_REQUEST for an empty body or one over
+     *                       {@value #MAX_SYSTEM_MESSAGE_LENGTH} characters
+     */
+    public MessageDto postSystemMessage(UUID groupId, String rawBody) {
+        String body = rawBody == null ? "" : rawBody.strip();
+        if (body.isEmpty()) {
+            throw new ChatException(Reason.BAD_REQUEST, "Message must not be empty");
+        }
+        if (body.codePointCount(0, body.length()) > MAX_SYSTEM_MESSAGE_LENGTH) {
+            throw new ChatException(Reason.BAD_REQUEST,
+                    "Message must be at most " + MAX_SYSTEM_MESSAGE_LENGTH + " characters");
+        }
+        MessageDto stored = MessageDto.from(messageRepository.saveAndFlush(MessageEntity.system(groupId, body, now())));
+        events.publish(ChatEvent.message(stored));
+        return stored;
+    }
+
+    /**
+     * Returns up to {@code limit} messages of the group, oldest first, that come before the message
+     * {@code before} (or the newest messages when it is null).
+     *
+     * @throws ChatException BAD_REQUEST for a limit outside 1 to {@value #MAX_PAGE_SIZE} or a
+     *                       {@code before} that is not a message of the group, FORBIDDEN for a
+     *                       non-member, UNAVAILABLE when Group Service cannot answer
+     */
+    public MessageHistoryResponse history(UUID userId, UUID groupId, UUID before, Integer limit) {
+        int size = limit == null ? DEFAULT_PAGE_SIZE : limit;
+        if (size < 1 || size > MAX_PAGE_SIZE) {
+            throw new ChatException(Reason.BAD_REQUEST, "limit must be between 1 and " + MAX_PAGE_SIZE);
+        }
+        membership.requireMember(groupId, userId);
+
+        PageRequest page = PageRequest.of(0, size + 1);
+        List<MessageEntity> newestFirst;
+        if (before == null) {
+            newestFirst = messageRepository.findNewest(groupId, page);
+        } else {
+            MessageEntity cursor = messageRepository.findByIdAndGroupId(before, groupId)
+                    .orElseThrow(() -> new ChatException(Reason.BAD_REQUEST, "before is not a message of this group"));
+            newestFirst = messageRepository.findBefore(groupId, cursor.getCreatedAt(), cursor.getId(), page);
+        }
+
+        boolean hasMore = newestFirst.size() > size;
+        List<MessageDto> items = new ArrayList<>(newestFirst.subList(0, Math.min(size, newestFirst.size())).stream()
+                .map(MessageDto::from)
+                .toList());
+        Collections.reverse(items);
+        UUID nextBefore = hasMore ? items.getFirst().messageId() : null;
+        return new MessageHistoryResponse(List.copyOf(items), hasMore, nextBefore);
+    }
+
+    private Optional<MessageEntity> findRetry(UUID groupId, UUID senderId, UUID clientMessageId) {
+        return messageRepository.findByGroupIdAndSenderIdAndClientMessageId(groupId, senderId, clientMessageId);
+    }
+
+    /** A failure here must not fail a send that is already stored. */
+    private void markOwnMessageRead(MessageDto message) {
+        try {
+            readStore.advance(message.groupId(), message.senderId(), message.messageId(), message.createdAt(), now());
+            notifier.chatRead(message.groupId(), message.senderId());
+        } catch (RuntimeException ex) {
+            log.warn("Could not move the read position of the sender of message {}", message.messageId(), ex);
+        }
+    }
+
+    /** Microseconds, as PostgreSQL stores them, so the history cursor compares what was stored. */
+    private Instant now() {
+        return clock.instant().truncatedTo(ChronoUnit.MICROS);
+    }
+}

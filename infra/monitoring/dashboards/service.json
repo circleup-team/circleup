@@ -13,7 +13,7 @@
         "name": "service",
         "label": "Service",
         "type": "custom",
-        "query": "auth-service,group-service,media-service,location-service,call-service,expense-service,events-service",
+        "query": "auth-service,group-service,media-service,location-service,call-service,expense-service,events-service,chat-service",
         "current": {
           "text": "auth-service",
           "value": "auth-service"

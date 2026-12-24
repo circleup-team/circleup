@@ -76,7 +76,7 @@ function ExpenseForm({ members, onSave, busy }: {
         <legend>Split with</legend>
         {members.map((member) => {
           const { userId } = member;
-          const name = member.displayName || userId;
+          const name = member.displayName || 'Unknown member';
           return (
             <div key={userId}>
               <label>
