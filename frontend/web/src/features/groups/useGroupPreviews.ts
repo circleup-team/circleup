@@ -24,7 +24,7 @@ export function useGroupPreviews(groupIds: readonly string[], refreshKey: unknow
   useEffect(
     () =>
       onGroupListEvent((event) => {
-        if (event.type === 'groups-changed') return;
+        if (event.type !== 'unread' && event.type !== 'last-message') return;
         setPreviews((all) => {
           const current: GroupPreview = all[event.groupId] ?? { unread: 0 };
           const next = event.type === 'unread' ? { ...current, unread: event.count } : { ...current, last: event.message };

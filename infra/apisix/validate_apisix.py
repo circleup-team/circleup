@@ -199,6 +199,8 @@ def main() -> int:
         ("PUT", "/api/v1/admin/auth/rules/GLOBAL/GLOBAL", "auth-admin", "auth-service-upstream"),
         ("POST", "/api/v1/groups", "group-protected-user", "group-service-upstream"),
         ("POST", "/api/v1/groups/abc/members", "group-protected-user", "group-service-upstream"),
+        ("GET", "/api/groups/settings", "group-protected-user", "group-service-upstream"),
+        ("PATCH", "/api/groups/abc/settings", "group-protected-user", "group-service-upstream"),
         ("GET", "/api/v1/invites/code123", "group-protected-user", "group-service-upstream"),
         ("GET", "/api/v1/notifications", "group-protected-user", "group-service-upstream"),
         ("GET", "/ws/notifications", "group-notifications-websocket", "group-service-upstream"),
