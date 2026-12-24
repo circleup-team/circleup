@@ -30,6 +30,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -121,6 +122,8 @@ class ChatIntegrationTest {
     }
 
     @Test
+
+    @Tag("TC-CHAT-02")
     void orgWinsOverRegionAndRegionOverGlobalAndEveryChangeIsAudited() {
         ruleService.updateRules(ADMIN, "REGION", "IN-KL", new UpdateChatRulesRequest(null, 500, 5));
         ruleService.updateRules(ADMIN, "ORG", "org-1", new UpdateChatRulesRequest(null, 100, null));
@@ -149,6 +152,8 @@ class ChatIntegrationTest {
     }
 
     @Test
+
+    @Tag("TC-CHAT-01")
     void membersSendAndReadTheHistoryPageByPage() {
         List<UUID> sent = new ArrayList<>();
         for (int i = 1; i <= 7; i++) {
@@ -191,6 +196,8 @@ class ChatIntegrationTest {
     }
 
     @Test
+
+    @Tag("TC-CHAT-01")
     void anotherGroupsHistoryIsNotShownAndItsMessagesAreNotACursor() {
         UUID otherGroup = UUID.randomUUID();
         when(groupServiceClient.isMember(otherGroup, ASHA.userId())).thenReturn(true);
@@ -206,6 +213,8 @@ class ChatIntegrationTest {
     }
 
     @Test
+
+    @Tag("TC-CHAT-02")
     void theRulesOfTheSenderApply() {
         ruleService.updateRules(ADMIN, "REGION", "IN-KL", new UpdateChatRulesRequest(false, null, null));
 
@@ -221,6 +230,8 @@ class ChatIntegrationTest {
     }
 
     @Test
+
+    @Tag("TC-CHAT-03")
     void concurrentRetriesOfOneSendStoreOneMessage() throws Exception {
         UUID clientId = UUID.randomUUID();
         Callable<SendResult> send = () -> messageService.send(ASHA, GROUP, "only once", clientId);

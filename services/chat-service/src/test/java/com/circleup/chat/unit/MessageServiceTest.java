@@ -41,6 +41,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -74,6 +75,8 @@ class MessageServiceTest {
     }
 
     @Test
+
+    @Tag("TC-CHAT-01")
     void storesTheTrimmedMessageAtMicrosecondPrecision() {
         SendResult result = service.send(USER, GROUP, "  hello Goa  \n", null);
 
@@ -96,6 +99,8 @@ class MessageServiceTest {
     }
 
     @Test
+
+    @Tag("TC-CHAT-01")
     void refusesANonMember() {
         when(groups.isMember(GROUP, USER_ID)).thenReturn(false);
 
@@ -115,6 +120,8 @@ class MessageServiceTest {
     }
 
     @Test
+
+    @Tag("TC-CHAT-02")
     void refusesWhenChatIsTurnedOff() {
         when(rules.getEffectiveRules("org-1", "IN-KL")).thenReturn(new EffectiveChatRules(false, 2000, 30));
 
@@ -125,6 +132,8 @@ class MessageServiceTest {
     }
 
     @Test
+
+    @Tag("TC-CHAT-02")
     void countsCharactersNotUtf16Units() {
         when(rules.getEffectiveRules("org-1", "IN-KL")).thenReturn(new EffectiveChatRules(true, 3, 30));
 
@@ -134,6 +143,8 @@ class MessageServiceTest {
     }
 
     @Test
+
+    @Tag("TC-CHAT-02")
     void refusesPastTheRateLimit() {
         when(rateLimiter.tryAcquire(GROUP, USER_ID, 30)).thenReturn(false);
 
@@ -142,6 +153,8 @@ class MessageServiceTest {
     }
 
     @Test
+
+    @Tag("TC-CHAT-03")
     void aRetryReturnsTheStoredMessageWithoutCountingIt() {
         UUID clientId = UUID.randomUUID();
         MessageEntity stored = withId(MessageEntity.text(GROUP, USER_ID, "hi", clientId, NOW));
@@ -157,6 +170,8 @@ class MessageServiceTest {
     }
 
     @Test
+
+    @Tag("TC-CHAT-05")
     void aNewMessageGoesLiveNotifiesTheAwayMembersAndCountsAsReadForTheSender() {
         MessageDto sent = service.send(USER, GROUP, "on my way", null).message();
 
@@ -177,6 +192,8 @@ class MessageServiceTest {
     }
 
     @Test
+
+    @Tag("TC-CHAT-07")
     void deletesOwnMessageAndTellsTheOpenChats() {
         MessageEntity mine = withId(MessageEntity.text(GROUP, USER_ID, "oops", null, NOW));
         when(repository.findByIdAndGroupId(mine.getId(), GROUP)).thenReturn(Optional.of(mine));
@@ -191,6 +208,8 @@ class MessageServiceTest {
     }
 
     @Test
+
+    @Tag("TC-CHAT-07")
     void deletingAgainChangesNothing() {
         MessageEntity mine = withId(MessageEntity.text(GROUP, USER_ID, "oops", null, NOW));
         mine.markDeleted(USER_ID, NOW);
@@ -203,6 +222,8 @@ class MessageServiceTest {
     }
 
     @Test
+
+    @Tag("TC-CHAT-07")
     void refusesToDeleteSomeoneElsesOrASystemMessage() {
         MessageEntity theirs = withId(MessageEntity.text(GROUP, UUID.randomUUID(), "mine", null, NOW));
         MessageEntity system = withId(MessageEntity.system(GROUP, "Video call started", NOW));
@@ -218,6 +239,8 @@ class MessageServiceTest {
     }
 
     @Test
+
+    @Tag("TC-CHAT-07")
     void deleteAnswersNotFoundForAMessageOfAnotherGroupAndForbiddenForANonMember() {
         UUID elsewhere = UUID.randomUUID();
         when(repository.findByIdAndGroupId(elsewhere, GROUP)).thenReturn(Optional.empty());
@@ -227,6 +250,8 @@ class MessageServiceTest {
     }
 
     @Test
+
+    @Tag("TC-CHAT-07")
     void aSystemMessageHasNoSenderGoesLiveAndNotifiesNobody() {
         MessageDto posted = service.postSystemMessage(GROUP, "  Video call started ");
 
@@ -238,6 +263,8 @@ class MessageServiceTest {
     }
 
     @Test
+
+    @Tag("TC-CHAT-07")
     void refusesAnEmptyOrTooLongSystemMessage() {
         assertReason(() -> service.postSystemMessage(GROUP, " "), Reason.BAD_REQUEST);
         assertReason(() -> service.postSystemMessage(GROUP, "x".repeat(4001)), Reason.BAD_REQUEST);
@@ -245,6 +272,8 @@ class MessageServiceTest {
     }
 
     @Test
+
+    @Tag("TC-CHAT-03")
     void aRetryThatLosesTheRaceReturnsTheWinner() {
         UUID clientId = UUID.randomUUID();
         MessageEntity winner = withId(MessageEntity.text(GROUP, USER_ID, "hi", clientId, NOW));

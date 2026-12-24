@@ -28,6 +28,7 @@ import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 class ChatGrpcServiceTest {
@@ -77,6 +78,8 @@ class ChatGrpcServiceTest {
     }
 
     @Test
+
+    @Tag("TC-CHAT-07")
     void postsASystemMessageAndReturnsItsId() {
         UUID group = UUID.randomUUID();
         MessageDto posted = new MessageDto(UUID.randomUUID(), group, null, MessageType.SYSTEM,
