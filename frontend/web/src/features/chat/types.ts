@@ -1,0 +1,67 @@
+import type { ApiErrorPayload } from '../../shared/auth/index.ts';
+
+/** TEXT from a member, SYSTEM from CircleUp itself (e.g. "Video call started"). */
+export type ChatMessageType = 'TEXT' | 'SYSTEM';
+
+/** A message as Chat Service returns it. */
+export interface ChatMessageDto {
+  messageId: string;
+  groupId: string;
+  /** null for a SYSTEM message */
+  senderId: string | null;
+  type: ChatMessageType;
+  /** null once the message is deleted */
+  body: string | null;
+  createdAt: string;
+  deleted: boolean;
+}
+
+/** {@code GET /api/v1/groups/{groupId}/messages}: oldest first. */
+export interface ChatHistoryDto {
+  items: ChatMessageDto[];
+  hasMore: boolean;
+  /** Pass as {@code before} for the page of older messages. */
+  nextBefore: string | null;
+}
+
+/** {@code GET .../messages/unread} and {@code PUT .../messages/read}. */
+export interface ChatUnreadDto {
+  groupId: string;
+  unreadCount: number;
+  lastReadMessageId: string | null;
+}
+
+/** {@code GET /api/v1/chat/rules/effective}: R-CHAT-1 to R-CHAT-3 for the signed-in user. */
+export interface EffectiveChatRulesDto {
+  chatEnabled: boolean;
+  maxMessageLength: number;
+  maxMessagesPerMinute: number;
+}
+
+/** A new or deleted message in a followed chat, from {@code /ws/chat}. */
+export interface ChatEventFrame {
+  type: 'MESSAGE' | 'DELETED';
+  groupId: string;
+  message: ChatMessageDto;
+}
+
+/** Everything {@code /ws/chat} sends. */
+export type ChatServerFrame =
+  | ChatEventFrame
+  | { type: 'SUBSCRIBED' | 'UNSUBSCRIBED'; groupId: string }
+  | { type: 'PONG' }
+  | { type: 'ERROR'; groupId?: string; message: string };
+
+export type ChatSocketStatus = 'connecting' | 'live' | 'reconnecting' | 'offline';
+
+export class ChatApiError extends Error {
+  readonly status: number;
+  readonly error: string;
+
+  constructor(payload: ApiErrorPayload) {
+    super(payload.message || 'Chat request failed');
+    this.name = 'ChatApiError';
+    this.status = payload.status;
+    this.error = payload.error;
+  }
+}

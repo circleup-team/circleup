@@ -17,6 +17,7 @@ import com.circleup.chat.reads.UnreadCountResponse;
 import com.circleup.common.security.CurrentUser;
 import java.util.List;
 import java.util.UUID;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -45,6 +46,8 @@ class ChatReadControllerTest {
     private ChatReadService readService;
 
     @Test
+
+    @Tag("TC-CHAT-06")
     void unreadReturnsTheCount() throws Exception {
         UUID last = UUID.randomUUID();
         when(readService.unread(USER_ID, GROUP)).thenReturn(new UnreadCountResponse(GROUP, 4, last));
@@ -57,6 +60,8 @@ class ChatReadControllerTest {
     }
 
     @Test
+
+    @Tag("TC-CHAT-06")
     void markReadPassesTheMessageAndReturnsTheNewCount() throws Exception {
         UUID message = UUID.randomUUID();
         when(readService.markRead(USER_ID, GROUP, message)).thenReturn(new UnreadCountResponse(GROUP, 0, message));

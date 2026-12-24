@@ -187,9 +187,15 @@ export function NotificationsPage({ onNavigate }: NotificationsPageProps) {
                       <Button
                         variant="secondary"
                         size="sm"
-                        onClick={() => onNavigate(`/groups/${encodeURIComponent(targetGroupId)}`)}
+                        onClick={() =>
+                          onNavigate(
+                            `/groups/${encodeURIComponent(targetGroupId)}${
+                              item.notificationType === 'CHAT_MESSAGE' ? '/chat' : ''
+                            }`,
+                          )
+                        }
                       >
-                        Open group
+                        {item.notificationType === 'CHAT_MESSAGE' ? 'Open chat' : 'Open group'}
                       </Button>
                     )}
                     {!item.read && (

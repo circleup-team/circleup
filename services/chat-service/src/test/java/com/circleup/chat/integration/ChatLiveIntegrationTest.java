@@ -31,6 +31,7 @@ import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -128,6 +129,8 @@ class ChatLiveIntegrationTest {
     }
 
     @Test
+
+    @Tag("TC-CHAT-04")
     void aMemberWithTheChatOpenGetsTheMessageLiveAndOnlyTheAwayMemberIsNotified() throws Exception {
         FakeSocket ravi = connect(RAVI.userId());
         ravi.send("{\"type\":\"SUBSCRIBE\",\"groupId\":\"" + GROUP + "\"}");
@@ -149,6 +152,8 @@ class ChatLiveIntegrationTest {
     }
 
     @Test
+
+    @Tag("TC-CHAT-05")
     void anAwayMemberIsNotifiedOnceUntilTheyReadTheChat() {
         MessageDto first = messageService.send(ASHA, GROUP, "one", null).message();
         verify(groupServiceClient, timeout(WAIT.toMillis()))
@@ -169,6 +174,8 @@ class ChatLiveIntegrationTest {
     }
 
     @Test
+
+    @Tag("TC-CHAT-06")
     void unreadCountsOthersMessagesAfterTheReadPositionAndNeverGoesBack() {
         assertThat(readService.unread(RAVI.userId(), GROUP).unreadCount()).isZero();
 
@@ -198,6 +205,8 @@ class ChatLiveIntegrationTest {
     }
 
     @Test
+
+    @Tag("TC-CHAT-07")
     void aDeletionReachesTheOpenChatsAndTheHistoryKeepsItsPlace() throws Exception {
         MessageDto sent = messageService.send(ASHA, GROUP, "wrong group, sorry", null).message();
         FakeSocket ravi = connect(RAVI.userId());
@@ -221,6 +230,8 @@ class ChatLiveIntegrationTest {
     }
 
     @Test
+
+    @Tag("TC-CHAT-07")
     void aSystemMessageArrivesLiveCountsAsUnreadAndNotifiesNobody() throws Exception {
         FakeSocket ravi = connect(RAVI.userId());
         ravi.send("{\"type\":\"SUBSCRIBE\",\"groupId\":\"" + GROUP + "\"}");
@@ -238,6 +249,8 @@ class ChatLiveIntegrationTest {
     }
 
     @Test
+
+    @Tag("TC-CHAT-04")
     void aNonMemberCannotFollowTheChatAndUnsubscribingStopsDelivery() throws Exception {
         FakeSocket outsider = connect(OUTSIDER);
         outsider.send("{\"type\":\"SUBSCRIBE\",\"groupId\":\"" + GROUP + "\"}");
@@ -264,6 +277,8 @@ class ChatLiveIntegrationTest {
     }
 
     @Test
+
+    @Tag("TC-CHAT-05")
     void closingTheSocketMakesTheMemberAwayAgain() throws Exception {
         FakeSocket ravi = connect(RAVI.userId());
         ravi.send("{\"type\":\"SUBSCRIBE\",\"groupId\":\"" + GROUP + "\"}");

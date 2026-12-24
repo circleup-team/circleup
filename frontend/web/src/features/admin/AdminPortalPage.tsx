@@ -4,6 +4,7 @@ import { useAuth } from '../../shared/auth/index.ts';
 import { createAdminClient } from './adminClient.ts';
 import { AdminActiveCallsSection } from './AdminActiveCallsSection.tsx';
 import { AdminCallRulesSection } from './AdminCallRulesSection.tsx';
+import { AdminChatRulesSection } from './AdminChatRulesSection.tsx';
 import { AdminEventRulesSection } from './AdminEventRulesSection.tsx';
 import { AdminExpenseRulesSection } from './AdminExpenseRulesSection.tsx';
 import { AdminMediaRulesSection } from './AdminMediaRulesSection.tsx';
@@ -107,6 +108,8 @@ export function AdminPortalPage({ currentPath, onNavigate }: AdminPortalPageProp
           {activeSection === 'rules' && <AdminRulesSection client={client} />}
 
           {activeSection === 'call-rules' && <AdminCallRulesSection client={client} />}
+
+          {activeSection === 'chat-rules' && <AdminChatRulesSection client={client} />}
 
           {activeSection === 'event-rules' && <AdminEventRulesSection client={client} />}
           {activeSection === 'expense-rules' && <AdminExpenseRulesSection client={client} />}

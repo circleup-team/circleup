@@ -14,6 +14,7 @@ import com.circleup.call.grpc.client.ChatServiceClient;
 import io.grpc.Status;
 import java.time.Instant;
 import java.util.UUID;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 class CallChatAnnouncerTest {
@@ -25,6 +26,8 @@ class CallChatAnnouncerTest {
     private final CallChatAnnouncer announcer = new CallChatAnnouncer(chat);
 
     @Test
+
+    @Tag("TC-CHAT-07")
     void postsWhichKindOfCallStarted() {
         announcer.callStarted(call(CallType.VIDEO));
         announcer.callStarted(call(CallType.AUDIO));
@@ -34,6 +37,8 @@ class CallChatAnnouncerTest {
     }
 
     @Test
+
+    @Tag("TC-CHAT-07")
     void postsHowTheCallEnded() {
         CallEntity unanswered = call(CallType.AUDIO);
         unanswered.end(NOW.plusSeconds(30), CallEndReason.NO_ANSWER, null);
