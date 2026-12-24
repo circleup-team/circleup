@@ -102,8 +102,6 @@ public class LocationRuleService {
         // Position writes already hold a share lock. Read all scopes from one database
         // snapshot, including uncommitted changes, without publishing any of them to Redis.
         if (TransactionSynchronizationManager.isActualTransactionActive()) {
-            if (context.hasOrg()) validateId(ORG, context.orgId());
-            if (context.hasRegion()) validateId(REGION, context.regionCode());
             var rows = new EnumMap<RuleScope, LocationRuleEntity>(RuleScope.class);
             for (var row : rules.findApplicable(context.regionCode(), context.orgId())) {
                 rows.put(row.scope(), row);
@@ -119,7 +117,6 @@ public class LocationRuleService {
     }
 
     private LocationRuleValues load(RuleScope scope, String id) {
-        validateId(scope, id);
         return cache.get(scope, id).orElseGet(() -> transaction.execute(status -> {
             LocationRuleEntity seed = requireSeed(rules.findSharedByScope(GLOBAL));
             LocationRuleValues values = scope == GLOBAL ? seed.values() : read(scope, id);
@@ -147,7 +144,7 @@ public class LocationRuleService {
     }
 
     private static void validateId(RuleScope scope, String id) {
-        if (id == null || !id.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
+        if (id == null || !id.matches("[A-Za-z0-9](?:[A-Za-z0-9 ._-]{0,126}[A-Za-z0-9._-])?")
                 || (scope == GLOBAL ? !"GLOBAL".equals(id) : "GLOBAL".equalsIgnoreCase(id))) {
             throw new IllegalArgumentException("Invalid scope ID for " + scope);
         }

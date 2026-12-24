@@ -46,6 +46,27 @@ class LocationRuleServiceTest {
     }
 
     @Test
+    void resolvesRulesForAnyRegionOrOrgTheAuthServiceAccepts() {
+        when(cache.get(GLOBAL, "GLOBAL")).thenReturn(Optional.of(defaults));
+        when(cache.get(REGION, "Tamil Nadu")).thenReturn(Optional.of(new LocationRuleValues(null, 60, null)));
+        for (String org : new String[]{"R&D / Chennai", "global", "தமிழ்"}) {
+            when(cache.get(ORG, org)).thenReturn(Optional.of(LocationRuleValues.EMPTY));
+            assertThat(service.effective(org, "Tamil Nadu")).isEqualTo(new LocationRuleValues(true, 60, 2));
+        }
+    }
+
+    @Test
+    void savesRuleForRegionNameWithSpace() {
+        var global = new LocationRuleEntity(GLOBAL, "GLOBAL");
+        global.replace(defaults, actor, clock.instant());
+        when(rules.findExclusiveByScope(GLOBAL)).thenReturn(global);
+        when(rules.findByScopeAndScopeId(REGION, "Tamil Nadu")).thenReturn(Optional.empty());
+        when(rules.saveAndFlush(any())).thenAnswer(call -> call.getArgument(0));
+        service.update(actor, "REGION", "Tamil Nadu", new LocationRuleValues(null, 60, null));
+        verify(cache).invalidate(REGION, "Tamil Nadu");
+    }
+
+    @Test
     void validatesEnabledAndDurationWith422Contract() {
         when(cache.get(GLOBAL, "GLOBAL")).thenReturn(Optional.of(defaults));
         when(cache.get(ORG, "off")).thenReturn(Optional.of(new LocationRuleValues(false, null, null)));
@@ -64,7 +85,7 @@ class LocationRuleServiceTest {
 
     @Test
     void rejectsInvalidScopeIdAndPartialGlobalBeforeWriting() {
-        for (String id : new String[]{"", " ", "a/b", "GLOBAL", "abc:def", "x".repeat(129)}) {
+        for (String id : new String[]{"", " ", "a/b", "GLOBAL", "abc:def", " a", "a ", "x".repeat(129)}) {
             assertThatIllegalArgumentException().isThrownBy(() -> service.update(actor, "ORG", id, defaults));
         }
         assertThatIllegalArgumentException().isThrownBy(() -> service.update(actor, "CITY", "a", defaults));
