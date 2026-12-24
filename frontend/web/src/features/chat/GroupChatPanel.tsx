@@ -21,13 +21,12 @@ import {
   PopupMenu,
   type MenuItem,
 } from '../../components/ui/index.ts';
-import { isAccessTokenExpiring, useAuth } from '../../shared/auth/index.ts';
+import { useAuth } from '../../shared/auth/index.ts';
 import { isFlagOn } from '../../shared/flags/index.ts';
 import { createChatClient } from './chatClient.ts';
 import { findInMessages, toMessageRows } from './chatDisplay.ts';
 import {
   advanceRead,
-  buildChatSocketUrl,
   canDeleteMessage,
   characterCount,
   checkDraft,
@@ -42,6 +41,7 @@ import {
 import { ChatSocket } from './chatSocket.ts';
 import { EmojiPicker } from './EmojiPicker.tsx';
 import { ChatApiError, type ChatMessageDto, type ChatSocketStatus, type EffectiveChatRulesDto } from './types.ts';
+import { useChatSocketUrl } from './useChatSocketUrl.ts';
 import './chat.css';
 
 /** A group member as the chat needs it: who wrote a message. */
@@ -522,7 +522,8 @@ export function GroupChatPanel({
   searchOpen = false,
   onCloseSearch,
 }: GroupChatPanelProps) {
-  const { authorizedFetch, apiBaseUrl, user, session, refreshSession } = useAuth();
+  const { authorizedFetch, apiBaseUrl, user } = useAuth();
+  const getSocketUrl = useChatSocketUrl();
   const client = useMemo(() => createChatClient(authorizedFetch, apiBaseUrl), [authorizedFetch, apiBaseUrl]);
   const currentUserId = user?.id ?? null;
 
@@ -552,18 +553,16 @@ export function GroupChatPanel({
   const lastMarkedRef = useRef<string | null>(null);
   const pendingSendRef = useRef<{ body: string; clientMessageId: string } | null>(null);
   const rulesRequestRef = useRef(0);
-  const sessionRef = useRef(session);
   const onUnreadChangeRef = useRef(onUnreadChange);
   const onLastMessageRef = useRef(onLastMessage);
   const onTypingChangeRef = useRef(onTypingChange);
   const socketRef = useRef<ChatSocket | null>(null);
 
   useEffect(() => {
-    sessionRef.current = session;
     onUnreadChangeRef.current = onUnreadChange;
     onLastMessageRef.current = onLastMessage;
     onTypingChangeRef.current = onTypingChange;
-  }, [session, onUnreadChange, onLastMessage, onTypingChange]);
+  }, [onUnreadChange, onLastMessage, onTypingChange]);
 
   const setDraft = useCallback(
     (text: string) => {
@@ -679,12 +678,7 @@ export function GroupChatPanel({
     };
     const socket = new ChatSocket({
       groupId,
-      getUrl: async () => {
-        let current = sessionRef.current;
-        if (!current?.accessToken) return null;
-        if (isAccessTokenExpiring(current, 30)) current = await refreshSession();
-        return buildChatSocketUrl(apiBaseUrl, current.accessToken);
-      },
+      getUrl: getSocketUrl,
       onEvent: ({ type, message }) => {
         setMessages((previous) => mergeMessages(previous, [message]));
         // Whoever writes has read what came before.
@@ -712,7 +706,7 @@ export function GroupChatPanel({
       typingTimers.forEach((timer) => clearTimeout(timer));
       setTypingIds([]);
     };
-  }, [groupId, apiBaseUrl, refreshSession]);
+  }, [groupId, getSocketUrl]);
 
   // Keep the view at the newest message unless the user scrolled up to read; mark it read.
   useEffect(() => {

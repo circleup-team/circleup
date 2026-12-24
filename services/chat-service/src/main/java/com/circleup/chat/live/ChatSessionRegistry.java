@@ -109,6 +109,11 @@ public class ChatSessionRegistry {
         return List.copyOf(connections.values());
     }
 
+    /** Whether the user has any connection on this instance. */
+    public boolean isConnected(UUID userId) {
+        return connections.values().stream().anyMatch(connection -> connection.userId.equals(userId));
+    }
+
     private void sendText(Connection connection, String payload) {
         WebSocketSession session = connection.session;
         if (!session.isOpen()) {

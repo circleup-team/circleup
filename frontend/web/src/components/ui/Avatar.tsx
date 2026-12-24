@@ -5,10 +5,12 @@ export interface AvatarProps {
   id: string;
   name: string;
   size?: number;
+  /** Adds the green dot. */
+  online?: boolean;
 }
 
-export function Avatar({ id, name, size = 48 }: AvatarProps) {
-  return (
+export function Avatar({ id, name, size = 48, online = false }: AvatarProps) {
+  const avatar = (
     <span
       className="cu-avatar"
       aria-hidden="true"
@@ -17,4 +19,5 @@ export function Avatar({ id, name, size = 48 }: AvatarProps) {
       {initials(name)}
     </span>
   );
+  return online ? <span className="cu-avatar-online">{avatar}</span> : avatar;
 }

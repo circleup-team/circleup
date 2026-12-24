@@ -3,6 +3,7 @@ import test from 'node:test';
 import { createChatClient } from '../src/features/chat/chatClient.ts';
 import { advanceRead, isReadByAll, parseChatFrame, typingLabel, type ReadPositions } from '../src/features/chat/chatLogic.ts';
 import { ChatSocket, type ChatWebSocketLike } from '../src/features/chat/chatSocket.ts';
+import { membersLabel, presenceLabel } from '../src/features/chat/presence.ts';
 import type { ChatMessageDto, ChatReadFrame } from '../src/features/chat/types.ts';
 
 const GROUP = '22222222-2222-4222-8222-222222222222';
@@ -107,4 +108,47 @@ test('the header says who is typing by first name', () => {
   assert.equal(typingLabel(['Ravi Kumar']), 'Ravi is typing…');
   assert.equal(typingLabel(['Ravi Kumar', 'Meena Joseph']), 'Ravi and Meena are typing…');
   assert.equal(typingLabel(['a', 'b', 'c']), '3 people are typing…');
+});
+
+// ---- Online and last seen -----
+
+test('a socket without a group follows no chat, is live after the first PONG and pings on', async () => {
+  const fake = new FakeWebSocket();
+  const statuses: string[] = [];
+  const socket = new ChatSocket({
+    getUrl: async () => 'wss://gw', createSocket: () => fake, onStatus: (status) => statuses.push(status),
+  });
+  socket.start();
+  await settle();
+  fake.onopen?.({});
+  assert.deepEqual(fake.sent, [{ type: 'PING' }]);
+  fake.receive({ type: 'PONG' });
+  assert.equal(statuses.at(-1), 'live');
+  socket.typing(10_000);
+  socket.stop();
+  assert.equal(fake.sent.length, 1, 'no TYPING and no UNSUBSCRIBE without a group');
+});
+
+test('presence reads as online or when someone was last seen', () => {
+  const now = new Date(2026, 11, 25, 12, 0);
+  const seen = (...at: [number, number, number, number, number]) =>
+    presenceLabel({ userId: 'ravi', online: false, lastSeenAt: new Date(...at).toISOString() }, now);
+  assert.equal(presenceLabel({ userId: 'ravi', online: true, lastSeenAt: null }, now), 'online');
+  assert.equal(presenceLabel(undefined, now), null);
+  assert.equal(seen(2026, 11, 25, 12, 0), 'last seen just now');
+  assert.equal(seen(2026, 11, 25, 11, 59), 'last seen 1 minute ago');
+  assert.equal(seen(2026, 11, 25, 9, 5), 'last seen at 09:05');
+  assert.equal(seen(2026, 11, 24, 23, 30), 'last seen yesterday at 23:30');
+  assert.equal(seen(2026, 11, 3, 8, 0), 'last seen 3 Dec');
+  assert.equal(seen(2025, 11, 3, 8, 0), 'last seen 3 Dec 2025');
+});
+
+test('the header counts who is online once it is more than you, from the presence endpoint', async () => {
+  const { client, requests } = clientAnswering({ groupId: GROUP, members: [] });
+  await client.getPresence(GROUP);
+  assert.equal(requests[0]!.url, `https://gw/api/v1/groups/${GROUP}/presence`);
+  const member = (userId: string, online: boolean) => [userId, { userId, online, lastSeenAt: null }] as const;
+  assert.equal(membersLabel(3, new Map()), '3 members');
+  assert.equal(membersLabel(3, new Map([member('me', true), member('ravi', false)])), '3 members');
+  assert.equal(membersLabel(3, new Map([member('me', true), member('ravi', true)])), '3 members, 2 online');
 });

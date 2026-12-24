@@ -6,6 +6,7 @@ import {
   type ChatReadsDto,
   type ChatUnreadDto,
   type EffectiveChatRulesDto,
+  type GroupPresenceDto,
 } from './types.ts';
 
 export type AuthorizedFetch = (pathOrUrl: string, init?: RequestInit) => Promise<Response>;
@@ -44,6 +45,8 @@ export interface ChatClient {
   markRead(groupId: string, messageId: string): Promise<ChatUnreadDto>;
   /** How far the other members have read, for the read ticks. */
   getReads(groupId: string): Promise<ChatReadsDto>;
+  /** Who is online in a group, and when the others were last seen. */
+  getPresence(groupId: string): Promise<GroupPresenceDto>;
   getEffectiveRules(): Promise<EffectiveChatRulesDto>;
 }
 
@@ -99,6 +102,13 @@ export function createChatClient(authorizedFetch: AuthorizedFetch, apiBaseUrl: s
       return parseJsonOrThrow<ChatReadsDto>(
         await authorizedFetch(messagesUrl(groupId, '/reads')),
         'Unable to load who has read the chat.',
+      );
+    },
+
+    async getPresence(groupId) {
+      return parseJsonOrThrow<GroupPresenceDto>(
+        await authorizedFetch(`${root}/groups/${encodeURIComponent(groupId)}/presence`),
+        'Unable to load who is online.',
       );
     },
 

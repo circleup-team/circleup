@@ -20,6 +20,8 @@ import { GroupExpensesPanel } from '../expenses/GroupExpensesPanel.tsx';
 import { GroupPaymentsPanel } from '../payments/GroupPaymentsPanel.tsx';
 import { GroupEventsPanel } from '../events/GroupEventsPanel.tsx';
 import { typingLabel } from '../chat/chatLogic.ts';
+import { membersLabel, presenceLabel } from '../chat/presence.ts';
+import { useGroupPresence } from '../chat/useGroupPresence.ts';
 import { GroupChatPanel } from '../chat/GroupChatPanel.tsx';
 import { GroupFormModal } from './GroupFormModal.tsx';
 import { GroupHeader, SectionHeader } from './GroupHeader.tsx';
@@ -100,6 +102,7 @@ export function GroupHomePage({
   // /groups/:groupId opens the chat with the group's info beside it.
   const [infoOpen, setInfoOpen] = useState(initialTab === 'overview');
   const [searchOpen, setSearchOpen] = useState(false);
+  const presence = useGroupPresence(groupId);
   const [typingNames, setTypingNames] = useState<string[]>([]);
   // Set when the paperclip asked for a new expense or event: the section opens its form.
   const [openForm, setOpenForm] = useState(false);
@@ -389,7 +392,12 @@ export function GroupHomePage({
     {
       key: 'member',
       header: 'Member',
-      render: (row) => <div>{displayMemberName(row, user)}</div>,
+      render: (row) => (
+        <div>
+          {displayMemberName(row, user)}
+          <span className="cu-member-seen">{presenceLabel(presence.get(row.userId))}</span>
+        </div>
+      ),
     },
     {
       key: 'role',
@@ -538,6 +546,7 @@ export function GroupHomePage({
                       <div style={{ fontWeight: 600, color: 'var(--text-h)' }}>
                         {displayMemberName(row, user)}
                       </div>
+                      <span className="cu-member-seen">{presenceLabel(presence.get(row.userId))}</span>
                     </div>
                     <Badge
                       tone={
@@ -751,7 +760,7 @@ export function GroupHomePage({
             id={group.id}
             name={group.name}
             status={
-              typingLabel(typingNames) ?? `${group.memberCount} ${group.memberCount === 1 ? 'member' : 'members'}`
+              typingLabel(typingNames) ?? membersLabel(group.memberCount, presence)
             }
             infoOpen={infoOpen}
             onBack={onBackToGroups}
@@ -804,6 +813,7 @@ export function GroupHomePage({
           myRole={isOwner ? 'Owner' : (myMembership?.role ?? 'Member')}
           isOwner={isOwner}
           canManageInvites={canManageInvites}
+          presence={presence}
           pendingInvites={invites.filter((inv) => inv.status === 'PENDING').length}
           onClose={() => setInfoOpen(false)}
           onOpenSection={(tab) => openTab(tab)}
