@@ -22,7 +22,7 @@ class CheckoutService {
     record Receipt(UUID paymentId, String receiptNumber, String status, UUID settlementId, boolean notified) {}
     private record Payment(UUID id, UUID group, UUID payer, UUID payee, long amount, String receipt,
                            String order, String providerPayment, String status, UUID settlement, boolean notified) {}
-    private record Rule(boolean enabled, long maximum) {}
+    record Rule(boolean enabled, long maximum) {}
 
     private final JdbcTemplate db;
     private final TransactionTemplate tx;
@@ -62,6 +62,16 @@ class CheckoutService {
         return new Order(p.id, p.order, gateway.keyId(), p.amount, "INR", p.status);
     }
 
+    Rule effective(CurrentUser user) {
+        return db.query("""
+                SELECT payments_enabled, max_amount_cents FROM rules
+                WHERE (scope_type='ORG' AND scope_id=?) OR (scope_type='REGION' AND scope_id=?)
+                   OR (scope_type='GLOBAL' AND scope_id='GLOBAL')
+                ORDER BY CASE scope_type WHEN 'ORG' THEN 1 WHEN 'REGION' THEN 2 ELSE 3 END LIMIT 1
+                """, (r, i) -> new Rule(r.getBoolean(1), r.getLong(2)), user.orgId(), user.region())
+                .stream().findFirst().orElse(null);
+    }
+
     Order create(CurrentUser user, UUID key, UUID group, UUID payee) {
         UUID payer = user.userId();
         if (group == null || payee == null || payer.equals(payee) || key == null) {
@@ -70,13 +80,7 @@ class CheckoutService {
         Payment prior = existing(payer, key);
         if (prior != null) return replay(prior, group, payee);
 
-        Rule rule = db.query("""
-                SELECT payments_enabled, max_amount_cents FROM rules
-                WHERE (scope_type='ORG' AND scope_id=?) OR (scope_type='REGION' AND scope_id=?)
-                   OR (scope_type='GLOBAL' AND scope_id='GLOBAL')
-                ORDER BY CASE scope_type WHEN 'ORG' THEN 1 WHEN 'REGION' THEN 2 ELSE 3 END LIMIT 1
-                """, (r, i) -> new Rule(r.getBoolean(1), r.getLong(2)), user.orgId(), user.region())
-                .stream().findFirst().orElse(null);
+        Rule rule = effective(user);
         if (rule == null || !rule.enabled) throw new ResponseStatusException(FORBIDDEN, "Payments disabled");
         String keyId = gateway.keyId();
         long amount;
@@ -107,7 +111,7 @@ class CheckoutService {
         }
         String order = gateway.create(amount, receipt);
         tx.executeWithoutResult(status -> {
-            db.update("UPDATE payments SET razorpay_order_id=?, status='CREATED', updated_at=now() WHERE id=?", order, id);
+            db.update("UPDATE payments SET razorpay_order_id=?, status='CREATED', updated_at=now() WHERE id=? AND status='PENDING'", order, id);
             event(id, "ORDER_CREATED");
         });
         return new Order(id, order, keyId, amount, "INR", "CREATED");
@@ -135,19 +139,37 @@ class CheckoutService {
                     || !gateway.validSignature(p.order, providerId, v.razorpay_signature())) {
                 throw new ResponseStatusException(BAD_REQUEST, "Invalid checkout signature or order");
             }
-            if ("PAID".equals(p.status) && providerId.equals(p.providerPayment)) return;
-            if (!"CREATED".equals(p.status)) throw new ResponseStatusException(CONFLICT, "Order no longer payable");
-            gateway.verifyCapture(p.order, providerId, p.amount);
-            db.update("""
-                    UPDATE payments SET status='PAID', razorpay_payment_id=?, paid_at=now(), updated_at=now()
-                    WHERE id=?
-                    """, providerId, p.id);
-            event(p.id, "PAID");
+            capture(p, providerId);
         });
+        return deliver(payer, v.paymentId());
+    }
+
+    private void capture(Payment p, String providerId) {
+        if ("PAID".equals(p.status) && providerId.equals(p.providerPayment)) return;
+        if (!"CREATED".equals(p.status)) throw new ResponseStatusException(CONFLICT, "Order no longer payable");
+        gateway.verifyCapture(p.order, providerId, p.amount);
+        db.update("""
+                UPDATE payments SET status='PAID', razorpay_payment_id=?, paid_at=now(), updated_at=now()
+                WHERE id=?
+                """, providerId, p.id);
+        event(p.id, "PAID");
+    }
+
+    // Only the signed webhook and server-side polling path can enter here.
+    void reconcile(UUID payer, UUID id, String order, String providerId) {
+        tx.executeWithoutResult(status -> {
+            Payment p = lock(payer, id);
+            if (!order.equals(p.order)) throw new ResponseStatusException(CONFLICT, "Order mismatch");
+            capture(p, providerId);
+        });
+        deliver(payer, id);
+    }
+
+    private Receipt deliver(UUID payer, UUID id) {
 
         try {
             tx.executeWithoutResult(status -> {
-                Payment p = lock(payer, v.paymentId());
+                Payment p = lock(payer, id);
                 if (p.settlement != null) return;
                 var result = expense.recordSettlement(RecordSettlementRequest.newBuilder()
                         .setGroupId(p.group.toString()).setPayerId(p.payer.toString()).setPayeeId(p.payee.toString())
@@ -157,7 +179,7 @@ class CheckoutService {
                 event(p.id, "SETTLED");
             });
             return tx.execute(status -> {
-                Payment p = lock(payer, v.paymentId());
+                Payment p = lock(payer, id);
                 if (!p.notified) {
                     if (!notifier.send(p.payee, p.id, p.group, p.amount)) throw pending();
                     db.update("UPDATE payments SET notified_at=now(), updated_at=now() WHERE id=?", p.id);

@@ -30,6 +30,14 @@ class PayeeNotifier implements AutoCloseable {
         return result.getSuccess() && result.getNotifiedCount() == 1;
     }
 
+    boolean remind(UUID payer, UUID payee, UUID groupId, long amount) {
+        var result = group.withDeadlineAfter(4, TimeUnit.SECONDS).notifyUsers(NotifyUsersRequest.newBuilder()
+                .addUserIds(payer.toString()).setTitle("Payment requested").setNotificationType("PAYMENT_REQUEST")
+                .setMessage("Please settle your outstanding balance of INR " + BigDecimal.valueOf(amount, 2) + ".")
+                .putData("payeeId", payee.toString()).putData("groupId", groupId.toString()).build());
+        return result.getSuccess() && result.getNotifiedCount() == 1;
+    }
+
     @Override
     public void close() {
         factory.close();

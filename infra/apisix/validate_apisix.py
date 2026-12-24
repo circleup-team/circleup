@@ -157,6 +157,11 @@ def main() -> int:
                 "/api/v1/auth/refresh",
                 "/api/v1/auth/public-key",
             }
+        elif rid == "payment-webhook":
+            assert "forward-auth" not in plugins
+            assert route["methods"] == ["POST"]
+            assert route["uri"] == "/api/v1/payments/webhook"
+            assert route["upstream_id"] == "payment-service-upstream"
         elif rid == "media-storage-presigned":
             # The X-Amz-* signature is the permission; no bearer token reaches MinIO.
             assert "forward-auth" not in plugins
@@ -204,6 +209,11 @@ def main() -> int:
         ("GET", "/circleup-media/groups/abc/albums/def/thumbs/p.jpg", "media-storage-presigned", "media-storage-upstream"),
         ("GET", "/api/v1/photos/p1/download", "media-protected-user", "media-service-upstream"),
         ("DELETE", "/api/v1/admin/photos/p1", "media-admin", "media-service-upstream"),
+        ("POST", "/api/v1/payments/webhook", "payment-webhook", "payment-service-upstream"),
+        ("POST", "/api/v1/payments/verify", "payment-protected-user", "payment-service-upstream"),
+        ("GET", "/api/v1/payments", "payment-protected-user", "payment-service-upstream"),
+        ("POST", "/api/v1/groups/abc/payments/request", "payment-group-scoped", "payment-service-upstream"),
+        ("PUT", "/api/v1/admin/payment/rules/GLOBAL/GLOBAL", "payment-admin", "payment-service-upstream"),
         ("POST", "/api/v1/payments/orders", "payment-protected-user", "payment-service-upstream"),
         ("GET", "/api/v1/groups/abc/payments", "payment-group-scoped", "payment-service-upstream"),
         ("GET", "/api/v1/admin/payments", "payment-admin", "payment-service-upstream"),

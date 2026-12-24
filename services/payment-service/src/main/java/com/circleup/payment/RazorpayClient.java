@@ -65,15 +65,43 @@ class RazorpayClient {
 
     boolean validSignature(String order, String payment, String signature) {
         keyId();
+        return authentic(secret, (order + "|" + payment).getBytes(StandardCharsets.UTF_8), signature);
+    }
+
+    static boolean authentic(String secret, byte[] body, String signature) {
+        if (secret.isBlank()) return false;
         if (signature == null || !signature.matches("[0-9a-fA-F]{64}")) return false;
         try {
             Mac mac = Mac.getInstance("HmacSHA256");
             mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
-            byte[] expected = mac.doFinal((order + "|" + payment).getBytes(StandardCharsets.UTF_8));
+            byte[] expected = mac.doFinal(body);
             return MessageDigest.isEqual(expected, HexFormat.of().parseHex(signature));
         } catch (GeneralSecurityException e) {
             throw new IllegalStateException("Cannot verify checkout", e);
         }
+    }
+
+    String findOrder(String receipt, long amount) {
+        keyId();
+        var response = http.get().uri("/orders?receipt={receipt}", receipt).retrieve().body(JsonNode.class);
+        if (response == null) return null;
+        for (JsonNode item : response.path("items")) {
+            String id = item.path("id").asString("");
+            if (receipt.equals(item.path("receipt").asString("")) && matches(item, amount)
+                    && id.matches("order_[A-Za-z0-9]+")) return id;
+        }
+        return null;
+    }
+
+    String findCapture(String order) {
+        keyId();
+        var response = http.get().uri("/orders/{order}/payments", order).retrieve().body(JsonNode.class);
+        if (response == null) return null;
+        for (JsonNode item : response.path("items")) {
+            String id = item.path("id").asString("");
+            if ("captured".equals(item.path("status").asString("")) && id.matches("pay_[A-Za-z0-9]{1,64}")) return id;
+        }
+        return null;
     }
 
     void verifyCapture(String order, String payment, long amount) {
