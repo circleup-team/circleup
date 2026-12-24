@@ -11,9 +11,9 @@ export function avatarColour(id: string): string {
   return COLOURS[colourIndex(id)]!;
 }
 
-/** "Goa Trip 2026" gives "G2", "Ravi" gives "R". */
+/** "Goa Trip 2026" gives "G2", "Ravi" gives "R", "Asha Menon (You)" gives "AM". */
 export function initials(name: string): string {
-  const words = name.trim().split(/\s+/).filter(Boolean);
+  const words = name.replace(/\(You\)\s*$/, '').trim().split(/\s+/).filter(Boolean);
   const letters = words.length > 1 ? [words[0]!, words[words.length - 1]!] : [words[0] ?? '?'];
   return letters.map((word) => Array.from(word)[0]).join('').toUpperCase();
 }
