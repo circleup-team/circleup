@@ -369,6 +369,62 @@
   margin: 6px auto;
 }
 
+/* Reactions: chips under the text, and the row at the top of the message menu. */
+.cu-chat-reactions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 5px;
+}
+
+.cu-chat-reaction {
+  padding: 3px 9px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent-bg);
+  color: inherit;
+  font: inherit;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.cu-chat-reaction:disabled {
+  cursor: default;
+}
+
+.cu-chat-reaction-mine {
+  background: var(--button);
+  color: var(--on-button);
+}
+
+.cu-chat-react-row {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 4px;
+  padding: 4px 6px 6px;
+  border-bottom: 1px solid var(--border);
+}
+
+.cu-chat-react-row button {
+  width: 32px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  font-size: 1.25rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.cu-chat-react-row button:hover,
+.cu-chat-react-row button:focus-visible,
+.cu-chat-react-row button[aria-pressed='true'] {
+  outline: 0;
+  background: var(--accent-bg);
+}
+
 /* Composer */
 .cu-chat-composer {
   width: 100%;

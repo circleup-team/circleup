@@ -43,6 +43,8 @@ export interface ChatClient {
   deleteMessage(groupId: string, messageId: string): Promise<ChatMessageDto>;
   getUnread(groupId: string): Promise<ChatUnreadDto>;
   markRead(groupId: string, messageId: string): Promise<ChatUnreadDto>;
+  /** Sets your emoji on a message, in place of the one you had; null takes it off. */
+  react(groupId: string, messageId: string, emoji: string | null): Promise<void>;
   /** How far the other members have read, for the read ticks. */
   getReads(groupId: string): Promise<ChatReadsDto>;
   /** Who is online in a group, and when the others were last seen. */
@@ -96,6 +98,14 @@ export function createChatClient(authorizedFetch: AuthorizedFetch, apiBaseUrl: s
         body: JSON.stringify({ messageId }),
       });
       return parseJsonOrThrow<ChatUnreadDto>(response, 'Unable to mark the chat as read.');
+    },
+
+    async react(groupId, messageId, emoji) {
+      const response = await authorizedFetch(
+        messagesUrl(groupId, `/${encodeURIComponent(messageId)}/reaction`),
+        emoji ? { method: 'PUT', body: JSON.stringify({ emoji }) } : { method: 'DELETE' },
+      );
+      if (!response.ok) await parseJsonOrThrow(response, 'Unable to react to the message.');
     },
 
     async getReads(groupId) {

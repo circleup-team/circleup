@@ -18,6 +18,8 @@ Service asks Group Service (`IsMember`, gRPC 9087) on every request.
 | `GET /api/v1/groups/{groupId}/messages/unread` | `{"groupId","unreadCount","lastReadMessageId"}`: messages from others (SYSTEM ones too) after your read position, not counting deleted ones. Your own sends move your position. |
 | `PUT /api/v1/groups/{groupId}/messages/read` | `{"messageId":"..."}` marks everything up to that message as read and returns the new count. The position never moves back. 404 for a message of another group. |
 | `GET /api/v1/groups/{groupId}/messages/reads` | `{"groupId","members":[{"userId","lastReadAt"}]}`: how far every other current member has read (`createdAt` of the newest message they read, null if none). For the read ticks; 404 with `FEATURE_READ_TICKS` off. |
+| `PUT /api/v1/groups/{groupId}/messages/{messageId}/reaction` | `{"emoji":"👍"}` puts your emoji on a message, in place of the one you had. One of 👍 ❤️ 😂 😮 😢 🙏 🔥 🎉. 204; 404 for a deleted or SYSTEM message, or with `FEATURE_MESSAGE_REACTIONS` off; 403 when chat is off for you (R-CHAT-1). |
+| `DELETE /api/v1/groups/{groupId}/messages/{messageId}/reaction` | Takes your emoji off. 204, also when there was none. |
 | `GET /api/v1/groups/{groupId}/presence` | `{"groupId","members":[{"userId","online","lastSeenAt"}]}` for every current member. Members only, so people who share no group cannot see it of each other. 404 with `FEATURE_PRESENCE` off. |
 | `GET /api/v1/chat/rules/effective` | The chat rules that apply to the caller. |
 | `GET /api/v1/admin/chat/rules` | Admins: every rule row. |
@@ -30,7 +32,8 @@ the per-minute limit; 503 Group Service not reachable.
 A message is a JSON object with `messageId`, `groupId`, `senderId` (null for
 SYSTEM), `type` (`TEXT` or `SYSTEM`), `body` (null once deleted), `createdAt`
 and `deleted`. A reply also has `replyTo`: `messageId`, `senderId`, `body` (the
-first 200 characters, null once deleted) and `deleted` of the message it answers.
+first 200 characters, null once deleted) and `deleted` of the message it answers. A message with reactions has `reactions`:
+`[{"emoji","userIds"}]`.
 
 ## Live messages: `/ws/chat`
 
@@ -49,6 +52,8 @@ for a new message and `{"type":"DELETED","groupId","message"}` for a deleted one
 When a member marks the chat read further, it sends
 `{"type":"READ","groupId","userId","lastReadAt"}` (`FEATURE_READ_TICKS`). Sending a
 message also moves the sender's position; the `MESSAGE` itself tells that.
+`{"type":"REACTION","groupId","messageId","userId","emoji"}` gives a member's emoji
+on a message now, without `emoji` when they took it off.
 Every instance publishes these on the Redis channel `circleup:chat` and delivers
 them to its own sockets, so it does not matter which instance a member is on.
 Someone removed from the group gets an `ERROR` for it within 20 seconds and no
@@ -76,7 +81,8 @@ go live, but notify nobody.
 
 The `FEATURE_*` values come from `config/feature-flags.env`, shared with the web
 app. Used here: `FEATURE_READ_TICKS`, `FEATURE_TYPING_INDICATOR`,
-`FEATURE_PRESENCE`, `FEATURE_MESSAGE_REPLIES`. Recreate the container after a
+`FEATURE_PRESENCE`, `FEATURE_MESSAGE_REPLIES`,
+`FEATURE_MESSAGE_REACTIONS`. Recreate the container after a
 change. A flag that is not set counts as on.
 
 ## Rules
@@ -96,7 +102,8 @@ count, messages are allowed rather than blocked.
 ## Tables (Flyway, `src/main/resources/db/migration`)
 
 `messages`, `chat_reads` (read position per member and group, for unread
-counts), `rules` and `audit_log`. `V2` adds `messages.reply_to_id`.
+counts), `rules` and `audit_log`. `V2` adds `messages.reply_to_id`,
+`V3` the table `message_reactions`.
 
 ## Local setup
 

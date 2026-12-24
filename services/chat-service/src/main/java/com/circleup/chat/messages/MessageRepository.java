@@ -1,6 +1,7 @@
 package com.circleup.chat.messages;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -29,6 +30,24 @@ public interface MessageRepository extends JpaRepository<MessageEntity, UUID> {
               and (m.createdAt < :createdAt or (m.createdAt = :createdAt and m.id < :id))
             order by m.createdAt desc, m.id desc""")
     List<MessageEntity> findBefore(UUID groupId, Instant createdAt, UUID id, Pageable page);
+
+    /** The reactions on these messages, oldest first. */
+    @Query(nativeQuery = true, value = """
+            SELECT message_id AS "messageId", user_id AS "userId", emoji AS "emoji"
+            FROM message_reactions
+            WHERE message_id IN (:messageIds)
+            ORDER BY created_at, user_id""")
+    List<ReactionRow> findReactions(Collection<UUID> messageIds);
+
+    /** One row of {@code message_reactions}. */
+    interface ReactionRow {
+
+        UUID getMessageId();
+
+        UUID getUserId();
+
+        String getEmoji();
+    }
 
     /**
      * Messages of a group that {@code userId} has not read: newer than {@code after}, not deleted and

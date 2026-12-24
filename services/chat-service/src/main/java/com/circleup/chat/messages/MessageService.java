@@ -5,6 +5,7 @@ import com.circleup.chat.exception.ChatException.Reason;
 import com.circleup.chat.live.ChatEvent;
 import com.circleup.chat.live.ChatEventPublisher;
 import com.circleup.chat.membership.MembershipGuard;
+import com.circleup.chat.messages.MessageRepository.ReactionRow;
 import com.circleup.chat.notify.OfflineMemberNotifier;
 import com.circleup.chat.reads.ChatReadStore;
 import com.circleup.chat.rules.ChatRuleService;
@@ -16,6 +17,8 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -54,6 +57,8 @@ public class MessageService {
     // Not constructor arguments, so that code built without Spring gets every feature.
     @Value("${FEATURE_MESSAGE_REPLIES:true}")
     private boolean replies = true;
+    @Value("${FEATURE_MESSAGE_REACTIONS:true}")
+    private boolean reactions = true;
 
     public MessageService(
             MessageRepository messageRepository,
@@ -128,7 +133,7 @@ public class MessageService {
         MessageDto stored;
         try {
             stored = MessageDto.from(messageRepository.saveAndFlush(message),
-                    answered == null ? null : QuotedMessage.from(answered));
+                    answered == null ? null : QuotedMessage.from(answered), null);
         } catch (DataIntegrityViolationException ex) {
             // A retry with the same clientMessageId got in first.
             if (clientMessageId != null) {
@@ -232,7 +237,7 @@ public class MessageService {
                 .orElseThrow(() -> new ChatException(Reason.BAD_REQUEST, "The message you reply to is no longer there"));
     }
 
-    /** With the messages they answer, as those are now. In the same order, in a list that can change. */
+    /** With the messages they answer, as those are now, and their reactions. In the same order, in a list that can change. */
     private List<MessageDto> toDtos(List<MessageEntity> messages) {
         Set<UUID> answeredIds = messages.stream()
                 .filter(message -> replies && !message.isDeleted() && message.getReplyToId() != null)
@@ -242,12 +247,31 @@ public class MessageService {
                 ? Map.of()
                 : messageRepository.findAllById(answeredIds).stream()
                         .collect(Collectors.toMap(MessageEntity::getId, QuotedMessage::from));
+        Map<UUID, List<ReactionDto>> reactionsById = reactionsOf(messages);
         List<MessageDto> items = new ArrayList<>(messages.size());
         for (MessageEntity message : messages) {
             UUID replyToId = message.getReplyToId();
-            items.add(MessageDto.from(message, replyToId == null ? null : answered.get(replyToId)));
+            items.add(MessageDto.from(message, replyToId == null ? null : answered.get(replyToId),
+                    reactionsById.get(message.getId())));
         }
         return items;
+    }
+
+    private Map<UUID, List<ReactionDto>> reactionsOf(List<MessageEntity> messages) {
+        if (!reactions || messages.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, Map<String, List<UUID>>> byMessage = new HashMap<>();
+        for (ReactionRow row : messageRepository.findReactions(messages.stream().map(MessageEntity::getId).toList())) {
+            byMessage.computeIfAbsent(row.getMessageId(), ignored -> new LinkedHashMap<>())
+                    .computeIfAbsent(row.getEmoji(), ignored -> new ArrayList<>())
+                    .add(row.getUserId());
+        }
+        Map<UUID, List<ReactionDto>> result = new HashMap<>();
+        byMessage.forEach((messageId, byEmoji) -> result.put(messageId, byEmoji.entrySet().stream()
+                .map(entry -> new ReactionDto(entry.getKey(), entry.getValue()))
+                .toList()));
+        return result;
     }
 
     private Optional<MessageEntity> findRetry(UUID groupId, UUID senderId, UUID clientMessageId) {

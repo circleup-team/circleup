@@ -74,3 +74,10 @@ test('a reply shows whom and what it answers, and the composer shows the message
   assert.match(html, /<strong>Reply to Ravi Kumar<\/strong><span>Reached the beach<\/span>/);
   assert.match(html, /aria-label="Cancel reply"/);
 });
+
+test('reactions show their count and who chose them, with your own marked', async () => {
+  const reactions = [{ emoji: '👍', userIds: [RAVI, ME] }, { emoji: '🎉', userIds: ['someone-who-left'] }];
+  const html = await render({ messages: [{ ...MESSAGES[0]!, reactions }], onReact: noop });
+  assert.match(html, /cu-chat-reaction-mine" aria-pressed="true" aria-label="👍 Ravi Kumar, You"[^>]*>👍 2</);
+  assert.match(html, /aria-pressed="false" aria-label="🎉 Former member"[^>]*>🎉 1</);
+});

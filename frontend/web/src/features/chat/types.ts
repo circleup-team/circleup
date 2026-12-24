@@ -16,6 +16,14 @@ export interface ChatMessageDto {
   deleted: boolean;
   /** The message this one answers; absent when it answers none. */
   replyTo?: QuotedMessageDto;
+  /** Absent when there are none. */
+  reactions?: ReactionDto[];
+}
+
+/** One emoji on a message and who chose it. */
+export interface ReactionDto {
+  emoji: string;
+  userIds: string[];
 }
 
 /** The start of a message that a reply answers. */
@@ -89,11 +97,21 @@ export interface ChatTypingFrame {
   userId: string;
 }
 
+/** A member's emoji on a message now; without {@code emoji} they took it off. */
+export interface ChatReactionFrame {
+  type: 'REACTION';
+  groupId: string;
+  messageId: string;
+  userId: string;
+  emoji?: string;
+}
+
 /** Everything {@code /ws/chat} sends. */
 export type ChatServerFrame =
   | ChatEventFrame
   | ChatReadFrame
   | ChatTypingFrame
+  | ChatReactionFrame
   | { type: 'SUBSCRIBED' | 'UNSUBSCRIBED'; groupId: string }
   | { type: 'PONG' }
   | { type: 'ERROR'; groupId?: string; message: string };

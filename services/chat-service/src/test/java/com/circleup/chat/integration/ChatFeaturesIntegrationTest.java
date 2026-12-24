@@ -20,8 +20,10 @@ import com.circleup.chat.grpc.client.GroupServiceClient;
 import com.circleup.chat.live.ChatWebSocketHandler;
 import com.circleup.chat.messages.MessageDto;
 import com.circleup.chat.messages.MessageService;
+import com.circleup.chat.messages.ReactionDto;
 import com.circleup.chat.presence.OnlineUsers;
 import com.circleup.chat.presence.OnlineUsers.UserPresence;
+import com.circleup.chat.reactions.ReactionService;
 import com.circleup.chat.reads.ChatReadService;
 import com.circleup.chat.reads.ChatReadsResponse.MemberRead;
 import com.circleup.common.security.CurrentUser;
@@ -95,6 +97,8 @@ class ChatFeaturesIntegrationTest {
     private MessageService messageService;
     @Autowired
     private ChatReadService readService;
+    @Autowired
+    private ReactionService reactionService;
     @Autowired
     private OnlineUsers onlineUsers;
     @Autowired
@@ -240,6 +244,62 @@ class ChatFeaturesIntegrationTest {
                     () -> messageService.send(RAVI, GROUP, "re", null, target.messageId()));
             assertThat(refused.getReason()).isEqualTo(ChatException.Reason.BAD_REQUEST);
         }
+    }
+
+    @Test
+    void aMemberHasOneReactionPerMessageAndEveryChangeGoesLiveOnce() throws Exception {
+        MessageDto message = messageService.send(ASHA, GROUP, "We got the villa!", null).message();
+        FakeSocket asha = open(ASHA);
+
+        reactionService.react(RAVI, GROUP, message.messageId(), "👍");
+        reactionService.react(RAVI, GROUP, message.messageId(), "👍");
+        reactionService.react(MEERA, GROUP, message.messageId(), "🎉");
+        reactionService.react(RAVI, GROUP, message.messageId(), "🎉");
+
+        assertThat(reactionsOf(message)).containsExactly(
+                new ReactionDto("🎉", List.of(MEERA.userId(), RAVI.userId())));
+        reactionService.remove(MEERA, GROUP, message.messageId());
+        reactionService.remove(MEERA, GROUP, message.messageId());
+        assertThat(reactionsOf(message)).containsExactly(new ReactionDto("🎉", List.of(RAVI.userId())));
+
+        await().atMost(WAIT).until(() -> asha.ofType("REACTION").size() == 4);
+        JsonNode removed = asha.ofType("REACTION").getLast();
+        assertThat(removed.path("messageId").asString()).isEqualTo(message.messageId().toString());
+        assertThat(removed.path("userId").asString()).isEqualTo(MEERA.userId().toString());
+        assertThat(removed.has("emoji")).isFalse();
+        // Not a message: nothing new to read.
+        assertThat(readService.unread(ASHA.userId(), GROUP).unreadCount()).isZero();
+    }
+
+    @Test
+    void reactionsAreRefusedForOutsidersOtherEmojiAndMessagesThatCannotHaveThem() {
+        MessageDto message = messageService.send(ASHA, GROUP, "hi", null).message();
+        MessageDto system = messageService.postSystemMessage(GROUP, "Video call started");
+        CurrentUser outsider = new CurrentUser(OUTSIDER, "USER", "IN-KL");
+
+        assertThat(reasonOf(() -> reactionService.react(outsider, GROUP, message.messageId(), "👍")))
+                .isEqualTo(ChatException.Reason.FORBIDDEN);
+        assertThat(reasonOf(() -> reactionService.react(RAVI, GROUP, message.messageId(), "rude words")))
+                .isEqualTo(ChatException.Reason.BAD_REQUEST);
+        assertThat(reasonOf(() -> reactionService.react(RAVI, GROUP, message.messageId(), null)))
+                .isEqualTo(ChatException.Reason.BAD_REQUEST);
+        assertThat(reasonOf(() -> reactionService.react(RAVI, GROUP, system.messageId(), "👍")))
+                .isEqualTo(ChatException.Reason.NOT_FOUND);
+
+        reactionService.react(RAVI, GROUP, message.messageId(), "👍");
+        messageService.delete(ASHA.userId(), GROUP, message.messageId());
+        assertThat(messageService.history(RAVI.userId(), GROUP, null, null).items())
+                .allSatisfy(item -> assertThat(item.reactions()).isNull());
+    }
+
+    private List<ReactionDto> reactionsOf(MessageDto message) {
+        return messageService.history(ASHA.userId(), GROUP, null, null).items().stream()
+                .filter(item -> item.messageId().equals(message.messageId()))
+                .findFirst().orElseThrow().reactions();
+    }
+
+    private static ChatException.Reason reasonOf(Runnable call) {
+        return catchThrowableOfType(ChatException.class, call::run).getReason();
     }
 
     /** A member's socket with the group's chat open. */
