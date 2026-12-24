@@ -43,7 +43,7 @@ public class LocationSocket extends TextWebSocketHandler implements WebSocketCon
     private final List<String> origins;
 
     public LocationSocket(GroupClient groups, StringRedisTemplate redis, ObjectMapper json, Clock clock,
-            @Value("${LOCATION_WS_ORIGINS:http://localhost:5173,https://localhost:5173}") String origins) {
+            @Value("${LOCATION_WS_ORIGINS:http://localhost:5173,https://localhost:5173,https://localhost:9443}") String origins) {
         this.groups = groups;
         this.redis = redis;
         this.json = json;
