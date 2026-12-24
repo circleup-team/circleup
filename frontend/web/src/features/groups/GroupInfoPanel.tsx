@@ -1,0 +1,127 @@
+import type { ReactNode } from 'react';
+import { Avatar, Badge, Icon, type IconName } from '../../components/ui/index.ts';
+import type { GroupTabId } from './groupTabs.ts';
+import type { GroupDto, GroupMemberDto } from './types.ts';
+
+export interface GroupInfoPanelProps {
+  group: GroupDto;
+  members: readonly GroupMemberDto[];
+  memberName: (member: GroupMemberDto) => string;
+  myRole: string;
+  isOwner: boolean;
+  canManageInvites: boolean;
+  pendingInvites: number;
+  onClose: () => void;
+  onOpenSection: (tab: GroupTabId) => void;
+  onOpenPhotos: () => void;
+  onEdit: () => void;
+  onInvite: () => void;
+  onLeave: () => void;
+  onDelete: () => void;
+}
+
+const ROLE_LABELS = { OWNER: 'Owner', ADMIN: 'Admin', MEMBER: '' } as const;
+
+/** The panel on the right of a chat: the group, its shared things and its members. */
+export function GroupInfoPanel({
+  group,
+  members,
+  memberName,
+  myRole,
+  isOwner,
+  canManageInvites,
+  pendingInvites,
+  onClose,
+  onOpenSection,
+  onOpenPhotos,
+  onEdit,
+  onInvite,
+  onLeave,
+  onDelete,
+}: GroupInfoPanelProps) {
+  const owner = members.find((member) => member.role === 'OWNER' || member.userId === group.ownerId);
+
+  const row = (icon: IconName, label: string, onSelect: () => void, end?: ReactNode, danger = false) => (
+    <button
+      type="button"
+      className={['cu-popup-item', danger ? 'cu-popup-item-danger' : ''].filter(Boolean).join(' ')}
+      onClick={onSelect}
+    >
+      <Icon name={icon} />
+      <span className="cu-popup-label">{label}</span>
+      {end}
+    </button>
+  );
+
+  return (
+    <aside className="cu-info" aria-label="Group info">
+      <header className="cu-page-header">
+        <button type="button" className="cu-icon-btn" aria-label="Close group info" onClick={onClose}>
+          <Icon name="close" />
+        </button>
+        <h2 className="cu-page-title">Group info</h2>
+        {isOwner && (
+          <button type="button" className="cu-icon-btn cu-info-edit" aria-label="Edit group" onClick={onEdit}>
+            <Icon name="edit" />
+          </button>
+        )}
+      </header>
+
+      <div className="cu-info-scroll">
+        <section className="cu-info-top">
+          <Avatar id={group.id} name={group.name} size={110} />
+          <h3>{group.name}</h3>
+          <p>
+            {group.memberCount} {group.memberCount === 1 ? 'member' : 'members'}
+          </p>
+          <Badge tone={isOwner ? 'accent' : 'neutral'}>You: {myRole.toLowerCase()}</Badge>
+        </section>
+
+        <section>
+          {group.description?.trim() && <p className="cu-info-desc">{group.description}</p>}
+          <dl className="cu-info-facts">
+            <dt>Owner</dt>
+            <dd>{owner ? memberName(owner) : 'Group Owner'}</dd>
+            <dt>Created</dt>
+            <dd>{new Date(group.createdAt).toLocaleString()}</dd>
+            <dt>Updated</dt>
+            <dd>{new Date(group.updatedAt).toLocaleString()}</dd>
+          </dl>
+        </section>
+
+        <section>
+          {row('image', 'Photos', onOpenPhotos)}
+          {row('receipt', 'Expenses', () => onOpenSection('expenses'))}
+          {row('card', 'Payments', () => onOpenSection('payments'))}
+          {row('calendar', 'Events', () => onOpenSection('events'))}
+          {row('pin', 'Map', () => onOpenSection('map'))}
+        </section>
+
+        <section>
+          {row('users', 'Members', () => onOpenSection('members'), <span>{group.memberCount}</span>)}
+          {row(
+            'link',
+            'Invites',
+            () => onOpenSection('invites'),
+            pendingInvites > 0 ? <span className="cu-count">{pendingInvites}</span> : undefined,
+          )}
+          {canManageInvites && row('user', 'Invite someone', onInvite)}
+          <ul className="cu-info-members" aria-label="Members">
+            {members.map((member) => (
+              <li key={member.userId}>
+                <Avatar id={member.userId} name={memberName(member)} size={40} />
+                <span className="cu-info-member-name">{memberName(member)}</span>
+                {ROLE_LABELS[member.role] && <small>{ROLE_LABELS[member.role]}</small>}
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section>
+          {row('leave', 'Leave group', onLeave, undefined, true)}
+          {isOwner && row('trash', 'Delete group', onDelete, undefined, true)}
+        </section>
+      </div>
+    </aside>
+  );
+}

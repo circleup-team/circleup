@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Badge, Button, useToast } from '../../components/ui/index.ts';
+import { Badge, Button, Icon, useToast } from '../../components/ui/index.ts';
 import { formatApiErrorMessage } from '../groups/validation.ts';
 import { useCalls, useOptionalCalls } from './callsContext.ts';
 import { CallsApiError, type ActiveCallDto, type CallType } from './types.ts';
@@ -38,26 +38,28 @@ export function CallButtonView({ activeCall, loading = false, starting = null, o
 
   return (
     <div className="cu-call-button-group" role="group" aria-label="Start a group call">
-      <Button
-        variant="secondary"
-        size="sm"
-        loading={starting === 'AUDIO'}
-        disabled={loading || starting !== null}
-        onClick={() => onStart('AUDIO')}
-        aria-label="Start audio call"
-      >
-        Audio call
-      </Button>
-      <Button
-        variant="primary"
-        size="sm"
-        loading={starting === 'VIDEO'}
+      <button
+        type="button"
+        className="cu-icon-btn"
+        aria-label="Start video call"
+        title="Video call"
+        aria-busy={starting === 'VIDEO'}
         disabled={loading || starting !== null}
         onClick={() => onStart('VIDEO')}
-        aria-label="Start video call"
       >
-        Video call
-      </Button>
+        <Icon name="video" />
+      </button>
+      <button
+        type="button"
+        className="cu-icon-btn"
+        aria-label="Start audio call"
+        title="Audio call"
+        aria-busy={starting === 'AUDIO'}
+        disabled={loading || starting !== null}
+        onClick={() => onStart('AUDIO')}
+      >
+        <Icon name="phone" />
+      </button>
     </div>
   );
 }

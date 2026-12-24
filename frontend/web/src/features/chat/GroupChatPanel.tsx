@@ -1,7 +1,30 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type Ref, type UIEvent } from 'react';
-import { Alert, Badge, Button, EmptyState, Modal } from '../../components/ui/index.ts';
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type Ref,
+  type UIEvent,
+} from 'react';
+import {
+  Alert,
+  Avatar,
+  Badge,
+  Button,
+  colourIndex,
+  EmptyState,
+  Icon,
+  Modal,
+  PopupMenu,
+  type MenuItem,
+} from '../../components/ui/index.ts';
 import { isAccessTokenExpiring, useAuth } from '../../shared/auth/index.ts';
+import { isFlagOn } from '../../shared/flags/index.ts';
 import { createChatClient } from './chatClient.ts';
+import { findInMessages, toMessageRows } from './chatDisplay.ts';
 import {
   buildChatSocketUrl,
   canDeleteMessage,
@@ -14,6 +37,7 @@ import {
   senderLabel,
 } from './chatLogic.ts';
 import { ChatSocket } from './chatSocket.ts';
+import { EmojiPicker } from './EmojiPicker.tsx';
 import { ChatApiError, type ChatMessageDto, type ChatSocketStatus, type EffectiveChatRulesDto } from './types.ts';
 import './chat.css';
 
@@ -47,6 +71,13 @@ export interface ChatViewProps {
   /** The scrolling message list, for keeping it at the newest message. */
   logRef?: Ref<HTMLDivElement>;
   onLogScroll?: (event: UIEvent<HTMLDivElement>) => void;
+  /** What the paperclip offers; without it there is no paperclip. */
+  attachItems?: readonly MenuItem[];
+  /** The message a search jumped to. */
+  highlightedId?: string | null;
+  /** Shows the button back to the newest message. */
+  scrolledUp?: boolean;
+  onJumpToNewest?: () => void;
 }
 
 const STATUS_TEXT: Record<ChatSocketStatus, string> = {
@@ -56,7 +87,12 @@ const STATUS_TEXT: Record<ChatSocketStatus, string> = {
   offline: 'Offline',
 };
 
-/** The chat of one group: history, live status and the composer. Holds no state of its own. */
+/** The time inside a bubble; the day is on the pill above. */
+function clockTime(iso: string): string {
+  return formatMessageTime(iso, new Date(iso));
+}
+
+/** The chat of one group: history, live status and the composer. Holds only which menu is open. */
 export function ChatView({
   messages,
   namesById,
@@ -80,10 +116,62 @@ export function ChatView({
   onRetryLoad,
   logRef,
   onLogScroll,
+  attachItems,
+  highlightedId = null,
+  scrolledUp = false,
+  onJumpToNewest,
 }: ChatViewProps) {
+  const [menu, setMenu] = useState<'attach' | 'emoji' | null>(null);
+  const [messageMenu, setMessageMenu] = useState<{ message: ChatMessageDto; x: number; y: number } | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const check = checkDraft(draft, rules.maxMessageLength);
   const length = characterCount(draft.trim());
   const nearLimit = length > rules.maxMessageLength * 0.9;
+
+  // The box grows with the text, up to the max-height in chat.css.
+  useEffect(() => {
+    const input = inputRef.current;
+    if (!input) return;
+    input.style.height = 'auto';
+    input.style.height = `${input.scrollHeight}px`;
+  }, [draft]);
+
+  function insertEmoji(emoji: string) {
+    const input = inputRef.current;
+    const start = input?.selectionStart ?? draft.length;
+    const end = input?.selectionEnd ?? draft.length;
+    onDraftChange(draft.slice(0, start) + emoji + draft.slice(end));
+    requestAnimationFrame(() => input?.setSelectionRange(start + emoji.length, start + emoji.length));
+  }
+
+  function openMessageMenu(message: ChatMessageDto, x: number, y: number) {
+    // Kept inside the window: the menu is at most 230 wide and 260 high.
+    setMessageMenu({
+      message,
+      x: Math.max(8, Math.min(x, window.innerWidth - 238)),
+      y: Math.max(8, Math.min(y, window.innerHeight - 268)),
+    });
+  }
+
+  function messageMenuItems(message: ChatMessageDto): MenuItem[] {
+    const items: MenuItem[] = [
+      {
+        id: 'copy',
+        label: 'Copy text',
+        icon: 'copy',
+        onSelect: () => void navigator.clipboard?.writeText(message.body ?? '').catch(() => undefined),
+      },
+    ];
+    if (isFlagOn('SOON_FORWARD_MESSAGE')) items.push({ id: 'forward', label: 'Forward', icon: 'forward', soon: true });
+    if (isFlagOn('SOON_PIN_MESSAGE')) items.push({ id: 'pin', label: 'Pin', icon: 'bookmark', soon: true });
+    if (message.senderId === currentUserId && isFlagOn('SOON_EDIT_MESSAGE')) {
+      items.push({ id: 'edit', label: 'Edit', icon: 'edit', soon: true });
+    }
+    if (onDelete && canDeleteMessage(message, currentUserId)) {
+      items.push({ id: 'delete', label: 'Delete', icon: 'trash', danger: true, onSelect: () => onDelete(message) });
+    }
+    return items;
+  }
 
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     // Enter sends, Shift+Enter starts a new line; not while an IME is composing.
@@ -93,9 +181,90 @@ export function ChatView({
     }
   }
 
+  function renderMessage(message: ChatMessageDto, first: boolean, last: boolean) {
+    if (message.type === 'SYSTEM') {
+      return (
+        <li className="cu-chat-system">
+          <span>{message.deleted ? 'Message deleted' : message.body}</span>
+          <time dateTime={message.createdAt}>{clockTime(message.createdAt)}</time>
+        </li>
+      );
+    }
+    const own = Boolean(currentUserId) && message.senderId === currentUserId;
+    const sender = senderLabel(message, namesById, currentUserId);
+    return (
+      <li
+        id={`cu-msg-${message.messageId}`}
+        className={[
+          'cu-chat-msg',
+          own ? 'cu-chat-msg-own' : '',
+          message.deleted ? 'cu-chat-msg-deleted' : '',
+          first ? 'cu-chat-msg-first' : '',
+          last ? 'cu-chat-msg-last' : '',
+          highlightedId === message.messageId ? 'cu-chat-msg-found' : '',
+        ]
+          .filter(Boolean)
+          .join(' ')}
+        onContextMenu={(event) => {
+          if (message.deleted) return;
+          event.preventDefault();
+          openMessageMenu(message, event.clientX, event.clientY);
+        }}
+      >
+        {!own && last && (
+          <span className="cu-chat-msg-avatar">
+            <Avatar id={message.senderId ?? ''} name={sender} size={34} />
+          </span>
+        )}
+        <div className="cu-chat-bubble">
+          <span className={own || !first ? 'cu-sr-only' : `cu-chat-msg-sender cu-name-${colourIndex(message.senderId ?? '')}`}>
+            {sender}
+          </span>
+          <p className="cu-chat-msg-body">
+            {message.deleted ? 'Message deleted' : message.body}
+            <span className="cu-chat-msg-meta">
+              <time dateTime={message.createdAt}>{clockTime(message.createdAt)}</time>
+              {own && !message.deleted && (
+                <span className="cu-chat-tick" title="Sent">
+                  <Icon name="check" size={16} />
+                  <span className="cu-sr-only">Sent</span>
+                </span>
+              )}
+            </span>
+          </p>
+        </div>
+        {!message.deleted && (
+          <span className="cu-chat-msg-actions">
+            <button
+              type="button"
+              aria-label="Message options"
+              aria-haspopup="menu"
+              onClick={(event) => {
+                const box = event.currentTarget.getBoundingClientRect();
+                openMessageMenu(message, box.left, box.bottom + 4);
+              }}
+            >
+              <Icon name="down" size={18} />
+            </button>
+            {onDelete && canDeleteMessage(message, currentUserId) && (
+              <button
+                type="button"
+                aria-label="Delete message"
+                disabled={deletingId === message.messageId}
+                onClick={() => onDelete(message)}
+              >
+                <Icon name="trash" size={16} />
+              </button>
+            )}
+          </span>
+        )}
+      </li>
+    );
+  }
+
   return (
     <section className="cu-chat" aria-label="Group chat">
-      <div className="cu-chat-head">
+      <div className={['cu-chat-head', status === 'live' ? 'cu-chat-head-live' : ''].filter(Boolean).join(' ')}>
         <span className={`cu-chat-status cu-chat-status-${status}`} role="status">
           <span className="cu-chat-status-dot" aria-hidden="true" />
           {STATUS_TEXT[status]}
@@ -122,51 +291,43 @@ export function ChatView({
           </Alert>
         )}
 
-        {loading && messages.length === 0 && <p className="cu-chat-hint">Loading messages…</p>}
+        {loading && messages.length === 0 && <p className="cu-chat-hint cu-chat-note">Loading messages…</p>}
 
         {!loading && !loadError && messages.length === 0 && (
-          <EmptyState title="No messages yet" description="Say hello to the group." />
+          <div className="cu-chat-empty">
+            <EmptyState title="No messages yet" description="Say hello to the group." />
+          </div>
         )}
 
         <ol className="cu-chat-list">
-          {messages.map((message) => {
-            if (message.type === 'SYSTEM') {
-              return (
-                <li key={message.messageId} className="cu-chat-system">
-                  <span>{message.deleted ? 'Message deleted' : message.body}</span>
-                  <time dateTime={message.createdAt}>{formatMessageTime(message.createdAt, now)}</time>
+          {toMessageRows(messages, now).map(({ message, dayLabel, first, last }) => (
+            <Fragment key={message.messageId}>
+              {dayLabel && (
+                <li className="cu-chat-day">
+                  <span>{dayLabel}</span>
                 </li>
-              );
-            }
-            const own = Boolean(currentUserId) && message.senderId === currentUserId;
-            return (
-              <li
-                key={message.messageId}
-                className={['cu-chat-msg', own ? 'cu-chat-msg-own' : '', message.deleted ? 'cu-chat-msg-deleted' : '']
-                  .filter(Boolean)
-                  .join(' ')}
-              >
-                <div className="cu-chat-msg-meta">
-                  <span className="cu-chat-msg-sender">{senderLabel(message, namesById, currentUserId)}</span>
-                  <time dateTime={message.createdAt}>{formatMessageTime(message.createdAt, now)}</time>
-                </div>
-                <p className="cu-chat-msg-body">{message.deleted ? 'Message deleted' : message.body}</p>
-                {onDelete && canDeleteMessage(message, currentUserId) && (
-                  <button
-                    type="button"
-                    className="cu-chat-msg-delete"
-                    aria-label="Delete message"
-                    disabled={deletingId === message.messageId}
-                    onClick={() => onDelete(message)}
-                  >
-                    Delete
-                  </button>
-                )}
-              </li>
-            );
-          })}
+              )}
+              {renderMessage(message, first, last)}
+            </Fragment>
+          ))}
         </ol>
       </div>
+
+      {scrolledUp && (
+        <button type="button" className="cu-chat-newest" aria-label="Go to the newest message" onClick={onJumpToNewest}>
+          <Icon name="down" size={26} />
+        </button>
+      )}
+
+      {messageMenu && (
+        <PopupMenu
+          label="Message"
+          className="cu-chat-msg-menu"
+          style={{ left: messageMenu.x, top: messageMenu.y }}
+          items={messageMenuItems(messageMenu.message)}
+          onClose={() => setMessageMenu(null)}
+        />
+      )}
 
       {sendError && (
         <Alert tone="danger" title="Not sent" onDismiss={onDismissSendError}>
@@ -182,44 +343,137 @@ export function ChatView({
             if (check.ok && !sending) onSend();
           }}
         >
-          <label className="cu-sr-only" htmlFor="cu-chat-draft">
-            Message
-          </label>
-          <textarea
-            id="cu-chat-draft"
-            className="cu-chat-input"
-            rows={2}
-            placeholder="Write a message"
-            value={draft}
-            aria-invalid={!check.ok && check.error !== null}
-            aria-describedby="cu-chat-count"
-            onChange={(event) => onDraftChange(event.target.value)}
-            onKeyDown={handleKeyDown}
-          />
-          <div className="cu-chat-composer-foot">
-            <span
-              id="cu-chat-count"
-              className={['cu-chat-count', !check.ok && check.error ? 'cu-chat-count-over' : '']
-                .filter(Boolean)
-                .join(' ')}
-            >
-              {!check.ok && check.error
-                ? check.error
-                : nearLimit
-                  ? `${length} / ${rules.maxMessageLength}`
-                  : 'Enter to send, Shift+Enter for a new line'}
-            </span>
-            <Button type="submit" size="sm" loading={sending} disabled={!check.ok}>
-              Send
-            </Button>
+          <span
+            id="cu-chat-count"
+            className={
+              !check.ok && check.error ? 'cu-chat-count cu-chat-count-over' : nearLimit ? 'cu-chat-count' : 'cu-sr-only'
+            }
+          >
+            {!check.ok && check.error
+              ? check.error
+              : nearLimit
+                ? `${length} / ${rules.maxMessageLength}`
+                : 'Enter to send, Shift+Enter for a new line'}
+          </span>
+          <div className="cu-chat-composer-row">
+            <div className="cu-chat-composer-box">
+              <button
+                type="button"
+                className="cu-icon-btn"
+                aria-label="Emoji"
+                aria-expanded={menu === 'emoji'}
+                onClick={() => setMenu(menu === 'emoji' ? null : 'emoji')}
+              >
+                <Icon name="smile" size={24} />
+              </button>
+              <label className="cu-sr-only" htmlFor="cu-chat-draft">
+                Message
+              </label>
+              <textarea
+                ref={inputRef}
+                id="cu-chat-draft"
+                className="cu-chat-input"
+                rows={1}
+                placeholder="Message"
+                value={draft}
+                aria-invalid={!check.ok && check.error !== null}
+                aria-describedby="cu-chat-count"
+                onChange={(event) => onDraftChange(event.target.value)}
+                onKeyDown={handleKeyDown}
+              />
+              {attachItems && (
+                <button
+                  type="button"
+                  className="cu-icon-btn"
+                  aria-label="Attach"
+                  aria-haspopup="menu"
+                  aria-expanded={menu === 'attach'}
+                  onClick={() => setMenu(menu === 'attach' ? null : 'attach')}
+                >
+                  <Icon name="attach" size={24} />
+                </button>
+              )}
+              {menu === 'attach' && attachItems && (
+                <PopupMenu
+                  label="Attach"
+                  className="cu-chat-attach-menu"
+                  items={attachItems}
+                  onClose={() => setMenu(null)}
+                />
+              )}
+              {menu === 'emoji' && <EmojiPicker onPick={insertEmoji} onClose={() => setMenu(null)} />}
+            </div>
+            {draft.trim() || !isFlagOn('SOON_VOICE_MESSAGES') ? (
+              <button
+                type="submit"
+                className="cu-chat-send"
+                aria-label="Send message"
+                aria-busy={sending}
+                disabled={!check.ok || sending}
+              >
+                <Icon name="send" size={26} />
+              </button>
+            ) : (
+              <button type="button" className="cu-chat-send" aria-label="Voice message, coming soon" title="Coming soon" disabled>
+                <Icon name="mic" size={26} />
+              </button>
+            )}
           </div>
         </form>
       ) : (
-        <p className="cu-chat-hint cu-chat-readonly">
+        <p className="cu-chat-readonly">
           Sending messages is turned off for your region or organization. You can still read the chat.
         </p>
       )}
     </section>
+  );
+}
+
+interface ChatSearchProps {
+  messages: readonly ChatMessageDto[];
+  namesById: ReadonlyMap<string, string>;
+  currentUserId: string | null;
+  onPick: (messageId: string) => void;
+  onClose: () => void;
+}
+
+/** Search in the messages loaded so far; a result jumps to its message. */
+function ChatSearch({ messages, namesById, currentUserId, onPick, onClose }: ChatSearchProps) {
+  const [query, setQuery] = useState('');
+  const results = findInMessages(messages, query);
+  return (
+    <div className="cu-chat-search" role="search">
+      <div className="cu-chat-search-row">
+        <Icon name="search" size={18} />
+        <input
+          type="search"
+          autoFocus
+          aria-label="Search messages"
+          placeholder="Search messages"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') onClose();
+            if (event.key === 'Enter' && results[0]) onPick(results[0].messageId);
+          }}
+        />
+        <button type="button" className="cu-icon-btn" aria-label="Close search" onClick={onClose}>
+          <Icon name="close" />
+        </button>
+      </div>
+      {query.trim() && (
+        <div className="cu-chat-search-results">
+          {results.length === 0 && <p>No loaded messages match.</p>}
+          {results.map((message) => (
+            <button key={message.messageId} type="button" onClick={() => onPick(message.messageId)}>
+              <strong>{senderLabel(message, namesById, currentUserId)}</strong>
+              <time dateTime={message.createdAt}>{formatMessageTime(message.createdAt)}</time>
+              <span>{message.body}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -228,15 +482,31 @@ export interface GroupChatPanelProps {
   members: readonly ChatMember[];
   /** Called with 0 whenever the chat is marked read, so the tab badge can clear. */
   onUnreadChange?: (count: number) => void;
+  /** Called with the newest message whenever it changes, for the group list. */
+  onLastMessage?: (message: ChatMessageDto) => void;
+  attachItems?: readonly MenuItem[];
+  searchOpen?: boolean;
+  onCloseSearch?: () => void;
 }
 
 const PAGE_SIZE = 50;
+
+/** Unsent text per user and group, so opening Expenses or another group does not lose it. */
+const drafts = new Map<string, string>();
 
 /**
  * The Chat tab of a group (D-22): loads the newest messages, follows the chat live on
  * {@code /ws/chat}, marks what is shown as read, and sends and deletes messages.
  */
-export function GroupChatPanel({ groupId, members, onUnreadChange }: GroupChatPanelProps) {
+export function GroupChatPanel({
+  groupId,
+  members,
+  onUnreadChange,
+  onLastMessage,
+  attachItems,
+  searchOpen = false,
+  onCloseSearch,
+}: GroupChatPanelProps) {
   const { authorizedFetch, apiBaseUrl, user, session, refreshSession } = useAuth();
   const client = useMemo(() => createChatClient(authorizedFetch, apiBaseUrl), [authorizedFetch, apiBaseUrl]);
   const currentUserId = user?.id ?? null;
@@ -249,7 +519,10 @@ export function GroupChatPanel({ groupId, members, onUnreadChange }: GroupChatPa
   const [loadError, setLoadError] = useState<string | null>(null);
   const [rules, setRules] = useState<EffectiveChatRulesDto>(DEFAULT_CHAT_RULES);
   const [status, setStatus] = useState<ChatSocketStatus>('connecting');
-  const [draft, setDraft] = useState('');
+  const draftKey = `${currentUserId}:${groupId}`;
+  const [draft, setDraftState] = useState(() => drafts.get(draftKey) ?? '');
+  const [scrolledUp, setScrolledUp] = useState(false);
+  const [foundId, setFoundId] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<ChatMessageDto | null>(null);
@@ -263,11 +536,27 @@ export function GroupChatPanel({ groupId, members, onUnreadChange }: GroupChatPa
   const rulesRequestRef = useRef(0);
   const sessionRef = useRef(session);
   const onUnreadChangeRef = useRef(onUnreadChange);
+  const onLastMessageRef = useRef(onLastMessage);
 
   useEffect(() => {
     sessionRef.current = session;
     onUnreadChangeRef.current = onUnreadChange;
-  }, [session, onUnreadChange]);
+    onLastMessageRef.current = onLastMessage;
+  }, [session, onUnreadChange, onLastMessage]);
+
+  const setDraft = useCallback(
+    (text: string) => {
+      if (text) drafts.set(draftKey, text);
+      else drafts.delete(draftKey);
+      setDraftState(text);
+    },
+    [draftKey],
+  );
+
+  const lastMessage = messages[messages.length - 1];
+  useEffect(() => {
+    if (lastMessage) onLastMessageRef.current?.(lastMessage);
+  }, [lastMessage]);
 
   const namesById = useMemo(() => {
     const names = new Map<string, string>();
@@ -374,6 +663,18 @@ export function GroupChatPanel({ groupId, members, onUnreadChange }: GroupChatPa
     return () => window.removeEventListener('focus', onFocus);
   }, [refreshRules]);
 
+  function jumpToNewest() {
+    stickToBottomRef.current = true;
+    const log = logRef.current;
+    log?.scrollTo({ top: log.scrollHeight, behavior: 'smooth' });
+  }
+
+  function jumpToMessage(messageId: string) {
+    stickToBottomRef.current = false;
+    setFoundId(messageId);
+    document.getElementById(`cu-msg-${messageId}`)?.scrollIntoView({ block: 'center' });
+  }
+
   async function loadOlder() {
     if (!nextBefore || loadingOlder) return;
     setLoadingOlder(true);
@@ -434,12 +735,30 @@ export function GroupChatPanel({ groupId, members, onUnreadChange }: GroupChatPa
 
   return (
     <div className="cu-chat-panel">
+      {searchOpen && (
+        <ChatSearch
+          messages={messages}
+          namesById={namesById}
+          currentUserId={currentUserId}
+          onPick={jumpToMessage}
+          onClose={() => {
+            setFoundId(null);
+            onCloseSearch?.();
+          }}
+        />
+      )}
       <ChatView
         logRef={logRef}
         onLogScroll={(event) => {
           const log = event.currentTarget;
-          stickToBottomRef.current = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+          const fromBottom = log.scrollHeight - log.scrollTop - log.clientHeight;
+          stickToBottomRef.current = fromBottom < 80;
+          setScrolledUp(fromBottom > 300);
         }}
+        attachItems={attachItems}
+        highlightedId={foundId}
+        scrolledUp={scrolledUp}
+        onJumpToNewest={jumpToNewest}
         messages={messages}
         namesById={namesById}
         currentUserId={currentUserId}

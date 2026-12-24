@@ -125,6 +125,7 @@ export const FEATURE_MODULE_ROUTES: Record<FeatureModuleId, readonly AppRouteDef
           onBackToGroups={() => navigate('/groups')}
           onOpenEvent={(eventId) => navigate(`/events/${encodeURIComponent(eventId)}`)}
           onTabChange={(tab) => navigate(groupTabPath(params.groupId ?? '', tab))}
+          onOpenPhotos={() => navigate(`/groups/${encodeURIComponent(params.groupId ?? '')}/media`)}
         />
       ),
     },
@@ -143,6 +144,7 @@ export const FEATURE_MODULE_ROUTES: Record<FeatureModuleId, readonly AppRouteDef
           onBackToGroups={() => navigate('/groups')}
           onOpenEvent={(eventId) => navigate(`/events/${encodeURIComponent(eventId)}`)}
           onTabChange={(tab) => navigate(groupTabPath(params.groupId ?? '', tab))}
+          onOpenPhotos={() => navigate(`/groups/${encodeURIComponent(params.groupId ?? '')}/media`)}
         />
       ),
     },
@@ -157,7 +159,7 @@ export const FEATURE_MODULE_ROUTES: Record<FeatureModuleId, readonly AppRouteDef
         <GroupMediaPage
           key={params.groupId ?? ''}
           groupId={params.groupId ?? ''}
-          onBackToGroup={() => navigate(`/groups/${encodeURIComponent(params.groupId ?? '')}`)}
+          onBackToGroup={() => navigate(groupTabPath(params.groupId ?? '', 'chat'))}
         />
       ),
     },
