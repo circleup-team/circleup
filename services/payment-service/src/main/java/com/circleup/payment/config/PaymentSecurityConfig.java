@@ -25,7 +25,7 @@ import tools.jackson.databind.ObjectMapper;
 public class PaymentSecurityConfig extends SecurityConfigBase {
     @Override
     protected String[] publicEndpoints() {
-        return new String[]{"/actuator/health"};
+        return new String[]{"/actuator/health", "/api/v1/payments/webhook"};
     }
 
     @Bean

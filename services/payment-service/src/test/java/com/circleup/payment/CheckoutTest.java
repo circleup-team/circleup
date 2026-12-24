@@ -34,9 +34,10 @@ class CheckoutTest {
         var source = new DriverManagerDataSource("jdbc:h2:mem:" + key + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1");
         // Translate PostgreSQL-only DDL for the in-memory fixture. Never edit applied migrations.
         var scripts = new ResourceDatabasePopulator();
-        for (String file : new String[]{"V1__payment_schema.sql", "V2__payment_delivery.sql"}) {
+        for (String file : new String[]{"V1__payment_schema.sql", "V2__payment_delivery.sql", "V3__payment_followup.sql"}) {
             var sql = new ClassPathResource("db/migration/" + file)
                     .getContentAsString(java.nio.charset.StandardCharsets.UTF_8)
+                    .replaceAll("(?s)CREATE INDEX payments_due[^;]*;", "")
                     .replace(" DEFAULT gen_random_uuid()", "")
                     .replace("NOT NULL DEFAULT", "DEFAULT")
                     .replace("timestamptz", "timestamp with time zone")
@@ -139,5 +140,102 @@ class CheckoutTest {
         assertThrows(ResponseStatusException.class, () -> RazorpayClient.requireCaptured(data, "order_1", "pay_1", 1));
         data.put("captured", false);
         assertThrows(ResponseStatusException.class, () -> RazorpayClient.requireCaptured(data, "order_1", "pay_1", 12345));
+    }
+
+    @Test
+    void limitsHistoryToParticipantsEvenWithExactReceipt() {
+        start();
+        var history = new PaymentHistoryController(db);
+        var sent = history.history(user, group, PaymentHistoryController.Direction.SENT, null, 10, 0);
+        assertEquals(1, sent.size());
+        String receipt = sent.getFirst().receiptNumber();
+        var receiver = new CurrentUser(payee, "USER", "IN", null);
+        var other = new CurrentUser(UUID.randomUUID(), "USER", "IN", null);
+        assertEquals(sent, history.history(receiver, null, PaymentHistoryController.Direction.RECEIVED, receipt, 10, 0));
+        assertTrue(history.history(other, group, PaymentHistoryController.Direction.ALL, receipt, 10, 0).isEmpty());
+        assertTrue(history.history(user, group, PaymentHistoryController.Direction.RECEIVED, null, 10, 0).isEmpty());
+        assertTrue(history.history(user, UUID.randomUUID(), PaymentHistoryController.Direction.ALL, null, 10, 0).isEmpty());
+        assertEquals(sent, history.admin(group, receipt, "CREATED", 10, 0));
+        assertTrue(history.admin(group, receipt, "PAID", 10, 0).isEmpty());
+        assertThrows(ResponseStatusException.class, () -> history.admin(null, null, null, 101, 0));
+    }
+
+    @Test
+    void reminderUsesVerifiedDebtAndThrottlesDuplicates() {
+        var reminder = new PaymentReminderController(db, expense, notifier, checkout);
+        var request = new PaymentReminderController.Request(user.userId());
+        var receiver = new CurrentUser(payee, "USER", "IN", null);
+        when(notifier.remind(user.userId(), payee, group, 12345)).thenReturn(true);
+        reminder.request(receiver, group, request);
+        assertEquals(429, assertThrows(ResponseStatusException.class,
+                () -> reminder.request(receiver, group, request)).getStatusCode().value());
+        verify(notifier).remind(user.userId(), payee, group, 12345);
+        assertThrows(ResponseStatusException.class, () -> reminder.request(user, group, request));
+        when(expense.getPairBalance(any())).thenReturn(GetPairBalanceResponse.getDefaultInstance());
+        assertEquals(409, assertThrows(ResponseStatusException.class,
+                () -> reminder.request(receiver, group, request)).getStatusCode().value());
+    }
+
+    @Test
+    void readsEffectiveLimitsAndRejectsInvalidAdminRules() {
+        var rules = new PaymentRulesController(db, checkout);
+        assertEquals(1, rules.list().size());
+        assertTrue(rules.effective(user).paymentsEnabled());
+        var admin = new CurrentUser(UUID.randomUUID(), "ADMIN", "IN", null);
+        assertThrows(ResponseStatusException.class, () -> rules.update(admin, PaymentRulesController.Scope.GLOBAL,
+                "wrong", new PaymentRulesController.Values(true, 1L)));
+        assertThrows(ResponseStatusException.class, () -> rules.update(admin, PaymentRulesController.Scope.ORG,
+                "team", new PaymentRulesController.Values(true, 0L)));
+    }
+
+    private void allowDelivery() {
+        when(expense.recordSettlement(any())).thenReturn(RecordSettlementResponse.newBuilder()
+                .setSettlementId(UUID.randomUUID().toString()).build());
+        when(notifier.send(eq(payee), any(), eq(group), eq(12345L))).thenReturn(true);
+    }
+
+    @Test
+    void validatesExactWebhookBytesAndDeduplicatesDelivery() throws Exception {
+        var v = start();
+        allowDelivery();
+        var webhook = new PaymentWebhookController("test-hook", new ObjectMapper(), db, checkout);
+        byte[] body = """
+                {"event":"payment.captured","payload":{"payment":{"entity":{"id":"pay_1","order_id":"order_1"}}}}
+                """.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        var mac = javax.crypto.Mac.getInstance("HmacSHA256");
+        mac.init(new javax.crypto.spec.SecretKeySpec("test-hook".getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                "HmacSHA256"));
+        String signature = java.util.HexFormat.of().formatHex(mac.doFinal(body));
+        assertEquals(401, assertThrows(ResponseStatusException.class,
+                () -> webhook.receive(java.util.Arrays.copyOf(body, body.length - 1), signature, "event1"))
+                .getStatusCode().value());
+        webhook.receive(body, signature, "event1");
+        webhook.receive(body, signature, "event1");
+        checkout.verify(user.userId(), v);
+        verify(provider).verifyCapture("order_1", "pay_1", 12345);
+        verify(expense).recordSettlement(any());
+        verify(notifier).send(payee, v.paymentId(), group, 12345);
+        assertEquals(1, db.queryForObject("SELECT count(*) FROM payment_events WHERE provider_event_id='event1'", Integer.class));
+    }
+
+    @Test
+    void recoversMissingOrderAndResumesPaidDeliveryWithoutCreatingAnotherOrder() {
+        var v = start();
+        db.update("UPDATE payments SET status='PENDING', razorpay_order_id=NULL, updated_at=?", java.sql.Timestamp.from(java.time.Instant.EPOCH));
+        when(provider.findOrder(anyString(), eq(12345L))).thenReturn("order_1");
+        when(provider.findCapture("order_1")).thenReturn("pay_1");
+        when(expense.recordSettlement(any())).thenThrow(Status.UNAVAILABLE.asRuntimeException());
+        var recovery = new PaymentRecovery(db, provider, checkout);
+        recovery.check();
+        assertEquals("PAID", db.queryForObject("SELECT status FROM payments", String.class));
+        reset(expense);
+        allowDelivery();
+        db.update("UPDATE payments SET next_check_at=?, updated_at=?", new java.sql.Timestamp(0), new java.sql.Timestamp(0));
+        recovery.check();
+        recovery.check();
+        verify(notifier).send(payee, v.paymentId(), group, 12345);
+        verify(expense).recordSettlement(any());
+        verify(provider).create(eq(12345L), anyString());
+        verify(provider).verifyCapture("order_1", "pay_1", 12345);
     }
 }
