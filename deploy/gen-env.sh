@@ -64,5 +64,14 @@ jwt_pub="$(openssl pkey -in "$tmpkey" -pubout | oneline)"
 } > .env
 chmod 600 .env deploy/generated/init.sql
 
-echo "created: .env (600) and deploy/generated/init.sql (600)"
+# The postgres container runs its init scripts as user 70 (postgres), so that user must be able to
+# read init.sql. Keep mode 600 and hand the file to uid 70 instead of making it world-readable.
+if sudo -n true 2>/dev/null; then
+  sudo chown 70:70 deploy/generated/init.sql
+else
+  echo "WARNING: could not chown deploy/generated/init.sql to 70:70 (no sudo)." >&2
+  echo "         Run: sudo chown 70:70 deploy/generated/init.sql   or postgres will skip its init script." >&2
+fi
+
+echo "created: .env (600) and deploy/generated/init.sql (600, owner uid 70)"
 echo "variable names written:"; cut -d= -f1 .env | grep -v '^#' | sed 's/^/  /'
