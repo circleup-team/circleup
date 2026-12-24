@@ -5,6 +5,8 @@ import {
   type AdminGroupDto,
   type CallRuleDto,
   type CallRuleValuesDto,
+  type ChatRuleDto,
+  type ChatRuleValuesDto,
   type EventRuleDto,
   type EventRuleValuesDto,
   type MediaRuleDto,
@@ -87,6 +89,8 @@ export interface AdminClient {
   getEffectiveRules(orgId?: string, regionId?: string): Promise<RuleSetDto>;
   listCallRules(): Promise<ServiceRulesListDto<CallRuleDto>>;
   updateCallRules(scope: RuleScope, scopeId: string, values: CallRuleValuesDto): Promise<CallRuleDto>;
+  listChatRules(): Promise<ServiceRulesListDto<ChatRuleDto>>;
+  updateChatRules(scope: RuleScope, scopeId: string, values: ChatRuleValuesDto): Promise<ChatRuleDto>;
   listEventRules(): Promise<ServiceRulesListDto<EventRuleDto>>;
   updateEventRules(
     scope: RuleScope,
@@ -249,6 +253,19 @@ export function createAdminClient(
         { method: 'PUT', body: JSON.stringify(values) },
       );
       return parseJsonOrThrow<CallRuleDto>(response, 'Unable to save call rules.');
+    },
+
+    async listChatRules() {
+      const response = await authorizedFetch(`${root}/api/v1/admin/chat/rules`);
+      return parseJsonOrThrow<ServiceRulesListDto<ChatRuleDto>>(response, 'Unable to load chat rules.');
+    },
+
+    async updateChatRules(scope, scopeId, values) {
+      const response = await authorizedFetch(
+        `${root}/api/v1/admin/chat/rules/${serviceRulesPath(scope, scopeId)}`,
+        { method: 'PUT', body: JSON.stringify(values) },
+      );
+      return parseJsonOrThrow<ChatRuleDto>(response, 'Unable to save chat rules.');
     },
 
     async listEventRules() {

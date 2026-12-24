@@ -1,6 +1,6 @@
 # Chat Service
 
-Group chat for CircleUp (D-18). Java 21, Spring Boot, database `chat_db`.
+Group chat for CircleUp (D-18, live delivery and unread counts D-20). Java 21, Spring Boot, database `chat_db`.
 HTTPS 8088 and mTLS gRPC 9088 (`proto/src/main/proto/chat.proto`) are internal
 to circleup-net. Apps reach it through APISIX (`infra/apisix/routes/chat.yaml`).
 The internal health endpoint is `GET /actuator/health`.
@@ -14,6 +14,9 @@ Service asks Group Service (`IsMember`, gRPC 9087) on every request.
 | --- | --- |
 | `POST /api/v1/groups/{groupId}/messages` | Sends `{"body":"...","clientMessageId":"<uuid, optional>"}`. 201 with the message. Resending with the same `clientMessageId` returns the stored message with 200, so a retry after a timeout never posts twice. |
 | `GET /api/v1/groups/{groupId}/messages?before=&limit=` | History, oldest first. `limit` 1 to 100 (default 50). Pass the `nextBefore` of a page as `before` to get older messages; `hasMore` says whether there are any. |
+| `DELETE /api/v1/groups/{groupId}/messages/{messageId}` | Deletes one of your own messages: 200 with it, now `deleted` and without `body`. The row stays so the history keeps its place. Someone else's message or a SYSTEM one: 403; not in this group: 404. Deleting again returns it unchanged. |
+| `GET /api/v1/groups/{groupId}/messages/unread` | `{"groupId","unreadCount","lastReadMessageId"}`: messages from others (SYSTEM ones too) after your read position, not counting deleted ones. Your own sends move your position. |
+| `PUT /api/v1/groups/{groupId}/messages/read` | `{"messageId":"..."}` marks everything up to that message as read and returns the new count. The position never moves back. 404 for a message of another group. |
 | `GET /api/v1/chat/rules/effective` | The chat rules that apply to the caller. |
 | `GET /api/v1/admin/chat/rules` | Admins: every rule row. |
 | `PUT /api/v1/admin/chat/rules/{scope}/{scopeId}` | Admins: replace the rules of `GLOBAL/GLOBAL`, `REGION/{region}` or `ORG/{orgId}`. Each change is written to `audit_log`. |
@@ -22,8 +25,40 @@ Errors use the shared `ApiError` body: 400 empty or too long message, bad
 `limit` or `before`; 401 no token; 403 not a member, or chat is off; 429 past
 the per-minute limit; 503 Group Service not reachable.
 
-A message is a JSON object with `messageId`, `groupId`, `senderId`, `type`
-(`TEXT`, or `SYSTEM` from D-20 on), `body`, `createdAt` and `deleted`.
+A message is a JSON object with `messageId`, `groupId`, `senderId` (null for
+SYSTEM), `type` (`TEXT` or `SYSTEM`), `body` (null once deleted), `createdAt`
+and `deleted`.
+
+## Live messages: `/ws/chat`
+
+Open `wss://<gateway>/ws/chat?token=<access token>` (APISIX route
+`chat-websocket`; browsers cannot set headers on a WebSocket). Then send JSON frames:
+
+| Frame from the app | Answer |
+| --- | --- |
+| `{"type":"SUBSCRIBE","groupId":"..."}` | `SUBSCRIBED`, or `ERROR` with `message` for a non-member. Up to 20 chats per connection. |
+| `{"type":"UNSUBSCRIBE","groupId":"..."}` | `UNSUBSCRIBED` |
+| `{"type":"PING"}` (every 25 s or so, to keep the gateway from closing an idle socket) | `PONG` |
+
+For each followed chat the server sends `{"type":"MESSAGE","groupId","message"}`
+for a new message and `{"type":"DELETED","groupId","message"}` for a deleted one.
+Every instance publishes these on the Redis channel `circleup:chat` and delivers
+them to its own sockets, so it does not matter which instance a member is on.
+Someone removed from the group gets an `ERROR` for it within 20 seconds and no
+more of its messages.
+
+**Away members are notified.** A member who does not have the chat open (no
+subscribed socket, tracked in the Redis sorted set `chat:presence:<groupId>`) gets
+a `CHAT_MESSAGE` notification through Group Service `NotifyGroup`, titled "New
+message in <group>" with a preview of the text, and `data` `groupId` and
+`messageId`. They are told once, then not again for that group until they mark
+the chat read or 10 minutes pass (`chat:notified:<groupId>:<userId>`). This runs
+after the send has answered; if Group Service is down the message is still sent.
+
+**System messages.** Other services add a SYSTEM line with the gRPC method
+`PostSystemMessage(group_id, body)`. Call Service posts "Video call started" /
+"Audio call started" and how the call ended. SYSTEM messages count as unread and
+go live, but notify nobody.
 
 ## Rules
 
@@ -41,8 +76,8 @@ count, messages are allowed rather than blocked.
 
 ## Tables (Flyway `V1__init.sql`)
 
-`messages`, `chat_reads` (read position per member and group, used from D-20
-for unread counts), `rules` and `audit_log`.
+`messages`, `chat_reads` (read position per member and group, for unread
+counts), `rules` and `audit_log`.
 
 ## Local setup
 
@@ -52,6 +87,7 @@ for unread counts), `rules` and `audit_log`.
    volume run only its chat-service block once as the database administrator.
 3. Run `docker compose up -d --build chat-service`, then
    `docker compose up -d --force-recreate apisix` so APISIX loads the chat routes.
+   Rebuild `call-service` too, so it posts call lines into the chat.
 4. `docker compose ps chat-service` should show it healthy.
 
 Tests: `mvn -pl services/chat-service -am test` (the integration tests need Docker).

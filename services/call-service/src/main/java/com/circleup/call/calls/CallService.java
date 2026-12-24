@@ -63,6 +63,7 @@ public class CallService {
     private final LiveKitProperties liveKitProperties;
     private final CallPresence presence;
     private final Clock clock;
+    private CallChatAnnouncer chatAnnouncer = CallChatAnnouncer.NOOP;
 
     @Autowired
     public CallService(
@@ -92,6 +93,12 @@ public class CallService {
         this.liveKitProperties = liveKitProperties;
         this.presence = presence;
         this.clock = clock;
+    }
+
+    /** Posts "call started" into the group's chat; posts nothing until set. */
+    @Autowired(required = false)
+    public void setChatAnnouncer(CallChatAnnouncer chatAnnouncer) {
+        this.chatAnnouncer = chatAnnouncer;
     }
 
     /**
@@ -135,6 +142,7 @@ public class CallService {
         createRoom(call, rules.maxParticipants());
         presence.callStarted(call.getId(), Duration.ofMinutes(rules.maxDurationMinutes()));
         ring(call);
+        chatAnnouncer.callStarted(call);
 
         log.info("Call {} started in group {} by {} ({}, room {})",
                 call.getId(), call.getGroupId(), call.getStartedBy(), call.getType(), call.getRoomName());

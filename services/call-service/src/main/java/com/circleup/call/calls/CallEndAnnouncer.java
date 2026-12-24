@@ -10,12 +10,13 @@ import java.util.Map;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
  * What follows once a call has ended in the database, however it ended: its LiveKit room is
  * closed, which disconnects everyone; the group is told, so ringing phones stop; and its Redis
- * participant set is deleted. All of it is best effort: LiveKit removes an empty room by itself,
+ * participant set is deleted; and a line is posted into the group's chat. All of it is best effort: LiveKit removes an empty room by itself,
  * and the apps also learn that the call ended from the room closing.
  */
 @Component
@@ -29,11 +30,18 @@ public class CallEndAnnouncer {
     private final LiveKitRoomClient liveKit;
     private final GroupServiceClient groupService;
     private final CallPresence presence;
+    private CallChatAnnouncer chatAnnouncer = CallChatAnnouncer.NOOP;
 
     public CallEndAnnouncer(LiveKitRoomClient liveKit, GroupServiceClient groupService, CallPresence presence) {
         this.liveKit = liveKit;
         this.groupService = groupService;
         this.presence = presence;
+    }
+
+    /** Posts "call ended" into the group's chat; posts nothing until set. */
+    @Autowired(required = false)
+    public void setChatAnnouncer(CallChatAnnouncer chatAnnouncer) {
+        this.chatAnnouncer = chatAnnouncer;
     }
 
     /**
@@ -57,6 +65,7 @@ public class CallEndAnnouncer {
         } catch (GroupServiceException ex) {
             log.warn("Could not tell group {} that call {} ended", call.getGroupId(), call.getId(), ex);
         }
+        chatAnnouncer.callEnded(call);
     }
 
     static String message(CallEndReason reason) {

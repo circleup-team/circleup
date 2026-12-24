@@ -18,6 +18,9 @@ import { CallButton } from '../calls/CallButton.tsx';
 import { GroupExpensesPanel } from '../expenses/GroupExpensesPanel.tsx';
 import { GroupPaymentsPanel } from '../payments/GroupPaymentsPanel.tsx';
 import { GroupEventsPanel } from '../events/GroupEventsPanel.tsx';
+import { createChatClient } from '../chat/chatClient.ts';
+import { formatUnreadBadge } from '../chat/chatLogic.ts';
+import { GroupChatPanel } from '../chat/GroupChatPanel.tsx';
 import { GroupFormModal } from './GroupFormModal.tsx';
 import { createGroupsClient } from './groupsClient.ts';
 import { InviteSheetModal } from './InviteSheetModal.tsx';
@@ -30,9 +33,14 @@ export interface GroupHomePageProps {
   onBackToGroups: () => void;
   /** Opens an event of the group; the Events tab is shown only when set. */
   onOpenEvent?: (eventId: string) => void;
+  /** The tab shown first; {@code /groups/:groupId/chat} opens the Chat tab. */
+  initialTab?: GroupTabId;
 }
 
-type GroupTabId = 'overview' | 'events' | 'expenses' | 'payments' | 'map' | 'members' | 'invites';
+export type GroupTabId = 'overview' | 'chat' | 'events' | 'expenses' | 'payments' | 'map' | 'members' | 'invites';
+
+/** How often the Chat tab's unread badge is refreshed while another tab is shown. */
+const CHAT_UNREAD_REFRESH_MS = 30_000;
 
 function displayMemberName(
   member: GroupMemberDto,
@@ -50,7 +58,7 @@ function displayMemberName(
   return 'Unknown member';
 }
 
-export function GroupHomePage({ groupId, onBackToGroups, onOpenEvent }: GroupHomePageProps) {
+export function GroupHomePage({ groupId, onBackToGroups, onOpenEvent, initialTab = 'overview' }: GroupHomePageProps) {
   const { authorizedFetch, apiBaseUrl, user } = useAuth();
   const { showToast } = useToast();
   const client = useMemo(
@@ -62,7 +70,12 @@ export function GroupHomePage({ groupId, onBackToGroups, onOpenEvent }: GroupHom
   const [members, setMembers] = useState<GroupMemberDto[]>([]);
   const [invites, setInvites] = useState<InviteDto[]>([]);
   const [invitesError, setInvitesError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<GroupTabId>('overview');
+  const [activeTab, setActiveTab] = useState<GroupTabId>(initialTab);
+  const [chatUnread, setChatUnread] = useState(0);
+  const chatClient = useMemo(
+    () => createChatClient(authorizedFetch, apiBaseUrl),
+    [authorizedFetch, apiBaseUrl],
+  );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -131,6 +144,31 @@ export function GroupHomePage({ groupId, onBackToGroups, onOpenEvent }: GroupHom
       cancelled = true;
     };
   }, [client, groupId, currentUserId, reloadNonce]);
+
+  // Unread chat messages for the Chat tab's badge, refreshed while another tab is shown. The
+  // chat itself marks messages read, so the badge clears while it is open.
+  const chatOpen = activeTab === 'chat';
+  const groupLoaded = group?.id === groupId;
+  useEffect(() => {
+    if (chatOpen || !groupLoaded) return undefined;
+    let cancelled = false;
+    const refresh = () => {
+      chatClient
+        .getUnread(groupId)
+        .then((result) => {
+          if (!cancelled) setChatUnread(result.unreadCount);
+        })
+        .catch(() => {
+          // The badge is a hint; a failed refresh keeps the last count.
+        });
+    };
+    refresh();
+    const timer = window.setInterval(refresh, CHAT_UNREAD_REFRESH_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [chatClient, groupId, chatOpen, groupLoaded]);
 
   function refreshGroupData() {
     setActionError(null);
@@ -540,6 +578,19 @@ export function GroupHomePage({ groupId, onBackToGroups, onOpenEvent }: GroupHom
                     )}
                   </div>
                 </div>
+              ),
+            },
+            {
+              id: 'chat',
+              label: 'Chat',
+              badge: chatOpen ? undefined : formatUnreadBadge(chatUnread),
+              panel: (
+                <GroupChatPanel
+                  key={group.id}
+                  groupId={group.id}
+                  members={effectiveMembers}
+                  onUnreadChange={setChatUnread}
+                />
               ),
             },
             ...(onOpenEvent

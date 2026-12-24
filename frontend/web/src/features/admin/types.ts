@@ -8,6 +8,7 @@ export type AdminSectionId =
   | 'reports'
   | 'rules'
   | 'call-rules'
+  | 'chat-rules'
   | 'event-rules'
   | 'expense-rules'
   | 'payment-rules'
@@ -99,6 +100,16 @@ export interface CallRuleValuesDto {
 
 /** One row of {@code GET /api/v1/admin/call/rules}. */
 export type CallRuleDto = ServiceRuleRowBase & CallRuleValuesDto;
+
+/** R-CHAT-1 to R-CHAT-3 as stored at one scope; null means "inherit from the wider scope". */
+export interface ChatRuleValuesDto {
+  chatEnabled: boolean | null;
+  maxMessageLength: number | null;
+  maxMessagesPerMinute: number | null;
+}
+
+/** One row of {@code GET /api/v1/admin/chat/rules}. */
+export type ChatRuleDto = ServiceRuleRowBase & ChatRuleValuesDto;
 
 /** R-EVT-1 to R-EVT-3 as stored at one scope; null means "inherit from the wider scope". */
 export interface EventRuleValuesDto {

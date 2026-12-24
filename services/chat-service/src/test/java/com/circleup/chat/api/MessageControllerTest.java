@@ -7,6 +7,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -146,5 +147,34 @@ class MessageControllerTest {
                 .andExpect(jsonPath("$.items").isEmpty())
                 .andExpect(jsonPath("$.hasMore").value(false));
         verify(messageService).history(USER_ID, GROUP, null, null);
+    }
+
+    @Test
+    void deleteAnswers200WithTheMessageWithoutItsText() throws Exception {
+        MessageDto deleted = new MessageDto(MESSAGE.messageId(), GROUP, USER_ID, MessageType.TEXT, null,
+                MESSAGE.createdAt(), true);
+        when(messageService.delete(USER_ID, GROUP, MESSAGE.messageId())).thenReturn(deleted);
+
+        mockMvc.perform(delete(MESSAGES + "/" + MESSAGE.messageId()).with(authentication(USER)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.deleted").value(true))
+                .andExpect(jsonPath("$.body").doesNotExist());
+    }
+
+    @Test
+    void deleteOfSomeoneElsesMessageAnswers403() throws Exception {
+        UUID theirs = UUID.randomUUID();
+        when(messageService.delete(USER_ID, GROUP, theirs)).thenThrow(
+                new ChatException(ChatException.Reason.FORBIDDEN, "You can only delete your own messages"));
+
+        mockMvc.perform(delete(MESSAGES + "/" + theirs).with(authentication(USER)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value("You can only delete your own messages"));
+    }
+
+    @Test
+    void deleteNeedsASignedInUser() throws Exception {
+        mockMvc.perform(delete(MESSAGES + "/" + UUID.randomUUID())).andExpect(status().isUnauthorized());
+        verifyNoInteractions(messageService);
     }
 }

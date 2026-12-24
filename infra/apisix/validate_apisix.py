@@ -254,6 +254,11 @@ def main() -> int:
         ("GET", "/api/v1/chat/rules/effective", "chat-protected-user", "chat-service-upstream"),
         ("GET", "/api/v1/admin/chat/rules", "chat-admin", "chat-service-upstream"),
         ("PUT", "/api/v1/admin/chat/rules/REGION/IN-KL", "chat-admin", "chat-service-upstream"),
+        # D-20: delete own message, unread count, read position and the live chat socket.
+        ("DELETE", "/api/v1/groups/abc/messages/m-1", "chat-group-scoped", "chat-service-upstream"),
+        ("GET", "/api/v1/groups/abc/messages/unread", "chat-group-scoped", "chat-service-upstream"),
+        ("PUT", "/api/v1/groups/abc/messages/read", "chat-group-scoped", "chat-service-upstream"),
+        ("GET", "/ws/chat", "chat-websocket", "chat-service-upstream"),
         ("GET", "/api/v1/groups/abc", "group-protected-user", "group-service-upstream"),
         ("GET", "/api/v1/groups/abc/members", "group-protected-user", "group-service-upstream"),
         # D-11: every REST endpoint of events-service (EventController, EventCallController,
