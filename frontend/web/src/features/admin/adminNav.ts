@@ -16,6 +16,7 @@ export const ADMIN_NAV_ITEMS: readonly AdminNavItem[] = [
   { id: 'call-rules', label: 'Call Rules', path: '/admin/call-rules' },
   { id: 'event-rules', label: 'Event Rules', path: '/admin/event-rules' },
   { id: 'expense-rules', label: 'Expense Rules', path: '/admin/expense-rules' },
+  { id: 'payment-rules', label: 'Payment Rules', path: '/admin/payment-rules' },
   { id: 'media-rules', label: 'Media Rules', path: '/admin/media-rules' },
   { id: 'calls', label: 'Active Calls', path: '/admin/calls' },
 ];

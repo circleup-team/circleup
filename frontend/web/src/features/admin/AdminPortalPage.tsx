@@ -7,6 +7,7 @@ import { AdminCallRulesSection } from './AdminCallRulesSection.tsx';
 import { AdminEventRulesSection } from './AdminEventRulesSection.tsx';
 import { AdminExpenseRulesSection } from './AdminExpenseRulesSection.tsx';
 import { AdminMediaRulesSection } from './AdminMediaRulesSection.tsx';
+import { AdminPaymentRulesSection } from './AdminPaymentRulesSection.tsx';
 import { AdminGroupsSection } from './AdminGroupsSection.tsx';
 import { AdminReportsSection } from './AdminReportsSection.tsx';
 import { AdminRulesSection } from './AdminRulesSection.tsx';
@@ -14,6 +15,7 @@ import { ADMIN_NAV_ITEMS, resolveSectionFromPath } from './adminNav.ts';
 import { AdminUsersSection } from './AdminUsersSection.tsx';
 import { AdminServiceRulesSection } from './AdminServiceRulesSection.tsx';
 import { createAccountAdmin } from './accountAdmin.ts';
+import { createPaymentsClient } from '../payments/paymentsClient.ts';
 import './admin.css';
 
 export interface AdminPortalPageProps {
@@ -30,6 +32,10 @@ export function AdminPortalPage({ currentPath, onNavigate }: AdminPortalPageProp
   const [selectedReportGroupId, setSelectedReportGroupId] = useState('');
 
   const accounts = useMemo(() => createAccountAdmin(authorizedFetch), [authorizedFetch]);
+  const payments = useMemo(
+    () => createPaymentsClient(authorizedFetch, apiBaseUrl),
+    [authorizedFetch, apiBaseUrl],
+  );
   const activeSection = resolveSectionFromPath(currentPath);
 
   function handleSelectSection(item: (typeof ADMIN_NAV_ITEMS)[number]) {
@@ -110,6 +116,7 @@ export function AdminPortalPage({ currentPath, onNavigate }: AdminPortalPageProp
 
           {activeSection === 'event-rules' && <AdminEventRulesSection client={client} />}
           {activeSection === 'expense-rules' && <AdminExpenseRulesSection client={client} />}
+          {activeSection === 'payment-rules' && <AdminPaymentRulesSection client={payments} />}
           {activeSection === 'media-rules' && <AdminMediaRulesSection client={client} />}
 
           {activeSection === 'calls' && <AdminActiveCallsSection client={client} />}

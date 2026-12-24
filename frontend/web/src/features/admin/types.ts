@@ -10,6 +10,7 @@ export type AdminSectionId =
   | 'call-rules'
   | 'event-rules'
   | 'expense-rules'
+  | 'payment-rules'
   | 'media-rules'
   | 'calls';
 
