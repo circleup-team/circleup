@@ -9,6 +9,7 @@
 !services/group-service/pom.xml
 !services/call-service/pom.xml
 !services/events-service/pom.xml
+!services/payment-service/pom.xml
 !services/auth-service/src/**
 **/*.key
 **/*.pem
