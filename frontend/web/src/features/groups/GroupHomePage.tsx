@@ -33,6 +33,22 @@ export interface GroupHomePageProps {
 
 type GroupTabId = 'overview' | 'events' | 'expenses' | 'map' | 'members' | 'invites';
 
+function displayMemberName(
+  member: GroupMemberDto,
+  currentUser?: { id: string; name: string } | null,
+): string {
+  const resolved = member.displayName?.trim();
+  if (resolved) {
+    return member.userId === currentUser?.id && !resolved.endsWith('(You)')
+      ? `${resolved} (You)`
+      : resolved;
+  }
+  if (member.userId === currentUser?.id) {
+    return currentUser.name?.trim() ? `${currentUser.name.trim()} (You)` : 'You';
+  }
+  return 'Unknown member';
+}
+
 export function GroupHomePage({ groupId, onBackToGroups, onOpenEvent }: GroupHomePageProps) {
   const { authorizedFetch, apiBaseUrl, user } = useAuth();
   const { showToast } = useToast();
@@ -320,14 +336,7 @@ export function GroupHomePage({ groupId, onBackToGroups, onOpenEvent }: GroupHom
     {
       key: 'member',
       header: 'Member',
-      render: (row) => (
-        <div>
-          {(row.displayName || row.userId === user?.id) && (
-            <div>{row.displayName ?? `${user?.name ?? 'You'} (You)`}</div>
-          )}
-          <div className="cu-groups-mono">{row.userId}</div>
-        </div>
-      ),
+      render: (row) => <div>{displayMemberName(row, user)}</div>,
     },
     {
       key: 'role',
@@ -490,10 +499,15 @@ export function GroupHomePage({ groupId, onBackToGroups, onOpenEvent }: GroupHom
               panel: (
                 <div className="cu-groups-stack">
                   <dl className="cu-groups-dl">
-                    <dt>Group ID</dt>
-                    <dd className="cu-groups-mono">{group.id}</dd>
-                    <dt>Owner ID</dt>
-                    <dd className="cu-groups-mono">{group.ownerId}</dd>
+                    <dt>Owner</dt>
+                    <dd>
+                      {(() => {
+                        const ownerMember = effectiveMembers.find(
+                          (member) => member.role === 'OWNER' || member.userId === group.ownerId,
+                        );
+                        return ownerMember ? displayMemberName(ownerMember, user) : 'Group Owner';
+                      })()}
+                    </dd>
                     <dt>Members</dt>
                     <dd>{group.memberCount}</dd>
                     <dt>Created</dt>
@@ -569,12 +583,9 @@ export function GroupHomePage({ groupId, onBackToGroups, onOpenEvent }: GroupHom
                         <div key={row.userId} className="cu-groups-mobile-card">
                           <div className="cu-groups-mobile-card-head">
                             <div style={{ minWidth: 0 }}>
-                              {(row.displayName || isSelf) && (
-                                <div style={{ fontWeight: 600, color: 'var(--text-h)' }}>
-                                  {row.displayName ?? `${user?.name ?? 'You'} (You)`}
-                                </div>
-                              )}
-                              <div className="cu-groups-mono">{row.userId}</div>
+                              <div style={{ fontWeight: 600, color: 'var(--text-h)' }}>
+                                {displayMemberName(row, user)}
+                              </div>
                             </div>
                             <Badge
                               tone={
@@ -871,7 +882,13 @@ export function GroupHomePage({ groupId, onBackToGroups, onOpenEvent }: GroupHom
         }
       >
         <p className="cu-groups-desc">
-          New owner user ID: <span className="cu-groups-mono">{confirmTransferTarget}</span>
+          New owner:{' '}
+          <strong>
+            {(() => {
+              const target = effectiveMembers.find((member) => member.userId === confirmTransferTarget);
+              return target ? displayMemberName(target, user) : 'Selected member';
+            })()}
+          </strong>
         </p>
       </Modal>
 
@@ -904,7 +921,13 @@ export function GroupHomePage({ groupId, onBackToGroups, onOpenEvent }: GroupHom
         }
       >
         <p className="cu-groups-desc">
-          Target user ID: <span className="cu-groups-mono">{confirmRemoveTarget}</span>
+          Target member:{' '}
+          <strong>
+            {(() => {
+              const target = effectiveMembers.find((member) => member.userId === confirmRemoveTarget);
+              return target ? displayMemberName(target, user) : 'Selected member';
+            })()}
+          </strong>
         </p>
       </Modal>
     </div>

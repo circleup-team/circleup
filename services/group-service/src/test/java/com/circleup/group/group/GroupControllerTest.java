@@ -215,17 +215,19 @@ class GroupControllerTest {
         authenticate(userId);
 
         when(groupService.listMembers(groupId, userId)).thenReturn(List.of(
-                new GroupMemberResponse(groupId, ownerId, GroupRole.OWNER, FIXED_INSTANT),
-                new GroupMemberResponse(groupId, userId, GroupRole.MEMBER, FIXED_INSTANT.plusSeconds(30))
+                new GroupMemberResponse(groupId, ownerId, "Owner Alice", GroupRole.OWNER, FIXED_INSTANT),
+                new GroupMemberResponse(groupId, userId, "Member Bob", GroupRole.MEMBER, FIXED_INSTANT.plusSeconds(30))
         ));
 
         mockMvc.perform(get("/api/groups/{groupId}/members", groupId))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].groupId").value(groupId.toString()))
                 .andExpect(jsonPath("$[0].userId").value(ownerId.toString()))
+                .andExpect(jsonPath("$[0].displayName").value("Owner Alice"))
                 .andExpect(jsonPath("$[0].role").value("OWNER"))
                 .andExpect(jsonPath("$[0].joinedAt").value(FIXED_INSTANT.toString()))
                 .andExpect(jsonPath("$[1].userId").value(userId.toString()))
+                .andExpect(jsonPath("$[1].displayName").value("Member Bob"))
                 .andExpect(jsonPath("$[1].role").value("MEMBER"));
 
         when(groupService.listMembers(groupId, userId))
