@@ -1,0 +1,118 @@
+package com.circleup.chat.messages;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import java.time.Instant;
+import java.util.UUID;
+
+/**
+ * Row of the {@code messages} table in {@code chat_db}: one chat message in a group.
+ */
+@Entity
+@Table(name = "messages")
+public class MessageEntity {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.UUID)
+    @Column(name = "id", nullable = false, updatable = false)
+    private UUID id;
+
+    @Column(name = "group_id", nullable = false, updatable = false)
+    private UUID groupId;
+
+    @Column(name = "sender_id", updatable = false)
+    private UUID senderId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "type", nullable = false, updatable = false, length = 16)
+    private MessageType type;
+
+    @Column(name = "body", columnDefinition = "TEXT")
+    private String body;
+
+    @Column(name = "client_message_id", updatable = false)
+    private UUID clientMessageId;
+
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private Instant createdAt;
+
+    @Column(name = "deleted_at")
+    private Instant deletedAt;
+
+    @Column(name = "deleted_by")
+    private UUID deletedBy;
+
+    protected MessageEntity() {
+        // For JPA.
+    }
+
+    private MessageEntity(
+            UUID groupId,
+            UUID senderId,
+            MessageType type,
+            String body,
+            UUID clientMessageId,
+            Instant createdAt
+    ) {
+        this.groupId = groupId;
+        this.senderId = senderId;
+        this.type = type;
+        this.body = body;
+        this.clientMessageId = clientMessageId;
+        this.createdAt = createdAt;
+    }
+
+    /**
+     * @param clientMessageId chosen by the sending app so a retry is stored once; may be null
+     */
+    public static MessageEntity text(UUID groupId, UUID senderId, String body, UUID clientMessageId, Instant now) {
+        return new MessageEntity(groupId, senderId, MessageType.TEXT, body, clientMessageId, now);
+    }
+
+    public UUID getId() {
+        return id;
+    }
+
+    public UUID getGroupId() {
+        return groupId;
+    }
+
+    public UUID getSenderId() {
+        return senderId;
+    }
+
+    public MessageType getType() {
+        return type;
+    }
+
+    /** Null once the message is deleted. */
+    public String getBody() {
+        return body;
+    }
+
+    public UUID getClientMessageId() {
+        return clientMessageId;
+    }
+
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
+
+    public Instant getDeletedAt() {
+        return deletedAt;
+    }
+
+    public UUID getDeletedBy() {
+        return deletedBy;
+    }
+
+    public boolean isDeleted() {
+        return deletedAt != null;
+    }
+}

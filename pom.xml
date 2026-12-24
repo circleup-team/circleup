@@ -34,5 +34,6 @@
         <module>services/group-service</module>
         <module>services/call-service</module>
         <module>services/events-service</module>
+        <module>services/chat-service</module>
     </modules>
 </project>

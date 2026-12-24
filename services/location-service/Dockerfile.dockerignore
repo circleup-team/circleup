@@ -10,6 +10,7 @@
 !services/call-service/pom.xml
 !services/events-service/pom.xml
 !services/payment-service/pom.xml
+!services/chat-service/pom.xml
 !services/location-service/src/**
 **/*.key
 **/*.pem

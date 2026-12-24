@@ -1,0 +1,93 @@
+# Chat Service APISIX routes (owner: Person D, Task D-18; Chat Service ports: REST 8088 / HTTPS).
+# Compose: infra/compose/chat.compose.yml. After editing, run build-apisix-yaml.py and validate_apisix.py.
+#   chat-group-scoped    POST /api/v1/groups/{groupId}/messages, GET .../messages?before=&limit=
+#   chat-protected-user  GET /api/v1/chat/rules/effective
+#   chat-admin           GET /api/v1/admin/chat/rules, PUT /api/v1/admin/chat/rules/{scope}/{scopeId}
+upstreams:
+  - id: chat-service-upstream
+    name: chat-service
+    type: roundrobin
+    scheme: https
+    pass_host: node
+    nodes:
+      "chat-service:8088": 1
+
+routes:
+  - id: chat-group-scoped
+    name: chat-group-scoped
+    uri: /api/v1/groups/*
+    vars:
+      - ["uri", "~~", "^/api/v1/groups/[^/]+/messages(/.*)?$"]
+    methods: ["GET", "POST", "OPTIONS"]
+    priority: 100
+    upstream_id: chat-service-upstream
+    plugins:
+      forward-auth:
+        uri: https://auth-service:8081/api/v1/auth/verify
+        ssl_verify: true
+        request_headers:
+          - Authorization
+        upstream_headers:
+          - X-User-Id
+          - X-User-Role
+          - X-User-Region
+          - X-User-Org
+        client_headers:
+          - Content-Type
+          - WWW-Authenticate
+
+  - id: chat-protected-user
+    name: chat-protected-user
+    uris:
+      - /api/v1/chat/rules/effective
+    methods: ["GET", "OPTIONS"]
+    priority: 40
+    upstream_id: chat-service-upstream
+    plugins:
+      forward-auth:
+        uri: https://auth-service:8081/api/v1/auth/verify
+        ssl_verify: true
+        request_headers:
+          - Authorization
+        upstream_headers:
+          - X-User-Id
+          - X-User-Role
+          - X-User-Region
+          - X-User-Org
+        client_headers:
+          - Content-Type
+          - WWW-Authenticate
+
+  - id: chat-admin
+    name: chat-admin
+    uris:
+      - /api/v1/admin/chat/rules
+      - /api/v1/admin/chat/rules/*
+    methods: ["GET", "PUT", "OPTIONS"]
+    priority: 80
+    upstream_id: chat-service-upstream
+    plugins:
+      forward-auth:
+        uri: https://auth-service:8081/api/v1/auth/verify
+        ssl_verify: true
+        request_headers:
+          - Authorization
+        upstream_headers:
+          - X-User-Id
+          - X-User-Role
+          - X-User-Region
+          - X-User-Org
+        client_headers:
+          - Content-Type
+          - WWW-Authenticate
+      serverless-post-function:
+        phase: access
+        functions:
+          - |
+            return function(conf, ctx)
+                local core = require("apisix.core")
+                local role = core.request.header(ctx, "X-User-Role")
+                if not role or string.upper(role) ~= "ADMIN" then
+                    return 403, '{"error":"FORBIDDEN","message":"Admin role required"}'
+                end
+            end

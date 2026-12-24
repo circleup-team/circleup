@@ -23,6 +23,7 @@ EXPECTED_SERVICES = {
     "payment-service": 8089,
     "expense-service": 8086,
     "group-service": 8087,
+    "chat-service": 8088,
 }
 
 EXPECTED_USER_HEADERS = ["X-User-Id", "X-User-Role", "X-User-Region", "X-User-Org"]
@@ -245,6 +246,16 @@ def main() -> int:
         ("GET", "/api/v1/call/rules/effective", "call-protected-user", "call-service-upstream"),
         ("GET", "/api/v1/admin/call/rules", "call-admin", "call-service-upstream"),
         ("PUT", "/api/v1/admin/call/rules/GROUP/abc", "call-admin", "call-service-upstream"),
+        # D-18: every REST endpoint of chat-service (MessageController, ChatRulesController)
+        # reaches chat-service-upstream through the right route, and group pages stay with Group.
+        ("POST", "/api/v1/groups/abc/messages", "chat-group-scoped", "chat-service-upstream"),
+        ("GET", "/api/v1/groups/abc/messages", "chat-group-scoped", "chat-service-upstream"),
+        ("OPTIONS", "/api/v1/groups/abc/messages", "chat-group-scoped", "chat-service-upstream"),
+        ("GET", "/api/v1/chat/rules/effective", "chat-protected-user", "chat-service-upstream"),
+        ("GET", "/api/v1/admin/chat/rules", "chat-admin", "chat-service-upstream"),
+        ("PUT", "/api/v1/admin/chat/rules/REGION/IN-KL", "chat-admin", "chat-service-upstream"),
+        ("GET", "/api/v1/groups/abc", "group-protected-user", "group-service-upstream"),
+        ("GET", "/api/v1/groups/abc/members", "group-protected-user", "group-service-upstream"),
         # D-11: every REST endpoint of events-service (EventController, EventCallController,
         # EventRulesController) reaches events-service-upstream through the right route.
         ("GET", "/api/v1/groups/abc/events", "events-group-scoped", "events-service-upstream"),

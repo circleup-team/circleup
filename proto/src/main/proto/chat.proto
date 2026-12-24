@@ -1,0 +1,29 @@
+syntax = "proto3";
+
+package circleup.chat.v1;
+
+option java_multiple_files = true;
+option java_package = "com.circleup.proto.chat.v1";
+option java_outer_classname = "ChatProto";
+
+// Offered by Chat Service (gRPC port 9088). Owner: Person D.
+service ChatService {
+  // Returns the effective chat rules for a region and organisation.
+  rpc GetRules(GetRulesRequest) returns (GetRulesResponse);
+}
+
+// The org's rules win over the region's, which win over the global ones.
+// Leave both fields empty to get the global rules.
+message GetRulesRequest {
+  string region = 1;
+  string org_id = 2;
+}
+
+message GetRulesResponse {
+  // R-CHAT-1
+  bool chat_enabled = 1;
+  // R-CHAT-2, in characters
+  int32 max_message_length = 2;
+  // R-CHAT-3, per member and group
+  int32 max_messages_per_minute = 3;
+}

@@ -21,6 +21,7 @@ SERVICE_ORDER = [
     "payment.yaml",
     "expense.yaml",
     "group.yaml",
+    "chat.yaml",
 ]
 
 
