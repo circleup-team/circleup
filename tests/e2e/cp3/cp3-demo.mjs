@@ -9,9 +9,9 @@
 //   cd tests/e2e/cp3 && npm install
 //   $env:NODE_EXTRA_CA_CERTS = "../../../infra/certs/ca/ca.crt"
 //   node cp3-demo.mjs            # screenshots + run.log + results.json in ./out
-// Optional: APP_URL, GATEWAY_URL, CHROME_PATH, OUT_DIR. The admin account is made with
+// Optional: APP_URL, GATEWAY_URL, CHROME_PATH, OUT_DIR, COMPOSE_DIR (folder with the stack's .env). The admin account is made with
 // `docker compose exec postgres psql` (there is no admin sign-up).
-import puppeteer from 'puppeteer-core';
+import { chromium } from 'playwright-core';
 import sharp from 'sharp';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -51,19 +51,24 @@ async function api(p, { method = 'GET', token, body } = {}) {
   return { status: res.status, json: j, text: t };
 }
 
-const browser = await puppeteer.launch({
+// playwright-core drives the installed Chrome; it has no npm dependencies of its own.
+const browser = await chromium.launch({
   executablePath: process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe',
   headless: true,
   args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--ignore-certificate-errors', '--autoplay-policy=no-user-gesture-required'],
-  acceptInsecureCerts: true,
 });
-async function device(name, viewport, ua) {
-  const ctx = await browser.createBrowserContext();
-  await ctx.overridePermissions(APP, ['geolocation', 'camera', 'microphone', 'notifications']);
+async function device(name, { width, height, ...screen }, ua) {
+  const ctx = await browser.newContext({
+    viewport: { width, height }, ...screen, ...(ua ? { userAgent: ua } : {}),
+    ignoreHTTPSErrors: true,
+    geolocation: { latitude: 15.5527, longitude: 73.7517, accuracy: 10 },
+  });
+  await ctx.grantPermissions(['geolocation', 'camera', 'microphone', 'notifications'], { origin: APP });
   const page = await ctx.newPage();
-  if (ua) await page.setUserAgent(ua);
-  await page.setViewport(viewport);
-  await page.setGeolocation({ latitude: 15.5527, longitude: 73.7517, accuracy: 10 });
+  page.setGeolocation = (where) => ctx.setGeolocation(where);
+  // Keep puppeteer's waitForFunction(fn, options, ...args) form used below; args are JSON values.
+  const waitFor = page.waitForFunction.bind(page);
+  page.waitForFunction = (fn, options = {}, ...args) => waitFor(`(${fn})(...${JSON.stringify(args)})`, undefined, { timeout: options.timeout });
   page.on('pageerror', (e) => log(`[${name} pageerror] ${e.message.slice(0, 200)}`));
   page.on('console', (m) => { if (m.type() === 'error') log(`[${name} console] ${m.text().slice(0, 200)}`); });
   page.on('requestfailed', (r) => log(`[${name} requestfailed] ${r.method()} ${r.url().slice(0, 140)} ${r.failure()?.errorText}`));
@@ -141,7 +146,7 @@ async function step(name, fn, { required = false } = {}) {
 }
 
 async function register(page, u) {
-  await page.goto(`${APP}/register`, { waitUntil: 'networkidle2' });
+  await page.goto(`${APP}/register`, { waitUntil: 'networkidle' });
   for (const k of ['name', 'email', 'phone', 'dateOfBirth', 'region', 'orgId', 'password']) await fillName(page, k, u[k]);
   await click(page, 'Create account', { selector: 'button' });
 }
@@ -169,7 +174,7 @@ try {
   }, { required: true });
 
   await step('laptop: Arjun creates "Goa Trip" and a shareable invite link', async () => {
-    await laptop.goto(`${APP}/groups`, { waitUntil: 'networkidle2' });
+    await laptop.goto(`${APP}/groups`, { waitUntil: 'networkidle' });
     await click(laptop, 'New group', { selector: 'button', exact: true });
     await fill(laptop, 'Group name', `Goa Trip ${tag}`);
     await click(laptop, 'Create group', { selector: '[role="dialog"] button, .cu-modal button, button[type="submit"]' });
@@ -189,11 +194,11 @@ try {
 
   await step('phone: Riya opens the invite link and joins', async () => {
     const token = inviteUrl.split('/').pop();
-    await phone.goto(`${APP}/invites/${token}`, { waitUntil: 'networkidle2' });
+    await phone.goto(`${APP}/invites/${token}`, { waitUntil: 'networkidle' });
     await click(phone, 'Accept', { selector: 'button' });
     await waitText(phone, /joined/i);
     await snap(phone, 'joined');
-    await laptop.reload({ waitUntil: 'networkidle2' });
+    await laptop.reload({ waitUntil: 'networkidle' });
     await click(laptop, 'Members', { selector: '[role="tab"], button' });
     await waitText(laptop, /2 members/);
     const named = (await text(laptop)).includes(B.name);
@@ -202,14 +207,14 @@ try {
   }, { required: true });
 
   await step('map: Arjun shares live location on the laptop, Riya sees his marker on the phone', async () => {
-    await laptop.goto(`${APP}/groups/${groupId}`, { waitUntil: 'networkidle2' });
+    await laptop.goto(`${APP}/groups/${groupId}`, { waitUntil: 'networkidle' });
     await click(laptop, 'Map', { selector: '[role="tab"], button' });
     await click(laptop, 'Start sharing', { selector: 'button' }).catch(() => {});
     // The share sheet may need a second confirm.
     await new Promise((r) => setTimeout(r, 800));
     if (!/stop sharing/i.test(await text(laptop))) await click(laptop, 'Start sharing', { selector: 'button[type="submit"], button' });
     await waitText(laptop, /stop sharing/i);
-    await phone.goto(`${APP}/groups/${groupId}`, { waitUntil: 'networkidle2' });
+    await phone.goto(`${APP}/groups/${groupId}`, { waitUntil: 'networkidle' });
     await click(phone, 'Map', { selector: '[role="tab"], button' });
     const M = '.leaflet-overlay-pane path.leaflet-interactive, .leaflet-marker-icon';
     await phone.waitForFunction((m) => document.querySelectorAll(m).length > 0, { timeout: 25000 }, M);
@@ -224,17 +229,17 @@ try {
   });
 
   await step('photos: Riya uploads a beach photo from the phone ("Choose photo"), Arjun sees it on the laptop', async () => {
-    await phone.goto(`${APP}/groups/${groupId}/media`, { waitUntil: 'networkidle2' });
+    await phone.goto(`${APP}/groups/${groupId}/media`, { waitUntil: 'networkidle' });
     await click(phone, 'Create album', { selector: 'button' });
     await fill(phone, 'Album name', 'Beach day');
     await click(phone, 'Create album', { selector: 'form button[type="submit"], [role="dialog"] button[type="submit"]' });
     await click(phone, 'Beach day', { selector: 'button, [role="button"], a, li, div.media-album-card' });
     const pickers = await phone.$$eval('label.media-picker', (ls) => ls.map((l) => `${l.innerText.trim()}${l.querySelector('input')?.getAttribute('capture') ? ` (capture=${l.querySelector('input').getAttribute('capture')})` : ''}`));
-    const input = await phone.waitForSelector('label.media-picker-gallery input[type="file"]');
-    await input.uploadFile(small);
+    const input = await phone.waitForSelector('label.media-picker-gallery input[type="file"]', { state: 'attached' });
+    await input.setInputFiles(small);
     await phone.waitForFunction(() => [...document.querySelectorAll('img')].some((i) => i.naturalWidth > 0 && /thumb|photo|blob|minio|X-Amz|9000/i.test(i.src)), { timeout: 45000 });
     await snap(phone, 'photo-uploaded');
-    await laptop.goto(`${APP}/groups/${groupId}/media`, { waitUntil: 'networkidle2' });
+    await laptop.goto(`${APP}/groups/${groupId}/media`, { waitUntil: 'networkidle' });
     await click(laptop, 'Beach day', { selector: 'button, [role="button"], a, li, div.media-album-card' });
     await laptop.waitForFunction(() => [...document.querySelectorAll('img')].some((i) => i.naturalWidth > 0 && /thumb|photo|blob|minio|X-Amz|9000/i.test(i.src)), { timeout: 30000 });
     await snap(laptop, 'photo-seen');
@@ -242,7 +247,7 @@ try {
   });
 
   await step('expense: Arjun adds Rs 3,000 dinner split equally on the laptop; Riya sees she owes Rs 1,500 and records the payment on the phone', async () => {
-    await laptop.goto(`${APP}/groups/${groupId}`, { waitUntil: 'networkidle2' });
+    await laptop.goto(`${APP}/groups/${groupId}`, { waitUntil: 'networkidle' });
     await click(laptop, 'Expenses', { selector: '[role="tab"], button' });
     await click(laptop, 'Add expense', { selector: 'button' });
     await fillName(laptop, 'title', 'Dinner at the shack');
@@ -250,7 +255,7 @@ try {
     await click(laptop, 'Save expense', { selector: 'button' });
     await waitText(laptop, /Dinner at the shack/);
     await snap(laptop, 'expense-added');
-    await phone.goto(`${APP}/groups/${groupId}`, { waitUntil: 'networkidle2' });
+    await phone.goto(`${APP}/groups/${groupId}`, { waitUntil: 'networkidle' });
     await click(phone, 'Expenses', { selector: '[role="tab"], button' });
     await waitText(phone, /1,?500/);
     const owes = (await text(phone)).split('\n').find((l) => /^You\b.*1,?500/.test(l.trim())) || '';
@@ -263,7 +268,7 @@ try {
   });
 
   await step('event: Arjun creates an event on the laptop, Riya answers Going on the phone', async () => {
-    await laptop.goto(`${APP}/groups/${groupId}`, { waitUntil: 'networkidle2' });
+    await laptop.goto(`${APP}/groups/${groupId}`, { waitUntil: 'networkidle' });
     await click(laptop, 'Events', { selector: '[role="tab"], button' });
     await click(laptop, 'Create event', { selector: 'button' }).catch(() => click(laptop, 'New event', { selector: 'button' }));
     const start = new Date(Date.now() + 26 * 3600_000); start.setMinutes(0, 0, 0);
@@ -275,18 +280,18 @@ try {
     if (!/^\/events\//.test(pathOf(laptop))) await click(laptop, 'Sunset at Vagator');
     await laptop.waitForFunction(() => /^\/events\/[0-9a-f-]{36}/.test(location.pathname));
     eventId = pathOf(laptop).split('/')[2];
-    await phone.goto(`${APP}/events/${eventId}`, { waitUntil: 'networkidle2' });
+    await phone.goto(`${APP}/events/${eventId}`, { waitUntil: 'networkidle' });
     await click(phone, 'Going', { selector: '[aria-label="Are you going?"] button' });
     await phone.waitForFunction(() => /You answered Going/i.test(document.body.innerText) && /2\s*going/i.test(document.querySelector('[aria-label="Answers"]')?.innerText || ''));
     await snap(phone, 'rsvp');
-    await laptop.reload({ waitUntil: 'networkidle2' });
+    await laptop.reload({ waitUntil: 'networkidle' });
     await laptop.waitForFunction(() => /2\s*going/i.test(document.querySelector('[aria-label="Answers"]')?.innerText || ''));
     return `event ${eventId}; organiser + Riya: laptop shows 2 going`;
   });
 
   await step('call: Arjun starts an audio call on the laptop, Riya accepts on the phone, both are in the LiveKit room', async () => {
-    await phone.goto(`${APP}/groups`, { waitUntil: 'networkidle2' });
-    await laptop.goto(`${APP}/groups/${groupId}`, { waitUntil: 'networkidle2' });
+    await phone.goto(`${APP}/groups`, { waitUntil: 'networkidle' });
+    await laptop.goto(`${APP}/groups/${groupId}`, { waitUntil: 'networkidle' });
     await click(laptop, 'Start audio call', { selector: 'button' });
     await laptop.waitForFunction(() => /^\/calls\/[0-9a-f-]{36}/.test(location.pathname));
     const callId = pathOf(laptop).split('/')[2];
@@ -306,8 +311,8 @@ try {
   await step('admin: Media Rules tab sets max file size to 1 MB for the org; the phone upload of a big photo is refused at once, then allowed after it is raised to 10 MB', async () => {
     const reg = await api('/api/v1/auth/register', { method: 'POST', body: X });
     if (reg.status !== 201) throw new Error(`admin register: ${reg.status} ${reg.text.slice(0, 120)}`);
-    execFileSync('docker', ['compose', 'exec', '-T', 'postgres', 'psql', '-U', 'circleup', '-d', 'auth_db', '-tAc', `UPDATE users SET role='ADMIN' WHERE id='${reg.json.user.id}'`], { cwd: REPO });
-    await admin.goto(`${APP}/admin/login`, { waitUntil: 'networkidle2' });
+    execFileSync('docker', ['compose', 'exec', '-T', 'postgres', 'psql', '-U', 'circleup', '-d', 'auth_db', '-tAc', `UPDATE users SET role='ADMIN' WHERE id='${reg.json.user.id}'`], { cwd: process.env.COMPOSE_DIR || REPO });
+    await admin.goto(`${APP}/admin/login`, { waitUntil: 'networkidle' });
     await fillName(admin, 'email', X.email); await fillName(admin, 'password', X.password);
     await click(admin, 'Sign in', { selector: 'button[type="submit"]' });
     await admin.waitForFunction(() => location.pathname.startsWith('/admin') && location.pathname !== '/admin/login');
@@ -319,17 +324,17 @@ try {
     await snap(admin, 'expense-rules-tab');
     await click(admin, 'Media Rules');
     await waitText(admin, /R-MED-2/);
-    await admin.select('select.cu-admin-select', 'ORG');
+    await admin.selectOption('select.cu-admin-select', 'ORG');
     await fill(admin, 'Organization ID', ORG);
     await fill(admin, 'Max file size (MB)', '1');
     await click(admin, 'Save', { selector: 'button[type="submit"]' });
     await waitText(admin, /Media rules saved/i);
     await snap(admin, 'media-rule-saved');
 
-    await phone.goto(`${APP}/groups/${groupId}/media`, { waitUntil: 'networkidle2' });
+    await phone.goto(`${APP}/groups/${groupId}/media`, { waitUntil: 'networkidle' });
     await click(phone, 'Beach day', { selector: 'button, [role="button"], a, li, div.media-album-card' });
     const before = await phone.$$eval('img', (i) => i.length);
-    await (await phone.waitForSelector('label.media-picker-gallery input[type="file"]')).uploadFile(big);
+    await (await phone.waitForSelector('label.media-picker-gallery input[type="file"]', { state: 'attached' })).setInputFiles(big);
     await waitText(phone, /too large|exceeds|max(imum)? file size|R-MED-2|1 ?MB/i, 30000);
     const refusal = (await text(phone)).split('\n').find((l) => /too large|exceeds|file size|R-MED-2|1 ?MB/i.test(l));
     await snap(phone, 'big-refused');
@@ -337,7 +342,7 @@ try {
     await fill(admin, 'Max file size (MB)', '10');
     await click(admin, 'Save', { selector: 'button[type="submit"]' });
     await new Promise((r) => setTimeout(r, 1000));
-    await (await phone.waitForSelector('label.media-picker-gallery input[type="file"]')).uploadFile(big);
+    await (await phone.waitForSelector('label.media-picker-gallery input[type="file"]', { state: 'attached' })).setInputFiles(big);
     await phone.waitForFunction((n) => [...document.querySelectorAll('img')].filter((i) => i.naturalWidth > 0).length > n, { timeout: 60000 }, before);
     await snap(phone, 'big-allowed');
     return `Expense Rules tab lists ${stored} stored rows; refused with "${refusal}", allowed after raising it to 10 MB (no restart)`;

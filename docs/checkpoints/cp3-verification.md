@@ -4,10 +4,10 @@ CP3 needs the full demo on two devices: under-age sign-up refused, group and inv
 
 ## Run 2: full demo flow, laptop + phone-sized browser (2026-12-24)
 
-- **Result:** **PASSED 11/11** on `main` at `ddf74db` plus #190 (photos) and #191 (notifications). Without #190, photo upload fails on every device (see Issues).
+- **Result:** **PASSED 11/11** on `main` at `ddf74db` plus #190 (photos) and #191 (notifications). Without #190, photo upload fails on every device (see Issues). Rerun later the same day after the script moved from puppeteer-core to playwright-core (web app from `main` at `2f453f9`, same containers): **PASSED 11/11** again.
 - **CP2 on the same build:** `node infra/scripts/cp2-smoke.mjs` **PASSED 21/21**. CP2 has been on `main` since #151; `dev/person-d-t04` has nothing that `main` lacks.
 - **Stack:** `docker compose up -d --build` from the repo root (13 containers, all healthy), Docker Engine 29.10.2, APISIX `https://localhost:9443`, web app `npm run dev:lan` at `https://localhost:5173`.
-- **Devices:** two separate Chrome profiles on the laptop, run by [`tests/e2e/cp3/cp3-demo.mjs`](../../tests/e2e/cp3/cp3-demo.mjs):
+- **Devices:** two separate Chrome contexts on the laptop (installed Chrome driven by `playwright-core`, which has no npm dependencies), run by [`tests/e2e/cp3/cp3-demo.mjs`](../../tests/e2e/cp3/cp3-demo.mjs):
   - **Laptop**: 1366×820. Arjun (group owner), plus a separate admin window.
   - **Phone**: 390×844, touch, Android Chrome user agent, deviceScaleFactor 2. Riya (member).
   - Both use fake camera and microphone devices for the call and a set GPS position for the map.
@@ -39,6 +39,8 @@ cd tests/e2e/cp3; npm install
 $env:NODE_EXTRA_CA_CERTS = "../../../infra/certs/ca/ca.crt"; node cp3-demo.mjs
 ```
 
+The admin step runs `docker compose exec` in the repo root. If the script runs from another checkout, set `COMPOSE_DIR` to the folder that holds the stack's `.env`.
+
 Screenshots, `run.log` and `results.json` are written to `tests/e2e/cp3/out/` (ignored by Git). Each run uses a new org (`cp3-<random>`), so the admin rule does not affect other users.
 
 ### Issues found in Run 2
@@ -48,6 +50,8 @@ Screenshots, `run.log` and `results.json` are written to `tests/e2e/cp3/out/` (i
 3. **Other members appear as user IDs, not names (open, Group/Person A).** Members tab, expense lines ("Paid by 2a0ee476-..."), balances, RSVP list ("Member 0835b734") and call tiles show IDs. The members API (`GET /api/groups/{id}/members`) returns no `displayName`; the web app already shows one if present. Fix: Group Service fills it from Auth `GetUsersByIds` over gRPC.
 4. **Admin rule tabs cannot save an override with every field blank** ("Nothing to save. Set at least one rule."). This is by design, so to undo an override the admin sets the value back (Run 2 raised R-MED-2 to 10 MB). There is no delete-override button.
 5. The first browser load after `vite.config.ts` changes can show a blank page until the dev server is restarted. This is a local dev annoyance, not a product bug.
+6. **Live-location WebSocket is refused (403) through `dev:lan` (open, Location/Person C).** The Vite proxy rewrites `Origin` to the gateway origin `https://localhost:9443` (so a phone's LAN origin passes the CORS check), but Location Service only accepts `LOCATION_WS_ORIGINS`, which defaults to `http(s)://localhost:5173`. The same handshake sent straight to APISIX with `Origin: https://localhost:5173` gets `101`. The map still updates because the web app falls back to polling `GET /groups/{id}/location`, so step 5 passes, but at polling speed rather than push. Fix: add `https://localhost:9443` to the default, or accept `localhost` origin patterns as Group Service's notification socket does.
+7. **First location calls after Location Service restarts return 503 (open, Location/Person C).** Right after a restart, `GET /api/v1/groups/{id}/location` took 2.2–3.4 s and returned `503`, most likely because the first gRPC membership call to Group Service exceeds its 2 s deadline while the mTLS channel warms up. The map then shows *"Location service is unavailable"* until the user retries. Later calls take about 0.3 s. Fix: warm the gRPC channel at startup, or allow a longer deadline on the first call.
 
 ---
 
