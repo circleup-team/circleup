@@ -31,7 +31,7 @@ public class AuthClient implements AutoCloseable {
             for (int i = 0; i < ids.size(); i += 100) {
                 var request = GetUsersByIdsRequest.newBuilder()
                         .addAllUserIds(ids.subList(i, Math.min(i + 100, ids.size()))).build();
-                var batch = stub.withDeadlineAfter(2, TimeUnit.SECONDS).getUsersByIds(request);
+                var batch = getUsersWithRetry(request);
                 for (var profile : batch.getUsersList()) {
                     UUID id = UUID.fromString(profile.getUserId());
                     if (!id.toString().equalsIgnoreCase(profile.getUserId()) || !owners.contains(id)
@@ -41,6 +41,17 @@ public class AuthClient implements AutoCloseable {
             return result;
         } catch (StatusRuntimeException | IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Profiles unavailable");
+        }
+    }
+
+    private GetUsersByIdsResponse getUsersWithRetry(GetUsersByIdsRequest request) {
+        try {
+            return stub.withDeadlineAfter(5, TimeUnit.SECONDS).getUsersByIds(request);
+        } catch (StatusRuntimeException first) {
+            if (first.getStatus().getCode() == io.grpc.Status.Code.UNAVAILABLE) {
+                return stub.withDeadlineAfter(5, TimeUnit.SECONDS).getUsersByIds(request);
+            }
+            throw first;
         }
     }
 
