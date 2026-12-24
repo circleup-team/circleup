@@ -11,7 +11,17 @@ export function createMinioClient(minioConfig = config.minio) {
   });
 }
 
-export function createStorageHelper(client, bucket = config.minio.bucket) {
+/**
+ * Rewrites a presigned URL for the browser: keeps its path and signed query, swaps the internal
+ * origin for {@code publicUrl}. "/" gives a same-origin path. null or undefined keeps the URL.
+ */
+export function toPublicUrl(signedUrl, publicUrl = config.minio.publicUrl) {
+  if (publicUrl === null || publicUrl === undefined) return signedUrl;
+  const { pathname, search } = new URL(signedUrl);
+  return `${String(publicUrl).replace(/\/+$/, '')}${pathname}${search}`;
+}
+
+export function createStorageHelper(client, bucket = config.minio.bucket, publicUrl = config.minio.publicUrl) {
   return {
     bucket,
 
@@ -36,14 +46,14 @@ export function createStorageHelper(client, bucket = config.minio.bucket) {
       if (!client) {
         throw new Error('MinIO storage client is not configured');
       }
-      return client.presignedPutObject(bucket, objectKey, expirySeconds);
+      return toPublicUrl(await client.presignedPutObject(bucket, objectKey, expirySeconds), publicUrl);
     },
 
     async presignedGetUrl(objectKey, expirySeconds = 600) {
       if (!client) {
         throw new Error('MinIO storage client is not configured');
       }
-      return client.presignedGetObject(bucket, objectKey, expirySeconds);
+      return toPublicUrl(await client.presignedGetObject(bucket, objectKey, expirySeconds), publicUrl);
     },
 
     async statObject(objectKey) {

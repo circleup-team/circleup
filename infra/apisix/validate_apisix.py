@@ -27,6 +27,9 @@ EXPECTED_SERVICES = {
 EXPECTED_USER_HEADERS = ["X-User-Id", "X-User-Role", "X-User-Region", "X-User-Org"]
 
 
+OBJECT_STORAGE_UPSTREAM = "media-storage-upstream"
+
+
 def match_uri_pattern(pattern: str, uri: str) -> bool:
     if pattern.endswith("/*"):
         prefix = pattern[:-1]
@@ -124,6 +127,13 @@ def main() -> int:
     upstreams_by_id = {u["id"]: u for u in apisix["upstreams"]}
     found_services = {}
     for u in apisix["upstreams"]:
+        if u["id"] == OBJECT_STORAGE_UPSTREAM:
+            # MinIO serves plain HTTP inside circleup-net (Media Service uses it the same way).
+            # Browsers still reach it only over HTTPS through this gateway, and presigned URLs
+            # are signed for Host minio:9000, so pass_host must stay "node".
+            assert u["scheme"] == "http" and u.get("pass_host") == "node", u
+            assert u["nodes"] == {"minio:9000": 1}, f"Object storage upstream must be MinIO only: {u['nodes']}"
+            continue
         assert u["scheme"] == "https", f"Upstream {u['id']} must use HTTPS"
         assert u.get("pass_host") == "node", f"Upstream {u['id']} must preserve node SNI/host"
         assert "tls" not in u, f"Upstream {u['id']} must avoid APISIX 3.9.1 tls.client_cert nil bug"
@@ -146,6 +156,12 @@ def main() -> int:
                 "/api/v1/auth/refresh",
                 "/api/v1/auth/public-key",
             }
+        elif rid == "media-storage-presigned":
+            # The X-Amz-* signature is the permission; no bearer token reaches MinIO.
+            assert "forward-auth" not in plugins
+            assert route["uri"] == "/circleup-media/*"
+            assert set(route["methods"]) <= {"GET", "HEAD", "PUT", "OPTIONS"}
+            assert route["upstream_id"] == OBJECT_STORAGE_UPSTREAM
         elif rid == "auth-verify-internal-deny":
             assert "forward-auth" not in plugins
             assert "403" in plugins["serverless-pre-function"]["functions"][0]
@@ -183,6 +199,8 @@ def main() -> int:
         ("POST", "/api/v1/groups/abc/albums", "media-group-scoped", "media-service-upstream"),
         ("POST", "/api/v1/groups/abc/photos/upload-url", "media-group-scoped", "media-service-upstream"),
         ("GET", "/api/v1/groups/abc/storage", "media-group-scoped", "media-service-upstream"),
+        ("PUT", "/circleup-media/groups/abc/albums/def/p.jpg", "media-storage-presigned", "media-storage-upstream"),
+        ("GET", "/circleup-media/groups/abc/albums/def/thumbs/p.jpg", "media-storage-presigned", "media-storage-upstream"),
         ("GET", "/api/v1/photos/p1/download", "media-protected-user", "media-service-upstream"),
         ("DELETE", "/api/v1/admin/photos/p1", "media-admin", "media-service-upstream"),
         ("POST", "/api/v1/groups/abc/expenses", "expense-group-scoped", "expense-service-upstream"),
@@ -248,7 +266,7 @@ def main() -> int:
             assert matched["upstream_id"] in upstreams_by_id
 
     print(
-        f"PASS: Verified APISIX config.yaml, {len(upstreams_by_id)} HTTPS upstreams, "
+        f"PASS: Verified APISIX config.yaml, {len(upstreams_by_id) - 1} HTTPS service upstreams + MinIO, "
         f"{len(routes)} routes, and {len(routing_cases)} simulated routing/security cases."
     )
     return 0
