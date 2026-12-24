@@ -1,0 +1,42 @@
+syntax = "proto3";
+
+package circleup.chat.v1;
+
+option java_multiple_files = true;
+option java_package = "com.circleup.proto.chat.v1";
+option java_outer_classname = "ChatProto";
+
+// Offered by Chat Service (gRPC port 9088). Owner: Person D.
+service ChatService {
+  // Returns the effective chat rules for a region and organisation.
+  rpc GetRules(GetRulesRequest) returns (GetRulesResponse);
+  // Adds a SYSTEM message to a group's chat, e.g. "Video call started" from Call Service (D-20).
+  // Members who have the chat open see it at once; it counts as unread for the others.
+  // INVALID_ARGUMENT for a bad group_id or an empty or too long body (over 4000 characters).
+  rpc PostSystemMessage(PostSystemMessageRequest) returns (PostSystemMessageResponse);
+}
+
+// The org's rules win over the region's, which win over the global ones.
+// Leave both fields empty to get the global rules.
+message GetRulesRequest {
+  string region = 1;
+  string org_id = 2;
+}
+
+message GetRulesResponse {
+  // R-CHAT-1
+  bool chat_enabled = 1;
+  // R-CHAT-2, in characters
+  int32 max_message_length = 2;
+  // R-CHAT-3, per member and group
+  int32 max_messages_per_minute = 3;
+}
+
+message PostSystemMessageRequest {
+  string group_id = 1;
+  string body = 2;
+}
+
+message PostSystemMessageResponse {
+  string message_id = 1;
+}

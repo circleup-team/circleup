@@ -17,15 +17,25 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      redis:
+        condition: service_healthy
     environment:
       SPRING_APPLICATION_NAME: payment-service
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-local}
       SERVER_PORT: 8089
+      RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
       CIRCLEUP_GRPC_PORT: 9089
       CIRCLEUP_CERTS_DIR: /etc/circleup/certs
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${PAYMENT_DB_NAME:-payment_db}
       SPRING_DATASOURCE_USERNAME: ${PAYMENT_DB_USER:-payment_user}
       SPRING_DATASOURCE_PASSWORD: ${PAYMENT_DB_PASSWORD:-payment_pass}
+      # libs/common's RedisRulesCache pulls in spring-boot-starter-data-redis, so the Actuator health
+      # check also checks Redis. Without these it tries localhost:6379 and the container stays unhealthy.
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
+      SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:-}
     volumes:
       - ../certs/ca/ca.crt:/etc/circleup/certs/ca/ca.crt:ro
       - ../certs/payment-service/payment-service.crt:/etc/circleup/certs/payment-service/payment-service.crt:ro

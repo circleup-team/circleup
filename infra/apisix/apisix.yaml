@@ -102,6 +102,13 @@ upstreams:
   pass_host: node
   nodes:
     group-service:8087: 1
+- id: chat-service-upstream
+  name: chat-service
+  type: roundrobin
+  scheme: https
+  pass_host: node
+  nodes:
+    chat-service:8088: 1
 routes:
 - id: auth-verify-internal-deny
   name: auth-verify-internal-deny
@@ -555,6 +562,13 @@ routes:
       phase: access
       functions:
       - "return function(conf, ctx)\n    local core = require(\"apisix.core\")\n    local role = core.request.header(ctx, \"X-User-Role\")\n    if not role or string.upper(role) ~= \"ADMIN\" then\n        return 403, '{\"error\":\"FORBIDDEN\",\"message\":\"Admin role required\"}'\n    end\nend\n"
+- id: payment-webhook
+  name: payment-webhook
+  uri: /api/v1/payments/webhook
+  methods:
+  - POST
+  priority: 110
+  upstream_id: payment-service-upstream
 - id: payment-group-scoped
   name: payment-group-scoped
   uri: /api/v1/groups/*
@@ -807,6 +821,112 @@ routes:
   - OPTIONS
   priority: 80
   upstream_id: group-service-upstream
+  plugins:
+    forward-auth:
+      uri: https://auth-service:8081/api/v1/auth/verify
+      ssl_verify: true
+      request_headers:
+      - Authorization
+      upstream_headers:
+      - X-User-Id
+      - X-User-Role
+      - X-User-Region
+      - X-User-Org
+      client_headers:
+      - Content-Type
+      - WWW-Authenticate
+    serverless-post-function:
+      phase: access
+      functions:
+      - "return function(conf, ctx)\n    local core = require(\"apisix.core\")\n    local role = core.request.header(ctx, \"X-User-Role\")\n    if not role or string.upper(role) ~= \"ADMIN\" then\n        return 403, '{\"error\":\"FORBIDDEN\",\"message\":\"Admin role required\"}'\n    end\nend\n"
+- id: chat-group-scoped
+  name: chat-group-scoped
+  uri: /api/v1/groups/*
+  vars:
+  - - uri
+    - ~~
+    - ^/api/v1/groups/[^/]+/messages(/.*)?$
+  methods:
+  - GET
+  - POST
+  - PUT
+  - DELETE
+  - OPTIONS
+  priority: 100
+  upstream_id: chat-service-upstream
+  plugins:
+    forward-auth:
+      uri: https://auth-service:8081/api/v1/auth/verify
+      ssl_verify: true
+      request_headers:
+      - Authorization
+      upstream_headers:
+      - X-User-Id
+      - X-User-Role
+      - X-User-Region
+      - X-User-Org
+      client_headers:
+      - Content-Type
+      - WWW-Authenticate
+- id: chat-websocket
+  name: chat-websocket
+  uris:
+  - /ws/chat
+  methods:
+  - GET
+  - OPTIONS
+  enable_websocket: true
+  priority: 60
+  upstream_id: chat-service-upstream
+  plugins:
+    forward-auth:
+      uri: https://auth-service:8081/api/v1/auth/verify
+      ssl_verify: true
+      request_headers:
+      - Authorization
+      - Sec-WebSocket-Protocol
+      upstream_headers:
+      - X-User-Id
+      - X-User-Role
+      - X-User-Region
+      - X-User-Org
+      client_headers:
+      - Content-Type
+      - WWW-Authenticate
+- id: chat-protected-user
+  name: chat-protected-user
+  uris:
+  - /api/v1/chat/rules/effective
+  methods:
+  - GET
+  - OPTIONS
+  priority: 40
+  upstream_id: chat-service-upstream
+  plugins:
+    forward-auth:
+      uri: https://auth-service:8081/api/v1/auth/verify
+      ssl_verify: true
+      request_headers:
+      - Authorization
+      upstream_headers:
+      - X-User-Id
+      - X-User-Role
+      - X-User-Region
+      - X-User-Org
+      client_headers:
+      - Content-Type
+      - WWW-Authenticate
+- id: chat-admin
+  name: chat-admin
+  uris:
+  - /api/v1/admin/chat/rules
+  - /api/v1/admin/chat/rules/*
+  methods:
+  - GET
+  - PUT
+  - OPTIONS
+  priority: 80
+  upstream_id: chat-service-upstream
   plugins:
     forward-auth:
       uri: https://auth-service:8081/api/v1/auth/verify

@@ -13,3 +13,5 @@ dist/
 
 # per-server generated secrets
 deploy/generated/
+# B-21 database and MinIO backups (infra/backup)
+backups/

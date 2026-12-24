@@ -10,6 +10,7 @@ export { AdminCallRulesSection } from './AdminCallRulesSection.tsx';
 export type { AdminCallRulesSectionProps } from './AdminCallRulesSection.tsx';
 export { AdminEventRulesSection } from './AdminEventRulesSection.tsx';
 export type { AdminEventRulesSectionProps } from './AdminEventRulesSection.tsx';
+export { AdminPaymentRulesSection } from './AdminPaymentRulesSection.tsx';
 export { AdminServiceRulesSection } from './AdminServiceRulesSection.tsx';
 export type { AdminServiceRulesSectionProps } from './AdminServiceRulesSection.tsx';
 export {
@@ -33,6 +34,7 @@ export {
 export type { AdminClient } from './adminClient.ts';
 export {
   CALL_RULES_CONFIG,
+  CHAT_RULES_CONFIG,
   EVENT_RULES_CONFIG,
   findRuleRow,
   formatRuleValue,
@@ -43,6 +45,7 @@ export {
 } from './serviceRules.ts';
 export type {
   CallRuleKey,
+  ChatRuleKey,
   EventRuleKey,
   ResolvedRule,
   RuleFieldSpec,
@@ -69,6 +72,8 @@ export type {
   AdminGroupDto,
   CallRuleDto,
   CallRuleValuesDto,
+  ChatRuleDto,
+  ChatRuleValuesDto,
   EventRuleDto,
   EventRuleValuesDto,
   ServiceRuleRowBase,

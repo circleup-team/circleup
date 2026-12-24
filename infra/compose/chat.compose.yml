@@ -1,0 +1,59 @@
+# Chat Service Docker Compose definition (owner: Person D, Task D-18).
+# Included by the root docker-compose.yml. Routes: infra/apisix/routes/chat.yaml. REST 8088 and
+# mTLS gRPC 9088 (chat.proto) stay inside circleup-net; external traffic enters via APISIX.
+networks:
+  circleup-net:
+    driver: bridge
+
+services:
+  chat-service:
+    build:
+      context: ../..
+      dockerfile: services/chat-service/Dockerfile
+    restart: unless-stopped
+    expose:
+      - "8088"
+      - "${CHAT_GRPC_PORT:-9088}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    # No depends_on group-service: Compose rejects a dependency on a service the project does not
+    # define (even with required: false), and the gRPC channel to it connects on first use anyway.
+    environment:
+      SPRING_APPLICATION_NAME: chat-service
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-local}
+      SERVER_PORT: 8088
+      # HTTPS for APISIX (upstream scheme https, verified against the CircleUp CA).
+      CHAT_HTTPS_ENABLED: "true"
+      CIRCLEUP_CERTS_DIR: /etc/circleup/certs
+      # gRPC server of chat.proto (GetRules), mTLS with the chat-service certificate.
+      CHAT_GRPC_ENABLED: "true"
+      CHAT_GRPC_PORT: ${CHAT_GRPC_PORT:-9088}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${CHAT_DB_NAME:-chat_db}
+      SPRING_DATASOURCE_USERNAME: ${CHAT_DB_USER:-chat_user}
+      SPRING_DATASOURCE_PASSWORD: ${CHAT_DB_PASSWORD:-chat_pass}
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
+      SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      CHAT_RULES_CACHE_TTL: ${CHAT_RULES_CACHE_TTL:-PT15M}
+      # Group Service gRPC inside circleup-net (not GROUP_GRPC_HOST from .env, which is for running on the host).
+      GROUP_GRPC_HOST: group-service
+      GROUP_GRPC_PORT: ${GROUP_GRPC_PORT:-9087}
+    volumes:
+      - ../certs/ca/ca.crt:/etc/circleup/certs/ca/ca.crt:ro
+      - ../certs/chat-service/chat-service.crt:/etc/circleup/certs/chat-service/chat-service.crt:ro
+      - ../certs/chat-service/chat-service.key:/etc/circleup/certs/chat-service/chat-service.key:ro
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "curl --cacert /etc/circleup/certs/ca/ca.crt -sf https://localhost:8088/actuator/health >/dev/null"
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - circleup-net

@@ -122,6 +122,23 @@ export const FEATURE_MODULE_ROUTES: Record<FeatureModuleId, readonly AppRouteDef
       ),
     },
     {
+      id: 'groups-chat',
+      path: '/groups/:groupId/chat',
+      label: 'Group Chat',
+      section: 'workspace',
+      showInNav: false,
+      requiresAuth: true,
+      render: ({ params, navigate }) => (
+        <GroupHomePage
+          key={params.groupId ?? ''}
+          groupId={params.groupId ?? ''}
+          initialTab="chat"
+          onBackToGroups={() => navigate('/groups')}
+          onOpenEvent={(eventId) => navigate(`/events/${encodeURIComponent(eventId)}`)}
+        />
+      ),
+    },
+    {
       id: 'groups-media',
       path: '/groups/:groupId/media',
       label: 'Group Media',

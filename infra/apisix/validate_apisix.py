@@ -23,6 +23,7 @@ EXPECTED_SERVICES = {
     "payment-service": 8089,
     "expense-service": 8086,
     "group-service": 8087,
+    "chat-service": 8088,
 }
 
 EXPECTED_USER_HEADERS = ["X-User-Id", "X-User-Role", "X-User-Region", "X-User-Org"]
@@ -157,6 +158,11 @@ def main() -> int:
                 "/api/v1/auth/refresh",
                 "/api/v1/auth/public-key",
             }
+        elif rid == "payment-webhook":
+            assert "forward-auth" not in plugins
+            assert route["methods"] == ["POST"]
+            assert route["uri"] == "/api/v1/payments/webhook"
+            assert route["upstream_id"] == "payment-service-upstream"
         elif rid == "media-storage-presigned":
             # The X-Amz-* signature is the permission; no bearer token reaches MinIO.
             assert "forward-auth" not in plugins
@@ -204,6 +210,11 @@ def main() -> int:
         ("GET", "/circleup-media/groups/abc/albums/def/thumbs/p.jpg", "media-storage-presigned", "media-storage-upstream"),
         ("GET", "/api/v1/photos/p1/download", "media-protected-user", "media-service-upstream"),
         ("DELETE", "/api/v1/admin/photos/p1", "media-admin", "media-service-upstream"),
+        ("POST", "/api/v1/payments/webhook", "payment-webhook", "payment-service-upstream"),
+        ("POST", "/api/v1/payments/verify", "payment-protected-user", "payment-service-upstream"),
+        ("GET", "/api/v1/payments", "payment-protected-user", "payment-service-upstream"),
+        ("POST", "/api/v1/groups/abc/payments/request", "payment-group-scoped", "payment-service-upstream"),
+        ("PUT", "/api/v1/admin/payment/rules/GLOBAL/GLOBAL", "payment-admin", "payment-service-upstream"),
         ("POST", "/api/v1/payments/orders", "payment-protected-user", "payment-service-upstream"),
         ("GET", "/api/v1/groups/abc/payments", "payment-group-scoped", "payment-service-upstream"),
         ("GET", "/api/v1/admin/payments", "payment-admin", "payment-service-upstream"),
@@ -235,6 +246,21 @@ def main() -> int:
         ("GET", "/api/v1/call/rules/effective", "call-protected-user", "call-service-upstream"),
         ("GET", "/api/v1/admin/call/rules", "call-admin", "call-service-upstream"),
         ("PUT", "/api/v1/admin/call/rules/GROUP/abc", "call-admin", "call-service-upstream"),
+        # D-18: every REST endpoint of chat-service (MessageController, ChatRulesController)
+        # reaches chat-service-upstream through the right route, and group pages stay with Group.
+        ("POST", "/api/v1/groups/abc/messages", "chat-group-scoped", "chat-service-upstream"),
+        ("GET", "/api/v1/groups/abc/messages", "chat-group-scoped", "chat-service-upstream"),
+        ("OPTIONS", "/api/v1/groups/abc/messages", "chat-group-scoped", "chat-service-upstream"),
+        ("GET", "/api/v1/chat/rules/effective", "chat-protected-user", "chat-service-upstream"),
+        ("GET", "/api/v1/admin/chat/rules", "chat-admin", "chat-service-upstream"),
+        ("PUT", "/api/v1/admin/chat/rules/REGION/IN-KL", "chat-admin", "chat-service-upstream"),
+        # D-20: delete own message, unread count, read position and the live chat socket.
+        ("DELETE", "/api/v1/groups/abc/messages/m-1", "chat-group-scoped", "chat-service-upstream"),
+        ("GET", "/api/v1/groups/abc/messages/unread", "chat-group-scoped", "chat-service-upstream"),
+        ("PUT", "/api/v1/groups/abc/messages/read", "chat-group-scoped", "chat-service-upstream"),
+        ("GET", "/ws/chat", "chat-websocket", "chat-service-upstream"),
+        ("GET", "/api/v1/groups/abc", "group-protected-user", "group-service-upstream"),
+        ("GET", "/api/v1/groups/abc/members", "group-protected-user", "group-service-upstream"),
         # D-11: every REST endpoint of events-service (EventController, EventCallController,
         # EventRulesController) reaches events-service-upstream through the right route.
         ("GET", "/api/v1/groups/abc/events", "events-group-scoped", "events-service-upstream"),

@@ -9,6 +9,13 @@ upstreams:
       "payment-service:8089": 1
 
 routes:
+  - id: payment-webhook
+    name: payment-webhook
+    uri: /api/v1/payments/webhook
+    methods: ["POST"]
+    priority: 110
+    upstream_id: payment-service-upstream
+
   - id: payment-group-scoped
     name: payment-group-scoped
     uri: /api/v1/groups/*

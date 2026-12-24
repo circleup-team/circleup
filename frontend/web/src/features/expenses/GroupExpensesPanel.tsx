@@ -4,6 +4,13 @@ import { Alert, Button, Input, Modal } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
 import type { GroupMemberDto } from '../groups/types.ts';
 import { createExpensesClient, type Debt, type ExpenseDraft, type SplitMode } from './expensesClient.ts';
+import {
+  createPaymentsClient,
+  type PaymentReceipt,
+  type PaymentRuleValues,
+  type PaymentVerification,
+} from '../payments/paymentsClient.ts';
+import { loadRazorpayCheckout, openRazorpayCheckout } from '../payments/razorpayCheckout.ts';
 
 interface Props {
   groupId: string;
@@ -11,6 +18,15 @@ interface Props {
 }
 
 type ExpenseClient = ReturnType<typeof createExpensesClient>;
+
+type PaymentFlow = {
+  debt: Debt;
+  idempotencyKey: string;
+  phase: 'starting' | 'checkout' | 'verifying' | 'order-failed' | 'verification-failed' | 'failure' | 'success';
+  message?: string;
+  verification?: PaymentVerification;
+  receipt?: PaymentReceipt;
+};
 
 function money(amount: number, currency = 'INR') {
   return new Intl.NumberFormat('en-IN', { style: 'currency', currency }).format(amount);
@@ -60,7 +76,7 @@ function ExpenseForm({ members, onSave, busy }: {
         <legend>Split with</legend>
         {members.map((member) => {
           const { userId } = member;
-          const name = member.displayName || userId;
+          const name = member.displayName || 'Unknown member';
           return (
             <div key={userId}>
               <label>
@@ -92,12 +108,21 @@ function ExpenseForm({ members, onSave, busy }: {
 }
 
 export function GroupExpensesPanel({ groupId, members }: Props) {
-  const { authorizedFetch, user } = useAuth();
+  const { authorizedFetch, apiBaseUrl, user } = useAuth();
   const client = useMemo(() => createExpensesClient(authorizedFetch, groupId), [authorizedFetch, groupId]);
+  const payments = useMemo(
+    () => createPaymentsClient(authorizedFetch, apiBaseUrl),
+    [authorizedFetch, apiBaseUrl],
+  );
   const [expenses, setExpenses] = useState<Awaited<ReturnType<ExpenseClient['list']>> | null>(null);
   const [balances, setBalances] = useState<Awaited<ReturnType<ExpenseClient['balances']>> | null>(null);
   const [loadError, setLoadError] = useState('');
   const [actionError, setActionError] = useState('');
+  const [paymentRule, setPaymentRule] = useState<PaymentRuleValues | null>(null);
+  const [paymentRuleError, setPaymentRuleError] = useState('');
+  const [paymentFlow, setPaymentFlow] = useState<PaymentFlow | null>(null);
+  const [requestingDebt, setRequestingDebt] = useState<string | null>(null);
+  const [requestMessage, setRequestMessage] = useState('');
   const [reload, setReload] = useState(0);
   const [adding, setAdding] = useState(false);
   const [payment, setPayment] = useState<Debt | null>(null);
@@ -115,6 +140,18 @@ export function GroupExpensesPanel({ groupId, members }: Props) {
     });
     return () => { current = false; };
   }, [client, reload]);
+
+  useEffect(() => {
+    let current = true;
+    payments.getEffectiveRule().then((rule) => {
+      if (!current) return;
+      setPaymentRule(rule);
+      setPaymentRuleError('');
+    }).catch((error: Error) => {
+      if (current) setPaymentRuleError(error.message);
+    });
+    return () => { current = false; };
+  }, [payments, reload]);
 
   function refresh() {
     setExpenses(null);
@@ -145,6 +182,77 @@ export function GroupExpensesPanel({ groupId, members }: Props) {
       settlementKeys.current.delete(transfer);
       setPayment(null);
     });
+  }
+
+  async function beginCheckout(debt: Debt, idempotencyKey = crypto.randomUUID()) {
+    setPaymentFlow({ debt, idempotencyKey, phase: 'starting' });
+    try {
+      const order = await payments.createOrder({ groupId, payeeId: debt.toUserId }, idempotencyKey);
+      if (order.status !== 'CREATED') {
+        throw new Error('This order is not open for checkout. Retry verification if you already completed payment.');
+      }
+      const Razorpay = await loadRazorpayCheckout();
+      setPaymentFlow({ debt, idempotencyKey, phase: 'checkout' });
+      openRazorpayCheckout(
+        Razorpay,
+        order,
+        (response) => {
+          const verification: PaymentVerification = { paymentId: order.paymentId, ...response };
+          void verifyPayment(debt, idempotencyKey, verification);
+        },
+        (message) => setPaymentFlow((current) => current
+          ? { ...current, phase: 'failure', message }
+          : current),
+        () => setPaymentFlow((current) => current?.phase === 'checkout'
+          ? { ...current, phase: 'failure', message: 'Checkout was closed before payment completed.' }
+          : current),
+      );
+    } catch (error) {
+      setPaymentFlow({
+        debt,
+        idempotencyKey,
+        phase: 'order-failed',
+        message: error instanceof Error ? error.message : 'Unable to start checkout.',
+      });
+    }
+  }
+
+  async function verifyPayment(debt: Debt, idempotencyKey: string, verification: PaymentVerification) {
+    setPaymentFlow({ debt, idempotencyKey, phase: 'verifying', verification });
+    try {
+      const receipt = await payments.verifyPayment(verification);
+      setPaymentFlow({
+        debt,
+        idempotencyKey,
+        phase: 'success',
+        verification,
+        receipt,
+      });
+      refresh();
+    } catch (error) {
+      setPaymentFlow({
+        debt,
+        idempotencyKey,
+        phase: 'verification-failed',
+        verification,
+        message: error instanceof Error ? error.message : 'Payment verification is pending.',
+      });
+    }
+  }
+
+  async function requestPayment(debt: Debt) {
+    const debtKey = debt.fromUserId + ':' + debt.toUserId;
+    setRequestingDebt(debtKey);
+    setActionError('');
+    setRequestMessage('');
+    try {
+      await payments.requestPayment(groupId, debt.fromUserId);
+      setRequestMessage(`Payment request sent to ${name(debt.fromUserId)}.`);
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Unable to request payment.');
+    } finally {
+      setRequestingDebt(null);
+    }
   }
 
   function name(userId: string) {
@@ -180,6 +288,11 @@ export function GroupExpensesPanel({ groupId, members }: Props) {
       </section>
       <section>
         <h3>Balances</h3>
+        {paymentRuleError && <Alert tone="warning" title="Online payments unavailable">{paymentRuleError}</Alert>}
+        {paymentRule && !paymentRule.paymentsEnabled && (
+          <Alert tone="info">Online payments are currently disabled for your account.</Alert>
+        )}
+        {requestMessage && <Alert tone="success" onDismiss={() => setRequestMessage('')}>{requestMessage}</Alert>}
         {balances.balances.length === 0 && <p>No balances yet.</p>}
         <ul>
           {balances.balances.map(({ userId, netAmount }) => (
@@ -196,14 +309,43 @@ export function GroupExpensesPanel({ groupId, members }: Props) {
             <li key={debt.fromUserId + ':' + debt.toUserId}>
               {name(debt.fromUserId)} → {name(debt.toUserId)} · {money(debt.amount, balances.currency)}{' '}
               {debt.fromUserId === user?.id && (
-                <Button size="sm" onClick={() => { setActionError(''); setPayment(debt); }}>
-                  Settle up
-                </Button>
+                <>
+                  <Button size="sm" onClick={() => { setActionError(''); setPayment(debt); }}>
+                    Record payment
+                  </Button>{' '}
+                  {paymentRule?.paymentsEnabled && balances.currency === 'INR' && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={Math.round(debt.amount * 100) > paymentRule.maxAmountPaise}
+                      onClick={() => void beginCheckout(debt)}
+                    >
+                      {Math.round(debt.amount * 100) > paymentRule.maxAmountPaise
+                        ? 'Over online payment limit'
+                        : 'Pay with Razorpay'}
+                    </Button>
+                  )}
+                </>
+              )}
+              {debt.toUserId === user?.id && paymentRule?.paymentsEnabled && (
+                <>
+                  {' '}
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={requestingDebt === debt.fromUserId + ':' + debt.toUserId}
+                    loading={requestingDebt === debt.fromUserId + ':' + debt.toUserId}
+                    onClick={() => void requestPayment(debt)}
+                  >
+                    Request payment
+                  </Button>
+                </>
               )}
             </li>
           ))}
         </ul>
       </section>
+      {actionError && !adding && !payment && <Alert tone="danger">{actionError}</Alert>}
       <Modal open={adding} title="Add expense" onClose={() => { if (!busy) setAdding(false); }}>
         {actionError && adding && <Alert tone="danger">{actionError}</Alert>}
         {adding && <ExpenseForm members={members} busy={busy}
@@ -217,6 +359,67 @@ export function GroupExpensesPanel({ groupId, members }: Props) {
             <Button disabled={busy} onClick={() => settle(payment)}>
               {busy ? 'Recording…' : 'Record payment'}
             </Button>
+          </div>
+        )}
+      </Modal>
+      <Modal
+        open={Boolean(paymentFlow)}
+        title="Pay with Razorpay"
+        subtitle={paymentFlow ? `${money(paymentFlow.debt.amount, balances.currency)} to ${name(paymentFlow.debt.toUserId)}` : undefined}
+        onClose={() => {
+          if (paymentFlow && !['starting', 'checkout', 'verifying'].includes(paymentFlow.phase)) {
+            setPaymentFlow(null);
+          }
+        }}
+        closeOnBackdrop={false}
+        closeOnEscape={false}
+      >
+        {paymentFlow?.phase === 'starting' && <p role="status">Preparing secure checkout…</p>}
+        {paymentFlow?.phase === 'checkout' && <p role="status">Complete your payment in the Razorpay checkout window.</p>}
+        {paymentFlow?.phase === 'verifying' && <p role="status">Payment received by checkout. Verifying and recording it…</p>}
+        {paymentFlow?.phase === 'order-failed' && (
+          <div className="cu-groups-stack">
+            <Alert tone="danger" title="Could not start checkout">{paymentFlow.message}</Alert>
+            <p>Retrying uses the same request key to avoid creating a duplicate order.</p>
+            <Button onClick={() => void beginCheckout(paymentFlow.debt, paymentFlow.idempotencyKey as ReturnType<typeof crypto.randomUUID>)}>
+              Retry checkout
+            </Button>
+          </div>
+        )}
+        {paymentFlow?.phase === 'verification-failed' && (
+          <div className="cu-groups-stack">
+            <Alert tone="warning" title="Payment verification pending">{paymentFlow.message}</Alert>
+            <p>Do not pay again. Retry verification for this checkout.</p>
+            {paymentFlow.verification && (
+              <Button onClick={() => void verifyPayment(
+                paymentFlow.debt,
+                paymentFlow.idempotencyKey,
+                paymentFlow.verification!,
+              )}>
+                Retry verification
+              </Button>
+            )}
+          </div>
+        )}
+        {paymentFlow?.phase === 'failure' && (
+          <div className="cu-groups-stack">
+            <Alert tone="danger" title="Payment not completed">{paymentFlow.message}</Alert>
+            <p>You can close this message and try checkout again.</p>
+          </div>
+        )}
+        {paymentFlow?.phase === 'success' && (
+          <Alert tone="success" title="Payment successful">
+            Receipt {paymentFlow.receipt?.receiptNumber} · {paymentFlow.receipt?.status}
+          </Alert>
+        )}
+        {paymentFlow && ['failure', 'success'].includes(paymentFlow.phase) && (
+          <div className="cu-groups-actions">
+            {paymentFlow.phase === 'failure' && (
+              <Button variant="secondary" onClick={() => void beginCheckout(paymentFlow.debt)}>
+                Try again
+              </Button>
+            )}
+            <Button onClick={() => setPaymentFlow(null)}>Done</Button>
           </div>
         )}
       </Modal>
