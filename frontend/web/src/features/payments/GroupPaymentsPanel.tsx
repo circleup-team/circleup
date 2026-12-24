@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Alert, Button, Card, Input, Table, type TableColumn } from '../../components/ui/index.ts';
+import { Alert, Badge, Button, Card, EmptyState, Input, Spinner, Table, type TableColumn } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
 import type { GroupMemberDto } from '../groups/types.ts';
 import { createPaymentsClient, type PaymentDirection, type PaymentEntry } from './paymentsClient.ts';
@@ -141,6 +141,31 @@ export function GroupPaymentsPanel({ groupId, members, currentUserId }: Props) {
           emptyDescription="Completed and in-progress payments for this group will appear here."
           caption="Group payment history"
         />
+      </div>
+      <div className="cu-groups-mobile-list" aria-label="Group payment history">
+        {loading && <Spinner size="sm" label="Loading payments..." />}
+        {!loading && !error && rows.length === 0 && (
+          <EmptyState
+            title="No payments yet"
+            description="Completed and in-progress payments for this group will appear here."
+          />
+        )}
+        {!loading &&
+          rows.map((entry) => (
+            <div key={entry.paymentId} className="cu-groups-mobile-card">
+              <div className="cu-groups-mobile-card-head">
+                <strong>{formatAmount(entry)}</strong>
+                <Badge tone="neutral">{entry.status}</Badge>
+              </div>
+              <div>
+                {userName(entry.payerId)} → {userName(entry.payeeId)}
+              </div>
+              <div className="cu-groups-mobile-card-meta">
+                {formatDate(entry.createdAt)}
+                {entry.receiptNumber && ` · Receipt ${entry.receiptNumber}`}
+              </div>
+            </div>
+          ))}
       </div>
       {!loading && rows.length >= PAGE_SIZE && (
         <Button variant="secondary" onClick={() => void loadMore()} loading={loadingMore}>

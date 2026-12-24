@@ -151,7 +151,7 @@ export const FEATURE_MODULE_ROUTES: Record<FeatureModuleId, readonly AppRouteDef
     {
       id: 'groups-media',
       path: '/groups/:groupId/media',
-      label: 'Group Media',
+      label: 'Photos',
       section: 'workspace',
       showInNav: false,
       requiresAuth: true,

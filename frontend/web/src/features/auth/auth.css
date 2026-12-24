@@ -276,3 +276,5 @@
   .cu-auth-actions { flex-direction: column; }
   .cu-auth-actions > button { flex: auto; }
 }
+.cu-account-header { text-align: center; }
+.cu-account-header .cu-avatar { margin-bottom: 12px; }

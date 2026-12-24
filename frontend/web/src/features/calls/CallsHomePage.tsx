@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Badge, Button, Card, EmptyState, Spinner } from '../../components/ui/index.ts';
+import { Alert, Avatar, Badge, Button, Card, EmptyState, Spinner } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
 import { createGroupsClient } from '../groups/groupsClient.ts';
 import type { GroupDto } from '../groups/types.ts';
@@ -72,10 +72,11 @@ export function CallsHomePage({ onNavigate }: CallsHomePageProps) {
           <ul className="cu-call-group-list">
             {groups.map((group) => (
               <li key={group.id} className="cu-call-group-row">
+                <Avatar id={group.id} name={group.name} size={42} />
                 <button
                   type="button"
                   className="cu-call-group-name"
-                  onClick={() => onNavigate(`/groups/${encodeURIComponent(group.id)}`)}
+                  onClick={() => onNavigate(`/groups/${encodeURIComponent(group.id)}/chat`)}
                 >
                   <span>{group.name}</span>
                   <span className="cu-call-group-meta">

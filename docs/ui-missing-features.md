@@ -1,0 +1,23 @@
+# UI elements that wait for a backend
+
+The web app shows these elements disabled, marked "Coming soon". Each one has a flag in
+[`config/feature-flags.env`](../config/feature-flags.env): `true` shows the disabled element, `false` hides it.
+Restart or rebuild the web app after changing a flag.
+
+When a feature is built, replace its `soon: true` entry in the web app with the real action, and swap the `SOON_` flag
+for a `FEATURE_` flag. Sizes: S is up to 2 days, M is 3 to 5 days, L is more than a week, for one person including tests.
+
+| Element | Where it appears | Backend work needed | Flag | Size |
+|---|---|---|---|---|
+| Photo in chat | Paperclip menu, "Photo in chat" | Media Service: an upload that belongs to a chat rather than an album, with its own size rule. Chat Service: an `IMAGE` message type, an attachment reference on `messages` (new migration), and a membership check before a photo is shown. | `SOON_CHAT_PHOTOS` | L |
+| Voice message | Round microphone button, while the message box is empty | Media Service: audio types, a length limit and a rule. Chat Service: a `VOICE` message type with length and waveform. Reuses the attachment reference from "Photo in chat". | `SOON_VOICE_MESSAGES` | L |
+| File | Paperclip menu, "File" | Media Service: more content types, a size rule and a virus scan. Chat Service: a `FILE` message type with name and size. Reuses the attachment reference. | `SOON_CHAT_FILES` | M after "Photo in chat", else L |
+| Poll or checklist | Paperclip menu, "Poll or checklist" | Chat Service: `polls`, `poll_options` and `poll_votes` tables, endpoints to create, vote and close, and a WebSocket event for new votes. | `SOON_POLLS` | L |
+| Forward | Message menu (right-click, or the arrow beside a message) | Chat Service: an endpoint that copies a message to another group after checking membership in both, and a "forwarded from" field on `messages`. | `SOON_FORWARD_MESSAGE` | M |
+| Edit | Message menu, on your own messages | Chat Service: `PUT .../messages/{messageId}` for the sender, an `edited_at` column, a rule for how long editing is allowed, and an `EDITED` WebSocket event. | `SOON_EDIT_MESSAGE` | M |
+| Pin | Message menu | Chat Service: a `pinned_messages` table, pin and unpin endpoints for owners and admins, and a WebSocket event. The web app also needs a pinned bar under the chat header. | `SOON_PIN_MESSAGE` | M |
+| Contacts | Main menu | Auth Service: a `contacts` table and endpoints to add, list and remove. Adding by email or phone must not reveal whether an account exists. Group Service: inviting a contact directly. | `SOON_CONTACTS` | L |
+
+Payments, events and shared locations are not announced in the chat yet. The web app already draws every `SYSTEM`
+message as a centred grey line, but only the Call Service posts them today. Payment, Events and Location Service would
+each need to call the Chat Service's system-message gRPC method (S each).

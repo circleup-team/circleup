@@ -1,4 +1,5 @@
 import { useId, useState } from 'react';
+import { Avatar } from '../../components/ui/index.ts';
 import { presentAuthError, useAuth } from '../../shared/auth/index.ts';
 import { ProfileForms } from './ProfileForms.tsx';
 import './auth.css';
@@ -56,7 +57,8 @@ export function AccountSessionPage({ onSignedOut }: AccountSessionPageProps) {
   return (
     <main className="cu-auth-page">
       <section className="cu-auth-card" aria-labelledby={`${baseId}-title`}>
-        <header className="cu-auth-header">
+        <header className="cu-auth-header cu-account-header">
+          <Avatar id={user.id} name={user.name} size={96} />
           <h1 id={`${baseId}-title`} className="cu-auth-title">
             Signed in as {user.name}
           </h1>

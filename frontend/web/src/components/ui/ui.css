@@ -168,6 +168,10 @@
   flex: 1 1 180px;
 }
 
+.cu-card-header > .cu-card-actions {
+  flex: 0 1 auto;
+}
+
 .cu-card-title {
   margin: 0;
   font-size: 1.12rem;

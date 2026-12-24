@@ -383,9 +383,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 12px 0;
+  gap: 12px;
+  padding: 10px 0;
   border-bottom: 1px solid var(--border);
 }
 
@@ -394,6 +393,8 @@
 }
 
 .cu-call-group-name {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -631,23 +632,12 @@
     flex: 1 1 140px;
   }
 
-  .cu-call-group-row {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .cu-call-group-row .cu-call-button-group > .cu-btn {
-    flex: 1 1 0;
-  }
-
-  .cu-call-button-group {
-    width: 100%;
-  }
-
   .cu-ring-prompt {
     left: 12px;
     right: 12px;
-    bottom: max(12px, env(safe-area-inset-bottom));
+    /* Below the header, not over the message box. */
+    top: calc(var(--shell-header-height) + 8px);
+    bottom: auto;
     width: auto;
   }
 
