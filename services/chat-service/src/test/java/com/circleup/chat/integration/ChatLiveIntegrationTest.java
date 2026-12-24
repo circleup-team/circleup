@@ -208,14 +208,17 @@ class ChatLiveIntegrationTest {
 
     @Tag("TC-CHAT-07")
     void aDeletionReachesTheOpenChatsAndTheHistoryKeepsItsPlace() throws Exception {
-        MessageDto sent = messageService.send(ASHA, GROUP, "wrong group, sorry", null).message();
         FakeSocket ravi = connect(RAVI.userId());
         ravi.send("{\"type\":\"SUBSCRIBE\",\"groupId\":\"" + GROUP + "\"}");
         ravi.awaitFrame(0);
+        // Sent after subscribing: live delivery is asynchronous, so an earlier message could still
+        // arrive here and shift the frames.
+        MessageDto sent = messageService.send(ASHA, GROUP, "wrong group, sorry", null).message();
+        assertThat(ravi.awaitFrame(1).path("type").asString()).isEqualTo("MESSAGE");
 
         messageService.delete(ASHA.userId(), GROUP, sent.messageId());
 
-        JsonNode event = ravi.awaitFrame(1);
+        JsonNode event = ravi.awaitFrame(2);
         assertThat(event.path("type").asString()).isEqualTo("DELETED");
         assertThat(event.path("message").path("deleted").asBoolean()).isTrue();
         assertThat(event.path("message").path("body").isNull()).isTrue();

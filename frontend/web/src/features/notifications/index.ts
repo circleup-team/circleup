@@ -4,6 +4,7 @@ export { NotificationsPage } from './NotificationsPage.tsx';
 export type { NotificationsPageProps } from './NotificationsPage.tsx';
 export { NotificationsProvider } from './NotificationsProvider.tsx';
 export type { NotificationsProviderProps } from './NotificationsProvider.tsx';
+export { resolveNotificationTarget } from './notificationTarget.ts';
 export { useNotifications } from './notificationsContext.ts';
 export type { NotificationsContextValue } from './notificationsContext.ts';
 export {

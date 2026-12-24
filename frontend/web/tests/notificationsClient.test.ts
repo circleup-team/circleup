@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createNotificationsClient } from '../src/features/notifications/notificationsClient.ts';
+import { resolveNotificationTarget } from '../src/features/notifications/notificationTarget.ts';
 
 // APISIX routes only /api/v1/notifications and /api/v1/notifications/* to Group Service, so the
 // bell's list, unread count and read actions must use those paths (CP3 found 404s on /api/notifications).
@@ -29,4 +30,12 @@ test('notifications client calls the /api/v1/notifications paths that APISIX rou
     ['POST', 'https://localhost:5173/api/v1/notifications/n-1/read'],
     ['POST', 'https://localhost:5173/api/v1/notifications/read-all'],
   ]);
+});
+
+test('a chat notification opens the group chat, any other one the group', () => {
+  const chat = { notificationType: 'CHAT_MESSAGE', groupId: 'g 1', data: null };
+  assert.equal(resolveNotificationTarget(chat), '/groups/g%201/chat');
+  assert.equal(resolveNotificationTarget({ ...chat, groupId: null, data: { groupId: 'g-2' } }), '/groups/g-2/chat');
+  assert.equal(resolveNotificationTarget({ ...chat, notificationType: 'GROUP_INVITE' }), '/groups/g%201');
+  assert.equal(resolveNotificationTarget({ ...chat, groupId: null }), null);
 });
