@@ -13,6 +13,11 @@ apisix:
     ssl_protocols: "TLSv1.2 TLSv1.3"
 
 plugin_attr:
+  prometheus:
+    enable_export_server: true
+    export_addr:
+      ip: 0.0.0.0
+      port: 9091
   redirect:
     https_port: 9443
 

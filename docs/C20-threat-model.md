@@ -1,10 +1,10 @@
 # C-20 • CircleUp threat model
 
-Person C • Architecture baseline `0c9b032` • Companion [C-19 report](https://github.com/circleup-team/circleup/blob/be64ff6830b3732f673931f93c8857188d0e07c2/docs/C19-security-report.md)
+Person C • Architecture baseline `0c9b032` • Companion [C-19 report](C19-security-report.md)
 
 ## Scope and trust boundaries
 
-The [architecture](architecture.md) identifies seven application services. This review covers their data flows and shared dependencies. The tables are design risks and acceptance tests. They do not claim each safeguard has shipped. Check the linked code and rerun the checks on the release candidate. The [C-19 evidence](https://github.com/circleup-team/circleup/blob/be64ff6830b3732f673931f93c8857188d0e07c2/docs/C19-security-report.md) covers two packaged services and seven anonymous gateway requests only.
+The [architecture](architecture.md) identifies seven application services. This review covers their data flows and shared dependencies. The tables are design risks and acceptance tests. They do not claim each safeguard has shipped. Check the linked code and rerun the checks on the release candidate. The [C-19 evidence from PR #184](https://github.com/circleup-team/circleup/blob/bd00a02a3fa8bdf5bd2a9391c8a408c8a1db2460/docs/C19-security-report.md) covers two packaged services and seven anonymous gateway requests only.
 
 | Boundary | Data crossing it | Required trust decision |
 | --- | --- | --- |
