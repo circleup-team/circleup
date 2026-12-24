@@ -19,11 +19,24 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
-@WebMvcTest({ShareController.class, com.circleup.location.controller.PositionController.class})
+@WebMvcTest({ShareController.class, com.circleup.location.controller.LocationMapController.class, com.circleup.location.controller.PositionController.class})
 @Import({LocationSecurityConfig.class, LocationExceptionHandler.class})
 class ShareApiTest {
     @Autowired MockMvc mvc;
     @MockitoBean ShareService service;
+    @MockitoBean com.circleup.location.service.LocationMapService maps;
+
+    @Test void mapRequiresCanonicalGroupAndPrincipal() throws Exception {
+        String url = "/api/v1/groups/" + group + "/location";
+        mvc.perform(get(url)).andExpect(status().isUnauthorized());
+        mvc.perform(get(url.replace(group.toString(), "1-1-1-1-1")).with(auth)).andExpect(status().isBadRequest());
+        verifyNoInteractions(maps);
+        when(maps.map(user, group)).thenReturn(List.of())
+                .thenThrow(new org.springframework.security.access.AccessDeniedException("member"));
+        mvc.perform(get(url).with(auth)).andExpect(status().isOk()).andExpect(content().json("[]"))
+                .andExpect(header().string("Cache-Control", "no-store"));
+        mvc.perform(get(url).with(auth)).andExpect(status().isForbidden());
+    }
     @MockitoBean com.circleup.location.service.PositionService positions;
 
     @Test

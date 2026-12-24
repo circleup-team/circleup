@@ -6,6 +6,7 @@ import com.circleup.common.rules.RuleContext;
 import com.circleup.common.rules.RuleScope;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -25,10 +26,26 @@ public class LocationRuleService {
     private final ObjectMapper json;
     private final Clock clock;
     private final TransactionTemplate transaction;
+    private final org.springframework.context.ApplicationEventPublisher events;
+
+    public record EnablementChanged(RuleScope scope, String id) {
+        public boolean appliesTo(String org, String region) {
+            RuleContext context = RuleContext.of(org, region);
+            return scope == GLOBAL || (scope == ORG && id.equals(context.orgId()))
+                    || (scope == REGION && id.equals(context.regionCode()));
+        }
+    }
+
+    // Acquire the rule seed before any share lock. Writers hold it through commit.
+    public void lockPolicy() { requireSeed(rules.findSharedByScope(GLOBAL)); }
+
+    public void lockForCleanup() { requireSeed(rules.findExclusiveByScope(GLOBAL)); }
 
     public LocationRuleService(LocationRuleRepository rules, LocationAuditLogRepository audits,
                                LocationRuleCache cache, ObjectMapper json, Clock clock,
-                               PlatformTransactionManager transactions) {
+                               PlatformTransactionManager transactions,
+                               org.springframework.context.ApplicationEventPublisher events) {
+        this.events = events;
         this.rules = rules;
         this.audits = audits;
         this.cache = cache;
@@ -62,6 +79,7 @@ public class LocationRuleService {
 
         LocationRuleEntity global = requireSeed(rules.findExclusiveByScope(GLOBAL));
         LocationRuleEntity row = scope == GLOBAL ? global : rules.findByScopeAndScopeId(scope, id).orElse(null);
+        Boolean previous = row == null ? null : row.values().locationEnabled();
         String before = row == null ? null : json.writeValueAsString(row.values());
         if (row == null) {
             row = new LocationRuleEntity(scope, id);
@@ -72,12 +90,29 @@ public class LocationRuleService {
 
         // Delete while the exclusive lock is held. A missed read cannot refill until commit
         // or rollback. A Redis failure aborts the transaction. Never publish a pending value.
+        if (!Objects.equals(previous, values.locationEnabled()) && !Boolean.TRUE.equals(values.locationEnabled())) {
+            events.publishEvent(new EnablementChanged(scope, id));
+        }
         cache.invalidate(scope, id);
         return result;
     }
 
     public LocationRuleValues effective(String orgId, String region) {
         RuleContext context = RuleContext.of(orgId, region);
+        // Position writes already hold a share lock. Read all scopes from one database
+        // snapshot, including uncommitted changes, without publishing any of them to Redis.
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            if (context.hasOrg()) validateId(ORG, context.orgId());
+            if (context.hasRegion()) validateId(REGION, context.regionCode());
+            var rows = new EnumMap<RuleScope, LocationRuleEntity>(RuleScope.class);
+            for (var row : rules.findApplicable(context.regionCode(), context.orgId())) {
+                rows.put(row.scope(), row);
+            }
+            var global = requireSeed(rows.get(GLOBAL)).values();
+            var regional = rows.containsKey(REGION) ? rows.get(REGION).values() : LocationRuleValues.EMPTY;
+            var org = rows.containsKey(ORG) ? rows.get(ORG).values() : LocationRuleValues.EMPTY;
+            return org.inherit(regional).inherit(global);
+        }
         LocationRuleValues org = context.hasOrg() ? load(ORG, context.orgId()) : LocationRuleValues.EMPTY;
         LocationRuleValues regional = context.hasRegion() ? load(REGION, context.regionCode()) : LocationRuleValues.EMPTY;
         return org.inherit(regional).inherit(load(GLOBAL, "GLOBAL"));
@@ -85,10 +120,6 @@ public class LocationRuleService {
 
     private LocationRuleValues load(RuleScope scope, String id) {
         validateId(scope, id);
-        // A caller's transaction can see its own uncommitted edits. Never cache those.
-        if (TransactionSynchronizationManager.isActualTransactionActive()) {
-            return read(scope, id);
-        }
         return cache.get(scope, id).orElseGet(() -> transaction.execute(status -> {
             LocationRuleEntity seed = requireSeed(rules.findSharedByScope(GLOBAL));
             LocationRuleValues values = scope == GLOBAL ? seed.values() : read(scope, id);

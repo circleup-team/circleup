@@ -85,6 +85,9 @@ class AuthControllerRestAssuredTest extends com.circleup.auth.grpc.AuthHttpsFixt
     @Autowired
     private AuthService authService;
 
+    @Autowired
+    private com.circleup.auth.service.TokenService tokenService;
+
     @MockitoBean
     private UserRepository userRepository;
 
@@ -242,8 +245,11 @@ class AuthControllerRestAssuredTest extends com.circleup.auth.grpc.AuthHttpsFixt
                 .body("user.email", equalTo("alice.demo@example.com"))
                 .body("user.role", equalTo("USER"))
                 .body("user.status", equalTo("ACTIVE"))
-                .body("user.passwordHash", nullValue())
-                .body(not(containsString("passwordHash")))
+                // TC-AUTH-08: even null password fields are forbidden in the response.
+                .body(not(containsString("\"password\"")))
+                .body(not(containsString("\"passwordHash\"")))
+                .body(not(containsString("\"password_hash\"")))
+                .body(not(containsString("Password1")))
                 .extract();
 
         String accessToken = registerResp.path("accessToken");
@@ -287,10 +293,10 @@ class AuthControllerRestAssuredTest extends com.circleup.auth.grpc.AuthHttpsFixt
                           "email":"kid@example.com",
                           "phone":"+919876543211",
                           "password":"Password1",
-                          "dateOfBirth":"2015-01-01",
+                          "dateOfBirth":"%s",
                           "region":"in-south"
                         }
-                        """)
+                        """.formatted(java.time.LocalDate.now(java.time.ZoneOffset.UTC).minusYears(12)))
                 .when()
                 .post("/api/v1/auth/register")
                 .then()
@@ -332,7 +338,11 @@ class AuthControllerRestAssuredTest extends com.circleup.auth.grpc.AuthHttpsFixt
                 .post("/api/v1/auth/login")
                 .then()
                 .statusCode(200)
-                .body("user.passwordHash", nullValue())
+                // TC-AUTH-08: even null password fields are forbidden in the response.
+                .body(not(containsString("\"password\"")))
+                .body(not(containsString("\"passwordHash\"")))
+                .body(not(containsString("\"password_hash\"")))
+                .body(not(containsString("Password1")))
                 .extract();
         String refreshToken2 = loginResp.path("refreshToken");
 
@@ -466,6 +476,16 @@ class AuthControllerRestAssuredTest extends com.circleup.auth.grpc.AuthHttpsFixt
         String accessToken = reg.path("accessToken");
         String refreshToken = reg.path("refreshToken");
         String jti = jwtDecoder.decode(accessToken).getId();
+
+        // TC-AUTH-04: reject an expired signed token and a modified signature over HTTP.
+        String expired = tokenService.issueAccessToken(usersById.get(userId), Instant.now().minus(Duration.ofHours(1)));
+        int signature = accessToken.lastIndexOf('.') + 1;
+        String changed = accessToken.substring(0, signature)
+                + (accessToken.charAt(signature) == 'A' ? 'B' : 'A') + accessToken.substring(signature + 1);
+        for (String rejected : java.util.List.of(expired, changed)) {
+            given().header("Authorization", "Bearer " + rejected)
+                    .get("/api/v1/auth/verify").then().statusCode(401);
+        }
 
         // /api/v1/auth/verify accepts Bearer and Sec-WebSocket-Protocol bearer tokens
         given()
