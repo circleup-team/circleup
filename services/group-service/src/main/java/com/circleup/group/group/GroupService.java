@@ -27,6 +27,7 @@ public class GroupService {
     private final GroupMemberRepository groupMemberRepository;
     private final GroupMemberCache groupMemberCache;
     private final GroupCleanupClient groupCleanupClient;
+    private final UserProfileLookup userProfileLookup;
     private final Clock clock;
 
     @Autowired
@@ -34,19 +35,28 @@ public class GroupService {
             GroupRepository groupRepository,
             GroupMemberRepository groupMemberRepository,
             GroupMemberCache groupMemberCache,
-            GroupCleanupClient groupCleanupClient
+            GroupCleanupClient groupCleanupClient,
+            UserProfileLookup userProfileLookup
     ) {
         this(
                 groupRepository,
                 groupMemberRepository,
                 groupMemberCache,
                 groupCleanupClient,
+                userProfileLookup,
                 Clock.systemUTC()
         );
     }
 
     public GroupService(GroupRepository groupRepository, GroupMemberRepository groupMemberRepository) {
-        this(groupRepository, groupMemberRepository, null, GroupCleanupClient.NOOP, Clock.systemUTC());
+        this(
+                groupRepository,
+                groupMemberRepository,
+                null,
+                GroupCleanupClient.NOOP,
+                UserProfileLookup.NOOP,
+                Clock.systemUTC()
+        );
     }
 
     public GroupService(
@@ -54,7 +64,14 @@ public class GroupService {
             GroupMemberRepository groupMemberRepository,
             Clock clock
     ) {
-        this(groupRepository, groupMemberRepository, null, GroupCleanupClient.NOOP, clock);
+        this(
+                groupRepository,
+                groupMemberRepository,
+                null,
+                GroupCleanupClient.NOOP,
+                UserProfileLookup.NOOP,
+                clock
+        );
     }
 
     public GroupService(
@@ -63,7 +80,14 @@ public class GroupService {
             GroupMemberCache groupMemberCache,
             Clock clock
     ) {
-        this(groupRepository, groupMemberRepository, groupMemberCache, GroupCleanupClient.NOOP, clock);
+        this(
+                groupRepository,
+                groupMemberRepository,
+                groupMemberCache,
+                GroupCleanupClient.NOOP,
+                UserProfileLookup.NOOP,
+                clock
+        );
     }
 
     public GroupService(
@@ -71,6 +95,24 @@ public class GroupService {
             GroupMemberRepository groupMemberRepository,
             GroupMemberCache groupMemberCache,
             GroupCleanupClient groupCleanupClient,
+            Clock clock
+    ) {
+        this(
+                groupRepository,
+                groupMemberRepository,
+                groupMemberCache,
+                groupCleanupClient,
+                UserProfileLookup.NOOP,
+                clock
+        );
+    }
+
+    public GroupService(
+            GroupRepository groupRepository,
+            GroupMemberRepository groupMemberRepository,
+            GroupMemberCache groupMemberCache,
+            GroupCleanupClient groupCleanupClient,
+            UserProfileLookup userProfileLookup,
             Clock clock
     ) {
         this.groupRepository = Objects.requireNonNull(groupRepository, "groupRepository must not be null");
@@ -82,6 +124,10 @@ public class GroupService {
         this.groupCleanupClient = Objects.requireNonNull(
                 groupCleanupClient,
                 "groupCleanupClient must not be null"
+        );
+        this.userProfileLookup = Objects.requireNonNull(
+                userProfileLookup,
+                "userProfileLookup must not be null"
         );
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
     }
@@ -189,9 +235,25 @@ public class GroupService {
                     .withDescription("Only group members can view the member list")
                     .asRuntimeException();
         }
-        return groupMemberRepository.findByGroupId(groupId).stream()
-                .map(GroupMemberResponse::from)
+        List<GroupMemberEntity> members = groupMemberRepository.findByGroupId(groupId);
+        if (members.isEmpty()) {
+            return List.of();
+        }
+        Map<UUID, String> displayNames = resolveDisplayNamesSafely(
+                members.stream().map(GroupMemberEntity::getUserId).toList()
+        );
+        return members.stream()
+                .map(member -> GroupMemberResponse.from(member, displayNames.get(member.getUserId())))
                 .toList();
+    }
+
+    private Map<UUID, String> resolveDisplayNamesSafely(List<UUID> userIds) {
+        try {
+            Map<UUID, String> resolved = userProfileLookup.findDisplayNames(userIds);
+            return resolved != null ? resolved : Map.of();
+        } catch (RuntimeException ex) {
+            return Map.of();
+        }
     }
 
     /**
