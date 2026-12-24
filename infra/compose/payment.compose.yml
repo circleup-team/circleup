@@ -21,6 +21,8 @@ services:
       SPRING_APPLICATION_NAME: payment-service
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-local}
       SERVER_PORT: 8089
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
       CIRCLEUP_GRPC_PORT: 9089
       CIRCLEUP_CERTS_DIR: /etc/circleup/certs
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${PAYMENT_DB_NAME:-payment_db}
