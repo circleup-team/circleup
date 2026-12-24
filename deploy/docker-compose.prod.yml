@@ -1,0 +1,77 @@
+# deploy/docker-compose.prod.yml (draft, not yet run anywhere)
+#
+# Use together with the repo's own compose file, from the repo root:
+#   docker compose -f docker-compose.yml -f deploy/docker-compose.prod.yml up -d --build
+#
+# What it changes compared with a laptop run:
+#   - Postgres, Redis, etcd, MinIO, APISIX are NOT published on the host any more.
+#     Only containers on the internal network can reach them.
+#   - LiveKit publishes only its media ports (7881/tcp, 7882/udp). Signalling (7880) stays internal
+#     and is reached through Caddy at /livekit.
+#   - Caddy is the only public web entry (80 and 443), with automatic Let's Encrypt.
+#   - Postgres starts from the generated init.sql that holds random passwords.
+# Requires Docker Compose 2.24 or newer (for !reset and !override); the server has v5.8.1.
+
+services:
+  postgres:
+    ports: !reset []
+    volumes:
+      - ./deploy/generated/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+
+  redis:
+    ports: !reset []
+
+  etcd:
+    ports: !reset []
+
+  apisix:
+    ports: !reset []
+
+  minio:
+    ports: !reset []
+
+  livekit:
+    ports: !override
+      - "7881:7881"
+      - "7882:7882/udp"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - apisix
+      - livekit
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      PUBLIC_HOST: ${PUBLIC_HOST:?run deploy/gen-env.sh first}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./infra/certs/ca/ca.crt:/etc/circleup/certs/ca/ca.crt:ro
+      - web_dist:/srv/web:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - circleup-net
+
+  # One-shot job: builds the web app into the web_dist volume.
+  # Run it with:  docker compose -f docker-compose.yml -f deploy/docker-compose.prod.yml --profile build run --rm web-build
+  web-build:
+    image: node:22-alpine
+    profiles: ["build"]
+    working_dir: /app
+    environment:
+      VITE_API_BASE_URL: /api/v1
+      VITE_LIVEKIT_URL: /livekit
+    volumes:
+      - ./frontend/web:/app
+      - web_dist:/out
+    command: sh -c "npm ci && npm run build && rm -rf /out/* && cp -r dist/. /out/"
+    networks:
+      - circleup-net
+
+volumes:
+  web_dist:
+  caddy_data:
+  caddy_config:

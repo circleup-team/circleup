@@ -10,3 +10,6 @@ node_modules/
 .DS_Store
 dist/
 .expo/
+
+# per-server generated secrets
+deploy/generated/
