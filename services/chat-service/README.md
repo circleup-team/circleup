@@ -17,6 +17,7 @@ Service asks Group Service (`IsMember`, gRPC 9087) on every request.
 | `DELETE /api/v1/groups/{groupId}/messages/{messageId}` | Deletes one of your own messages: 200 with it, now `deleted` and without `body`. The row stays so the history keeps its place. Someone else's message or a SYSTEM one: 403; not in this group: 404. Deleting again returns it unchanged. |
 | `GET /api/v1/groups/{groupId}/messages/unread` | `{"groupId","unreadCount","lastReadMessageId"}`: messages from others (SYSTEM ones too) after your read position, not counting deleted ones. Your own sends move your position. |
 | `PUT /api/v1/groups/{groupId}/messages/read` | `{"messageId":"..."}` marks everything up to that message as read and returns the new count. The position never moves back. 404 for a message of another group. |
+| `GET /api/v1/groups/{groupId}/messages/reads` | `{"groupId","members":[{"userId","lastReadAt"}]}`: how far every other current member has read (`createdAt` of the newest message they read, null if none). For the read ticks; 404 with `FEATURE_READ_TICKS` off. |
 | `GET /api/v1/chat/rules/effective` | The chat rules that apply to the caller. |
 | `GET /api/v1/admin/chat/rules` | Admins: every rule row. |
 | `PUT /api/v1/admin/chat/rules/{scope}/{scopeId}` | Admins: replace the rules of `GLOBAL/GLOBAL`, `REGION/{region}` or `ORG/{orgId}`. Each change is written to `audit_log`. |
@@ -42,6 +43,9 @@ Open `wss://<gateway>/ws/chat?token=<access token>` (APISIX route
 
 For each followed chat the server sends `{"type":"MESSAGE","groupId","message"}`
 for a new message and `{"type":"DELETED","groupId","message"}` for a deleted one.
+When a member marks the chat read further, it sends
+`{"type":"READ","groupId","userId","lastReadAt"}` (`FEATURE_READ_TICKS`). Sending a
+message also moves the sender's position; the `MESSAGE` itself tells that.
 Every instance publishes these on the Redis channel `circleup:chat` and delivers
 them to its own sockets, so it does not matter which instance a member is on.
 Someone removed from the group gets an `ERROR` for it within 20 seconds and no
@@ -59,6 +63,12 @@ after the send has answered; if Group Service is down the message is still sent.
 `PostSystemMessage(group_id, body)`. Call Service posts "Video call started" /
 "Audio call started" and how the call ended. SYSTEM messages count as unread and
 go live, but notify nobody.
+
+## Feature flags
+
+The `FEATURE_*` values come from `config/feature-flags.env`, shared with the web
+app; `FEATURE_READ_TICKS` is the one used here. Recreate the container after a
+change. A flag that is not set counts as on.
 
 ## Rules
 

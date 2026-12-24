@@ -28,6 +28,12 @@ public class ChatReadController {
         return readService.unread(user.userId(), groupId);
     }
 
+    /** How far the other members have read, for the read ticks. 404 with FEATURE_READ_TICKS off. */
+    @GetMapping("/reads")
+    public ChatReadsResponse reads(@AuthenticationPrincipal CurrentUser user, @PathVariable UUID groupId) {
+        return readService.reads(user.userId(), groupId);
+    }
+
     @PutMapping("/read")
     public UnreadCountResponse markRead(
             @AuthenticationPrincipal CurrentUser user,

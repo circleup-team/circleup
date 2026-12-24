@@ -36,7 +36,7 @@ public class ChatMessagingConfig {
                 log.warn("Ignoring a chat event that is not valid JSON", ex);
                 return;
             }
-            if (event == null || event.groupId() == null || event.message() == null) {
+            if (event == null || event.groupId() == null || event.type() == null) {
                 return;
             }
             sessions.deliver(event);

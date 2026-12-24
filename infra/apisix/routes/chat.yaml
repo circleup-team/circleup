@@ -1,7 +1,8 @@
 # Chat Service APISIX routes (owner: Person D, Tasks D-18 and D-20; Chat Service ports: REST 8088 / HTTPS).
 # Compose: infra/compose/chat.compose.yml. After editing, run build-apisix-yaml.py and validate_apisix.py.
 #   chat-group-scoped    POST /api/v1/groups/{groupId}/messages, GET .../messages?before=&limit=,
-#                        DELETE .../messages/{messageId}, GET .../messages/unread, PUT .../messages/read
+#                        DELETE .../messages/{messageId}, GET .../messages/unread, PUT .../messages/read,
+#                        GET .../messages/reads (read ticks)
 #   chat-websocket       /ws/chat?token=<access token> (live messages, D-20)
 #   chat-protected-user  GET /api/v1/chat/rules/effective
 #   chat-admin           GET /api/v1/admin/chat/rules, PUT /api/v1/admin/chat/rules/{scope}/{scopeId}
