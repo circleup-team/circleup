@@ -32,6 +32,10 @@ describe('expense-service REST API (rupee split engine)', () => {
       async connect() {
         return {
           async query(sql, params) {
+            if (sql.includes('FOR UPDATE')) return { rows: [fakeExpenseRow] };
+            if (sql.includes('UPDATE expenses SET title')) {
+              return { rows: [{ ...fakeExpenseRow, title: params[1], amount_cents: params[3] }] };
+            }
             if (sql.includes('INSERT INTO expenses')) {
               return { rows: [{ ...fakeExpenseRow, amount_cents: String(params[4]) }] };
             }
@@ -130,6 +134,23 @@ describe('expense-service REST API (rupee split engine)', () => {
       body.splits.map((s) => s.share),
       [33.34, 33.33, 33.33]
     );
+  });
+
+  it('recalculates shares on PUT and blocks edits by another member', async () => {
+    const update = (userId) => fetch(`${baseUrl}/api/v1/expenses/${EXPENSE_ID}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'X-User-Id': userId },
+      body: JSON.stringify({
+        title: 'Updated lunch', amount: 20.01, splitType: 'EQUAL',
+        participants: [{ userId: U1 }, { userId: U2 }],
+      }),
+    });
+    assert.equal((await update(U2)).status, 403);
+    const result = await update(U1);
+    assert.equal(result.status, 200);
+    const expense = await result.json();
+    assert.equal(expense.title, 'Updated lunch');
+    assert.deepEqual(expense.splits.map((split) => split.share), [10.01, 10]);
   });
 
   it('creates, lists, gets, and cancels an expense in rupees', async () => {
