@@ -14,7 +14,7 @@ import {
   senderLabel,
 } from './chatLogic.ts';
 import { ChatSocket } from './chatSocket.ts';
-import type { ChatMessageDto, ChatSocketStatus, EffectiveChatRulesDto } from './types.ts';
+import { ChatApiError, type ChatMessageDto, type ChatSocketStatus, type EffectiveChatRulesDto } from './types.ts';
 import './chat.css';
 
 /** A group member as the chat needs it: who wrote a message. */
@@ -260,6 +260,7 @@ export function GroupChatPanel({ groupId, members, onUnreadChange }: GroupChatPa
   const stickToBottomRef = useRef(true);
   const lastMarkedRef = useRef<string | null>(null);
   const pendingSendRef = useRef<{ body: string; clientMessageId: string } | null>(null);
+  const rulesRequestRef = useRef(0);
   const sessionRef = useRef(session);
   const onUnreadChangeRef = useRef(onUnreadChange);
 
@@ -294,21 +295,32 @@ export function GroupChatPanel({ groupId, members, onUnreadChange }: GroupChatPa
     [client, groupId],
   );
 
-  // The newest page and the rules that apply to this user.
+  // An admin can change the rules while the chat is open. Only the latest answer counts, and a
+  // failed check keeps the rules already shown.
+  const refreshRules = useCallback(async () => {
+    const request = ++rulesRequestRef.current;
+    try {
+      const effective = await client.getEffectiveRules();
+      if (request === rulesRequestRef.current) setRules(effective);
+    } catch {
+      // Chat Service still enforces the rules on every send.
+    }
+  }, [client]);
+
+  // The newest page and the rules that apply to this user; again after a reconnect.
   useEffect(() => {
     let cancelled = false;
     (async () => {
       setLoading(true);
       try {
-        const [history, effective] = await Promise.all([
+        const [history] = await Promise.all([
           client.listMessages(groupId, { limit: PAGE_SIZE }),
-          client.getEffectiveRules().catch(() => DEFAULT_CHAT_RULES),
+          refreshRules(),
         ]);
         if (cancelled) return;
         setMessages((previous) => mergeMessages(previous, history.items));
         setHasMore(history.hasMore);
         setNextBefore(history.nextBefore);
-        setRules(effective);
         setLoadError(null);
       } catch (err) {
         if (!cancelled) setLoadError(err instanceof Error ? err.message : 'Unable to load messages.');
@@ -319,7 +331,7 @@ export function GroupChatPanel({ groupId, members, onUnreadChange }: GroupChatPa
     return () => {
       cancelled = true;
     };
-  }, [client, groupId, reloadNonce]);
+  }, [client, groupId, reloadNonce, refreshRules]);
 
   // Live messages while the tab is open.
   useEffect(() => {
@@ -354,6 +366,13 @@ export function GroupChatPanel({ groupId, members, onUnreadChange }: GroupChatPa
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [messages, markRead]);
+
+  // Coming back to the chat picks up a rule changed meanwhile.
+  useEffect(() => {
+    const onFocus = () => void refreshRules();
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [refreshRules]);
 
   async function loadOlder() {
     if (!nextBefore || loadingOlder) return;
@@ -390,6 +409,8 @@ export function GroupChatPanel({ groupId, members, onUnreadChange }: GroupChatPa
       setDraft('');
     } catch (err) {
       setSendError(err instanceof Error ? err.message : 'Unable to send the message.');
+      // Refused: chat may have just been turned off, so show it as read only right away.
+      if (err instanceof ChatApiError && err.status === 403) await refreshRules();
     } finally {
       setSending(false);
     }

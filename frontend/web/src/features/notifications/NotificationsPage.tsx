@@ -9,6 +9,7 @@ import {
   useToast,
 } from '../../components/ui/index.ts';
 import { useNotifications } from './notificationsContext.ts';
+import { resolveNotificationTarget } from './notificationTarget.ts';
 import type { NotificationDto } from './types.ts';
 import './notifications.css';
 
@@ -163,8 +164,7 @@ export function NotificationsPage({ onNavigate }: NotificationsPageProps) {
       {visibleItems.length > 0 && (
         <div className="cu-notif-page-list">
           {visibleItems.map((item) => {
-            const targetGroupId =
-              item.groupId ?? (typeof item.data?.groupId === 'string' ? item.data.groupId : null);
+            const target = resolveNotificationTarget(item);
             return (
               <div
                 key={item.id}
@@ -183,17 +183,11 @@ export function NotificationsPage({ onNavigate }: NotificationsPageProps) {
                 <div className="cu-notif-item-meta">
                   <span>{new Date(item.createdAt).toLocaleString()}</span>
                   <div className="cu-notif-item-actions">
-                    {targetGroupId && (
+                    {target && (
                       <Button
                         variant="secondary"
                         size="sm"
-                        onClick={() =>
-                          onNavigate(
-                            `/groups/${encodeURIComponent(targetGroupId)}${
-                              item.notificationType === 'CHAT_MESSAGE' ? '/chat' : ''
-                            }`,
-                          )
-                        }
+                        onClick={() => onNavigate(target)}
                       >
                         {item.notificationType === 'CHAT_MESSAGE' ? 'Open chat' : 'Open group'}
                       </Button>

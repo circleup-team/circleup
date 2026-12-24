@@ -23,6 +23,7 @@ import { formatUnreadBadge } from '../chat/chatLogic.ts';
 import { GroupChatPanel } from '../chat/GroupChatPanel.tsx';
 import { GroupFormModal } from './GroupFormModal.tsx';
 import { createGroupsClient } from './groupsClient.ts';
+import { tabAfterRouteChange, type GroupTabId } from './groupTabs.ts';
 import { InviteSheetModal } from './InviteSheetModal.tsx';
 import type { GroupDto, GroupMemberDto, InviteDto } from './types.ts';
 import { buildInviteShareUrl, formatApiErrorMessage, isValidUuid } from './validation.ts';
@@ -33,11 +34,11 @@ export interface GroupHomePageProps {
   onBackToGroups: () => void;
   /** Opens an event of the group; the Events tab is shown only when set. */
   onOpenEvent?: (eventId: string) => void;
-  /** The tab shown first; {@code /groups/:groupId/chat} opens the Chat tab. */
+  /** The tab of the current route; {@code /groups/:groupId/chat} opens the Chat tab. */
   initialTab?: GroupTabId;
+  /** Called when the user picks a tab, so the route can follow it. */
+  onTabChange?: (tab: GroupTabId) => void;
 }
-
-export type GroupTabId = 'overview' | 'chat' | 'events' | 'expenses' | 'payments' | 'map' | 'members' | 'invites';
 
 /** How often the Chat tab's unread badge is refreshed while another tab is shown. */
 const CHAT_UNREAD_REFRESH_MS = 30_000;
@@ -58,7 +59,13 @@ function displayMemberName(
   return 'Unknown member';
 }
 
-export function GroupHomePage({ groupId, onBackToGroups, onOpenEvent, initialTab = 'overview' }: GroupHomePageProps) {
+export function GroupHomePage({
+  groupId,
+  onBackToGroups,
+  onOpenEvent,
+  initialTab = 'overview',
+  onTabChange,
+}: GroupHomePageProps) {
   const { authorizedFetch, apiBaseUrl, user } = useAuth();
   const { showToast } = useToast();
   const client = useMemo(
@@ -71,6 +78,12 @@ export function GroupHomePage({ groupId, onBackToGroups, onOpenEvent, initialTab
   const [invites, setInvites] = useState<InviteDto[]>([]);
   const [invitesError, setInvitesError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<GroupTabId>(initialTab);
+  // Both group routes keep this page mounted, so follow the route when it changes ("Open chat").
+  const [routeTab, setRouteTab] = useState<GroupTabId>(initialTab);
+  if (routeTab !== initialTab) {
+    setRouteTab(initialTab);
+    setActiveTab(tabAfterRouteChange(initialTab, activeTab));
+  }
   const [chatUnread, setChatUnread] = useState(0);
   const chatClient = useMemo(
     () => createChatClient(authorizedFetch, apiBaseUrl),
@@ -529,7 +542,10 @@ export function GroupHomePage({ groupId, onBackToGroups, onOpenEvent, initialTab
       <Card>
         <Tabs
           value={activeTab}
-          onChange={setActiveTab}
+          onChange={(tab) => {
+            setActiveTab(tab);
+            onTabChange?.(tab);
+          }}
           ariaLabel="Group sections"
           items={[
             {

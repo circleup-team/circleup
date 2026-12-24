@@ -1,20 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Badge, Button, Spinner, useToast } from '../../components/ui/index.ts';
 import { useNotifications } from './notificationsContext.ts';
+import { resolveNotificationTarget } from './notificationTarget.ts';
 import type { NotificationDto } from './types.ts';
 import './notifications.css';
 
 export interface NotificationBellProps {
   onNavigate: (path: string) => void;
-}
-
-function resolveNotificationTarget(item: NotificationDto): string | null {
-  const dataGroupId = typeof item.data?.groupId === 'string' ? item.data.groupId : null;
-  const targetGroupId = item.groupId ?? dataGroupId;
-  if (targetGroupId) {
-    return `/groups/${encodeURIComponent(targetGroupId)}`;
-  }
-  return null;
 }
 
 export function NotificationBell({ onNavigate }: NotificationBellProps) {

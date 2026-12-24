@@ -39,6 +39,12 @@ export interface RouteMatch {
   params: Record<string, string>;
 }
 
+/** Only Chat has a path of its own; keeping it in step lets "Open chat" work from any tab. */
+function groupTabPath(groupId: string, tab: string): string {
+  const groupPath = `/groups/${encodeURIComponent(groupId)}`;
+  return tab === 'chat' ? `${groupPath}/chat` : groupPath;
+}
+
 const authRoutes: readonly AppRouteDefinition[] = AUTH_ROUTES.map((route) => {
   if (route.path === '/login') {
     return {
@@ -118,6 +124,7 @@ export const FEATURE_MODULE_ROUTES: Record<FeatureModuleId, readonly AppRouteDef
           groupId={params.groupId ?? ''}
           onBackToGroups={() => navigate('/groups')}
           onOpenEvent={(eventId) => navigate(`/events/${encodeURIComponent(eventId)}`)}
+          onTabChange={(tab) => navigate(groupTabPath(params.groupId ?? '', tab))}
         />
       ),
     },
@@ -135,6 +142,7 @@ export const FEATURE_MODULE_ROUTES: Record<FeatureModuleId, readonly AppRouteDef
           initialTab="chat"
           onBackToGroups={() => navigate('/groups')}
           onOpenEvent={(eventId) => navigate(`/events/${encodeURIComponent(eventId)}`)}
+          onTabChange={(tab) => navigate(groupTabPath(params.groupId ?? '', tab))}
         />
       ),
     },
