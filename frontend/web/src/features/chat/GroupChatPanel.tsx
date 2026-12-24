@@ -11,7 +11,6 @@ import {
 } from 'react';
 import {
   Alert,
-  Avatar,
   Badge,
   Button,
   colourIndex,
@@ -23,6 +22,7 @@ import {
 } from '../../components/ui/index.ts';
 import { isAccessTokenExpiring, useAuth } from '../../shared/auth/index.ts';
 import { isFlagOn } from '../../shared/flags/index.ts';
+import { UserAvatar } from '../../shared/photos/index.ts';
 import { createChatClient } from './chatClient.ts';
 import { findInMessages, toMessageRows } from './chatDisplay.ts';
 import {
@@ -213,7 +213,7 @@ export function ChatView({
       >
         {!own && last && (
           <span className="cu-chat-msg-avatar">
-            <Avatar id={message.senderId ?? ''} name={sender} size={34} />
+            <UserAvatar id={message.senderId ?? ''} name={sender} size={34} />
           </span>
         )}
         <div className="cu-chat-bubble">

@@ -14,6 +14,7 @@ import {
 } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
 import { isFlagOn } from '../../shared/flags/index.ts';
+import { MemberPhotosContext, memberPhotos } from '../../shared/photos/index.ts';
 import { GroupMap } from '../location/GroupMap.tsx';
 import { CallButton } from '../calls/CallButton.tsx';
 import { GroupExpensesPanel } from '../expenses/GroupExpensesPanel.tsx';
@@ -216,6 +217,7 @@ export function GroupHomePage({
     }
     return synthesized;
   }, [members, group, user]);
+  const photos = useMemo(() => memberPhotos(effectiveMembers), [effectiveMembers]);
 
   const myMembership = effectiveMembers.find((member) => member.userId === user?.id);
   const canManageMembers = isOwner || myMembership?.role === 'ADMIN';
@@ -741,7 +743,7 @@ export function GroupHomePage({
     }
   }
 
-  return (
+  const page = (
     <div className={['cu-group-page', infoOpen ? 'cu-group-page-info' : ''].filter(Boolean).join(' ')}>
       <div className="cu-group-main">
         {chatShown ? (
@@ -967,4 +969,5 @@ export function GroupHomePage({
       </Modal>
     </div>
   );
+  return <MemberPhotosContext value={photos}>{page}</MemberPhotosContext>;
 }

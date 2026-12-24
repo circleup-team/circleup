@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { useAuth } from '../../shared/auth/index.ts';
 import { isFlagOn } from '../../shared/flags/index.ts';
 import { setThemeMode, useTheme } from '../../shared/theme/index.ts';
-import { Avatar, Icon, PopupMenu, type IconName, type MenuItem } from '../ui/index.ts';
+import { UserAvatar } from '../../shared/photos/index.ts';
+import { Icon, PopupMenu, type IconName, type MenuItem } from '../ui/index.ts';
 import type { NavItem } from './AppLayout.tsx';
 
 const NAV_ICONS: Record<string, IconName> = {
@@ -77,7 +78,7 @@ export function MainMenu({ navItems, unreadNotifications, onNavigate, onNewGroup
           header={
             user && (
               <div className="cu-main-menu-user">
-                <Avatar id={user.id} name={user.name} size={42} />
+                <UserAvatar id={user.id} name={user.name} size={42} />
                 <span>
                   <strong>{user.name}</strong>
                   <small>{user.email}</small>

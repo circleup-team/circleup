@@ -49,6 +49,8 @@ export const config = {
         ? process.env.MINIO_PUBLIC_USE_SSL === 'true'
         : process.env.MINIO_USE_SSL === 'true',
   },
+  // config/feature-flags.env; on when unset.
+  profilePhotoEnabled: process.env.FEATURE_PROFILE_PHOTO !== 'false',
   // C-01 certificates: HTTPS for APISIX, mTLS gRPC server and Group Service client.
   certsDir: process.env.CIRCLEUP_CERTS_DIR || '',
   // Only for running on a laptop without certificates: plain HTTP, plaintext gRPC, X-User-*

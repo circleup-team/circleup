@@ -18,6 +18,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.DisposableBean;
@@ -43,6 +44,9 @@ public class GrpcAuthUserProfileLookup implements UserProfileLookup, DisposableB
     private final Path certsDir;
     private final Object channelLock = new Object();
     private final AuthServiceGrpc.AuthServiceBlockingStub injectedStub;
+
+    @Value("${FEATURE_PROFILE_PHOTO:true}")
+    private boolean profilePhotos = true;
 
     private volatile MtlsChannelFactory channelFactory;
     private volatile boolean channelFactoryInitAttempted;
@@ -78,6 +82,17 @@ public class GrpcAuthUserProfileLookup implements UserProfileLookup, DisposableB
 
     @Override
     public Map<UUID, String> findDisplayNames(Collection<UUID> userIds) {
+        return lookUp(userIds, UserSummary::getName);
+    }
+
+    /** Asks for nothing with FEATURE_PROFILE_PHOTO off. */
+    @Override
+    public Map<UUID, String> findAvatarUrls(Collection<UUID> userIds) {
+        return profilePhotos ? lookUp(userIds, UserSummary::getAvatarUrl) : Map.of();
+    }
+
+    /** One text field of each user, trimmed; users where it is blank are left out. */
+    private Map<UUID, String> lookUp(Collection<UUID> userIds, Function<UserSummary, String> field) {
         if (userIds == null || userIds.isEmpty()) {
             return Map.of();
         }
@@ -106,12 +121,13 @@ public class GrpcAuthUserProfileLookup implements UserProfileLookup, DisposableB
                         .withDeadlineAfter(deadline.toMillis(), TimeUnit.MILLISECONDS)
                         .getUsersByIds(GetUsersByIdsRequest.newBuilder().addAllUserIds(batch).build());
                 for (UserSummary summary : response.getUsersList()) {
-                    if (summary.getName() == null || summary.getName().isBlank()) {
+                    String value = field.apply(summary);
+                    if (value == null || value.isBlank()) {
                         continue;
                     }
                     try {
                         UUID parsedId = UUID.fromString(summary.getUserId());
-                        result.putIfAbsent(parsedId, summary.getName().trim());
+                        result.putIfAbsent(parsedId, value.trim());
                     } catch (IllegalArgumentException ignored) {
                         log.debug("Ignoring invalid user_id '{}' from auth-service", summary.getUserId());
                     }

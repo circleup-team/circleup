@@ -19,4 +19,12 @@ public interface UserProfileLookup {
      * be omitted.
      */
     Map<UUID, String> findDisplayNames(Collection<UUID> userIds);
+
+    /**
+     * Resolves profile photo addresses keyed by {@code userId}. Users without a photo, and unknown
+     * or unreachable ones, are omitted.
+     */
+    default Map<UUID, String> findAvatarUrls(Collection<UUID> userIds) {
+        return Map.of();
+    }
 }
