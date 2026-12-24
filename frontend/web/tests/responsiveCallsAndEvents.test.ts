@@ -233,6 +233,7 @@ test('dev:lan serves HTTPS on the LAN and proxies the gateway and LiveKit with a
   assert.equal(proxy['/api'].target, 'https://localhost:9443');
   assert.equal(proxy['/api'].secure, false);
   assert.equal(proxy['/ws/'].ws, true);
+  assert.equal(proxy['/circleup-media/'].target, 'https://localhost:9443');
   assert.equal(proxy['/livekit'].target, 'http://localhost:7880');
   assert.equal(proxy['/livekit'].ws, true);
   assert.equal(proxy['/livekit'].rewrite?.('/livekit/rtc/v1'), '/rtc/v1');

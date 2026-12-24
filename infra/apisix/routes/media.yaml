@@ -8,6 +8,17 @@ upstreams:
     nodes:
       "media-service:8083": 1
 
+  # Browser uploads and downloads go straight to MinIO with presigned URLs (FR-MED-02/04).
+  # Media Service signs them for Host minio:9000 and returns same-origin paths
+  # (MINIO_PUBLIC_URL=/), so pass_host: node must send that Host for the signature to match.
+  - id: media-storage-upstream
+    name: media-storage-minio
+    type: roundrobin
+    scheme: http
+    pass_host: node
+    nodes:
+      "minio:9000": 1
+
 routes:
   - id: media-group-scoped
     name: media-group-scoped
@@ -91,3 +102,11 @@ routes:
                 end
             end
 
+  # Presigned object URLs: the X-Amz-* signature in the query is the permission, so no
+  # forward-auth. Only the media bucket path and the methods the web app uses are routed.
+  - id: media-storage-presigned
+    name: media-storage-presigned
+    uri: /circleup-media/*
+    methods: ["GET", "HEAD", "PUT", "OPTIONS"]
+    priority: 30
+    upstream_id: media-storage-upstream

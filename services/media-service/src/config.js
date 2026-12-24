@@ -35,6 +35,12 @@ export const config = {
     accessKey: process.env.MINIO_ACCESS_KEY || process.env.MINIO_ROOT_USER || '',
     secretKey: process.env.MINIO_SECRET_KEY || process.env.MINIO_ROOT_PASSWORD || '',
     bucket: process.env.MINIO_BUCKET || 'circleup-media',
+    // Where browsers reach MinIO. Presigned URLs are signed for the internal endpoint
+    // (e.g. http://minio:9000), which a phone cannot resolve and an HTTPS page may not call.
+    // "/" returns same-origin paths (/circleup-media/...) that APISIX and the Vite dev proxy
+    // forward to MinIO with the signed Host; a URL such as https://gateway:9443 is used as the
+    // base instead. Unset keeps the URL MinIO signed.
+    publicUrl: process.env.MINIO_PUBLIC_URL ?? null,
   },
   // C-01 certificates: HTTPS for APISIX, mTLS gRPC server and Group Service client.
   certsDir: process.env.CIRCLEUP_CERTS_DIR || '',

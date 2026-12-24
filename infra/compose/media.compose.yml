@@ -35,6 +35,8 @@ services:
       MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-minioadmin}
       MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin123}
       MINIO_BUCKET: ${MINIO_BUCKET:-circleup-media}
+      # Browsers reach MinIO through APISIX (or the Vite dev proxy) at /circleup-media/...
+      MINIO_PUBLIC_URL: ${MINIO_PUBLIC_URL:-/}
       # C-01 certificates: HTTPS for APISIX (identity headers only from the APISIX cert),
       # mTLS gRPC server, and mTLS client of Group Service.
       CIRCLEUP_CERTS_DIR: /etc/circleup/certs
