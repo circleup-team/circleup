@@ -36,6 +36,8 @@ public class LocationRuleEntity {
         updatedAt = now;
     }
 
+    RuleScope scope() { return scope; }
+
     LocationRuleValues values() {
         return new LocationRuleValues(locationEnabled, maxLiveShareDurationMinutes, minSecondsBetweenUpdates);
     }
