@@ -50,6 +50,18 @@ public class MessageController {
         return messageService.history(user.userId(), groupId, before, limit);
     }
 
+    /** Finds messages by their text in the whole history. 404 with FEATURE_CHAT_SEARCH off. */
+    @GetMapping("/search")
+    public MessageSearchResponse search(
+            @AuthenticationPrincipal CurrentUser user,
+            @PathVariable UUID groupId,
+            @RequestParam(name = "q", required = false) String query,
+            @RequestParam(required = false) UUID before,
+            @RequestParam(required = false) Integer limit
+    ) {
+        return messageService.search(user.userId(), groupId, query, before, limit);
+    }
+
     /** 200 with the message, now without its text. Only the sender can delete it. */
     @DeleteMapping("/{messageId}")
     public MessageDto delete(

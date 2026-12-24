@@ -207,3 +207,14 @@ test('reactions are set with PUT and removed with DELETE, and REACTION frames ar
   assert.deepEqual(parseChatFrame(frame), { ...frame, emoji: undefined });
   assert.equal(parseChatFrame({ ...frame, messageId: 5 }), null);
 });
+
+// ---- Search -----
+
+test('search asks for the text as typed, and for older matches with before', async () => {
+  const { client, requests } = clientAnswering({ items: [], hasMore: false, nextBefore: null });
+  await client.searchMessages(GROUP, '50% off & more');
+  await client.searchMessages(GROUP, 'ferry', 'm9');
+  const url = `https://gw/api/v1/groups/${GROUP}/messages/search`;
+  assert.equal(requests[0]!.url, `${url}?q=50%25+off+%26+more&limit=30`);
+  assert.equal(requests[1]!.url, `${url}?q=ferry&limit=30&before=m9`);
+});

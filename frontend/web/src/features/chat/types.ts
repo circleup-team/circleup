@@ -42,6 +42,14 @@ export interface ChatHistoryDto {
   nextBefore: string | null;
 }
 
+/** {@code GET .../messages/search}: newest first. */
+export interface ChatSearchDto {
+  items: ChatMessageDto[];
+  hasMore: boolean;
+  /** Pass as {@code before} for older matches. */
+  nextBefore: string | null;
+}
+
 /** {@code GET .../messages/unread} and {@code PUT .../messages/read}. */
 export interface ChatUnreadDto {
   groupId: string;

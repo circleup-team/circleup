@@ -31,6 +31,21 @@ public interface MessageRepository extends JpaRepository<MessageEntity, UUID> {
             order by m.createdAt desc, m.id desc""")
     List<MessageEntity> findBefore(UUID groupId, Instant createdAt, UUID id, Pageable page);
 
+    /**
+     * Members' messages that contain a text, before ({@code createdAt}, {@code id}), newest first.
+     *
+     * @param pattern a lower case LIKE pattern in which {@code !} escapes {@code %}, {@code _} and itself
+     */
+    @Query("""
+            select m from MessageEntity m
+            where m.groupId = :groupId
+              and m.type = com.circleup.chat.messages.MessageType.TEXT
+              and m.deletedAt is null
+              and lower(m.body) like :pattern escape '!'
+              and (m.createdAt < :createdAt or (m.createdAt = :createdAt and m.id < :id))
+            order by m.createdAt desc, m.id desc""")
+    List<MessageEntity> search(UUID groupId, String pattern, Instant createdAt, UUID id, Pageable page);
+
     /** The reactions on these messages, oldest first. */
     @Query(nativeQuery = true, value = """
             SELECT message_id AS "messageId", user_id AS "userId", emoji AS "emoji"

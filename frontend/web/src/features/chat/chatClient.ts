@@ -4,6 +4,7 @@ import {
   type ChatHistoryDto,
   type ChatMessageDto,
   type ChatReadsDto,
+  type ChatSearchDto,
   type ChatUnreadDto,
   type EffectiveChatRulesDto,
   type GroupPresenceDto,
@@ -43,6 +44,8 @@ export interface ChatClient {
   deleteMessage(groupId: string, messageId: string): Promise<ChatMessageDto>;
   getUnread(groupId: string): Promise<ChatUnreadDto>;
   markRead(groupId: string, messageId: string): Promise<ChatUnreadDto>;
+  /** Messages of the whole history that contain {@code query}. */
+  searchMessages(groupId: string, query: string, before?: string | null): Promise<ChatSearchDto>;
   /** Sets your emoji on a message, in place of the one you had; null takes it off. */
   react(groupId: string, messageId: string, emoji: string | null): Promise<void>;
   /** How far the other members have read, for the read ticks. */
@@ -98,6 +101,15 @@ export function createChatClient(authorizedFetch: AuthorizedFetch, apiBaseUrl: s
         body: JSON.stringify({ messageId }),
       });
       return parseJsonOrThrow<ChatUnreadDto>(response, 'Unable to mark the chat as read.');
+    },
+
+    async searchMessages(groupId, query, before) {
+      const params = new URLSearchParams({ q: query, limit: '30' });
+      if (before) params.set('before', before);
+      return parseJsonOrThrow<ChatSearchDto>(
+        await authorizedFetch(messagesUrl(groupId, `/search?${params.toString()}`)),
+        'Unable to search the chat.',
+      );
     },
 
     async react(groupId, messageId, emoji) {
