@@ -1,9 +1,33 @@
-# Payment Service (C-21)
+# Payment Service
 
-The service exposes HTTPS 8089 and an mTLS gRPC listener on 9089 inside
-circleup-net. The only application check available at this stage is
-`GET /actuator/health`. APISIX reserves the payment, group payment and
-admin routes for C-23 and C-26. No Razorpay keys are required for C-21.
+HTTPS 8089 and mTLS gRPC 9089 are internal to circleup-net. Use APISIX for checkout.
+The internal health endpoint is `GET /actuator/health`.
+
+## Razorpay checkout (C-23)
+
+Set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in the local environment using
+test credentials. Keep the secret on the server. V2 seeds a disabled GLOBAL
+rule with a sample maximum of 1,000,000 paise (INR 10,000). Existing rules
+are preserved. Enable payments only for the intended test scope in payment_db.
+The first matching ORG, REGION or GLOBAL row supplies both settings.
+
+1. Send an authenticated `POST /api/v1/payments/orders` with a UUID
+   `Idempotency-Key` header and JSON `{"groupId":"<uuid>","payeeId":"<uuid>"}`.
+   Expense supplies the amount in paise. Keep the same key on retry.
+   The result includes paymentId, orderId, keyId, amountPaise, currency
+   and status. Only open Checkout for CREATED orders.
+2. Send an authenticated `POST /api/v1/payments/verify` with paymentId
+   and the Checkout fields razorpay_order_id, razorpay_payment_id and
+   razorpay_signature. The server uses the saved order ID for signature
+   verification and checks the captured payment with Razorpay. The receipt
+   includes paymentId, receiptNumber, status, settlementId and notified.
+3. After a checkout succeeds, retry verification with the same payload
+   if settlement or notification is unavailable. Do not collect payment
+   again. Expense deduplicates settlements by payment UUID. Notifications
+   can repeat if Group accepts a message but its acknowledgement is lost.
+   An ambiguous order creation leaves a PENDING reservation. Reconcile it
+   by receipt number before issuing another order. Automated recovery
+   and webhooks are scheduled for C-26.
 
 ## Local setup
 
