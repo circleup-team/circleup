@@ -10,3 +10,6 @@ node_modules/
 .DS_Store
 dist/
 .expo/
+
+# B-21 database and MinIO backups (infra/backup)
+backups/
