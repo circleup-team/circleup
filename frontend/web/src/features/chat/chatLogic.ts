@@ -1,4 +1,4 @@
-import type { ChatMessageDto, ChatServerFrame, EffectiveChatRulesDto } from './types.ts';
+import type { ChatMessageDto, ChatServerFrame, EffectiveChatRulesDto, QuotedMessageDto } from './types.ts';
 
 /** What Chat Service applies when its rules cannot be loaded (the GLOBAL defaults). */
 export const DEFAULT_CHAT_RULES: EffectiveChatRulesDto = {
@@ -143,7 +143,7 @@ export function canDeleteMessage(message: ChatMessageDto, currentUserId: string 
  * someone who has left the group since.
  */
 export function senderLabel(
-  message: ChatMessageDto,
+  message: Pick<ChatMessageDto, 'senderId'>,
   namesById: ReadonlyMap<string, string>,
   currentUserId: string | null | undefined,
 ): string {
@@ -193,6 +193,16 @@ export function typingLabel(names: readonly string[]): string | null {
   if (first.length === 1) return `${first[0]} is typing…`;
   if (first.length === 2) return `${first[0]} and ${first[1]} are typing…`;
   return `${first.length} people are typing…`;
+}
+
+/**
+ * What a reply shows of the message it answers: as that message is now when it is loaded (it may
+ * have been deleted since), else as it was when the reply was loaded.
+ */
+export function quoteFor(reply: ChatMessageDto, messages: readonly ChatMessageDto[]): QuotedMessageDto | null {
+  if (!reply.replyTo || reply.deleted) return null;
+  const { messageId } = reply.replyTo;
+  return messages.find((message) => message.messageId === messageId) ?? reply.replyTo;
 }
 
 /** The newest message loaded: what marking the chat read points at. */

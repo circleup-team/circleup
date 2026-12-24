@@ -38,7 +38,7 @@ export interface ChatClient {
   /** Newest page when {@code before} is absent; limit 1 to 100 (Chat Service default 50). */
   listMessages(groupId: string, options?: { before?: string | null; limit?: number }): Promise<ChatHistoryDto>;
   /** A retry with the same {@code clientMessageId} returns the stored message instead of a second one. */
-  sendMessage(groupId: string, body: string, clientMessageId?: string): Promise<ChatMessageDto>;
+  sendMessage(groupId: string, body: string, clientMessageId?: string, replyToId?: string): Promise<ChatMessageDto>;
   /** Only your own message; returns it without its text. */
   deleteMessage(groupId: string, messageId: string): Promise<ChatMessageDto>;
   getUnread(groupId: string): Promise<ChatUnreadDto>;
@@ -68,10 +68,10 @@ export function createChatClient(authorizedFetch: AuthorizedFetch, apiBaseUrl: s
       );
     },
 
-    async sendMessage(groupId, body, clientMessageId) {
+    async sendMessage(groupId, body, clientMessageId, replyToId) {
       const response = await authorizedFetch(messagesUrl(groupId), {
         method: 'POST',
-        body: JSON.stringify(clientMessageId ? { body, clientMessageId } : { body }),
+        body: JSON.stringify({ body, ...(clientMessageId && { clientMessageId }), ...(replyToId && { replyToId }) }),
       });
       return parseJsonOrThrow<ChatMessageDto>(response, 'Unable to send the message.');
     },
