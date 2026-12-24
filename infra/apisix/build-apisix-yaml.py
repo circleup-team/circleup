@@ -18,6 +18,7 @@ SERVICE_ORDER = [
     "media.yaml",
     "events.yaml",
     "location.yaml",
+    "payment.yaml",
     "expense.yaml",
     "group.yaml",
 ]
@@ -177,4 +178,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

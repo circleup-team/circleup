@@ -7,6 +7,7 @@ COPY libs/common/pom.xml libs/common/
 COPY libs/common/src libs/common/src
 COPY services/auth-service/pom.xml services/auth-service/
 COPY services/location-service/pom.xml services/location-service/
+COPY services/payment-service/pom.xml services/payment-service/
 COPY services/call-service/pom.xml services/call-service/
 COPY services/events-service/pom.xml services/events-service/
 COPY services/group-service/pom.xml services/group-service/

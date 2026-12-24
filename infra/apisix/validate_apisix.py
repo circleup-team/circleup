@@ -20,6 +20,7 @@ EXPECTED_SERVICES = {
     "media-service": 8083,
     "events-service": 8084,
     "location-service": 8085,
+    "payment-service": 8089,
     "expense-service": 8086,
     "group-service": 8087,
 }
@@ -203,6 +204,9 @@ def main() -> int:
         ("GET", "/circleup-media/groups/abc/albums/def/thumbs/p.jpg", "media-storage-presigned", "media-storage-upstream"),
         ("GET", "/api/v1/photos/p1/download", "media-protected-user", "media-service-upstream"),
         ("DELETE", "/api/v1/admin/photos/p1", "media-admin", "media-service-upstream"),
+        ("POST", "/api/v1/payments/orders", "payment-protected-user", "payment-service-upstream"),
+        ("GET", "/api/v1/groups/abc/payments", "payment-group-scoped", "payment-service-upstream"),
+        ("GET", "/api/v1/admin/payments", "payment-admin", "payment-service-upstream"),
         ("POST", "/api/v1/groups/abc/expenses", "expense-group-scoped", "expense-service-upstream"),
         ("GET", "/api/v1/groups/abc/balances/simplified", "expense-group-scoped", "expense-service-upstream"),
         ("POST", "/api/v1/groups/abc/settlements", "expense-group-scoped", "expense-service-upstream"),

@@ -47,7 +47,9 @@ async function main() {
     console.log(`expense-service ${security.tls ? 'HTTPS' : 'HTTP'} listening on port ${config.port}`);
   });
 
-  const grpcServer = createExpenseGrpcServer(rulesService);
+  const grpcServer = createExpenseGrpcServer(rulesService, config.protoPath, {
+    pool, balanceCache, redisClient, groupAccess: security.groupAccess,
+  });
   const grpcPort = await startGrpcServer(grpcServer, config.grpcPort, security.tls);
   console.log(`expense-service gRPC (${security.tls ? 'mTLS' : 'plaintext'}) listening on port ${grpcPort}`);
 

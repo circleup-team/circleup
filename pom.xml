@@ -30,6 +30,7 @@
         <module>libs/common</module>
         <module>services/auth-service</module>
         <module>services/location-service</module>
+        <module>services/payment-service</module>
         <module>services/group-service</module>
         <module>services/call-service</module>
         <module>services/events-service</module>

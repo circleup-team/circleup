@@ -81,6 +81,13 @@ upstreams:
   pass_host: node
   nodes:
     location-service:8085: 1
+- id: payment-service-upstream
+  name: payment-service
+  type: roundrobin
+  scheme: https
+  pass_host: node
+  nodes:
+    payment-service:8089: 1
 - id: expense-service-upstream
   name: expense-service
   type: roundrobin
@@ -530,6 +537,91 @@ routes:
   - OPTIONS
   priority: 80
   upstream_id: location-service-upstream
+  plugins:
+    forward-auth:
+      uri: https://auth-service:8081/api/v1/auth/verify
+      ssl_verify: true
+      request_headers:
+      - Authorization
+      upstream_headers:
+      - X-User-Id
+      - X-User-Role
+      - X-User-Region
+      - X-User-Org
+      client_headers:
+      - Content-Type
+      - WWW-Authenticate
+    serverless-post-function:
+      phase: access
+      functions:
+      - "return function(conf, ctx)\n    local core = require(\"apisix.core\")\n    local role = core.request.header(ctx, \"X-User-Role\")\n    if not role or string.upper(role) ~= \"ADMIN\" then\n        return 403, '{\"error\":\"FORBIDDEN\",\"message\":\"Admin role required\"}'\n    end\nend\n"
+- id: payment-group-scoped
+  name: payment-group-scoped
+  uri: /api/v1/groups/*
+  vars:
+  - - uri
+    - ~~
+    - ^/api/v1/groups/[^/]+/payments(/.*)?$
+  methods:
+  - GET
+  - POST
+  - OPTIONS
+  priority: 100
+  upstream_id: payment-service-upstream
+  plugins:
+    forward-auth:
+      uri: https://auth-service:8081/api/v1/auth/verify
+      ssl_verify: true
+      request_headers:
+      - Authorization
+      upstream_headers:
+      - X-User-Id
+      - X-User-Role
+      - X-User-Region
+      - X-User-Org
+      client_headers:
+      - Content-Type
+      - WWW-Authenticate
+- id: payment-protected-user
+  name: payment-protected-user
+  uris:
+  - /api/v1/payments
+  - /api/v1/payments/*
+  - /api/v1/payment/rules/effective
+  methods:
+  - GET
+  - POST
+  - PUT
+  - DELETE
+  - OPTIONS
+  priority: 40
+  upstream_id: payment-service-upstream
+  plugins:
+    forward-auth:
+      uri: https://auth-service:8081/api/v1/auth/verify
+      ssl_verify: true
+      request_headers:
+      - Authorization
+      upstream_headers:
+      - X-User-Id
+      - X-User-Role
+      - X-User-Region
+      - X-User-Org
+      client_headers:
+      - Content-Type
+      - WWW-Authenticate
+- id: payment-admin
+  name: payment-admin
+  uris:
+  - /api/v1/admin/payments
+  - /api/v1/admin/payment/rules
+  - /api/v1/admin/payment/rules/*
+  methods:
+  - GET
+  - PUT
+  - OPTIONS
+  priority: 80
+  upstream_id: payment-service-upstream
   plugins:
     forward-auth:
       uri: https://auth-service:8081/api/v1/auth/verify
