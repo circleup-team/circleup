@@ -16,6 +16,7 @@ import { useAuth } from '../../shared/auth/index.ts';
 import { GroupMap } from '../location/GroupMap.tsx';
 import { CallButton } from '../calls/CallButton.tsx';
 import { GroupExpensesPanel } from '../expenses/GroupExpensesPanel.tsx';
+import { GroupPaymentsPanel } from '../payments/GroupPaymentsPanel.tsx';
 import { GroupEventsPanel } from '../events/GroupEventsPanel.tsx';
 import { GroupFormModal } from './GroupFormModal.tsx';
 import { createGroupsClient } from './groupsClient.ts';
@@ -31,7 +32,7 @@ export interface GroupHomePageProps {
   onOpenEvent?: (eventId: string) => void;
 }
 
-type GroupTabId = 'overview' | 'events' | 'expenses' | 'map' | 'members' | 'invites';
+type GroupTabId = 'overview' | 'events' | 'expenses' | 'payments' | 'map' | 'members' | 'invites';
 
 function displayMemberName(
   member: GroupMemberDto,
@@ -554,6 +555,18 @@ export function GroupHomePage({ groupId, onBackToGroups, onOpenEvent }: GroupHom
               id: 'expenses',
               label: 'Expenses',
               panel: <GroupExpensesPanel key={group.id} groupId={group.id} members={effectiveMembers} />,
+            },
+            {
+              id: 'payments',
+              label: 'Payments',
+              panel: (
+                <GroupPaymentsPanel
+                  key={group.id}
+                  groupId={group.id}
+                  members={effectiveMembers}
+                  currentUserId={user?.id}
+                />
+              ),
             },
             {
               id: 'map',
