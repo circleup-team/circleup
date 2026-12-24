@@ -10,6 +10,7 @@ export { AdminCallRulesSection } from './AdminCallRulesSection.tsx';
 export type { AdminCallRulesSectionProps } from './AdminCallRulesSection.tsx';
 export { AdminEventRulesSection } from './AdminEventRulesSection.tsx';
 export type { AdminEventRulesSectionProps } from './AdminEventRulesSection.tsx';
+export { AdminPaymentRulesSection } from './AdminPaymentRulesSection.tsx';
 export { AdminServiceRulesSection } from './AdminServiceRulesSection.tsx';
 export type { AdminServiceRulesSectionProps } from './AdminServiceRulesSection.tsx';
 export {

@@ -16,6 +16,7 @@ import { useAuth } from '../../shared/auth/index.ts';
 import { GroupMap } from '../location/GroupMap.tsx';
 import { CallButton } from '../calls/CallButton.tsx';
 import { GroupExpensesPanel } from '../expenses/GroupExpensesPanel.tsx';
+import { GroupPaymentsPanel } from '../payments/GroupPaymentsPanel.tsx';
 import { GroupEventsPanel } from '../events/GroupEventsPanel.tsx';
 import { createChatClient } from '../chat/chatClient.ts';
 import { formatUnreadBadge } from '../chat/chatLogic.ts';
@@ -36,7 +37,7 @@ export interface GroupHomePageProps {
   initialTab?: GroupTabId;
 }
 
-export type GroupTabId = 'overview' | 'chat' | 'events' | 'expenses' | 'map' | 'members' | 'invites';
+export type GroupTabId = 'overview' | 'chat' | 'events' | 'expenses' | 'payments' | 'map' | 'members' | 'invites';
 
 /** How often the Chat tab's unread badge is refreshed while another tab is shown. */
 const CHAT_UNREAD_REFRESH_MS = 30_000;
@@ -605,6 +606,18 @@ export function GroupHomePage({ groupId, onBackToGroups, onOpenEvent, initialTab
               id: 'expenses',
               label: 'Expenses',
               panel: <GroupExpensesPanel key={group.id} groupId={group.id} members={effectiveMembers} />,
+            },
+            {
+              id: 'payments',
+              label: 'Payments',
+              panel: (
+                <GroupPaymentsPanel
+                  key={group.id}
+                  groupId={group.id}
+                  members={effectiveMembers}
+                  currentUserId={user?.id}
+                />
+              ),
             },
             {
               id: 'map',

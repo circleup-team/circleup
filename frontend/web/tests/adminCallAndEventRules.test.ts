@@ -418,7 +418,7 @@ test('admin nav resolves each section from its path, and only from its own path'
     ADMIN_NAV_ITEMS.map((item) => item.id),
     [
       'users', 'auth-rules', 'location-rules', 'groups', 'reports', 'rules',
-      'call-rules', 'chat-rules', 'event-rules', 'expense-rules', 'media-rules', 'calls',
+      'call-rules', 'chat-rules', 'event-rules', 'expense-rules', 'payment-rules', 'media-rules', 'calls',
     ],
   );
   assert.equal(resolveSectionFromPath('/admin'), 'groups');

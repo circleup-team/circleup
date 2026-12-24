@@ -11,6 +11,7 @@ export type AdminSectionId =
   | 'chat-rules'
   | 'event-rules'
   | 'expense-rules'
+  | 'payment-rules'
   | 'media-rules'
   | 'calls';
 

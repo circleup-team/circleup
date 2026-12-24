@@ -25,21 +25,30 @@ public class GroupClient implements AutoCloseable {
     }
 
     public boolean isMember(UUID group, UUID user) {
-        try {
-            return stub.withDeadlineAfter(2, TimeUnit.SECONDS).isMember(IsMemberRequest.newBuilder()
-                    .setGroupId(group.toString()).setUserId(user.toString()).build()).getIsMember();
-        } catch (StatusRuntimeException unavailable) {
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Membership unavailable");
-        }
+        return callWithRetry(() -> stub.withDeadlineAfter(5, TimeUnit.SECONDS).isMember(IsMemberRequest.newBuilder()
+                .setGroupId(group.toString()).setUserId(user.toString()).build()).getIsMember());
     }
 
     public java.util.Set<String> memberIds(UUID group) {
-        try {
+        return callWithRetry(() -> {
             var request = com.circleup.proto.group.GetMemberIdsRequest.newBuilder()
                     .setGroupId(group.toString()).build();
-            return java.util.Set.copyOf(stub.withDeadlineAfter(2, TimeUnit.SECONDS)
+            return java.util.Set.copyOf(stub.withDeadlineAfter(5, TimeUnit.SECONDS)
                     .getMemberIds(request).getUserIdsList());
-        } catch (StatusRuntimeException unavailable) {
+        });
+    }
+
+    private <T> T callWithRetry(java.util.function.Supplier<T> call) {
+        try {
+            return call.get();
+        } catch (StatusRuntimeException first) {
+            if (first.getStatus().getCode() == io.grpc.Status.Code.UNAVAILABLE) {
+                try {
+                    return call.get();
+                } catch (StatusRuntimeException retry) {
+                    throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Membership unavailable");
+                }
+            }
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Membership unavailable");
         }
     }
