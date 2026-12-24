@@ -286,17 +286,22 @@ export function GroupMediaPage({ groupId, onBackToGroup }: GroupMediaPageProps) 
         <Card title={`Photos — ${selectedAlbum.name}`}>
           <div className="media-upload-bar">
             <div className="media-upload-controls">
-              <input
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                aria-label="Upload photo"
-                disabled={uploadProgress !== null}
-                onChange={(e) => {
-                  const chosen = e.target.files?.[0];
-                  e.target.value = '';
-                  void handleFileUpload(chosen);
-                }}
-              />
+              {(['gallery', 'camera'] as const).map((source) => (
+                <label key={source} className={`media-picker media-picker-${source}`}>
+                  {source === 'camera' ? 'Take photo' : 'Choose photo'}
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    capture={source === 'camera' ? 'environment' : undefined}
+                    disabled={uploadProgress !== null}
+                    onChange={(e) => {
+                      const chosen = e.target.files?.[0];
+                      e.target.value = '';
+                      void handleFileUpload(chosen);
+                    }}
+                  />
+                </label>
+              ))}
               {uploadProgress !== null ? <Badge tone="neutral">Uploading {uploadProgress}%</Badge> : null}
             </div>
             {uploadProgress !== null ? (

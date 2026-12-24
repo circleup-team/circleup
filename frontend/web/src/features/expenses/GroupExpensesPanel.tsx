@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import './expenses.css';
 import { Alert, Button, Input, Modal } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
 import type { GroupMemberDto } from '../groups/types.ts';
@@ -41,7 +42,7 @@ function ExpenseForm({ members, onSave, busy }: {
   }
 
   return (
-    <form className="cu-groups-stack" onSubmit={submit}>
+    <form className="cu-groups-stack cu-expenses" onSubmit={submit}>
       <Input label="Title" name="title" required maxLength={160} />
       <Input label="Amount (₹)" name="amount" type="number" required min="0.01" step="0.01" />
       <label>
@@ -55,7 +56,7 @@ function ExpenseForm({ members, onSave, busy }: {
           <option value="PERCENT">Percentages</option>
         </select>
       </label>
-      <fieldset className="cu-groups-stack">
+      <fieldset className="cu-groups-stack cu-expenses">
         <legend>Split with</legend>
         {members.map((member) => {
           const { userId } = member;
@@ -154,7 +155,7 @@ export function GroupExpensesPanel({ groupId, members }: Props) {
   if (!expenses || !balances) return <p role="status">Loading expenses and balances…</p>;
 
   return (
-    <div className="cu-groups-stack">
+    <div className="cu-groups-stack cu-expenses">
       <section>
         <h3>Expenses</h3>
         <Button onClick={() => { setActionError(''); setAdding(true); }}>Add expense</Button>
@@ -211,7 +212,7 @@ export function GroupExpensesPanel({ groupId, members }: Props) {
       <Modal open={Boolean(payment)} title="Record payment" onClose={() => { if (!busy) setPayment(null); }}>
         {actionError && payment && <Alert tone="danger">{actionError}</Alert>}
         {payment && (
-          <div className="cu-groups-stack">
+          <div className="cu-groups-stack cu-expenses">
             <p>Confirm you already paid {money(payment.amount, balances.currency)} to {name(payment.toUserId)}.</p>
             <Button disabled={busy} onClick={() => settle(payment)}>
               {busy ? 'Recording…' : 'Record payment'}
