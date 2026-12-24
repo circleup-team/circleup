@@ -164,7 +164,7 @@
 }
 
 .cu-chat-input[aria-invalid='true'] {
-  border-color: #dc2626;
+  border-color: var(--danger);
 }
 
 .cu-chat-composer-foot {
@@ -180,7 +180,7 @@
 }
 
 .cu-chat-count-over {
-  color: #dc2626;
+  color: var(--danger-text);
 }
 
 .cu-chat-hint {

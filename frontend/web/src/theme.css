@@ -1,0 +1,69 @@
+/* The colours of the whole app. theme.ts sets data-theme to dark or light ("system" is resolved there). */
+:root {
+  --panel: #17212b;
+  --chat-bg: #0e1621;
+  --bubble-in: #182533;
+  --bubble-out: #2b5278;
+  --bubble-out-text: #ffffff;
+  --bubble-out-meta: #a3c4e4;
+  --tick: #7bc4ff;
+  --row-hover: #202b36;
+  --row-active: #2b5278;
+  --search-bg: #242f3d;
+  --pill-bg: rgba(30, 44, 58, 0.88);
+  --pill-text: #ffffff;
+  --button: #3390ec;
+  --on-button: #ffffff;
+  --muted-badge: #3e546a;
+  --link: #6ab3f3;
+  --danger: #dc3545;
+  --danger-text: #ff8a80;
+  --success: #16a34a;
+  --success-text: #7ddc9a;
+  --warning-text: #f0b45f;
+  --backdrop: rgba(0, 0, 0, 0.55);
+
+  /* Names used by the feature stylesheets. */
+  --text: #7f91a4;
+  --text-h: #ffffff;
+  --bg: var(--panel);
+  --border: #2a3847;
+  --code-bg: #0e1621;
+  --accent: #3390ec;
+  --accent-text: var(--link);
+  --accent-bg: rgba(51, 144, 236, 0.16);
+  --accent-border: rgba(51, 144, 236, 0.5);
+  --social-bg: var(--row-hover);
+  --shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+
+  color-scheme: dark;
+}
+
+:root[data-theme='light'] {
+  --panel: #ffffff;
+  --chat-bg: #dce6ee;
+  --bubble-in: #ffffff;
+  --bubble-out: #d3e8fd;
+  --bubble-out-text: #000000;
+  --bubble-out-meta: #4b7196;
+  --tick: #1c78c9;
+  --row-hover: #f1f3f5;
+  --row-active: #3390ec;
+  --search-bg: #f1f3f5;
+  --pill-bg: rgba(84, 110, 133, 0.85);
+  --muted-badge: #a5b0ba;
+  --link: #1c6fb8;
+  --danger-text: #b91c1c;
+  --success-text: #15803d;
+  --warning-text: #a35200;
+  --backdrop: rgba(0, 0, 0, 0.4);
+
+  --text: #62707d;
+  --text-h: #000000;
+  --border: #dfe3e7;
+  --code-bg: #f1f3f5;
+  --accent-bg: rgba(51, 144, 236, 0.12);
+  --shadow: 0 6px 24px rgba(0, 0, 0, 0.14);
+
+  color-scheme: light;
+}

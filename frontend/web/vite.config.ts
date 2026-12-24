@@ -1,6 +1,13 @@
+import { readFileSync } from 'node:fs'
 import basicSsl from '@vitejs/plugin-basic-ssl'
 import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv, type ProxyOptions } from 'vite'
+
+/** config/feature-flags.env at the root of the repository, shared with the services. */
+function readFeatureFlags(): Record<string, string> {
+  const text = readFileSync(new URL('../../config/feature-flags.env', import.meta.url), 'utf8')
+  return Object.fromEntries([...text.matchAll(/^([A-Z_]+)=(\S*)/gm)].map(([, name, value]) => [name, value]))
+}
 
 /**
  * `npm run dev` serves the app on http://localhost:5173 and the browser calls APISIX directly.
@@ -31,6 +38,7 @@ export default defineConfig(({ mode }) => {
   })
 
   return {
+    define: { __FEATURE_FLAGS__: JSON.stringify(readFeatureFlags()) },
     plugins: [react(), ...(lan ? [basicSsl({ name: 'circleup-lan-dev' })] : [])],
     server: {
       host: lan ? true : undefined,

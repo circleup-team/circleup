@@ -1,28 +1,32 @@
 # CircleUp CODEOWNERS
-# Replace @person-a, @person-b, @person-c, @person-d with actual GitHub handles.
 
 # Platform / Root / Group Service
-/pom.xml                  @person-a
-/docker-compose.yml       @person-a
-/.github/                 @person-a
-/services/group-service/  @person-a
+/pom.xml                  @Vikas-TK
+/docker-compose.yml       @Vikas-TK
+/.github/                 @Vikas-TK
+/services/group-service/  @Vikas-TK
 
 # Media, Expense & Core Data / Observability Infra
-/services/media-service/   @person-b
-/services/expense-service/ @person-b
-/infra/postgres/           @person-b
-/infra/redis/              @person-b
-/infra/monitoring/         @person-b
-/infra/backup/             @person-b
+/services/media-service/   @shyam192837465-byte
+/services/expense-service/ @shyam192837465-byte
+/infra/postgres/           @shyam192837465-byte
+/infra/redis/              @shyam192837465-byte
+/infra/monitoring/         @shyam192837465-byte
+/infra/backup/             @shyam192837465-byte
 
 # Auth, Location & Gateway / TLS Infra
-/services/auth-service/     @person-c
-/services/location-service/ @person-c
-/infra/apisix/config.yaml   @person-c
-/infra/certs/               @person-c
+/services/auth-service/     @Thithiksha-tech
+/services/location-service/ @Thithiksha-tech
+/services/payment-service/  @Thithiksha-tech
+/infra/apisix/config.yaml   @Thithiksha-tech
+/infra/certs/               @Thithiksha-tech
 
 # Calls, Events, LiveKit & Load Tests
-/services/call-service/   @person-d
-/services/events-service/ @person-d
-/infra/livekit/           @person-d
-/tests/load/              @person-d
+/services/call-service/   @tharunvta-ux
+/services/events-service/ @tharunvta-ux
+/services/chat-service/   @tharunvta-ux
+/infra/livekit/           @tharunvta-ux
+/tests/load/              @tharunvta-ux
+
+# DevOps
+/deploy/                  @rj-karan

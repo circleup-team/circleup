@@ -77,12 +77,12 @@
 }
 
 .cu-btn-danger {
-  background: #dc2626;
+  background: var(--danger);
   color: #ffffff;
 }
 
 .cu-btn-danger:hover:not(:disabled) {
-  background: #b91c1c;
+  filter: brightness(1.1);
 }
 
 /* Input */
@@ -104,8 +104,8 @@
   min-height: 40px;
   padding: 8px 12px;
   border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg);
+  border-radius: 10px;
+  background: var(--search-bg);
   color: var(--text-h);
   font-family: var(--sans);
   font-size: 0.92rem;
@@ -118,7 +118,7 @@
 }
 
 .cu-input-invalid {
-  border-color: #dc2626;
+  border-color: var(--danger);
 }
 
 .cu-field-hint {
@@ -128,17 +128,16 @@
 
 .cu-field-error {
   font-size: 0.8rem;
-  color: #dc2626;
+  color: var(--danger-text);
 }
 
 /* Card */
 .cu-card {
   min-width: 0;
   max-width: 100%;
-  border: 1px solid var(--border);
-  border-radius: 14px;
+  border: 1px solid transparent;
+  border-radius: 12px;
   background: var(--bg);
-  box-shadow: var(--shadow);
   text-align: left;
   box-sizing: border-box;
 }
@@ -221,25 +220,25 @@
 .cu-badge-accent {
   background: var(--accent-bg);
   border-color: var(--accent-border);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .cu-badge-success {
   background: rgba(22, 163, 74, 0.12);
   border-color: rgba(22, 163, 74, 0.35);
-  color: #15803d;
+  color: var(--success-text);
 }
 
 .cu-badge-warning {
   background: rgba(217, 119, 6, 0.12);
   border-color: rgba(217, 119, 6, 0.35);
-  color: #b45309;
+  color: var(--warning-text);
 }
 
 .cu-badge-danger {
   background: rgba(220, 38, 38, 0.12);
   border-color: rgba(220, 38, 38, 0.35);
-  color: #dc2626;
+  color: var(--danger-text);
 }
 
 /* Spinner */
@@ -315,7 +314,7 @@
   height: 44px;
   border-radius: 12px;
   background: var(--accent-bg);
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: 1.2rem;
   font-weight: 700;
 }
@@ -429,7 +428,7 @@
 }
 
 .cu-alert-danger .cu-alert-icon {
-  background: #dc2626;
+  background: var(--danger);
   color: #ffffff;
 }
 
@@ -489,7 +488,7 @@
   align-items: center;
   justify-content: center;
   padding: 16px;
-  background: rgba(8, 6, 13, 0.55);
+  background: var(--backdrop);
   box-sizing: border-box;
 }
 
@@ -618,7 +617,7 @@
 }
 
 .cu-tab-active {
-  color: var(--accent);
+  color: var(--accent-text);
   border-bottom-color: var(--accent);
   font-weight: 600;
 }
@@ -703,7 +702,7 @@
   inset: 0;
   z-index: 50;
   display: flex;
-  background: rgba(8, 6, 13, 0.55);
+  background: var(--backdrop);
   box-sizing: border-box;
 }
 
@@ -743,6 +742,126 @@
   border-radius: 18px 18px 0 0;
   border-bottom: none;
   padding-bottom: env(safe-area-inset-bottom);
+}
+
+.cu-icon {
+  flex-shrink: 0;
+  display: block;
+}
+
+.cu-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border-radius: 50%;
+  overflow: hidden;
+  color: #ffffff;
+  font-weight: 600;
+  line-height: 1;
+  user-select: none;
+}
+
+.cu-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.cu-icon-btn:hover:not(:disabled),
+.cu-icon-btn[aria-expanded='true'] {
+  background: var(--row-hover);
+  color: var(--text-h);
+}
+
+.cu-icon-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.cu-icon-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.cu-popup-menu {
+  position: absolute;
+  z-index: 45;
+  min-width: 220px;
+  max-width: calc(100vw - 24px);
+  max-height: min(560px, 80dvh);
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  box-sizing: border-box;
+}
+
+.cu-popup-item {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-h);
+  font: inherit;
+  font-size: 0.92rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cu-popup-item .cu-icon {
+  color: var(--text);
+}
+
+.cu-popup-item:hover:not(:disabled),
+.cu-popup-item:focus-visible {
+  outline: none;
+  background: var(--row-hover);
+}
+
+.cu-popup-item:disabled {
+  color: var(--text);
+  cursor: not-allowed;
+}
+
+.cu-popup-item-danger,
+.cu-popup-item-danger .cu-icon {
+  color: var(--danger-text);
+}
+
+.cu-popup-divider {
+  margin: 6px 0;
+  border-top: 1px solid var(--border);
+}
+
+.cu-popup-label {
+  flex: 1;
+  min-width: 0;
+}
+
+.cu-soon {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--search-bg);
+  color: var(--text);
+  font-size: 0.7rem;
+  white-space: nowrap;
 }
 
 /* Phone responsiveness across UI primitives */

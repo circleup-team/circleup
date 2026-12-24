@@ -13,10 +13,10 @@
   width: 100%;
   max-width: 440px;
   padding: 24px;
-  border: 1px solid var(--border, #e5e4e7);
+  border: 1px solid var(--border);
   border-radius: 14px;
-  background: var(--bg, #ffffff);
-  box-shadow: var(--shadow, 0 10px 15px -3px rgba(0, 0, 0, 0.1));
+  background: var(--bg);
+  box-shadow: var(--shadow);
   box-sizing: border-box;
 }
 
@@ -28,13 +28,13 @@
   margin: 0 0 6px;
   font-size: 1.65rem;
   line-height: 1.2;
-  color: var(--text-h, #08060d);
+  color: var(--text-h);
 }
 
 .cu-auth-subtitle {
   margin: 0;
   font-size: 0.92rem;
-  color: var(--text, #6b6375);
+  color: var(--text);
 }
 
 .cu-auth-form {
@@ -58,40 +58,40 @@
 .cu-auth-label {
   font-size: 0.85rem;
   font-weight: 600;
-  color: var(--text-h, #08060d);
+  color: var(--text-h);
 }
 
 .cu-auth-optional {
   font-weight: 400;
-  color: var(--text, #6b6375);
+  color: var(--text);
 }
 
 .cu-auth-input {
   width: 100%;
   min-height: 44px;
   padding: 10px 12px;
-  border: 1px solid var(--border, #e5e4e7);
+  border: 1px solid var(--border);
   border-radius: 8px;
-  background: transparent;
-  color: var(--text-h, #08060d);
+  background: var(--search-bg);
+  color: var(--text-h);
   font: inherit;
   font-size: 0.95rem;
   box-sizing: border-box;
 }
 
 .cu-auth-input:focus {
-  outline: 2px solid var(--accent, #aa3bff);
+  outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
 
 .cu-auth-input-invalid {
-  border-color: #dc2626;
+  border-color: var(--danger);
 }
 
 .cu-auth-field-error {
   font-size: 0.8rem;
   line-height: 1.4;
-  color: #b91c1c;
+  color: var(--danger-text);
 }
 
 .cu-auth-hint-list {
@@ -105,11 +105,11 @@
 }
 
 .cu-auth-hint-ok {
-  color: #15803d;
+  color: var(--success-text);
 }
 
 .cu-auth-hint-pending {
-  color: var(--text, #6b6375);
+  color: var(--text);
 }
 
 .cu-auth-banner {
@@ -122,13 +122,13 @@
 .cu-auth-banner-error {
   border: 1px solid rgba(220, 38, 38, 0.45);
   background: rgba(220, 38, 38, 0.08);
-  color: #b91c1c;
+  color: var(--danger-text);
 }
 
 .cu-auth-banner-info {
-  border: 1px solid var(--accent-border, rgba(170, 59, 255, 0.5));
-  background: var(--accent-bg, rgba(170, 59, 255, 0.1));
-  color: var(--text-h, #08060d);
+  border: 1px solid var(--accent-border);
+  background: var(--accent-bg);
+  color: var(--text-h);
 }
 
 .cu-auth-button {
@@ -143,14 +143,14 @@
 }
 
 .cu-auth-button-primary {
-  background: var(--accent, #aa3bff);
+  background: var(--accent);
   color: #ffffff;
 }
 
 .cu-auth-button-secondary {
-  border-color: var(--border, #e5e4e7);
+  border-color: var(--border);
   background: transparent;
-  color: var(--text-h, #08060d);
+  color: var(--text-h);
 }
 
 .cu-auth-button:disabled {
@@ -161,7 +161,7 @@
 .cu-auth-footer {
   margin-top: 18px;
   padding-top: 14px;
-  border-top: 1px solid var(--border, #e5e4e7);
+  border-top: 1px solid var(--border);
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -173,7 +173,7 @@
   border: none;
   background: none;
   padding: 6px 4px;
-  color: var(--accent, #aa3bff);
+  color: var(--accent-text);
   font: inherit;
   font-weight: 600;
   cursor: pointer;
@@ -190,12 +190,12 @@
 
 .cu-auth-dl dt {
   font-weight: 600;
-  color: var(--text, #6b6375);
+  color: var(--text);
 }
 
 .cu-auth-dl dd {
   margin: 0;
-  color: var(--text-h, #08060d);
+  color: var(--text-h);
   word-break: break-word;
 }
 
@@ -233,7 +233,7 @@
 }
 
 .cu-profile details {
-  border-top: 1px solid var(--border, #e5e4e7);
+  border-top: 1px solid var(--border);
   padding: 6px 0;
 }
 .cu-profile summary {
@@ -275,9 +275,4 @@
   .cu-auth-dl dd { margin-bottom: 8px; }
   .cu-auth-actions { flex-direction: column; }
   .cu-auth-actions > button { flex: auto; }
-}
-@media (prefers-color-scheme: dark) {
-  .cu-auth-field-error, .cu-auth-banner-error { color: #ffb4ab; }
-  .cu-auth-hint-ok { color: #8dd9a7; }
-  .cu-auth-button-primary { color: #16171d; }
 }

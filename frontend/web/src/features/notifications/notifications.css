@@ -37,7 +37,7 @@
   height: 18px;
   padding: 0 5px;
   border-radius: 999px;
-  background: #dc2626;
+  background: var(--accent);
   color: #ffffff;
   font-size: 0.7rem;
   font-weight: 700;
