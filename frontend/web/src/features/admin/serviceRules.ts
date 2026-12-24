@@ -1,6 +1,8 @@
 import type {
   CallRuleValuesDto,
   EventRuleValuesDto,
+  ExpenseRuleValuesDto,
+  MediaRuleValuesDto,
   RuleScope,
   ServiceRuleRowBase,
 } from './types.ts';
@@ -301,3 +303,46 @@ export function resolveEffectiveRules<K extends string, T extends ServiceRuleRow
     return { key: field.key, value: config.defaults[field.key], source: 'DEFAULT', sourceId: null };
   });
 }
+
+export type MediaRuleKey = keyof MediaRuleValuesDto;
+export const MEDIA_RULES_CONFIG: ServiceRulesConfig<MediaRuleKey> = {
+  noun: 'Media',
+  title: 'Media Rules',
+  subtitle: 'Organization settings override regional settings. Leave a field blank to inherit the wider rule.',
+  fields: [
+    { key: 'mediaEnabled', code: 'R-MED-1', label: 'Media uploads',
+      kind: 'boolean', trueLabel: 'Enabled', falseLabel: 'Disabled', help: 'Allow this feature for users in this scope.' },
+    { key: 'maxFileSizeMb', code: 'R-MED-2', label: 'Max file size (MB)',
+      kind: 'integer', min: 1, help: 'Minimum allowed limit is 1.' },
+    { key: 'maxAlbumsPerGroup', code: 'R-MED-3', label: 'Max albums per group',
+      kind: 'integer', min: 1, help: 'Minimum allowed limit is 1.' },
+    { key: 'maxItemsPerAlbum', code: 'R-MED-4', label: 'Max photos per album',
+      kind: 'integer', min: 1, help: 'Minimum allowed limit is 1.' },
+  ],
+  defaults: {
+    mediaEnabled: true,
+    maxFileSizeMb: 10,
+    maxAlbumsPerGroup: 20,
+    maxItemsPerAlbum: 100,
+  },
+};
+
+export type ExpenseRuleKey = keyof ExpenseRuleValuesDto;
+export const EXPENSE_RULES_CONFIG: ServiceRulesConfig<ExpenseRuleKey> = {
+  noun: 'Expense',
+  title: 'Expense Rules',
+  subtitle: 'Organization settings override regional settings. Leave a field blank to inherit the wider rule.',
+  fields: [
+    { key: 'expensesEnabled', code: 'R-EXP-1', label: 'Expenses',
+      kind: 'boolean', trueLabel: 'Enabled', falseLabel: 'Disabled', help: 'Allow this feature for users in this scope.' },
+    { key: 'maxExpenseAmountCents', code: 'R-EXP-2', label: 'Max expense (paise)',
+      kind: 'integer', min: 1, help: 'Minimum allowed limit is 1.' },
+    { key: 'maxParticipantsPerExpense', code: 'R-EXP-3', label: 'Max participants per expense',
+      kind: 'integer', min: 2, help: 'Minimum allowed limit is 2.' },
+  ],
+  defaults: {
+    expensesEnabled: true,
+    maxExpenseAmountCents: 10000000,
+    maxParticipantsPerExpense: 50,
+  },
+};

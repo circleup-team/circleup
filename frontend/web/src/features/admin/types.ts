@@ -9,6 +9,8 @@ export type AdminSectionId =
   | 'rules'
   | 'call-rules'
   | 'event-rules'
+  | 'expense-rules'
+  | 'media-rules'
   | 'calls';
 
 export type ReportStatus = 'OPEN' | 'IN_REVIEW' | 'RESOLVED' | 'DISMISSED';
@@ -166,3 +168,18 @@ export class AdminApiError extends Error {
     this.fieldErrors = payload.fieldErrors;
   }
 }
+
+export interface MediaRuleValuesDto {
+  mediaEnabled: boolean | null;
+  maxFileSizeMb: number | null;
+  maxAlbumsPerGroup: number | null;
+  maxItemsPerAlbum: number | null;
+}
+export type MediaRuleDto = ServiceRuleRowBase & MediaRuleValuesDto;
+
+export interface ExpenseRuleValuesDto {
+  expensesEnabled: boolean | null;
+  maxExpenseAmountCents: number | null;
+  maxParticipantsPerExpense: number | null;
+}
+export type ExpenseRuleDto = ServiceRuleRowBase & ExpenseRuleValuesDto;
