@@ -36,3 +36,7 @@ GRANT ALL PRIVILEGES ON DATABASE call_db TO call_user;
 CREATE USER events_user WITH PASSWORD 'events_pass';
 CREATE DATABASE events_db OWNER events_user;
 GRANT ALL PRIVILEGES ON DATABASE events_db TO events_user;
+
+-- 8. payment-service
+CREATE USER payment_user WITH PASSWORD 'payment_pass';
+CREATE DATABASE payment_db OWNER payment_user;

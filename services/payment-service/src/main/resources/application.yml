@@ -1,0 +1,26 @@
+spring:
+  application:
+    name: payment-service
+  datasource:
+    url: jdbc:postgresql://${PAYMENT_DB_HOST:localhost}:${PAYMENT_DB_PORT:5432}/${PAYMENT_DB_NAME:payment_db}
+    username: ${PAYMENT_DB_USER:payment_user}
+    password: ${PAYMENT_DB_PASSWORD:}
+  flyway:
+    enabled: true
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+      accept-float-as-int: false
+server:
+  port: ${SERVER_PORT:8089}
+  ssl:
+    enabled: true
+    client-auth: want
+    trust-certificate: file:${circleup.certs.dir}/ca/ca.crt
+    certificate: file:${circleup.certs.dir}/payment-service/payment-service.crt
+    certificate-private-key: file:${circleup.certs.dir}/payment-service/payment-service.key
+circleup:
+  certs:
+    dir: ${CIRCLEUP_CERTS_DIR:/etc/circleup/certs}
+  grpc:
+    port: ${CIRCLEUP_GRPC_PORT:9089}

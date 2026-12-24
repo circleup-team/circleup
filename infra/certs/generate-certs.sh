@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # CircleUp Dev CA and TLS/mTLS certificate generator (Task C-01).
 # Generates a local development Root CA and CA-signed PKCS#8 PEM keys + X.509 certificates
-# for Apache APISIX and all 7 CircleUp microservices (HTTPS + gRPC mTLS).
+# for Apache APISIX and all 8 CircleUp microservices (HTTPS + gRPC mTLS).
 
 set -euo pipefail
 
@@ -25,6 +25,7 @@ SERVICES=(
   "media-service"
   "events-service"
   "location-service"
+  "payment-service"
   "expense-service"
   "group-service"
 )
@@ -38,7 +39,7 @@ usage() {
 Usage: ./generate-certs.sh [OPTIONS]
 
 Generates a development Root CA and CA-signed certificates (PKCS#8 PEM) for
-APISIX (HTTPS) and all 7 CircleUp microservices (HTTPS + gRPC mTLS).
+APISIX (HTTPS) and all 8 CircleUp microservices (HTTPS + gRPC mTLS).
 
 Options:
   --force         Regenerate the Root CA and all service/gateway certificates.
@@ -344,4 +345,3 @@ done
 
 echo ""
 verify_all
-

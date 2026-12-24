@@ -1,0 +1,44 @@
+# Payment Service Docker Compose definition (owner: Person C, Task C-21).
+# Included by the root docker-compose.yml (T-04, CP2).
+networks:
+  circleup-net:
+    driver: bridge
+
+services:
+  payment-service:
+    build:
+      context: ../..
+      dockerfile: services/payment-service/Dockerfile
+    restart: unless-stopped
+    # Service ports remain internal to circleup-net (rule T2); external traffic enters via APISIX.
+    expose:
+      - "8089"
+      - "9089"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SPRING_APPLICATION_NAME: payment-service
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-local}
+      SERVER_PORT: 8089
+      CIRCLEUP_GRPC_PORT: 9089
+      CIRCLEUP_CERTS_DIR: /etc/circleup/certs
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${PAYMENT_DB_NAME:-payment_db}
+      SPRING_DATASOURCE_USERNAME: ${PAYMENT_DB_USER:-payment_user}
+      SPRING_DATASOURCE_PASSWORD: ${PAYMENT_DB_PASSWORD:-payment_pass}
+    volumes:
+      - ../certs/ca/ca.crt:/etc/circleup/certs/ca/ca.crt:ro
+      - ../certs/payment-service/payment-service.crt:/etc/circleup/certs/payment-service/payment-service.crt:ro
+      - ../certs/payment-service/payment-service.key:/etc/circleup/certs/payment-service/payment-service.key:ro
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "if command -v curl >/dev/null 2>&1; then curl --cacert /etc/circleup/certs/ca/ca.crt -sf https://localhost:8089/actuator/health >/dev/null; else wget --ca-certificate=/etc/circleup/certs/ca/ca.crt -q -O /dev/null https://localhost:8089/actuator/health; fi"
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - circleup-net

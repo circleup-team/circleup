@@ -1,3 +1,4 @@
+import { paymentHandlers } from './paymentHandlers.js';
 import grpc from '@grpc/grpc-js';
 import protoLoader from '@grpc/proto-loader';
 import { config } from '../config.js';
@@ -13,7 +14,7 @@ export function loadExpenseServiceDefinition(protoPath = config.protoPath) {
   return grpc.loadPackageDefinition(packageDefinition).circleup.expense.v1.ExpenseService.service;
 }
 
-export function createExpenseGrpcServer(rulesService, protoPath = config.protoPath) {
+export function createExpenseGrpcServer(rulesService, protoPath = config.protoPath, dependencies) {
   const serviceDef = loadExpenseServiceDefinition(protoPath);
   const server = new grpc.Server();
 
@@ -43,6 +44,7 @@ export function createExpenseGrpcServer(rulesService, protoPath = config.protoPa
         });
       }
     },
+    ...paymentHandlers(dependencies),
     HasUnsettledBalances: notImplemented,
     GetGroupBalanceSummary: notImplemented,
     CancelGroupExpenses: notImplemented,
