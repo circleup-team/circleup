@@ -381,7 +381,7 @@ export function GroupExpensesPanel({ groupId, members }: Props) {
           <div className="cu-groups-stack">
             <Alert tone="danger" title="Could not start checkout">{paymentFlow.message}</Alert>
             <p>Retrying uses the same request key to avoid creating a duplicate order.</p>
-            <Button onClick={() => void beginCheckout(paymentFlow.debt, paymentFlow.idempotencyKey)}>
+            <Button onClick={() => void beginCheckout(paymentFlow.debt, paymentFlow.idempotencyKey as ReturnType<typeof crypto.randomUUID>)}>
               Retry checkout
             </Button>
           </div>
