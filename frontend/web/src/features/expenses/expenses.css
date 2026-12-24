@@ -1,0 +1,19 @@
+@media (max-width: 640px) {
+  .cu-expenses {
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+    overflow-wrap: anywhere;
+  }
+  .cu-expenses ul { padding-inline-start: 1rem; }
+  .cu-expenses li { margin-block: .6rem; }
+  .cu-expenses fieldset { min-width: 0; padding: .6rem; }
+  .cu-expenses :is(select, input:not([type=checkbox])) {
+    width: 100%;
+    min-width: 0;
+    font-size: 1rem;
+  }
+  .cu-expenses :is(button, select, summary, label) { min-height: 44px; }
+  .cu-expenses label { display: grid; align-items: center; }
+  .cu-expenses label:has(input[type=checkbox]) { display: flex; gap: .5rem; }
+  .cu-expenses button { width: 100%; }
+}
