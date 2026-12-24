@@ -1,5 +1,58 @@
 # T-05: Checkpoint CP3 Verification Record
 
+CP3 needs the full demo on two devices: under-age sign-up refused, group and invite, live location, photos, expense split, event and RSVP, group call, and an admin rule change. Run 1 (23 Dec) checked Auth and Group only. **Run 2 (24 Dec, below) runs the whole flow.** It found two bugs that stopped the demo; both are fixed in open PRs.
+
+## Run 2: full demo flow, laptop + phone-sized browser (2026-12-24)
+
+- **Result:** **PASSED 11/11** on `main` at `ddf74db` plus #190 (photos) and #191 (notifications). Without #190, photo upload fails on every device (see Issues).
+- **CP2 on the same build:** `node infra/scripts/cp2-smoke.mjs` **PASSED 21/21**. CP2 has been on `main` since #151; `dev/person-d-t04` has nothing that `main` lacks.
+- **Stack:** `docker compose up -d --build` from the repo root (13 containers, all healthy), Docker Engine 29.10.2, APISIX `https://localhost:9443`, web app `npm run dev:lan` at `https://localhost:5173`.
+- **Devices:** two separate Chrome profiles on the laptop, run by [`tests/e2e/cp3/cp3-demo.mjs`](../../tests/e2e/cp3/cp3-demo.mjs):
+  - **Laptop**: 1366×820. Arjun (group owner), plus a separate admin window.
+  - **Phone**: 390×844, touch, Android Chrome user agent, deviceScaleFactor 2. Riya (member).
+  - Both use fake camera and microphone devices for the call and a set GPS position for the map.
+- **Not yet done:** a run on a **physical phone** over Wi-Fi (`https://<laptop-ip>:5173`). The phone here is emulated in Chrome on the laptop, so it does not prove phone Wi-Fi, iOS Safari, real GPS or a real camera. The checklist in section 3 of Run 1 still applies for that; tick it on demo rehearsal.
+
+| # | Step (device) | Result | Evidence |
+|---|---|---|---|
+| 1 | Born 2016 (age 10, minimum 13) tries to sign up (phone) | **PASS**: refused, *"Your age does not meet the registration age requirement for your region or organization."*, stays on `/register` | [01](cp3-screens/01-phone-underage-refused.png) |
+| 2 | Arjun (laptop) and Riya (phone) sign up as adults in a new org | **PASS** | |
+| 3 | Arjun creates "Goa Trip" and a shareable invite link (laptop) | **PASS** | [02](cp3-screens/02-laptop-invite-link.png) |
+| 4 | Riya opens the link and accepts (phone); laptop Members tab shows 2 | **PASS** (Riya appears by user ID, not name; see Issues) | [03](cp3-screens/03-phone-joined.png), [04](cp3-screens/04-laptop-members.png) |
+| 5 | Arjun starts sharing live location (laptop); his marker appears on Riya's map (phone) and moves when he moves | **PASS**: marker moved about 1.1 s after the laptop position changed | [05](cp3-screens/05-laptop-map-sharing.png), [06](cp3-screens/06-phone-map-marker.png) |
+| 6 | Riya creates an album and uploads with **Choose photo** (phone; **Take photo** has `capture=environment`); Arjun sees the thumbnail (laptop) | **PASS with #190** | [07](cp3-screens/07-phone-photo-uploaded.png), [08](cp3-screens/08-laptop-photo-seen.png) |
+| 7 | Arjun adds ₹3,000 dinner split equally (laptop); Riya sees *"You · Owes ₹1,500.00"*, taps **Settle up**, **Record payment** (phone) | **PASS**: then *"No outstanding payments"* | [09](cp3-screens/09-laptop-expense-added.png), [10](cp3-screens/10-phone-balance.png), [11](cp3-screens/11-phone-settled.png) |
+| 8 | Arjun creates "Sunset at Vagator" for tomorrow (laptop); Riya answers **Going** (phone) | **PASS**: laptop shows 2 going (organiser + Riya) | [12](cp3-screens/12-phone-rsvp.png) |
+| 9 | Arjun starts an audio call (laptop); Riya gets the incoming-call screen and accepts (phone) | **PASS**: both in the LiveKit room, 2 tiles on each device | [13](cp3-screens/13-phone-incoming.png), [14](cp3-screens/14-laptop-call.png), [15](cp3-screens/15-phone-call.png) |
+| 10 | Admin (laptop) opens **Expense Rules** (B-18, lists 8 stored rows) and **Media Rules**, sets ORG max file size (R-MED-2) to 1 MB; Riya uploads a 4.5 MB photo (phone) | **PASS**: refused at once, *"File size exceeds the maximum allowed size of 1 MB (R-MED-2)"*; after the admin raises it to 10 MB the same upload succeeds. No restart. | [16](cp3-screens/16-admin-laptop-expense-rules-tab.png), [17](cp3-screens/17-admin-laptop-media-rule-saved.png), [18](cp3-screens/18-phone-big-refused.png), [19](cp3-screens/19-phone-big-allowed.png) |
+| 11 | Notification bell list and unread count load on all three windows | **PASS with #191**: no failed `/notifications` request | |
+
+Also checked on the same stack (B-13, #183): a settlement sent twice with the same `Idempotency-Key` returns `201`, then `200` with the same id; the same key with a different amount returns `409`. Receipts are cached under `circleup:expense:settlements:*` in Redis.
+
+### How to run it again
+
+```powershell
+docker compose up -d --build                      # repo root
+npm --prefix frontend/web run dev:lan             # separate terminal
+node infra/scripts/cp2-smoke.mjs                  # with NODE_EXTRA_CA_CERTS=infra/certs/ca/ca.crt
+cd tests/e2e/cp3; npm install
+$env:NODE_EXTRA_CA_CERTS = "../../../infra/certs/ca/ca.crt"; node cp3-demo.mjs
+```
+
+Screenshots, `run.log` and `results.json` are written to `tests/e2e/cp3/out/` (ignored by Git). Each run uses a new org (`cp3-<random>`), so the admin rule does not affect other users.
+
+### Issues found in Run 2
+
+1. **Photo upload failed in every browser (fixed in #190).** Media Service returned presigned URLs for its internal endpoint `http://minio:9000/...`. A phone cannot resolve `minio`, and an HTTPS page may not call plain HTTP (Chrome: *Mixed Content ... insecure XMLHttpRequest endpoint 'http://minio:9000/...'*). Thumbnails and downloads had the same problem. Unit and integration tests call MinIO from Node, so they never hit it. #190 returns same-origin `/circleup-media/...` URLs (`MINIO_PUBLIC_URL=/`), and APISIX and the Vite proxy forward them to MinIO with the signed Host.
+2. **Notification bell got 404 on every page (fixed in #191).** The web client called `/api/notifications`, but APISIX routes only `/api/v1/notifications`. The list, unread count and mark-as-read never loaded; only WebSocket pushes reached the bell.
+3. **Other members appear as user IDs, not names (open, Group/Person A).** Members tab, expense lines ("Paid by 2a0ee476-..."), balances, RSVP list ("Member 0835b734") and call tiles show IDs. The members API (`GET /api/groups/{id}/members`) returns no `displayName`; the web app already shows one if present. Fix: Group Service fills it from Auth `GetUsersByIds` over gRPC.
+4. **Admin rule tabs cannot save an override with every field blank** ("Nothing to save. Set at least one rule."). This is by design, so to undo an override the admin sets the value back (Run 2 raised R-MED-2 to 10 MB). There is no delete-override button.
+5. The first browser load after `vite.config.ts` changes can show a blank page until the dev server is restarted. This is a local dev annoyance, not a product bug.
+
+---
+
+## Run 1: Auth + Group (2026-12-23)
+
 - **Date:** 2026-12-23 (`+05:30`)
 - **Workspace:** `D:\CircleUp\circleup` (Windows 11 host, Docker Engine `29.9.2`)
 - **Automated Live Verification Status:** **PASSED** across Docker Compose stack (`apisix`, `auth-service`, `group-service`, `postgres`, `redis`, `etcd`), APISIX `https://localhost:9443`, `cp1-smoke.mjs`, live `/api/admin/rules` change without restart, protected APIs, and Testcontainers (`139/139` passing, `0` skipped).
