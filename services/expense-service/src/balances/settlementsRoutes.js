@@ -4,11 +4,21 @@ import { parseRupeesToUnits, toRupees } from '../expenses/splitEngine.js';
 import { HttpError, requireUser } from '../middleware/auth.js';
 import { createBalancesService } from './balancesService.js';
 
-export function createSettlementsRouter({ pool, balanceCache, groupAccess }) {
+export function settlementCacheKey(groupId, fromUserId, key) {
+  return `circleup:expense:settlements:${groupId}:${fromUserId}:${key}`.toLowerCase();
+}
+
+function checkPayment(row, toUserId, units) {
+  if (row.to_user_id !== toUserId || Number(row.amount_cents) !== units) {
+    throw new HttpError(409, 'Conflict', 'This settlement key was already used for a different payment');
+  }
+}
+
+export function createSettlementsRouter({ pool, balanceCache, groupAccess, redisClient = null }) {
   const router = Router();
 
   router.post('/api/v1/groups/:groupId/settlements', requireUser, async (req, res) => {
-    const groupId = validateUuid(req.params.groupId, 'groupId');
+    const groupId = validateUuid(req.params.groupId, 'groupId').toLowerCase();
     const fromUserId = req.currentUser.userId.toLowerCase();
     const toUserId = validateUuid(req.body?.toUserId, 'toUserId').toLowerCase();
     const key = validateUuid(req.get('Idempotency-Key'), 'Idempotency-Key');
@@ -18,6 +28,22 @@ export function createSettlementsRouter({ pool, balanceCache, groupAccess }) {
     }
 
     await groupAccess.requireMember(groupId, req.currentUser);
+    const cacheKey = settlementCacheKey(groupId, fromUserId, key);
+    const receipt = (id) => ({ id, fromUserId, toUserId, amount: toRupees(units) });
+    if (redisClient?.isReady) {
+      let cached;
+      try {
+        cached = JSON.parse(await redisClient.get(cacheKey));
+      } catch (error) {
+        console.warn('Settlement cache read failed, using PostgreSQL:', error.message);
+      }
+      if (cached?.id && cached.to_user_id && Number.isSafeInteger(cached.amount_cents)) {
+        checkPayment(cached, toUserId, units);
+        return res.status(200).json(receipt(cached.id));
+      }
+    }
+
+    // The database lock and unique index also protect concurrent misses and expired keys.
     const client = await pool.connect();
     let row;
     let status;
@@ -32,9 +58,7 @@ export function createSettlementsRouter({ pool, balanceCache, groupAccess }) {
       );
       if (existing.rows.length) {
         row = existing.rows[0];
-        if (row.to_user_id !== toUserId || Number(row.amount_cents) !== units) {
-          throw new HttpError(409, 'Conflict', 'This settlement key was already used for a different payment');
-        }
+        checkPayment(row, toUserId, units);
         status = 200;
       } else {
         const { simplifiedDebts } = await createBalancesService({ pool: client }).getGroupBalances(groupId);
@@ -58,7 +82,16 @@ export function createSettlementsRouter({ pool, balanceCache, groupAccess }) {
       client.release();
     }
     await balanceCache.invalidate(groupId);
-    res.status(status).json({ id: row.id, fromUserId, toUserId, amount: toRupees(units) });
+    if (redisClient?.isReady) {
+      try {
+        const payment = { id: row.id, to_user_id: toUserId, amount_cents: units };
+        await redisClient.set(cacheKey, JSON.stringify(payment), { EX: 86400 });
+      } catch (error) {
+        // The payment is committed. A retry can recover its receipt from PostgreSQL.
+        console.warn('Settlement cache write failed:', error.message);
+      }
+    }
+    res.status(status).json(receipt(row.id));
   });
 
   return router;

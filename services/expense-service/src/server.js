@@ -38,7 +38,7 @@ async function main() {
     rulesService,
     expensesService,
     balancesService,
-    settlementsRouter: createSettlementsRouter({ pool, balanceCache, groupAccess: security.groupAccess }),
+    settlementsRouter: createSettlementsRouter({ pool, redisClient, balanceCache, groupAccess: security.groupAccess }),
     gatewayTrust: security.gatewayTrust,
     groupAccess: security.groupAccess,
   });
