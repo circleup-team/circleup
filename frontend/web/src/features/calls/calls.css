@@ -270,10 +270,26 @@
   outline-color: #22c55e;
 }
 
+/*
+ * The video is pinned to the tile instead of sitting in the tile's grid. As a grid item, its 100%
+ * height doesn't resolve while the row is sized, so the row grows to the video's natural height.
+ * Safari on iPhone then pushed a portrait phone camera below the tile, leaving only a thin strip
+ * visible at the bottom; Chrome showed just the top of the picture.
+ */
 .cu-call-video {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
+  background: #000;
+}
+
+/* Portrait cameras and shared screens are shown whole rather than cropped, as LiveKit does. */
+.cu-call-video[data-lk-orientation='portrait'],
+.cu-call-video[data-lk-source='screen_share'] {
+  object-fit: contain;
+  background: #1f2028;
 }
 
 .cu-call-tile-avatar {
