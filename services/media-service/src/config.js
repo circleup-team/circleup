@@ -41,6 +41,13 @@ export const config = {
     // forward to MinIO with the signed Host; a URL such as https://gateway:9443 is used as the
     // base instead. Unset keeps the URL MinIO signed.
     publicUrl: process.env.MINIO_PUBLIC_URL ?? null,
+    // Optional separate public MinIO endpoint used to sign Host-bound S3v4 presigned URLs directly.
+    publicEndPoint: process.env.MINIO_PUBLIC_ENDPOINT || '',
+    publicPort: parsePositiveInt(process.env.MINIO_PUBLIC_PORT, parsePositiveInt(process.env.MINIO_PORT, 9000)),
+    publicUseSSL:
+      process.env.MINIO_PUBLIC_USE_SSL !== undefined
+        ? process.env.MINIO_PUBLIC_USE_SSL === 'true'
+        : process.env.MINIO_USE_SSL === 'true',
   },
   // C-01 certificates: HTTPS for APISIX, mTLS gRPC server and Group Service client.
   certsDir: process.env.CIRCLEUP_CERTS_DIR || '',

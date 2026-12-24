@@ -4,7 +4,7 @@ import { config } from './config.js';
 import { createPool } from './db.js';
 import { createMediaGrpcServer, startGrpcServer } from './grpc/mediaGrpcServer.js';
 import { runMigrations } from './migrate.js';
-import { createMinioClient, createStorageHelper } from './minio.js';
+import { createMinioClient, createPublicMinioClient, createStorageHelper } from './minio.js';
 import { createPhotosService } from './photos/photosService.js';
 import { connectRedis, createAlbumCache, createRulesCache } from './redis.js';
 import { createRulesService } from './rules/rulesService.js';
@@ -32,7 +32,13 @@ async function main() {
   if (config.minio.accessKey && config.minio.secretKey) {
     try {
       const minioClient = createMinioClient();
-      const helper = createStorageHelper(minioClient, config.minio.bucket);
+      const presignClient = createPublicMinioClient(config.minio);
+      const helper = createStorageHelper(
+        minioClient,
+        config.minio.bucket,
+        config.minio.publicUrl,
+        presignClient
+      );
       await helper.ensureBucket();
       storage = helper;
       console.log(`Connected to MinIO at ${config.minio.endPoint}:${config.minio.port} (bucket: ${config.minio.bucket})`);
