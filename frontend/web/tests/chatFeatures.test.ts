@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createChatClient } from '../src/features/chat/chatClient.ts';
-import { advanceRead, isReadByAll, parseChatFrame, type ReadPositions } from '../src/features/chat/chatLogic.ts';
+import { advanceRead, isReadByAll, parseChatFrame, typingLabel, type ReadPositions } from '../src/features/chat/chatLogic.ts';
 import { ChatSocket, type ChatWebSocketLike } from '../src/features/chat/chatSocket.ts';
 import type { ChatMessageDto, ChatReadFrame } from '../src/features/chat/types.ts';
 
@@ -80,4 +80,31 @@ test('the client loads the read positions and READ frames reach the open chat', 
   socket.stop();
   assert.deepEqual(reads, [frame]);
   assert.equal(parseChatFrame({ type: 'READ', groupId: GROUP }), null);
+});
+
+// ---- Typing -----
+
+test('typing is sent at most every 3 seconds, only on an open socket, and others are heard', async () => {
+  const fake = new FakeWebSocket();
+  const heard: string[] = [];
+  const socket = new ChatSocket({
+    groupId: GROUP, getUrl: async () => 'wss://gw', createSocket: () => fake, onEvent: () => undefined,
+    onTyping: (event) => heard.push(event.userId),
+  });
+  socket.typing(10_000);
+  socket.start();
+  await settle();
+  for (const now of [10_000, 11_000, 12_999, 13_000]) socket.typing(now);
+  assert.deepEqual(fake.sent, [{ type: 'TYPING', groupId: GROUP }, { type: 'TYPING', groupId: GROUP }]);
+  fake.receive({ type: 'TYPING', groupId: GROUP, userId: 'ravi' });
+  fake.receive({ type: 'TYPING', groupId: 'other', userId: 'meena' });
+  assert.deepEqual(heard, ['ravi']);
+  socket.stop();
+});
+
+test('the header says who is typing by first name', () => {
+  assert.equal(typingLabel([]), null);
+  assert.equal(typingLabel(['Ravi Kumar']), 'Ravi is typing…');
+  assert.equal(typingLabel(['Ravi Kumar', 'Meena Joseph']), 'Ravi and Meena are typing…');
+  assert.equal(typingLabel(['a', 'b', 'c']), '3 people are typing…');
 });

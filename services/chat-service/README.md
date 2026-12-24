@@ -39,6 +39,7 @@ Open `wss://<gateway>/ws/chat?token=<access token>` (APISIX route
 | --- | --- |
 | `{"type":"SUBSCRIBE","groupId":"..."}` | `SUBSCRIBED`, or `ERROR` with `message` for a non-member. Up to 20 chats per connection. |
 | `{"type":"UNSUBSCRIBE","groupId":"..."}` | `UNSUBSCRIBED` |
+| `{"type":"TYPING","groupId":"..."}` (every 3 s while the member writes) | None. The others with that chat open get `{"type":"TYPING","groupId","userId"}`. Only for a followed chat, at most one a second; never stored. `FEATURE_TYPING_INDICATOR` |
 | `{"type":"PING"}` (every 25 s or so, to keep the gateway from closing an idle socket) | `PONG` |
 
 For each followed chat the server sends `{"type":"MESSAGE","groupId","message"}`
@@ -67,7 +68,7 @@ go live, but notify nobody.
 ## Feature flags
 
 The `FEATURE_*` values come from `config/feature-flags.env`, shared with the web
-app; `FEATURE_READ_TICKS` is the one used here. Recreate the container after a
+app. Used here: `FEATURE_READ_TICKS`, `FEATURE_TYPING_INDICATOR`. Recreate the container after a
 change. A flag that is not set counts as on.
 
 ## Rules

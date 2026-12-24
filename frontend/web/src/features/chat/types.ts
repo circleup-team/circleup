@@ -59,10 +59,18 @@ export interface ChatReadFrame {
   lastReadAt: string;
 }
 
+/** A member is writing; sent again every few seconds while they do. */
+export interface ChatTypingFrame {
+  type: 'TYPING';
+  groupId: string;
+  userId: string;
+}
+
 /** Everything {@code /ws/chat} sends. */
 export type ChatServerFrame =
   | ChatEventFrame
   | ChatReadFrame
+  | ChatTypingFrame
   | { type: 'SUBSCRIBED' | 'UNSUBSCRIBED'; groupId: string }
   | { type: 'PONG' }
   | { type: 'ERROR'; groupId?: string; message: string };

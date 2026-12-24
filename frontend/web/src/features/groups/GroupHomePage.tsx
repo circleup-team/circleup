@@ -19,6 +19,7 @@ import { CallButton } from '../calls/CallButton.tsx';
 import { GroupExpensesPanel } from '../expenses/GroupExpensesPanel.tsx';
 import { GroupPaymentsPanel } from '../payments/GroupPaymentsPanel.tsx';
 import { GroupEventsPanel } from '../events/GroupEventsPanel.tsx';
+import { typingLabel } from '../chat/chatLogic.ts';
 import { GroupChatPanel } from '../chat/GroupChatPanel.tsx';
 import { GroupFormModal } from './GroupFormModal.tsx';
 import { GroupHeader, SectionHeader } from './GroupHeader.tsx';
@@ -99,6 +100,7 @@ export function GroupHomePage({
   // /groups/:groupId opens the chat with the group's info beside it.
   const [infoOpen, setInfoOpen] = useState(initialTab === 'overview');
   const [searchOpen, setSearchOpen] = useState(false);
+  const [typingNames, setTypingNames] = useState<string[]>([]);
   // Set when the paperclip asked for a new expense or event: the section opens its form.
   const [openForm, setOpenForm] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -748,7 +750,9 @@ export function GroupHomePage({
           <GroupHeader
             id={group.id}
             name={group.name}
-            status={`${group.memberCount} ${group.memberCount === 1 ? 'member' : 'members'}`}
+            status={
+              typingLabel(typingNames) ?? `${group.memberCount} ${group.memberCount === 1 ? 'member' : 'members'}`
+            }
             infoOpen={infoOpen}
             onBack={onBackToGroups}
             onToggleInfo={() => setInfoOpen((open) => !open)}
@@ -778,6 +782,7 @@ export function GroupHomePage({
             members={effectiveMembers}
             onUnreadChange={(count) => emitGroupListEvent({ type: 'unread', groupId: group.id, count })}
             onLastMessage={(message) => emitGroupListEvent({ type: 'last-message', groupId: group.id, message })}
+            onTypingChange={setTypingNames}
             attachItems={attachItems}
             searchOpen={searchOpen}
             onCloseSearch={() => setSearchOpen(false)}

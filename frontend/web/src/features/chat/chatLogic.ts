@@ -85,6 +85,10 @@ export function parseChatFrame(raw: unknown): ChatServerFrame | null {
       return typeof frame.groupId === 'string' && typeof frame.userId === 'string' && typeof frame.lastReadAt === 'string'
         ? { type: 'READ', groupId: frame.groupId, userId: frame.userId, lastReadAt: frame.lastReadAt }
         : null;
+    case 'TYPING':
+      return typeof frame.groupId === 'string' && typeof frame.userId === 'string'
+        ? { type: 'TYPING', groupId: frame.groupId, userId: frame.userId }
+        : null;
     case 'SUBSCRIBED':
     case 'UNSUBSCRIBED':
       return typeof frame.groupId === 'string' ? { type: frame.type, groupId: frame.groupId } : null;
@@ -180,6 +184,15 @@ export function isReadByAll(message: ChatMessageDto, positions: ReadPositions): 
     if (!readAt || Date.parse(readAt) < sentAt) return false;
   }
   return true;
+}
+
+/** "Ravi is typing…" for the group header; null when nobody is. */
+export function typingLabel(names: readonly string[]): string | null {
+  const first = names.map((name) => name.trim().split(/\s+/)[0] || 'Someone');
+  if (first.length === 0) return null;
+  if (first.length === 1) return `${first[0]} is typing…`;
+  if (first.length === 2) return `${first[0]} and ${first[1]} are typing…`;
+  return `${first.length} people are typing…`;
 }
 
 /** The newest message loaded: what marking the chat read points at. */
