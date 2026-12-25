@@ -55,6 +55,15 @@ services:
     networks:
       - circleup-net
 
+  # Live chat and the notification bell are WebSockets. By default these services only accept
+  # connections from localhost (403 for any other site), so allow our public address.
+  chat-service:
+    environment:
+      CIRCLEUP_WEBSOCKET_ALLOWED_ORIGIN_PATTERNS: https://${PUBLIC_HOST}
+  group-service:
+    environment:
+      CIRCLEUP_WEBSOCKET_ALLOWED_ORIGIN_PATTERNS: https://${PUBLIC_HOST}
+
   # One-shot job: builds the web app into the web_dist volume.
   # Run it with:  docker compose -f docker-compose.yml -f deploy/docker-compose.prod.yml --profile build run --rm web-build
   web-build:
