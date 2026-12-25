@@ -21,3 +21,6 @@ for a `FEATURE_` flag. Sizes: S is up to 2 days, M is 3 to 5 days, L is more tha
 Payments, events and shared locations are not announced in the chat yet. The web app already draws every `SYSTEM`
 message as a centred grey line, but only the Call Service posts them today. Payment, Events and Location Service would
 each need to call the Chat Service's system-message gRPC method (S each).
+
+## Direct Calls & Direct Chat Rollout
+- `FEATURE_SHARES_GROUP=true`: Added `GroupService.SharesGroup(user_a, user_b)` mTLS gRPC endpoint to verify shared group membership before direct calls or direct chats.

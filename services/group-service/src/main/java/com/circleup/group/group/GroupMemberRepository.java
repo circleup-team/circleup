@@ -21,6 +21,16 @@ public interface GroupMemberRepository extends JpaRepository<GroupMemberEntity, 
 
     boolean existsByGroupIdAndUserId(UUID groupId, UUID userId);
 
+    /** Whether two distinct users share membership in at least one group. */
+    @Query("""
+            SELECT COUNT(first) > 0
+            FROM GroupMemberEntity first
+            JOIN GroupMemberEntity second ON first.groupId = second.groupId
+            WHERE first.userId = :userA
+              AND second.userId = :userB
+            """)
+    boolean existsSharedGroup(@Param("userA") UUID userA, @Param("userB") UUID userB);
+
     List<GroupMemberEntity> findByGroupId(UUID groupId);
 
     @Query("""

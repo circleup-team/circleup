@@ -16,6 +16,8 @@ import com.circleup.proto.group.IsMemberResponse;
 import com.circleup.proto.group.NotifyGroupRequest;
 import com.circleup.proto.group.NotifyResponse;
 import com.circleup.proto.group.NotifyUsersRequest;
+import com.circleup.proto.group.SharesGroupRequest;
+import com.circleup.proto.group.SharesGroupResponse;
 import com.google.protobuf.Timestamp;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
@@ -29,6 +31,7 @@ import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 /**
@@ -43,13 +46,15 @@ public class GroupGrpcService extends GroupServiceGrpc.GroupServiceImplBase {
     private final GroupMemberRepository groupMemberRepository;
     private final GroupMemberCache groupMemberCache;
     private final NotificationService notificationService;
+    private final boolean sharesGroupEnabled;
 
     @Autowired
     public GroupGrpcService(
             GroupRepository groupRepository,
             GroupMemberRepository groupMemberRepository,
             GroupMemberCache groupMemberCache,
-            NotificationService notificationService
+            NotificationService notificationService,
+            @Value("${FEATURE_SHARES_GROUP:true}") boolean sharesGroupEnabled
     ) {
         this.groupRepository = Objects.requireNonNull(groupRepository, "groupRepository must not be null");
         this.groupMemberRepository = Objects.requireNonNull(
@@ -58,6 +63,16 @@ public class GroupGrpcService extends GroupServiceGrpc.GroupServiceImplBase {
         );
         this.groupMemberCache = Objects.requireNonNull(groupMemberCache, "groupMemberCache must not be null");
         this.notificationService = notificationService;
+        this.sharesGroupEnabled = sharesGroupEnabled;
+    }
+
+    public GroupGrpcService(
+            GroupRepository groupRepository,
+            GroupMemberRepository groupMemberRepository,
+            GroupMemberCache groupMemberCache,
+            NotificationService notificationService
+    ) {
+        this(groupRepository, groupMemberRepository, groupMemberCache, notificationService, true);
     }
 
     public GroupGrpcService(
@@ -65,7 +80,7 @@ public class GroupGrpcService extends GroupServiceGrpc.GroupServiceImplBase {
             GroupMemberRepository groupMemberRepository,
             GroupMemberCache groupMemberCache
     ) {
-        this(groupRepository, groupMemberRepository, groupMemberCache, null);
+        this(groupRepository, groupMemberRepository, groupMemberCache, null, true);
     }
 
     @Override
@@ -138,6 +153,24 @@ public class GroupGrpcService extends GroupServiceGrpc.GroupServiceImplBase {
                         .build());
             }
             return builder.build();
+        });
+    }
+
+    @Override
+    public void sharesGroup(SharesGroupRequest request, StreamObserver<SharesGroupResponse> responseObserver) {
+        executeUnary(responseObserver, "Unexpected failure executing SharesGroup over gRPC", () -> {
+            if (!sharesGroupEnabled) {
+                throw Status.UNIMPLEMENTED
+                        .withDescription("SharesGroup is turned off")
+                        .asRuntimeException();
+            }
+            SharesGroupRequest safeRequest = requireRequest(request);
+            UUID userA = parseUuid(safeRequest.getUserA(), "user_a");
+            UUID userB = parseUuid(safeRequest.getUserB(), "user_b");
+            boolean shared = !userA.equals(userB) && groupMemberRepository.existsSharedGroup(userA, userB);
+            return SharesGroupResponse.newBuilder()
+                    .setSharesGroup(shared)
+                    .build();
         });
     }
 
