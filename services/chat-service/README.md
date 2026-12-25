@@ -14,6 +14,7 @@ Service asks Group Service (`IsMember`, gRPC 9087) on every request.
 | --- | --- |
 | `POST /api/v1/groups/{groupId}/messages` | Sends `{"body":"...","clientMessageId":"<uuid, optional>","replyToId":"<uuid, optional>"}`. `replyToId` must be a member's message of the same group that is not deleted, else 400. 201 with the message. Resending with the same `clientMessageId` returns the stored message with 200, so a retry after a timeout never posts twice. |
 | `GET /api/v1/groups/{groupId}/messages?before=&limit=` | History, oldest first. `limit` 1 to 100 (default 50). Pass the `nextBefore` of a page as `before` to get older messages; `hasMore` says whether there are any. |
+| `GET /api/v1/groups/{groupId}/messages/search?q=&before=&limit=` | Members' messages that contain `q` (1 to 100 characters, any case, taken literally) in the whole history, newest first: `{"items","hasMore","nextBefore"}`. Pages work as in the history. 404 with `FEATURE_CHAT_SEARCH` off. |
 | `DELETE /api/v1/groups/{groupId}/messages/{messageId}` | Deletes one of your own messages: 200 with it, now `deleted` and without `body`. The row stays so the history keeps its place. Someone else's message or a SYSTEM one: 403; not in this group: 404. Deleting again returns it unchanged. |
 | `GET /api/v1/groups/{groupId}/messages/unread` | `{"groupId","unreadCount","lastReadMessageId"}`: messages from others (SYSTEM ones too) after your read position, not counting deleted ones. Your own sends move your position. |
 | `PUT /api/v1/groups/{groupId}/messages/read` | `{"messageId":"..."}` marks everything up to that message as read and returns the new count. The position never moves back. 404 for a message of another group. |
@@ -82,7 +83,7 @@ go live, but notify nobody.
 The `FEATURE_*` values come from `config/feature-flags.env`, shared with the web
 app. Used here: `FEATURE_READ_TICKS`, `FEATURE_TYPING_INDICATOR`,
 `FEATURE_PRESENCE`, `FEATURE_MESSAGE_REPLIES`,
-`FEATURE_MESSAGE_REACTIONS`. Recreate the container after a
+`FEATURE_MESSAGE_REACTIONS`, `FEATURE_CHAT_SEARCH`. Recreate the container after a
 change. A flag that is not set counts as on.
 
 ## Rules

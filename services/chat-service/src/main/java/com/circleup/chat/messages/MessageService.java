@@ -19,6 +19,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -44,6 +45,9 @@ public class MessageService {
     /** Longest SYSTEM message, in characters (the most R-CHAT-2 allows a member). */
     public static final int MAX_SYSTEM_MESSAGE_LENGTH = 4000;
 
+    public static final int MAX_SEARCH_LENGTH = 100;
+    /** Later than any message: where a search without {@code before} starts. */
+    private static final Instant END_OF_TIME = Instant.parse("9999-01-01T00:00:00Z");
     private static final Logger log = LoggerFactory.getLogger(MessageService.class);
 
     private final MessageRepository messageRepository;
@@ -59,6 +63,8 @@ public class MessageService {
     private boolean replies = true;
     @Value("${FEATURE_MESSAGE_REACTIONS:true}")
     private boolean reactions = true;
+    @Value("${FEATURE_CHAT_SEARCH:true}")
+    private boolean searchOn = true;
 
     public MessageService(
             MessageRepository messageRepository,
@@ -226,6 +232,46 @@ public class MessageService {
         Collections.reverse(items);
         UUID nextBefore = hasMore ? items.getFirst().messageId() : null;
         return new MessageHistoryResponse(List.copyOf(items), hasMore, nextBefore);
+    }
+
+    /**
+     * Up to {@code limit} messages of members that contain {@code rawQuery}, in any case, newest
+     * first. With {@code before}, only those older than that message.
+     *
+     * @throws ChatException BAD_REQUEST for an empty query or one over {@value #MAX_SEARCH_LENGTH}
+     *                       characters, a limit outside 1 to {@value #MAX_PAGE_SIZE} or a
+     *                       {@code before} that is not a message of the group, FORBIDDEN for a
+     *                       non-member, NOT_FOUND when search is switched off, UNAVAILABLE when Group
+     *                       Service cannot answer
+     */
+    public MessageSearchResponse search(UUID userId, UUID groupId, String rawQuery, UUID before, Integer limit) {
+        if (!searchOn) {
+            throw new ChatException(Reason.NOT_FOUND, "Chat search is switched off");
+        }
+        String query = rawQuery == null ? "" : rawQuery.strip();
+        if (query.isEmpty() || query.codePointCount(0, query.length()) > MAX_SEARCH_LENGTH) {
+            throw new ChatException(Reason.BAD_REQUEST, "q must be 1 to " + MAX_SEARCH_LENGTH + " characters");
+        }
+        int size = limit == null ? DEFAULT_PAGE_SIZE : limit;
+        if (size < 1 || size > MAX_PAGE_SIZE) {
+            throw new ChatException(Reason.BAD_REQUEST, "limit must be between 1 and " + MAX_PAGE_SIZE);
+        }
+        membership.requireMember(groupId, userId);
+        Instant beforeTime = END_OF_TIME;
+        UUID beforeId = groupId;
+        if (before != null) {
+            beforeId = before;
+            beforeTime = messageRepository.findByIdAndGroupId(before, groupId)
+                    .orElseThrow(() -> new ChatException(Reason.BAD_REQUEST, "before is not a message of this group"))
+                    .getCreatedAt();
+        }
+        // Taken literally: "50%" finds "50%", not everything after 50.
+        String pattern = "%" + query.toLowerCase(Locale.ROOT).replaceAll("([!%_])", "!$1") + "%";
+        List<MessageEntity> found = messageRepository.search(groupId, pattern, beforeTime, beforeId,
+                PageRequest.of(0, size + 1));
+        boolean hasMore = found.size() > size;
+        List<MessageDto> items = toDtos(found.subList(0, Math.min(size, found.size())));
+        return new MessageSearchResponse(items, hasMore, hasMore ? items.getLast().messageId() : null);
     }
 
     private MessageEntity findAnswered(UUID groupId, UUID replyToId) {

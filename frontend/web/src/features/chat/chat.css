@@ -608,6 +608,11 @@
   font: inherit;
 }
 
+/* The row has its own close button. */
+.cu-chat-search-row input::-webkit-search-cancel-button {
+  display: none;
+}
+
 .cu-chat-search-results {
   position: absolute;
   top: 100%;
@@ -625,7 +630,12 @@
   text-align: center;
 }
 
-.cu-chat-search-results button {
+.cu-chat-search-more {
+  display: flex;
+  justify-content: center;
+}
+
+.cu-chat-search-results > button {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 2px 10px;
@@ -641,8 +651,8 @@
   cursor: pointer;
 }
 
-.cu-chat-search-results button:hover,
-.cu-chat-search-results button:focus-visible {
+.cu-chat-search-results > button:hover,
+.cu-chat-search-results > button:focus-visible {
   outline: 0;
   background: var(--row-hover);
 }

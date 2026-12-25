@@ -24,7 +24,7 @@ import {
 import { useAuth } from '../../shared/auth/index.ts';
 import { isFlagOn } from '../../shared/flags/index.ts';
 import { createChatClient } from './chatClient.ts';
-import { findInMessages, toMessageRows } from './chatDisplay.ts';
+import { toMessageRows } from './chatDisplay.ts';
 import {
   advanceRead,
   applyReaction,
@@ -42,6 +42,7 @@ import {
   senderLabel,
   type ReadPositions,
 } from './chatLogic.ts';
+import { ChatSearch } from './ChatSearch.tsx';
 import { ChatSocket } from './chatSocket.ts';
 import { EmojiPicker } from './EmojiPicker.tsx';
 import { ChatApiError, type ChatMessageDto, type ChatSocketStatus, type EffectiveChatRulesDto } from './types.ts';
@@ -529,54 +530,6 @@ export function ChatView({
   );
 }
 
-interface ChatSearchProps {
-  messages: readonly ChatMessageDto[];
-  namesById: ReadonlyMap<string, string>;
-  currentUserId: string | null;
-  onPick: (messageId: string) => void;
-  onClose: () => void;
-}
-
-/** Search in the messages loaded so far; a result jumps to its message. */
-function ChatSearch({ messages, namesById, currentUserId, onPick, onClose }: ChatSearchProps) {
-  const [query, setQuery] = useState('');
-  const results = findInMessages(messages, query);
-  return (
-    <div className="cu-chat-search" role="search">
-      <div className="cu-chat-search-row">
-        <Icon name="search" size={18} />
-        <input
-          type="search"
-          autoFocus
-          aria-label="Search messages"
-          placeholder="Search messages"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Escape') onClose();
-            if (event.key === 'Enter' && results[0]) onPick(results[0].messageId);
-          }}
-        />
-        <button type="button" className="cu-icon-btn" aria-label="Close search" onClick={onClose}>
-          <Icon name="close" />
-        </button>
-      </div>
-      {query.trim() && (
-        <div className="cu-chat-search-results">
-          {results.length === 0 && <p>No loaded messages match.</p>}
-          {results.map((message) => (
-            <button key={message.messageId} type="button" onClick={() => onPick(message.messageId)}>
-              <strong>{senderLabel(message, namesById, currentUserId)}</strong>
-              <time dateTime={message.createdAt}>{formatMessageTime(message.createdAt)}</time>
-              <span>{message.body}</span>
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
 export interface GroupChatPanelProps {
   groupId: string;
   members: readonly ChatMember[];
@@ -956,6 +909,9 @@ export function GroupChatPanel({
       {searchOpen && (
         <ChatSearch
           messages={messages}
+          search={
+            isFlagOn('FEATURE_CHAT_SEARCH') ? (query, before) => client.searchMessages(groupId, query, before) : undefined
+          }
           namesById={namesById}
           currentUserId={currentUserId}
           onPick={jumpToMessage}
