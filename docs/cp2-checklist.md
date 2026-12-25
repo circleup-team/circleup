@@ -111,7 +111,6 @@ Fixes (same code in both services, under `src/security/` and `src/grpc/groupClie
 
 | Issue | Owner |
 |---|---|
-| Accepting an invite trusts `userAccountCreatedAt` from the request body for the minimum account age rule. Group Service could ask Auth Service instead (`AuthService.GetUser` over gRPC, which has no caller yet). | Person A, Person C |
 | Expense Service does not check that `paidBy` and the `participants` of an expense are members of the group (Group Service `GetMemberIds`). | Person B |
 | `ExpenseService` gRPC `HasUnsettledBalances`, `GetGroupBalanceSummary` and `CancelGroupExpenses` still return `UNIMPLEMENTED`. Nothing calls them yet, so deleting a group leaves its expenses. | Person B |
 | CI (`.github/workflows/ci.yml`) runs `mvn test` and the web app only. The media and expense `npm test` suites never run in CI. | Team |

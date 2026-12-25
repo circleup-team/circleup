@@ -2,13 +2,17 @@ package com.circleup.group.group;
 
 import com.circleup.common.grpc.MtlsChannelFactory;
 import com.circleup.proto.auth.v1.AuthServiceGrpc;
+import com.circleup.proto.auth.v1.GetUserRequest;
+import com.circleup.proto.auth.v1.GetUserResponse;
 import com.circleup.proto.auth.v1.GetUsersByIdsRequest;
 import com.circleup.proto.auth.v1.GetUsersByIdsResponse;
 import com.circleup.proto.auth.v1.UserSummary;
 import io.grpc.ManagedChannel;
+import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -27,12 +31,11 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /**
- * mTLS gRPC implementation of {@link UserProfileLookup} calling
- * {@code AuthService.GetUsersByIds} in batches of 100 and degrading gracefully to empty entries on
- * connectivity or TLS errors.
+ * mTLS gRPC client for {@code AuthService} profile lookups ({@link UserProfileLookup}) and
+ * authoritative account age queries ({@link UserAccountLookup}).
  */
 @Component
-public class GrpcAuthUserProfileLookup implements UserProfileLookup, DisposableBean {
+public class GrpcAuthUserProfileLookup implements UserProfileLookup, UserAccountLookup, DisposableBean {
 
     static final int MAX_BATCH_SIZE = 100;
     private static final String SERVICE_NAME = "group-service";
@@ -89,6 +92,52 @@ public class GrpcAuthUserProfileLookup implements UserProfileLookup, DisposableB
     @Override
     public Map<UUID, String> findAvatarUrls(Collection<UUID> userIds) {
         return profilePhotos ? lookUp(userIds, UserSummary::getAvatarUrl) : Map.of();
+    }
+
+    @Override
+    public Instant getAccountCreatedAt(UUID userId) {
+        Objects.requireNonNull(userId, "userId must not be null");
+        AuthServiceGrpc.AuthServiceBlockingStub stub = resolveStub();
+        if (stub == null) {
+            throw Status.UNAVAILABLE
+                    .withDescription("Auth service is unavailable")
+                    .asRuntimeException();
+        }
+        try {
+            GetUserResponse response = stub
+                    .withDeadlineAfter(deadline.toMillis(), TimeUnit.MILLISECONDS)
+                    .getUser(GetUserRequest.newBuilder().setUserId(userId.toString()).build());
+            if (!response.hasUser()) {
+                throw Status.NOT_FOUND
+                        .withDescription("User account not found: " + userId)
+                        .asRuntimeException();
+            }
+            UserSummary user = response.getUser();
+            if (!user.hasCreatedAt()) {
+                throw Status.UNAVAILABLE
+                        .withDescription("Auth service did not provide account creation timestamp")
+                        .asRuntimeException();
+            }
+            return Instant.ofEpochSecond(user.getCreatedAt().getSeconds(), user.getCreatedAt().getNanos());
+        } catch (StatusRuntimeException ex) {
+            Status.Code code = ex.getStatus().getCode();
+            if (code == Status.Code.NOT_FOUND
+                    || code == Status.Code.INVALID_ARGUMENT
+                    || code == Status.Code.PERMISSION_DENIED) {
+                throw ex;
+            }
+            log.warn("AuthService.GetUser failed ({}); rejecting request as unavailable", code);
+            throw Status.UNAVAILABLE
+                    .withDescription("Auth service is unavailable")
+                    .withCause(ex)
+                    .asRuntimeException();
+        } catch (RuntimeException ex) {
+            log.warn("Unexpected error querying AuthService.GetUser: {}", ex.getMessage());
+            throw Status.UNAVAILABLE
+                    .withDescription("Auth service is unavailable")
+                    .withCause(ex)
+                    .asRuntimeException();
+        }
     }
 
     /** One text field of each user, trimmed; users where it is blank are left out. */

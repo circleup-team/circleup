@@ -79,7 +79,7 @@ export interface GroupsClient {
   createInvite(groupId: string, request: CreateInviteRequest): Promise<InviteDto>;
   cancelInvite(groupId: string, inviteId: string): Promise<InviteDto>;
   previewInvite(token: string): Promise<InvitePreviewDto>;
-  acceptInvite(tokenOrId: string, userAccountCreatedAt: string): Promise<InviteDto>;
+  acceptInvite(tokenOrId: string): Promise<InviteDto>;
   declineInvite(tokenOrId: string): Promise<InviteDto>;
 }
 
@@ -242,13 +242,10 @@ export function createGroupsClient(
       return parseJsonOrThrow<InvitePreviewDto>(response, 'Unable to preview invite.');
     },
 
-    async acceptInvite(tokenOrId, userAccountCreatedAt) {
+    async acceptInvite(tokenOrId) {
       const response = await authorizedFetch(
         `${root}/api/invites/${encodeURIComponent(tokenOrId.trim())}/accept`,
-        {
-          method: 'POST',
-          body: JSON.stringify({ userAccountCreatedAt }),
-        },
+        { method: 'POST' },
       );
       return parseJsonOrThrow<InviteDto>(response, 'Unable to accept invite.');
     },

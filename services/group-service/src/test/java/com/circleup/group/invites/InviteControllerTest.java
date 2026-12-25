@@ -235,14 +235,11 @@ class InviteControllerTest {
     }
 
     @Test
-    void acceptInviteValidatesAuthAndInputAndDelegatesWithUserContext() throws Exception {
+    void acceptInviteValidatesAuthIgnoresClientCreatedAtAndMapsErrors() throws Exception {
         UUID groupId = UUID.randomUUID();
         UUID inviteId = UUID.randomUUID();
-        Instant createdAt = Instant.parse("2026-12-01T00:00:00Z");
 
-        mockMvc.perform(post("/api/invites/{tokenOrId}/accept", "accept-code-1")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"userAccountCreatedAt\":\"2026-12-01T00:00:00Z\"}"))
+        mockMvc.perform(post("/api/invites/{tokenOrId}/accept", "accept-code-1"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.status").value(401));
 
@@ -266,34 +263,51 @@ class InviteControllerTest {
                 FIXED_NOW.plusSeconds(3600),
                 FIXED_NOW.minusSeconds(60)
         );
-        when(inviteService.acceptInvite("accept-code-1", USER_ID, createdAt, "org-42", "EU"))
+        when(inviteService.acceptInvite("accept-code-1", USER_ID, "org-42", "EU"))
                 .thenReturn(accepted);
 
+        // Requests with userAccountCreatedAt, empty JSON {}, or no body all delegate without using client date.
         mockMvc.perform(post("/api/invites/{tokenOrId}/accept", "accept-code-1")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"userAccountCreatedAt\":\"2026-12-01T00:00:00Z\"}"))
+                        .content("{\"userAccountCreatedAt\":\"2020-01-01T00:00:00Z\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("ACCEPTED"))
                 .andExpect(jsonPath("$.inviteeUserId").value(USER_ID.toString()));
 
         mockMvc.perform(post("/api/invites/{tokenOrId}/accept", "accept-code-1")
-                        .header("X-User-Created-At", "2026-12-01T00:00:00Z"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("ACCEPTED"));
 
         mockMvc.perform(post("/api/invites/{tokenOrId}/accept", "accept-code-1"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.status").value(400))
-                .andExpect(jsonPath("$.message").value("userAccountCreatedAt is required"));
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ACCEPTED"));
 
-        when(inviteService.acceptInvite("already-member", USER_ID, createdAt, "org-42", "EU"))
+        when(inviteService.acceptInvite("auth-down", USER_ID, "org-42", "EU"))
+                .thenThrow(Status.UNAVAILABLE
+                        .withDescription("Auth service is unavailable")
+                        .asRuntimeException());
+
+        mockMvc.perform(post("/api/invites/{tokenOrId}/accept", "auth-down"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.status").value(503));
+
+        when(inviteService.acceptInvite("unknown-user", USER_ID, "org-42", "EU"))
+                .thenThrow(Status.NOT_FOUND
+                        .withDescription("User account not found")
+                        .asRuntimeException());
+
+        mockMvc.perform(post("/api/invites/{tokenOrId}/accept", "unknown-user"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404));
+
+        when(inviteService.acceptInvite("already-member", USER_ID, "org-42", "EU"))
                 .thenThrow(Status.ALREADY_EXISTS
                         .withDescription("User is already a member of group: " + groupId)
                         .asRuntimeException());
 
-        mockMvc.perform(post("/api/invites/{tokenOrId}/accept", "already-member")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"userAccountCreatedAt\":\"2026-12-01T00:00:00Z\"}"))
+        mockMvc.perform(post("/api/invites/{tokenOrId}/accept", "already-member"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.status").value(409));
     }
