@@ -12,8 +12,9 @@ import {
   useToast,
 } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
-import { CallsApiError } from '../calls/types.ts';
-import { useOptionalCalls } from '../calls/callsContext.ts';
+import { isFlagOn } from '../../shared/flags/index.ts';
+import { CallsApiError, type CallType } from '../calls/types.ts';
+import { startOrOpenDirectCall, useOptionalCalls } from '../calls/callsContext.ts';
 import { MemberProfileModal, type ProfileSubject } from '../blocks/index.ts';
 import { createGroupsClient } from '../groups/groupsClient.ts';
 import type { ContactDto } from '../groups/types.ts';
@@ -72,8 +73,10 @@ export function ContactsPage({ onNavigate, initialContacts, onCall }: ContactsPa
     setReloadNonce((n) => n + 1);
   }, []);
 
+  const directCallsEnabled = isFlagOn('FEATURE_DIRECT_CALLS');
+
   const handleStartCall = useCallback(
-    async (contact: ContactDto) => {
+    async (contact: ContactDto, type: CallType = 'AUDIO') => {
       if (onCall) {
         onCall(contact);
         return;
@@ -84,15 +87,25 @@ export function ContactsPage({ onNavigate, initialContacts, onCall }: ContactsPa
       }
       setCallingId(contact.userId);
       try {
-        await calls.startCall(contact.primarySharedGroupId, 'AUDIO');
+        if (directCallsEnabled) {
+          await startOrOpenDirectCall(calls, contact.userId, type);
+        } else {
+          await calls.startCall(contact.primarySharedGroupId, type);
+        }
       } catch (err) {
         if (err instanceof CallsApiError && err.status === 409) {
           showToast({
             tone: 'info',
             title: 'Call already active',
-            message: `Opening ${contact.primarySharedGroupName} to join the active call.`,
+            message: directCallsEnabled
+              ? `You already have a call open with ${contact.displayName}.`
+              : `Opening ${contact.primarySharedGroupName} to join the active call.`,
           });
-          onNavigate(`/groups/${encodeURIComponent(contact.primarySharedGroupId)}/chat`);
+          onNavigate(
+            directCallsEnabled
+              ? '/calls'
+              : `/groups/${encodeURIComponent(contact.primarySharedGroupId)}/chat`,
+          );
         } else {
           showToast({
             tone: 'danger',
@@ -104,7 +117,7 @@ export function ContactsPage({ onNavigate, initialContacts, onCall }: ContactsPa
         setCallingId(null);
       }
     },
-    [calls, onCall, onNavigate, showToast],
+    [calls, directCallsEnabled, onCall, onNavigate, showToast],
   );
 
   const visible = useMemo(() => filterContacts(contacts, search), [contacts, search]);
@@ -195,11 +208,22 @@ export function ContactsPage({ onNavigate, initialContacts, onCall }: ContactsPa
                       size="sm"
                       loading={callingId === contact.userId}
                       disabled={callingId !== null}
-                      onClick={() => void handleStartCall(contact)}
+                      onClick={() => void handleStartCall(contact, 'AUDIO')}
                     >
                       <Icon name="phone" size={16} />
                       <span>Call</span>
                     </Button>
+                    {directCallsEnabled && calls && (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        aria-label={`Video call ${contact.displayName}`}
+                        disabled={callingId !== null}
+                        onClick={() => void handleStartCall(contact, 'VIDEO')}
+                      >
+                        <Icon name="video" size={16} />
+                      </Button>
+                    )}
                   </div>
                 </li>
               ))}

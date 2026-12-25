@@ -15,10 +15,12 @@ export type CallEndReason =
   | 'NO_ANSWER'
   | 'MAX_DURATION';
 
+export type CallScope = 'GROUP' | 'DIRECT';
+
 /** A call as returned by the Call Service REST API. */
 export interface CallDto {
   callId: string;
-  groupId: string;
+  groupId: string | null;
   type: CallType;
   status: CallStatus;
   startedBy: string;
@@ -26,6 +28,15 @@ export interface CallDto {
   startedAt: string;
   endedAt: string | null;
   endReason: CallEndReason | null;
+  callScope?: CallScope;
+  targetUserId?: string | null;
+  conversationId?: string | null;
+}
+
+export interface StartDirectCallRequest {
+  targetUserId: string;
+  type: CallType;
+  conversationId?: string | null;
 }
 
 /** {@code GET /api/v1/groups/{groupId}/calls/active}: the call plus who is in it now. */
@@ -91,10 +102,12 @@ export type CallNotificationType = 'CALL_RINGING' | 'CALL_ENDED' | 'CALL_DECLINE
 /** A ring delivered over {@code /ws/notifications} ({@code CALL_RINGING}). */
 export interface IncomingCall {
   callId: string;
-  groupId: string;
+  groupId: string | null;
   callType: CallType;
   startedBy: string;
   eventId: string | null;
+  callScope?: CallScope;
+  targetUserId?: string | null;
   /** The ring's notification, marked read once it is answered or declined. */
   notificationId: string | null;
   title: string;
@@ -106,8 +119,22 @@ export interface IncomingCall {
 /** A call signal parsed from a notification payload. */
 export type CallSignal =
   | { kind: 'ringing'; call: IncomingCall }
-  | { kind: 'ended'; callId: string; groupId: string; endReason: CallEndReason | null; message: string }
-  | { kind: 'declined'; callId: string; groupId: string; userId: string | null; message: string };
+  | {
+      kind: 'ended';
+      callId: string;
+      groupId: string | null;
+      callScope?: CallScope;
+      endReason: CallEndReason | null;
+      message: string;
+    }
+  | {
+      kind: 'declined';
+      callId: string;
+      groupId: string | null;
+      callScope?: CallScope;
+      userId: string | null;
+      message: string;
+    };
 
 export class CallsApiError extends Error {
   readonly status: number;

@@ -118,6 +118,79 @@ test('calls client hits the Call Service routes with the right methods and bodie
   assert.equal(requests[8]!.init.body, JSON.stringify({ muted: true }));
 });
 
+test('calls client handles direct call endpoints and parseCallSignal supports DIRECT scope', async () => {
+  const directCall: CallDto = {
+    callId: CALL_ID,
+    groupId: null,
+    callScope: 'DIRECT',
+    targetUserId: '55555555-5555-4555-8555-555555555555',
+    conversationId: null,
+    type: 'AUDIO',
+    status: 'RINGING',
+    startedBy: CALLER_ID,
+    eventId: null,
+    startedAt: '2026-12-25T10:00:00Z',
+    endedAt: null,
+    endReason: null,
+  };
+  const { requests, fetchImpl } = recordingFetch([
+    jsonResponse(201, directCall),
+    jsonResponse(204),
+    jsonResponse(200, { ...directCall, participantIds: [CALLER_ID] }),
+  ]);
+  const client = createCallsClient(fetchImpl, 'https://localhost:9443/api/v1');
+
+  assert.deepEqual(
+    await client.startDirectCall('55555555-5555-4555-8555-555555555555', 'AUDIO'),
+    directCall,
+  );
+  assert.equal(await client.getActiveDirectCall('55555555-5555-4555-8555-555555555555'), null);
+  assert.equal(
+    (await client.getActiveDirectCall('55555555-5555-4555-8555-555555555555'))?.participantIds.length,
+    1,
+  );
+  assert.equal(
+    requests[0]!.url,
+    'https://localhost:9443/api/v1/calls/direct',
+  );
+  assert.equal(
+    requests[1]!.url,
+    'https://localhost:9443/api/v1/calls/direct/55555555-5555-4555-8555-555555555555/active',
+  );
+
+  const directRing = parseCallSignal(
+    {
+      id: 'n-direct',
+      notificationType: 'CALL_RINGING',
+      data: {
+        callId: CALL_ID,
+        callScope: 'DIRECT',
+        targetUserId: '55555555-5555-4555-8555-555555555555',
+        callType: 'AUDIO',
+        startedBy: CALLER_ID,
+      },
+      createdAt: '2026-12-25T10:00:00Z',
+    },
+    Date.parse('2026-12-25T10:00:05Z'),
+  );
+  assert.equal(directRing?.kind, 'ringing');
+  if (directRing?.kind === 'ringing') {
+    assert.equal(directRing.call.groupId, null);
+    assert.equal(directRing.call.callScope, 'DIRECT');
+    assert.equal(directRing.call.message, 'Tap to answer');
+  }
+
+  const directEnd = parseCallSignal({
+    notificationType: 'CALL_ENDED',
+    data: { callId: CALL_ID, callScope: 'DIRECT', endReason: 'NO_ANSWER' },
+  });
+  assert.equal(directEnd?.kind, 'ended');
+  if (directEnd?.kind === 'ended') {
+    assert.equal(directEnd.groupId, null);
+    assert.equal(directEnd.callScope, 'DIRECT');
+  }
+});
+
 test('calls client turns error payloads into CallsApiError', async () => {
   const { fetchImpl } = recordingFetch([
     jsonResponse(409, { status: 409, error: 'CONFLICT', message: 'The group already has a call in progress' }),

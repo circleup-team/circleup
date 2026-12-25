@@ -9,6 +9,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.Instant;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -24,8 +25,18 @@ public class CallEntity {
     @Column(name = "id", nullable = false, updatable = false)
     private UUID id;
 
-    @Column(name = "group_id", nullable = false, updatable = false)
+    @Enumerated(EnumType.STRING)
+    @Column(name = "call_scope", nullable = false, updatable = false, length = 16)
+    private CallScope callScope;
+
+    @Column(name = "group_id", updatable = false)
     private UUID groupId;
+
+    @Column(name = "target_user_id", updatable = false)
+    private UUID targetUserId;
+
+    @Column(name = "conversation_id", updatable = false)
+    private UUID conversationId;
 
     @Column(name = "room_name", nullable = false, updatable = false, length = 128)
     private String roomName;
@@ -68,7 +79,7 @@ public class CallEntity {
         // For JPA.
     }
 
-    /** A new call, ringing. */
+    /** A new group call, ringing. */
     public CallEntity(
             UUID groupId,
             String roomName,
@@ -79,7 +90,10 @@ public class CallEntity {
             UUID eventId,
             Instant startedAt
     ) {
+        this.callScope = CallScope.GROUP;
         this.groupId = groupId;
+        this.targetUserId = null;
+        this.conversationId = null;
         this.roomName = roomName;
         this.type = type;
         this.status = CallStatus.RINGING;
@@ -88,6 +102,56 @@ public class CallEntity {
         this.orgId = orgId;
         this.eventId = eventId;
         this.startedAt = startedAt;
+    }
+
+    /** A new 1:1 personal call, ringing only the peer. */
+    public static CallEntity direct(
+            UUID startedBy,
+            UUID targetUserId,
+            UUID conversationId,
+            String roomName,
+            CallType type,
+            String region,
+            String orgId,
+            Instant startedAt
+    ) {
+        CallEntity entity = new CallEntity();
+        entity.callScope = CallScope.DIRECT;
+        entity.groupId = null;
+        entity.targetUserId = targetUserId;
+        entity.conversationId = conversationId;
+        entity.roomName = roomName;
+        entity.type = type;
+        entity.status = CallStatus.RINGING;
+        entity.startedBy = startedBy;
+        entity.region = region;
+        entity.orgId = orgId;
+        entity.eventId = null;
+        entity.startedAt = startedAt;
+        return entity;
+    }
+
+    public boolean isDirect() {
+        return callScope == CallScope.DIRECT;
+    }
+
+    public boolean isParticipant(UUID userId) {
+        return userId != null && (userId.equals(startedBy) || userId.equals(targetUserId));
+    }
+
+    /** Writes shared call identity and scope fields into room/token metadata or notifications. */
+    public void writeContextTo(Map<String, String> target) {
+        target.put("callId", id.toString());
+        if (isDirect()) {
+            target.put("callScope", CallScope.DIRECT.name());
+            if (targetUserId != null) {
+                target.put("targetUserId", targetUserId.toString());
+            }
+            return;
+        }
+        if (groupId != null) {
+            target.put("groupId", groupId.toString());
+        }
     }
 
     public boolean isEnded() {
@@ -122,8 +186,20 @@ public class CallEntity {
         return id;
     }
 
+    public CallScope getCallScope() {
+        return callScope != null ? callScope : CallScope.GROUP;
+    }
+
     public UUID getGroupId() {
         return groupId;
+    }
+
+    public UUID getTargetUserId() {
+        return targetUserId;
+    }
+
+    public UUID getConversationId() {
+        return conversationId;
     }
 
     public String getRoomName() {

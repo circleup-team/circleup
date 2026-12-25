@@ -28,3 +28,4 @@ Chat Service.
 ## Direct Calls & Direct Chat Rollout
 - `FEATURE_SHARES_GROUP=true`: Added `GroupService.SharesGroup(user_a, user_b)` mTLS gRPC endpoint to verify shared group membership before direct calls or direct chats.
 - `FEATURE_USER_BLOCKS=true`: Added silent `user_blocks` table (`V4__user_blocks.sql`), `GroupService.IsBlocked(user_a, user_b)` gRPC, `/api/v1/blocks` REST endpoints, Member Profile modal with Block/Unblock, and Settings → Blocked users list.
+- `FEATURE_DIRECT_CALLS=true`: Added `DIRECT` scope in Call Service (`V5__direct_calls.sql`, `POST /api/v1/calls/direct`, `GET /api/v1/calls/direct/{targetUserId}/active`, R-CALL-5 `directCallsEnabled`), 2-participant LiveKit rooms, single-callee ringing, history tracking, Member Profile / Members / Contacts launch actions, and Admin Call Rules editor support.

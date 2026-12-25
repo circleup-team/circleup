@@ -1,6 +1,7 @@
 import { Fragment, type ReactNode } from 'react';
 import { Avatar, Badge, Icon, type IconName } from '../../components/ui/index.ts';
 import { membersLabel, presenceLabel, type GroupPresence } from '../chat/presence.ts';
+import { DirectCallButtons } from '../calls/DirectCallButtons.tsx';
 import { UserAvatar } from '../../shared/photos/index.ts';
 import { groupSettingsMenu, type GroupSettingsChange } from './groupSettings.ts';
 import type { GroupTabId } from './groupTabs.ts';
@@ -120,7 +121,7 @@ export function GroupInfoPanel({
           {canManageInvites && row('user', 'Invite someone', onInvite)}
           <ul className="cu-info-members" aria-label="Members">
             {members.map((member) => (
-              <li key={member.userId}>
+              <li key={member.userId} className="cu-info-member-row">
                 {onSelectMember ? (
                   <button
                     type="button"
@@ -140,7 +141,7 @@ export function GroupInfoPanel({
                     {ROLE_LABELS[member.role] && <small>{ROLE_LABELS[member.role]}</small>}
                   </button>
                 ) : (
-                  <>
+                  <div className="cu-info-member-btn">
                     <UserAvatar
                       id={member.userId}
                       name={memberName(member)}
@@ -152,8 +153,13 @@ export function GroupInfoPanel({
                       <span className="cu-member-seen">{presenceLabel(presence.get(member.userId))}</span>
                     </span>
                     {ROLE_LABELS[member.role] && <small>{ROLE_LABELS[member.role]}</small>}
-                  </>
+                  </div>
                 )}
+                <DirectCallButtons
+                  targetUserId={member.userId}
+                  displayName={memberName(member)}
+                  compact
+                />
               </li>
             ))}
           </ul>

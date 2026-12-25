@@ -9,11 +9,15 @@ import com.circleup.call.grpc.client.GroupServiceException;
 import com.circleup.proto.group.GetMemberIdsRequest;
 import com.circleup.proto.group.GetMemberIdsResponse;
 import com.circleup.proto.group.GroupServiceGrpc;
+import com.circleup.proto.group.IsBlockedRequest;
+import com.circleup.proto.group.IsBlockedResponse;
 import com.circleup.proto.group.IsMemberRequest;
 import com.circleup.proto.group.IsMemberResponse;
 import com.circleup.proto.group.NotifyGroupRequest;
 import com.circleup.proto.group.NotifyResponse;
 import com.circleup.proto.group.NotifyUsersRequest;
+import com.circleup.proto.group.SharesGroupRequest;
+import com.circleup.proto.group.SharesGroupResponse;
 import io.grpc.ManagedChannel;
 import io.grpc.Server;
 import io.grpc.Status;
@@ -35,6 +39,7 @@ class GroupServiceClientTest {
     private static final UUID GROUP = UUID.randomUUID();
     private static final UUID MEMBER = UUID.randomUUID();
     private static final UUID ADMIN = UUID.randomUUID();
+    private static final UUID BLOCKED_USER = UUID.randomUUID();
 
     private final AtomicReference<Status> failWith = new AtomicReference<>();
     private final AtomicReference<NotifyGroupRequest> lastNotify = new AtomicReference<>();
@@ -95,6 +100,30 @@ class GroupServiceClientTest {
                 }
                 lastNotify.set(request);
                 observer.onNext(NotifyResponse.newBuilder().setSuccess(true).setNotifiedCount(4).build());
+                observer.onCompleted();
+            }
+
+            @Override
+            public void sharesGroup(SharesGroupRequest request, StreamObserver<SharesGroupResponse> observer) {
+                if (failWith.get() != null) {
+                    observer.onError(failWith.get().asRuntimeException());
+                    return;
+                }
+                Set<String> shared = Set.of(MEMBER.toString(), ADMIN.toString());
+                boolean share = shared.contains(request.getUserA()) && shared.contains(request.getUserB());
+                observer.onNext(SharesGroupResponse.newBuilder().setSharesGroup(share).build());
+                observer.onCompleted();
+            }
+
+            @Override
+            public void isBlocked(IsBlockedRequest request, StreamObserver<IsBlockedResponse> observer) {
+                if (failWith.get() != null) {
+                    observer.onError(failWith.get().asRuntimeException());
+                    return;
+                }
+                boolean blocked = request.getUserA().equals(BLOCKED_USER.toString())
+                        || request.getUserB().equals(BLOCKED_USER.toString());
+                observer.onNext(IsBlockedResponse.newBuilder().setBlocked(blocked).build());
                 observer.onCompleted();
             }
         }).build().start();
@@ -186,6 +215,23 @@ class GroupServiceClientTest {
         failWith.set(Status.UNAVAILABLE);
         assertThatThrownBy(() -> client.notifyUsers(List.of(MEMBER), "T", "t", "m", Map.of()))
                 .isInstanceOf(GroupServiceException.class).hasMessageContaining("NotifyUsers");
+    }
+
+    @Test
+    void checksSharedGroupAndBlocksOverGrpc() {
+        assertThat(client.sharesGroup(MEMBER, ADMIN)).isTrue();
+        assertThat(client.sharesGroup(MEMBER, UUID.randomUUID())).isFalse();
+        assertThat(client.sharesGroup(MEMBER, MEMBER)).isFalse();
+
+        assertThat(client.isBlocked(MEMBER, ADMIN)).isFalse();
+        assertThat(client.isBlocked(MEMBER, BLOCKED_USER)).isTrue();
+        assertThat(client.isBlocked(BLOCKED_USER, BLOCKED_USER)).isFalse();
+
+        failWith.set(Status.UNAVAILABLE);
+        assertThatThrownBy(() -> client.sharesGroup(MEMBER, ADMIN))
+                .isInstanceOf(GroupServiceException.class).hasMessageContaining("SharesGroup");
+        assertThatThrownBy(() -> client.isBlocked(MEMBER, BLOCKED_USER))
+                .isInstanceOf(GroupServiceException.class).hasMessageContaining("IsBlocked");
     }
 
     @Test

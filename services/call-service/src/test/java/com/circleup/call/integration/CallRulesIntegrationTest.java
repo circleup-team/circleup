@@ -94,7 +94,7 @@ class CallRulesIntegrationTest {
         jdbc.update("DELETE FROM audit_log");
         jdbc.update("DELETE FROM rules WHERE scope <> 'GLOBAL'");
         jdbc.update("UPDATE rules SET calls_enabled = TRUE, max_participants = 8, max_duration_minutes = 60, "
-                + "video_allowed = TRUE, updated_by = NULL");
+                + "video_allowed = TRUE, direct_calls_enabled = TRUE, updated_by = NULL");
         redis.execute((RedisCallback<Void>) connection -> {
             connection.serverCommands().flushDb();
             return null;
@@ -173,7 +173,7 @@ class CallRulesIntegrationTest {
         redis.opsForValue().set("call:rules:GLOBAL:GLOBAL", "{broken");
 
         assertThat(ruleService.getEffectiveRules(null, null)).isEqualTo(DEFAULTS);
-        assertThat(cache.get(RuleScope.GLOBAL, "GLOBAL")).contains(new CallRuleValues(true, 8, 60, true));
+        assertThat(cache.get(RuleScope.GLOBAL, "GLOBAL")).contains(new CallRuleValues(true, 8, 60, true, true));
     }
 
     @Test
