@@ -56,6 +56,7 @@ public class InviteService {
     private final TransactionOperations transactionOperations;
     private final Clock clock;
     private final Supplier<String> tokenGenerator;
+    private InviteeContacts inviteeContacts;
 
     @Autowired
     public InviteService(
@@ -187,6 +188,12 @@ public class InviteService {
         this.tokenGenerator = Objects.requireNonNull(tokenGenerator, "tokenGenerator must not be null");
     }
 
+    /** Not a constructor argument, so that code built without Spring makes plain invites. */
+    @Autowired(required = false)
+    void setInviteeContacts(InviteeContacts inviteeContacts) {
+        this.inviteeContacts = inviteeContacts;
+    }
+
     private static UserAccountLookup unavailableAccountLookup() {
         return userId -> {
             throw Status.UNAVAILABLE
@@ -197,9 +204,10 @@ public class InviteService {
 
     /**
      * Creates a new invite by link, email, or phone for the target group after verifying owner or
-     * admin permissions.
+     * admin permissions. An email or phone invite goes to the account that uses it, if there is one:
+     * it is listed among their invites and they get a notification. The gRPC lookup runs before the
+     * database transaction, as in {@link #acceptInvite}.
      */
-    @Transactional
     public InviteResponse createInvite(UUID groupId, CreateInviteRequest request, UUID actorId) {
         Objects.requireNonNull(groupId, "groupId must not be null");
         Objects.requireNonNull(request, "request must not be null");
@@ -208,6 +216,28 @@ public class InviteService {
             throw new IllegalArgumentException("channel is required");
         }
 
+        CreateInviteRequest addressed = addressToAccount(groupId, request, actorId);
+        InviteResponse created = transactionOperations.execute(
+                status -> createInviteInTransaction(groupId, addressed, actorId));
+        if (inviteeContacts != null && created.inviteeUserId() != null) {
+            inviteeContacts.notifyInvitee(created);
+        }
+        return request.inviteeUserId() == null ? created.withoutPendingInvitee() : created;
+    }
+
+    private CreateInviteRequest addressToAccount(UUID groupId, CreateInviteRequest request, UUID actorId) {
+        if (inviteeContacts == null || request.channel() == InviteChannel.LINK || request.inviteeUserId() != null) {
+            return request;
+        }
+        // Only those who may invite can make the service look an account up.
+        requireOwnerOrAdmin(findGroupOrThrow(groupId), actorId, "create invites");
+        String contact = normalizeContact(request.channel(), request.contact(), null);
+        UUID inviteeId = inviteeContacts.find(request.channel(), contact, actorId);
+        return new CreateInviteRequest(
+                request.channel(), contact, inviteeId, request.expiresAt(), request.expiresInHours());
+    }
+
+    private InviteResponse createInviteInTransaction(UUID groupId, CreateInviteRequest request, UUID actorId) {
         GroupEntity group = findGroupOrThrow(groupId);
         if (group.isFrozen()) {
             throw Status.FAILED_PRECONDITION
@@ -317,7 +347,7 @@ public class InviteService {
 
         Instant now = Instant.now(clock);
         Page<InviteEntity> page = findGroupPage(groupId, statusFilter, now, pageable);
-        return page.map(invite -> InviteResponse.from(invite, group.getName(), now));
+        return page.map(invite -> InviteResponse.from(invite, group.getName(), now).withoutPendingInvitee());
     }
 
     /**
@@ -463,11 +493,12 @@ public class InviteService {
                     .asRuntimeException();
         }
 
-        if (invite.getInviteeUserId() == null) {
+        boolean link = invite.isLink();
+        if (!link) {
             invite.setInviteeUserId(userId);
+            invite.setStatus(InviteStatus.ACCEPTED);
+            inviteRepository.save(invite);
         }
-        invite.setStatus(InviteStatus.ACCEPTED);
-        InviteEntity savedInvite = inviteRepository.save(invite);
 
         GroupMemberEntity member = new GroupMemberEntity(group.getId(), userId, GroupRole.MEMBER);
         member.setJoinedAt(now);
@@ -476,11 +507,13 @@ public class InviteService {
             groupMemberCache.addMember(group.getId(), userId);
         }
 
-        return InviteResponse.from(savedInvite, group.getName(), now);
+        InviteResponse response = InviteResponse.from(invite, group.getName(), now);
+        return link ? response.answeredBy(userId, InviteStatus.ACCEPTED) : response;
     }
 
     /**
-     * Declines an active pending invite by ID or token after validating state and ownership.
+     * Declines an active pending invite by ID or token after validating state and ownership. A link
+     * stays open: one person's no does not close it for the others.
      */
     @Transactional
     public InviteResponse declineInvite(String inviteIdOrToken, UUID userId) {
@@ -503,6 +536,9 @@ public class InviteService {
         }
 
         GroupEntity group = findGroupOrThrow(invite.getGroupId());
+        if (invite.isLink()) {
+            return InviteResponse.from(invite, group.getName(), now).answeredBy(userId, InviteStatus.DECLINED);
+        }
         invite.setStatus(InviteStatus.DECLINED);
         InviteEntity saved = inviteRepository.save(invite);
         return InviteResponse.from(saved, group.getName(), now);

@@ -441,9 +441,9 @@ class GroupTcGrpPart7FinalVerificationTest {
                 .extracting(ex -> ((StatusRuntimeException) ex).getStatus().getCode())
                 .isEqualTo(Status.Code.FAILED_PRECONDITION);
 
-        // 3. Accept then repeat accept must fail with FAILED_PRECONDITION
+        // 3. Accept then repeat accept of an invite for one person must fail with FAILED_PRECONDITION
         InviteEntity toAccept = new InviteEntity(
-                groupId, ownerId, null, null, "tok-accept-repeat",
+                groupId, ownerId, null, "r1@circleup.test", "tok-accept-repeat",
                 InviteStatus.PENDING, Instant.now().plusSeconds(3600)
         );
         toAccept.setId(UUID.randomUUID());
