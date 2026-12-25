@@ -10,6 +10,8 @@ import com.circleup.chat.messages.SendResult;
 import com.circleup.chat.rules.ChatRuleService;
 import com.circleup.chat.rules.EffectiveChatRules;
 import com.circleup.proto.chat.v1.CardType;
+import com.circleup.proto.chat.v1.CardsChangedRequest;
+import com.circleup.proto.chat.v1.CardsChangedResponse;
 import com.circleup.proto.chat.v1.ChatServiceGrpc;
 import com.circleup.proto.chat.v1.GetRulesRequest;
 import com.circleup.proto.chat.v1.GetRulesResponse;
@@ -174,6 +176,25 @@ public class ChatGrpcService extends ChatServiceGrpc.ChatServiceImplBase {
                 .setMessageId(result.message().messageId().toString())
                 .setCreated(result.created())
                 .build());
+        responseObserver.onCompleted();
+    }
+
+    @Override
+    public void cardsChanged(CardsChangedRequest request, StreamObserver<CardsChangedResponse> responseObserver) {
+        try {
+            messageService.cardsChanged(
+                    uuid("conversation_id", request.getConversationId()), messageType(request.getType()));
+        } catch (ChatException ex) {
+            responseObserver.onError(status(ex.getReason()).withDescription(ex.getMessage()).asRuntimeException());
+            return;
+        } catch (RuntimeException ex) {
+            log.error("Could not refresh the {} cards of conversation {}",
+                    request.getType(), request.getConversationId(), ex);
+            responseObserver.onError(
+                    Status.INTERNAL.withDescription("Could not refresh the cards").asRuntimeException());
+            return;
+        }
+        responseObserver.onNext(CardsChangedResponse.getDefaultInstance());
         responseObserver.onCompleted();
     }
 

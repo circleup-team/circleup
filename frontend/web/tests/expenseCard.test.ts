@@ -18,7 +18,7 @@ test.after(async () => {
 
 const expense = {
   id: 'e-1', title: 'Dinner', paidBy: RAVI, amount: 1200, currency: 'INR', status: 'OPEN', splitType: 'EQUAL',
-  splits: [{ userId: ME, share: 400 }, { userId: RAVI, share: 400 }, { userId: PRIYA, share: 400 }],
+  splits: [{ userId: ME, share: 400, outstanding: 400 }, { userId: RAVI, share: 400 }, { userId: PRIYA, share: 400 }],
 };
 const debt = (toUserId: string, amount: number) => ({ fromUserId: ME, toUserId, amount });
 
@@ -41,13 +41,15 @@ async function render(overrides: object = {}, paymentRule: unknown = { paymentsE
   }));
 }
 
-test('shows the total, the split, your share and what you owe in total', async () => {
+test('shows the total, the split, your share, what you owe on it and in total', async () => {
   const html = await render();
   assert.match(html, /<strong>Dinner<\/strong>.*₹1,200\.00/);
   assert.match(html, /Paid by Ravi/);
   assert.match(html, /Split equally · 3 people/);
   assert.match(html, /Your share <strong>₹400\.00/);
-  assert.match(html, /You owe Ravi <strong>₹650\.00<\/strong> in total/);
+  assert.match(html, /You owe <strong>₹400\.00<\/strong>/);
+  assert.match(html, /₹650\.00 to Ravi in total/);
+  assert.doesNotMatch(await render({ debts: [debt(RAVI, 400)] }), /in total/);
   assert.match(html, /<button[^>]*>(<span>)?Settle ₹650\.00/);
 });
 
@@ -79,7 +81,10 @@ test('settling goes to whoever the simplified debts say, the payer first', async
 });
 
 test('offers no payment once settled, to the payer, to outsiders of the split, or when cancelled', async () => {
-  const settled = await render({ debts: [] });
+  // Settled is about this expense, even while another one is still owed.
+  const settled = await render({
+    expense: { ...expense, splits: [{ userId: ME, share: 400, outstanding: 0 }, ...expense.splits.slice(1)] },
+  });
   assert.match(settled, /You are settled up/);
   const payer = await render({ expense: { ...expense, paidBy: ME } });
   assert.match(payer, /Paid by you/);
@@ -90,8 +95,32 @@ test('offers no payment once settled, to the payer, to outsiders of the split, o
   for (const html of [settled, payer, notIn, cancelled]) assert.doesNotMatch(html, /<button/);
 });
 
-test('claims nothing about debts that could not be loaded, and knows no split type for old expenses', async () => {
-  const html = await render({ debts: undefined, expense: { ...expense, splitType: null } });
+test('claims nothing about what is not known, and knows no split type for old expenses', async () => {
+  const splits = expense.splits.map(({ userId, share }) => ({ userId, share }));
+  const html = await render({ debts: undefined, expense: { ...expense, splitType: null, splits } });
   assert.doesNotMatch(html, /settled up|You owe|<button/);
   assert.match(html, /<span>Split · 3 people/);
+});
+
+test('cards show the shared live expenses, and only their preview until those are loaded', async () => {
+  const { ExpenseCard } = await vite.ssrLoadModule('/src/features/chat/cards/ExpenseCard.tsx');
+  const card = (expenses: unknown) => renderToStaticMarkup(React.createElement(ExpenseCard, {
+    message: {
+      messageId: 'm-1', groupId: 'g-1', senderId: RAVI, type: 'EXPENSE', body: 'Expense: Dinner, INR 1,200.00',
+      createdAt: '2026-12-24T09:00:00Z', deleted: false, referenceId: 'e-1',
+    },
+    own: false, read: false, chatEnabled: true,
+    host: { currentUserId: ME, memberName: () => 'Ravi', authorizedFetch: async () => new Response(), expenses },
+  }));
+  assert.match(card(null), /Expense: Dinner, INR 1,200\.00/);
+  assert.match(card({ byId: new Map([['e-1', expense]]), debts: [] }), /You owe <strong>₹400\.00/);
+  const paid = { ...expense, splits: [{ userId: ME, share: 400, outstanding: 0 }, ...expense.splits.slice(1)] };
+  assert.match(card({ byId: new Map([['e-1', paid]]), debts: [] }), /You are settled up/);
+});
+
+test('a CARDS_CHANGED frame names the group and a known card type', async () => {
+  const { parseChatFrame } = await vite.ssrLoadModule('/src/features/chat/chatLogic.ts');
+  const frame = { type: 'CARDS_CHANGED', groupId: 'g-1', cardType: 'EXPENSE' };
+  assert.deepEqual(parseChatFrame(JSON.stringify(frame)), frame);
+  assert.equal(parseChatFrame({ ...frame, cardType: 'NOPE' }), null);
 });

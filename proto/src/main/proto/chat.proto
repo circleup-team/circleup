@@ -26,6 +26,10 @@ service ChatService {
   //   RESOURCE_EXHAUSTED  a PHOTO, VOICE or FILE past the sender's messages per minute (R-CHAT-3)
   //   UNAVAILABLE         membership could not be checked; try again
   rpc PostCardMessage(PostCardMessageRequest) returns (PostCardMessageResponse);
+  // Tells the members who have the chat open to load their cards of this type again, because the
+  // calling service's data changed (an expense was paid, edited or cancelled). Stores nothing.
+  // INVALID_ARGUMENT for a bad conversation_id or type.
+  rpc CardsChanged(CardsChangedRequest) returns (CardsChangedResponse);
 }
 
 // The org's rules win over the region's, which win over the global ones.
@@ -87,6 +91,13 @@ message PostCardMessageRequest {
   string sender_org_id = 6;
   string sender_region = 7;
 }
+
+message CardsChangedRequest {
+  string conversation_id = 1;
+  CardType type = 2;
+}
+
+message CardsChangedResponse {}
 
 message PostCardMessageResponse {
   string message_id = 1;

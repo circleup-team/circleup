@@ -23,6 +23,7 @@ import {
 import { useAuth } from '../../shared/auth/index.ts';
 import { isFlagOn } from '../../shared/flags/index.ts';
 import { UserAvatar } from '../../shared/photos/index.ts';
+import { useGroupExpenses } from '../expenses/useGroupExpenses.ts';
 import type { PaymentRuleState } from '../payments/onlinePayments.ts';
 import { createPaymentsClient } from '../payments/paymentsClient.ts';
 import { MessageContent, SystemMessage, type CardHost } from './cards/index.ts';
@@ -861,10 +862,16 @@ export function GroupChatPanel({
     }
     return names;
   }, [members]);
+  const { expenses, refresh: refreshExpenses } = useGroupExpenses(
+    authorizedFetch,
+    groupId,
+    isFlagOn('FEATURE_EXPENSE_CARDS') && messages.some(({ type }) => type === 'EXPENSE'),
+  );
   const cardHost: CardHost = {
     currentUserId,
     memberName: (senderId) => senderLabel({ senderId }, namesById, currentUserId),
     authorizedFetch,
+    expenses,
     paymentRule,
     onSettleUp,
   };
@@ -976,6 +983,8 @@ export function GroupChatPanel({
             previous.map((item) => (item.messageId === message.messageId ? message : item)),
           );
         }
+        // A new expense also changes what is left on the others.
+        if (message.type === 'EXPENSE') refreshExpenses();
         // Whoever writes has read what came before.
         if (type === 'MESSAGE' && message.senderId) {
           const { senderId, createdAt } = message;
@@ -991,9 +1000,15 @@ export function GroupChatPanel({
       },
       onReaction: (event) => setMessages((previous) => applyReaction(previous, event)),
       onPollUpdated: (event) => setMessages((previous) => applyPollUpdate(previous, event, currentUserIdRef.current)),
+      onCardsChanged: ({ cardType }) => {
+        if (cardType === 'EXPENSE') refreshExpenses();
+      },
       onStatus: setStatus,
       onServerError: (message) => setLoadError(message),
-      onResubscribed: () => setReloadNonce((n) => n + 1),
+      onResubscribed: () => {
+        setReloadNonce((n) => n + 1);
+        refreshExpenses();
+      },
     });
     socketRef.current = socket;
     socket.start();
@@ -1003,7 +1018,7 @@ export function GroupChatPanel({
       typingTimers.forEach((timer) => clearTimeout(timer));
       setTypingIds([]);
     };
-  }, [groupId, getSocketUrl]);
+  }, [groupId, getSocketUrl, refreshExpenses]);
 
   // Keep the view at the newest message unless the user scrolled up to read; mark it read.
   useEffect(() => {
@@ -1051,10 +1066,13 @@ export function GroupChatPanel({
 
   // Coming back to the chat picks up a rule changed meanwhile.
   useEffect(() => {
-    const onFocus = () => void refreshRules();
+    const onFocus = () => {
+      void refreshRules();
+      refreshExpenses();
+    };
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
-  }, [refreshRules]);
+  }, [refreshRules, refreshExpenses]);
 
   function jumpToNewest() {
     stickToBottomRef.current = true;

@@ -132,6 +132,10 @@ export function parseChatFrame(raw: unknown): ChatServerFrame | null {
           : undefined,
       };
     }
+    case 'CARDS_CHANGED':
+      return typeof frame.groupId === 'string' && CHAT_MESSAGE_TYPES.includes(frame.cardType as ChatMessageType)
+        ? { type: 'CARDS_CHANGED', groupId: frame.groupId, cardType: frame.cardType as ChatMessageType }
+        : null;
     case 'SUBSCRIBED':
     case 'UNSUBSCRIBED':
       return typeof frame.groupId === 'string' ? { type: frame.type, groupId: frame.groupId } : null;

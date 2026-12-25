@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -20,6 +21,7 @@ import com.circleup.chat.messages.SendResult;
 import com.circleup.chat.rules.ChatRuleService;
 import com.circleup.chat.rules.EffectiveChatRules;
 import com.circleup.proto.chat.v1.CardType;
+import com.circleup.proto.chat.v1.CardsChangedRequest;
 import com.circleup.proto.chat.v1.ChatServiceGrpc;
 import com.circleup.proto.chat.v1.GetRulesRequest;
 import com.circleup.proto.chat.v1.GetRulesResponse;
@@ -149,6 +151,18 @@ class ChatGrpcServiceTest {
                 () -> stub.postSystemMessage(PostSystemMessageRequest.newBuilder().setBody("hi").build()));
         assertThat(ex.getStatus().getCode()).isEqualTo(Status.Code.INVALID_ARGUMENT);
         verifyNoInteractions(messageService);
+    }
+
+    @Test
+    void refreshesTheCardsOfAConversation() {
+        UUID group = UUID.randomUUID();
+        stub.cardsChanged(CardsChangedRequest.newBuilder()
+                .setConversationId(group.toString()).setType(CardType.CARD_TYPE_EXPENSE).build());
+        verify(messageService).cardsChanged(group, MessageType.EXPENSE);
+
+        StatusRuntimeException noType = catchThrowableOfType(StatusRuntimeException.class,
+                () -> stub.cardsChanged(CardsChangedRequest.newBuilder().setConversationId(group.toString()).build()));
+        assertThat(noType.getStatus().getCode()).isEqualTo(Status.Code.INVALID_ARGUMENT);
     }
 
     @Test

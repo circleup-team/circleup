@@ -133,6 +133,7 @@ export function GroupExpensesPanel({ groupId, members, initialAdding = false, se
   const [payment, setPayment] = useState<Debt | null>(null);
   const [busy, setBusy] = useState(false);
   const settlementKeys = useRef(new Map<string, string>());
+  const expenseKeys = useRef(new Map<string, string>());
   const settleRowRef = useRef<HTMLLIElement | null>(null);
 
   useEffect(() => {
@@ -182,6 +183,17 @@ export function GroupExpensesPanel({ groupId, members, initialAdding = false, se
     } finally {
       setBusy(false);
     }
+  }
+
+  // Saving the same form again after a failure is a retry of the same expense, not a second one.
+  function addExpense(draft: ExpenseDraft) {
+    const form = JSON.stringify(draft);
+    const key = expenseKeys.current.get(form) ?? crypto.randomUUID();
+    expenseKeys.current.set(form, key);
+    void save(() => client.create(draft, key), () => {
+      expenseKeys.current.delete(form);
+      setAdding(false);
+    });
   }
 
   function settle(debt: Debt) {
@@ -361,8 +373,7 @@ export function GroupExpensesPanel({ groupId, members, initialAdding = false, se
       {actionError && !adding && !payment && <Alert tone="danger">{actionError}</Alert>}
       <Modal open={adding} title="Add expense" onClose={() => { if (!busy) setAdding(false); }}>
         {actionError && adding && <Alert tone="danger">{actionError}</Alert>}
-        {adding && <ExpenseForm members={members} busy={busy}
-          onSave={(draft) => void save(() => client.create(draft), () => setAdding(false))} />}
+        {adding && <ExpenseForm members={members} busy={busy} onSave={addExpense} />}
       </Modal>
       <Modal open={Boolean(payment)} title="Record payment" onClose={() => { if (!busy) setPayment(null); }}>
         {actionError && payment && <Alert tone="danger">{actionError}</Alert>}

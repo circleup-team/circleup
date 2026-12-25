@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { validateUuid } from '../expenses/expensesValidation.js';
 import { parseRupeesToUnits, toRupees } from '../expenses/splitEngine.js';
+import { noExpenseCards } from '../expenses/expenseChatCards.js';
 import { HttpError, requireUser } from '../middleware/auth.js';
 import { createBalancesService } from './balancesService.js';
 
@@ -14,7 +15,7 @@ function checkPayment(row, toUserId, units) {
   }
 }
 
-export function createSettlementsRouter({ pool, balanceCache, groupAccess, redisClient = null }) {
+export function createSettlementsRouter({ pool, balanceCache, groupAccess, redisClient = null, chatCards = noExpenseCards }) {
   const router = Router();
 
   router.post('/api/v1/groups/:groupId/settlements', requireUser, async (req, res) => {
@@ -29,7 +30,7 @@ export function createSettlementsRouter({ pool, balanceCache, groupAccess, redis
 
     await groupAccess.requireMember(groupId, req.currentUser);
     const { id, status } = await recordSettlement(
-      { pool, balanceCache, redisClient }, { groupId, fromUserId, toUserId, units, key }
+      { pool, balanceCache, redisClient, chatCards }, { groupId, fromUserId, toUserId, units, key }
     );
     res.status(status).json({ id, fromUserId, toUserId, amount: toRupees(units) });
   });
@@ -37,7 +38,7 @@ export function createSettlementsRouter({ pool, balanceCache, groupAccess, redis
   return router;
 }
 
-export async function recordSettlement({ pool, balanceCache, redisClient }, { groupId, fromUserId, toUserId, units, key }) {
+export async function recordSettlement({ pool, balanceCache, redisClient, chatCards = noExpenseCards }, { groupId, fromUserId, toUserId, units, key }) {
   const cacheKey = settlementCacheKey(groupId, fromUserId, key);
   if (redisClient?.isReady) {
     let cached;
@@ -91,6 +92,7 @@ export async function recordSettlement({ pool, balanceCache, redisClient }, { gr
     client.release();
   }
   await balanceCache.invalidate(groupId);
+  if (status === 201) void chatCards.expensesChanged(groupId);
   if (redisClient?.isReady) {
     try {
       const payment = { id: row.id, to_user_id: toUserId, amount_cents: units };

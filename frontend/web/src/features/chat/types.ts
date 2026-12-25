@@ -192,6 +192,13 @@ export interface ChatPollUpdatedFrame {
   selectedOptionIds?: string[];
 }
 
+/** The service that owns this type of card has new data for this group. */
+export interface ChatCardsChangedFrame {
+  type: 'CARDS_CHANGED';
+  groupId: string;
+  cardType: ChatMessageType;
+}
+
 /** Everything {@code /ws/chat} sends. */
 export type ChatServerFrame =
   | ChatEventFrame
@@ -199,6 +206,7 @@ export type ChatServerFrame =
   | ChatTypingFrame
   | ChatReactionFrame
   | ChatPollUpdatedFrame
+  | ChatCardsChangedFrame
   | { type: 'SUBSCRIBED' | 'UNSUBSCRIBED'; groupId: string }
   | { type: 'PONG' }
   | { type: 'ERROR'; groupId?: string; message: string };

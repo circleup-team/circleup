@@ -19,8 +19,10 @@ export function createExpensesRouter(expensesService, groupAccess = noGroupAcces
     const groupId = validateUuid(req.params.groupId, 'groupId');
     const payload = validateCreateExpenseBody(req.body, req.currentUser.userId);
     await groupAccess.requireMember(groupId, req.currentUser);
-    const created = await expensesService.createExpense({ groupId, actor: req.currentUser, payload });
-    res.status(201).json(created);
+    const header = req.get('Idempotency-Key');
+    const key = header === undefined ? null : validateUuid(header, 'Idempotency-Key').toLowerCase();
+    const { expense, created } = await expensesService.createExpense({ groupId, actor: req.currentUser, payload, key });
+    res.status(created ? 201 : 200).json(expense);
   });
 
   router.get('/api/v1/groups/:groupId/expenses', requireUser, async (req, res) => {

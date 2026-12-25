@@ -1,3 +1,4 @@
+import type { GroupExpenses } from '../../expenses/useGroupExpenses.ts';
 import type { PaymentRuleState } from '../../payments/onlinePayments.ts';
 import type { ChatMessageDto } from '../types.ts';
 
@@ -6,6 +7,8 @@ export interface CardHost {
   currentUserId: string | null;
   memberName: (userId: string) => string;
   authorizedFetch: (path: string, init?: RequestInit) => Promise<Response>;
+  /** The group's expenses, kept up to date while the chat is open; null until loaded. */
+  expenses?: GroupExpenses | null;
   /** Whether the user may pay online; the same rule Balances shows. */
   paymentRule?: PaymentRuleState;
   /** Opens "Settle up" in Expenses at what the user owes this member. */

@@ -481,6 +481,11 @@ public class MessageService {
         return stored;
     }
 
+    /** Has the members who have the chat open load their cards of {@code type} again. */
+    public void cardsChanged(UUID conversationId, MessageType type) {
+        events.publish(ChatEvent.cardsChanged(conversationId, type));
+    }
+
     /**
      * Stores a card about {@code referenceId}, something of {@code senderId} in the service that
      * owns {@code type}, publishes it and notifies the members who are away. There is one card per thing

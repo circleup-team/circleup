@@ -54,6 +54,21 @@ export function createChatClient({ host, port, protoPath, deadlineMs, tls }) {
       });
     },
 
+    /**
+     * Has the open chats of a conversation load their cards of this type again.
+     *
+     * @param {{ conversationId: string, type: string }} cards
+     */
+    cardsChanged({ conversationId, type }) {
+      return new Promise((resolve, reject) => {
+        client.CardsChanged(
+          { conversation_id: conversationId, type },
+          { deadline: new Date(Date.now() + deadlineMs) },
+          (err) => (err ? reject(err) : resolve())
+        );
+      });
+    },
+
     close() {
       client.close();
     },

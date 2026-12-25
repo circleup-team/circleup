@@ -40,7 +40,9 @@ async function main() {
     rulesService,
     expensesService,
     balancesService,
-    settlementsRouter: createSettlementsRouter({ pool, redisClient, balanceCache, groupAccess: security.groupAccess }),
+    settlementsRouter: createSettlementsRouter({
+      pool, redisClient, balanceCache, groupAccess: security.groupAccess, chatCards,
+    }),
     gatewayTrust: security.gatewayTrust,
     groupAccess: security.groupAccess,
   });
@@ -50,7 +52,7 @@ async function main() {
   });
 
   const grpcServer = createExpenseGrpcServer(rulesService, config.protoPath, {
-    pool, balanceCache, redisClient, groupAccess: security.groupAccess,
+    pool, balanceCache, redisClient, groupAccess: security.groupAccess, chatCards,
   });
   const grpcPort = await startGrpcServer(grpcServer, config.grpcPort, security.tls);
   console.log(`expense-service gRPC (${security.tls ? 'mTLS' : 'plaintext'}) listening on port ${grpcPort}`);

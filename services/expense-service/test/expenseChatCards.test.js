@@ -36,14 +36,14 @@ function serviceWith(chatCards, { failInsert = false } = {}) {
     }),
   };
   const service = createExpensesService({ pool: { connect: async () => client }, rulesService, chatCards });
-  const create = () => service.createExpense({
+  const create = async () => (await service.createExpense({
     groupId: GROUP_ID,
     actor,
     payload: {
       title: 'Dinner', description: null, amount: 123456.5, currency: 'INR', splitType: 'EQUAL', paidBy: PAYER,
       participants: [{ userId: PAYER }, { userId: FRIEND }],
     },
-  });
+  })).expense;
   return { create, queries };
 }
 
@@ -66,6 +66,16 @@ describe('expense cards in the group chat', () => {
     const { create } = serviceWith(createExpenseChatCards(chat, { warn: (...args) => warnings.push(args) }));
     assert.equal((await create()).id, EXPENSE_ID);
     await new Promise(setImmediate);
+    assert.equal(warnings.length, 1);
+  });
+
+  it('refreshes the cards of the group after a change, and only logs a chat that is down', async () => {
+    const changed = [];
+    await createExpenseChatCards({ cardsChanged: async (cards) => changed.push(cards) }).expensesChanged(GROUP_ID);
+    assert.deepEqual(changed, [{ conversationId: GROUP_ID, type: 'CARD_TYPE_EXPENSE' }]);
+    const warnings = [];
+    const down = { cardsChanged: async () => { throw new Error('UNAVAILABLE'); } };
+    await createExpenseChatCards(down, { warn: (...args) => warnings.push(args) }).expensesChanged(GROUP_ID);
     assert.equal(warnings.length, 1);
   });
 
