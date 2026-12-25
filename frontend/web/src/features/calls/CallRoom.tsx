@@ -90,7 +90,7 @@ export default function CallRoom({
       audio={initialMedia.audio}
       video={initialMedia.video}
       data-lk-theme="default"
-      className="cu-call-room"
+      className={`cu-call-room${isVideo ? ' cu-call-room-video' : ' cu-call-room-audio'}`}
       onDisconnected={(reason) => onDisconnected(classifyDisconnect(reason))}
       onMediaDeviceFailure={(_failure, kind) =>
         onDeviceError(
@@ -168,28 +168,39 @@ function CallHeader({
   ringing: boolean;
 }) {
   const participants = useParticipants();
+  const connectionState = useConnectionState();
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
   const startedMs = Date.parse(startedAt);
+  const connecting =
+    connectionState === ConnectionState.Connecting ||
+    connectionState === ConnectionState.Reconnecting;
   const waiting = ringing && participants.length <= 1;
 
   return (
     <div className="cu-call-header">
-      <div>
+      <div className="cu-call-header-meta">
         <h2 className="cu-call-header-title">{groupName}</h2>
         <p className="cu-call-header-sub">
           {callType === 'VIDEO' ? 'Video call' : 'Audio call'} · {participants.length}{' '}
           {participants.length === 1 ? 'person' : 'people'}
         </p>
       </div>
-      {waiting ? (
-        <Badge tone="accent">Ringing members…</Badge>
-      ) : (
-        <Badge tone="success">{Number.isFinite(startedMs) ? formatCallDuration(now - startedMs) : 'Live'}</Badge>
-      )}
+      <div className="cu-call-header-status">
+        {connecting ? (
+          <span className="cu-call-status-pill cu-call-status-connecting" role="status">
+            <span className="cu-call-status-dot" aria-hidden="true" />
+            {connectionState === ConnectionState.Reconnecting ? 'Reconnecting…' : 'Connecting…'}
+          </span>
+        ) : waiting ? (
+          <Badge tone="accent">Ringing members…</Badge>
+        ) : (
+          <Badge tone="success">{Number.isFinite(startedMs) ? formatCallDuration(now - startedMs) : 'Live'}</Badge>
+        )}
+      </div>
     </div>
   );
 }
@@ -214,20 +225,30 @@ function CallGrid({ selfId, names, isVideo }: { selfId: string; names: ReadonlyM
 function CallTileContent({ selfId, names, isVideo }: { selfId: string; names: ReadonlyMap<string, string>; isVideo: boolean }) {
   const trackRef = useEnsureTrackRef();
   const participant = trackRef.participant;
+  const connectionState = useConnectionState();
+  const participants = useParticipants();
   const micMuted = useIsMuted({ participant, source: Track.Source.Microphone });
   const speaking = useIsSpeaking(participant);
   const name = displayNameFor(participant.identity, names, selfId);
   const isScreen = trackRef.source === Track.Source.ScreenShare;
   const showVideo =
     isVideo && isTrackReference(trackRef) && trackRef.publication !== undefined && !trackRef.publication.isMuted;
+  const pulsingAvatar =
+    !showVideo &&
+    (connectionState === ConnectionState.Connecting ||
+      connectionState === ConnectionState.Reconnecting ||
+      participants.length <= 1);
 
   return (
     <div className={`cu-call-tile-inner${speaking ? ' cu-call-tile-speaking' : ''}`}>
       {showVideo && isTrackReference(trackRef) ? (
         <VideoTrack trackRef={trackRef} className="cu-call-video" />
       ) : (
-        <div className="cu-call-tile-avatar" aria-hidden="true">
-          {initialsFor(name)}
+        <div className={`cu-call-tile-avatar-wrap${pulsingAvatar ? ' cu-call-avatar-pulsing' : ''}`}>
+          {pulsingAvatar && <span className="cu-call-tile-pulse" aria-hidden="true" />}
+          <div className="cu-call-tile-avatar" aria-hidden="true">
+            {initialsFor(name)}
+          </div>
         </div>
       )}
       <div className="cu-call-tile-label">

@@ -69,6 +69,22 @@
   min-height: 0;
   border-left: 1px solid var(--border);
   background: var(--chat-bg);
+  animation: cu-info-slide-in 200ms var(--ease-drawer, cubic-bezier(0.2, 0.8, 0.2, 1));
+}
+
+.cu-page-inner > .cu-card {
+  animation: cu-pane-enter 160ms ease-out;
+}
+
+@keyframes cu-info-slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
 }
 
 .cu-info .cu-page-header {
