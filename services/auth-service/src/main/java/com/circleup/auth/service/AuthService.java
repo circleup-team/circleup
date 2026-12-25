@@ -307,7 +307,7 @@ public class AuthService {
         return tokenService.getPublicKey();
     }
 
-    private AuthResponse issueTokenPair(UserEntity user, Instant now) {
+    AuthResponse issueTokenPair(UserEntity user, Instant now) {
         String rawRefreshToken = tokenService.generateRefreshToken();
         String refreshTokenHash = tokenService.hashRefreshToken(rawRefreshToken);
 

@@ -1,4 +1,6 @@
 import { useFormFeedback } from './useFormFeedback.ts';
+import { GoogleSignInButton } from './GoogleSignInButton.tsx';
+import { GoogleCompleteProfile } from './GoogleCompleteProfile.tsx';
 import { RouterContext } from '../../app/routerContext.ts';
 import { useContext, useId, useRef, useState, type FormEvent } from 'react';
 import {
@@ -6,6 +8,7 @@ import {
   useAuth,
   validateRegisterInput,
   type AuthSession,
+  type GoogleProfileRequired,
   type RegisterFieldName,
 } from '../../shared/auth/index.ts';
 import './auth.css';
@@ -24,7 +27,7 @@ export interface RegisterPageProps {
  * inline validation plus server {@code R-AUTH-1} / {@code R-AUTH-2} / duplicate errors.
  */
 export function RegisterPage({ onSuccess, onNavigateLogin }: RegisterPageProps) {
-  const { register, takeDestination } = useAuth();
+  const { register, googleSignIn, takeDestination } = useAuth();
   const router = useContext(RouterContext);
   const submitting = useRef(false);
   const baseId = useId();
@@ -42,6 +45,30 @@ export function RegisterPage({ onSuccess, onNavigateLogin }: RegisterPageProps) 
   const [submitError, setSubmitError] = useState<string | null>(null);
   const form = useFormFeedback(fieldErrors, submitError);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [googlePending, setGooglePending] = useState<GoogleProfileRequired | null>(null);
+
+  function finishGoogle(session: AuthSession) {
+    const destination = takeDestination();
+    if (router && destination) router.navigate(destination, { replace: true });
+    else onSuccess?.(session);
+  }
+
+  async function handleGoogleCredential(credential: string) {
+    if (submitting.current) return;
+    submitting.current = true;
+    setIsSubmitting(true);
+    setSubmitError(null);
+    try {
+      const result = await googleSignIn(credential);
+      if (result.kind === 'session') finishGoogle(result.session);
+      else setGooglePending(result);
+    } catch (err) {
+      setSubmitError(presentAuthError(err, 'Google sign-in failed. Please try again.').summary);
+    } finally {
+      submitting.current = false;
+      setIsSubmitting(false);
+    }
+  }
 
   const hasMinLength = password.length >= 8;
   const hasDigit = /\d/.test(password);
@@ -83,6 +110,16 @@ export function RegisterPage({ onSuccess, onNavigateLogin }: RegisterPageProps) 
       submitting.current = false;
       setIsSubmitting(false);
     }
+  }
+
+  if (googlePending) {
+    return (
+      <main className="cu-auth-page">
+        <section className="cu-auth-card">
+          <GoogleCompleteProfile info={googlePending} onSession={finishGoogle} onCancel={() => setGooglePending(null)} />
+        </section>
+      </main>
+    );
   }
 
   return (
@@ -304,6 +341,8 @@ export function RegisterPage({ onSuccess, onNavigateLogin }: RegisterPageProps) 
             {isSubmitting ? 'Creating account...' : 'Create account'}
           </button>
         </form>
+
+        <GoogleSignInButton onCredential={(c) => void handleGoogleCredential(c)} disabled={isSubmitting} />
 
         <footer className="cu-auth-footer">
           <span>Already have an account?</span>

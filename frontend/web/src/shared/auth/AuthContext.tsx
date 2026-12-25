@@ -61,6 +61,16 @@ export function AuthProvider({ children, client = defaultAuthClient, initialSess
     setNotice('');
     return next;
   }, [client]);
+  const googleSignIn = useCallback(async (credential: string) => {
+    const result = await client.googleSignIn(credential);
+    if (result.kind === 'session') setNotice('');
+    return result;
+  }, [client]);
+  const googleComplete = useCallback(async (request: Parameters<AuthClient['googleComplete']>[0]) => {
+    const next = await client.googleComplete(request);
+    setNotice('');
+    return next;
+  }, [client]);
   const refreshSession = useMemo(() => client.refresh.bind(client), [client]);
   const authorizedFetch = useMemo(() => client.authorizedFetch.bind(client), [client]);
   const profile = useCallback((update?: ProfileUpdate) => client.profile(update), [client]);
@@ -89,11 +99,13 @@ export function AuthProvider({ children, client = defaultAuthClient, initialSess
       profile, changePassword, rememberDestination, takeDestination,
       login,
       register,
+      googleSignIn,
+      googleComplete,
       logout,
       refreshSession,
       authorizedFetch,
     }),
-    [session, isInitializing, profile, changePassword, rememberDestination, takeDestination, client.apiBaseUrl, login, register, logout, refreshSession, authorizedFetch],
+    [session, isInitializing, profile, changePassword, rememberDestination, takeDestination, client.apiBaseUrl, login, register, googleSignIn, googleComplete, logout, refreshSession, authorizedFetch],
   );
 
   return (

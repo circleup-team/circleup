@@ -73,6 +73,8 @@ services:
     environment:
       VITE_API_BASE_URL: /api/v1
       VITE_LIVEKIT_URL: /livekit
+      # Public OAuth client id for "Continue with Google"; baked into the web build. Empty = button hidden.
+      VITE_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
     volumes:
       - ./frontend/web:/app
       # vite.config.ts reads ../../config/feature-flags.env, which is /config from /app.
