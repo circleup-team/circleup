@@ -126,6 +126,12 @@ export interface ChatViewProps {
   onForward?: (message: ChatMessageDto) => void;
   /** Clicking the pinned bar jumps to the pinned message. */
   onOpenPinned?: (messageId: string) => void;
+  /** 'GROUP' (default) or 'DIRECT' 1:1 personal conversation. */
+  conversationKind?: 'GROUP' | 'DIRECT';
+  /** Neutral explanation shown above the disabled composer when sending is blocked. */
+  readOnlyReason?: string | null;
+  /** Empty-state description override. */
+  emptyDescription?: string;
 }
 
 const NO_READS: ReadPositions = new Map();
@@ -178,10 +184,21 @@ export function ChatView({
   onPinToggle,
   onForward,
   onOpenPinned,
+  conversationKind = 'GROUP',
+  readOnlyReason = null,
+  emptyDescription,
 }: ChatViewProps) {
   const [menu, setMenu] = useState<'attach' | 'emoji' | null>(null);
   const [messageMenu, setMessageMenu] = useState<{ message: ChatMessageDto; x: number; y: number } | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const rulesWritable =
+    rules.chatEnabled && (conversationKind !== 'DIRECT' || rules.directMessagesEnabled !== false);
+  const canWrite = rulesWritable && !readOnlyReason;
+  const effectiveReply = canWrite ? onReply : undefined;
+  const effectiveEdit = canWrite ? onEdit : undefined;
+  const effectivePin = canWrite ? onPinToggle : undefined;
+  const effectiveReact = canWrite ? onReact : undefined;
+  const effectiveVotePoll = conversationKind === 'DIRECT' || !canWrite ? undefined : onVotePoll;
   const check = checkDraft(draft, rules.maxMessageLength);
   const length = characterCount(draft.trim());
   const nearLimit = length > rules.maxMessageLength * 0.9;
@@ -218,7 +235,7 @@ export function ChatView({
 
   function messageMenuItems(message: ChatMessageDto): MenuItem[] {
     const items: MenuItem[] = [];
-    if (onReply) items.push({ id: 'reply', label: 'Reply', icon: 'reply', onSelect: () => onReply(message) });
+    if (effectiveReply) items.push({ id: 'reply', label: 'Reply', icon: 'reply', onSelect: () => effectiveReply(message) });
     // The body of a card is only its preview.
     if (!message.referenceId) {
       items.push({
@@ -231,16 +248,16 @@ export function ChatView({
     if (onForward && canForwardMessage(message)) {
       items.push({ id: 'forward', label: 'Forward', icon: 'forward', onSelect: () => onForward(message) });
     }
-    if (onPinToggle && canPinMessage(message, canPin)) {
+    if (effectivePin && canPinMessage(message, canPin)) {
       items.push({
         id: 'pin',
         label: message.pinnedAt ? 'Unpin' : 'Pin',
         icon: 'bookmark',
-        onSelect: () => onPinToggle(message),
+        onSelect: () => effectivePin(message),
       });
     }
-    if (onEdit && canEditMessage(message, currentUserId)) {
-      items.push({ id: 'edit', label: 'Edit', icon: 'edit', onSelect: () => onEdit(message) });
+    if (effectiveEdit && canEditMessage(message, currentUserId)) {
+      items.push({ id: 'edit', label: 'Edit', icon: 'edit', onSelect: () => effectiveEdit(message) });
     }
     if (onDelete && canDeleteMessage(message, currentUserId)) {
       items.push({ id: 'delete', label: 'Delete', icon: 'trash', danger: true, onSelect: () => onDelete(message) });
@@ -317,8 +334,8 @@ export function ChatView({
             message={message}
             own={own}
             read={read}
-            chatEnabled={rules.chatEnabled}
-            onVotePoll={onVotePoll}
+            chatEnabled={canWrite}
+            onVotePoll={effectiveVotePoll}
           />
           {!message.deleted && message.reactions && message.reactions.length > 0 && (
             <div className="cu-chat-reactions">
@@ -333,8 +350,8 @@ export function ChatView({
                     aria-pressed={mine}
                     aria-label={`${emoji} ${who}`}
                     title={who}
-                    disabled={!onReact}
-                    onClick={() => onReact?.(message, mine ? null : emoji)}
+                    disabled={!effectiveReact}
+                    onClick={() => effectiveReact?.(message, mine ? null : emoji)}
                   >
                     {emoji} {userIds.length}
                   </button>
@@ -373,13 +390,13 @@ export function ChatView({
   }
 
   return (
-    <section className="cu-chat" aria-label="Group chat">
+    <section className="cu-chat" aria-label={conversationKind === 'DIRECT' ? 'Direct chat' : 'Group chat'}>
       <div className={['cu-chat-head', status === 'live' ? 'cu-chat-head-live' : ''].filter(Boolean).join(' ')}>
         <span className={`cu-chat-status cu-chat-status-${status}`} role="status">
           <span className="cu-chat-status-dot" aria-hidden="true" />
           {STATUS_TEXT[status]}
         </span>
-        {!rules.chatEnabled && <Badge tone="warning">Read only</Badge>}
+        {!canWrite && <Badge tone="warning">Read only</Badge>}
       </div>
 
       {pinnedMessage && !pinnedMessage.deleted && (
@@ -395,12 +412,12 @@ export function ChatView({
               <span>{pinnedMessage.body ?? ''}</span>
             </span>
           </button>
-          {canPin && onPinToggle && (
+          {canPin && effectivePin && (
             <button
               type="button"
               className="cu-icon-btn cu-chat-pinned-unpin"
               aria-label="Unpin message"
-              onClick={() => onPinToggle(pinnedMessage)}
+              onClick={() => effectivePin(pinnedMessage)}
             >
               <Icon name="close" size={16} />
             </button>
@@ -431,7 +448,13 @@ export function ChatView({
 
         {!loading && !loadError && messages.length === 0 && (
           <div className="cu-chat-empty">
-            <EmptyState title="No messages yet" description="Say hello to the group." />
+            <EmptyState
+              title="No messages yet"
+              description={
+                emptyDescription ??
+                (conversationKind === 'DIRECT' ? 'Say hello to start chatting.' : 'Say hello to the group.')
+              }
+            />
           </div>
         )}
 
@@ -462,7 +485,7 @@ export function ChatView({
           style={{ left: messageMenu.x, top: messageMenu.y }}
           items={messageMenuItems(messageMenu.message)}
           header={
-            onReact && (
+            effectiveReact && (
               <div className="cu-chat-react-row">
                 {REACTION_EMOJI.map((emoji) => {
                   const mine = ownReaction(messageMenu.message, currentUserId) === emoji;
@@ -474,7 +497,7 @@ export function ChatView({
                       aria-pressed={mine}
                       onClick={() => {
                         setMessageMenu(null);
-                        onReact(messageMenu.message, mine ? null : emoji);
+                        effectiveReact(messageMenu.message, mine ? null : emoji);
                       }}
                     >
                       {emoji}
@@ -494,7 +517,7 @@ export function ChatView({
         </Alert>
       )}
 
-      {rules.chatEnabled ? (
+      {canWrite ? (
         <form
           className="cu-chat-composer"
           onSubmit={(event) => {
@@ -606,7 +629,10 @@ export function ChatView({
         </form>
       ) : (
         <p className="cu-chat-readonly">
-          Sending messages is turned off for your region or organization. You can still read the chat.
+          {readOnlyReason?.trim() ||
+            (!rules.chatEnabled
+              ? 'Sending messages is turned off for your region or organization. You can still read the chat.'
+              : 'Direct messages are turned off for your region or organization. You can still read the chat.')}
         </p>
       )}
     </section>
@@ -628,6 +654,11 @@ export interface GroupChatPanelProps {
   createPollOpen?: boolean;
   onCloseCreatePoll?: () => void;
   canPin?: boolean;
+  conversationKind?: 'GROUP' | 'DIRECT';
+  readOnlyReason?: string | null;
+  emptyDescription?: string;
+  /** Notified when the backend refuses a write with 403 (e.g. a peer just blocked or DMs toggled off). */
+  onWriteForbidden?: () => void;
 }
 
 const PAGE_SIZE = 50;
@@ -656,6 +687,10 @@ export function GroupChatPanel({
   createPollOpen = false,
   onCloseCreatePoll,
   canPin = false,
+  conversationKind = 'GROUP',
+  readOnlyReason = null,
+  emptyDescription,
+  onWriteForbidden,
 }: GroupChatPanelProps) {
   const { authorizedFetch, apiBaseUrl, user } = useAuth();
   const getSocketUrl = useChatSocketUrl();
@@ -971,6 +1006,10 @@ export function GroupChatPanel({
         setDraft('');
       } catch (err) {
         setSendError(err instanceof Error ? err.message : 'Unable to edit the message.');
+        if (err instanceof ChatApiError && err.status === 403) {
+          await refreshRules();
+          onWriteForbidden?.();
+        }
       } finally {
         setSending(false);
       }
@@ -994,7 +1033,10 @@ export function GroupChatPanel({
     } catch (err) {
       setSendError(err instanceof Error ? err.message : 'Unable to send the message.');
       // Refused: chat may have just been turned off, so show it as read only right away.
-      if (err instanceof ChatApiError && err.status === 403) await refreshRules();
+      if (err instanceof ChatApiError && err.status === 403) {
+        await refreshRules();
+        onWriteForbidden?.();
+      }
     } finally {
       setSending(false);
     }
@@ -1012,6 +1054,10 @@ export function GroupChatPanel({
     } catch (err) {
       show(before);
       setSendError(err instanceof Error ? err.message : 'Unable to react to the message.');
+      if (err instanceof ChatApiError && err.status === 403) {
+        await refreshRules();
+        onWriteForbidden?.();
+      }
     }
   }
 
@@ -1093,6 +1139,10 @@ export function GroupChatPanel({
     }
   }
 
+  const rulesWritable =
+    rules.chatEnabled && (conversationKind !== 'DIRECT' || rules.directMessagesEnabled !== false);
+  const canWrite = rulesWritable && !readOnlyReason;
+
   return (
     <div className="cu-chat-panel">
       {searchOpen && (
@@ -1145,11 +1195,14 @@ export function GroupChatPanel({
             : undefined
         }
         onVotePoll={
-          isFlagOn('FEATURE_POLLS') && rules.chatEnabled
+          conversationKind !== 'DIRECT' && isFlagOn('FEATURE_POLLS') && canWrite
             ? (message, optionId) => void votePoll(message, optionId)
             : undefined
         }
         onOpenQuote={jumpToMessage}
+        conversationKind={conversationKind}
+        readOnlyReason={readOnlyReason}
+        emptyDescription={emptyDescription}
         messages={messages}
         namesById={namesById}
         currentUserId={currentUserId}
@@ -1166,7 +1219,7 @@ export function GroupChatPanel({
         onLoadOlder={() => void loadOlder()}
         onDraftChange={(text) => {
           setDraft(text);
-          if (text.trim() && isFlagOn('FEATURE_TYPING_INDICATOR')) socketRef.current?.typing();
+          if (canWrite && text.trim() && isFlagOn('FEATURE_TYPING_INDICATOR')) socketRef.current?.typing();
         }}
         onSend={() => void send()}
         onDelete={setConfirmDelete}
@@ -1180,7 +1233,11 @@ export function GroupChatPanel({
         open={confirmDelete !== null}
         onClose={() => setConfirmDelete(null)}
         title="Delete this message?"
-        subtitle="Everyone in the group will see “Message deleted” instead."
+        subtitle={
+          conversationKind === 'DIRECT'
+            ? 'The other person will see “Message deleted” instead.'
+            : 'Everyone in the group will see “Message deleted” instead.'
+        }
         size="sm"
         footer={
           <>
@@ -1200,11 +1257,13 @@ export function GroupChatPanel({
       >
         <p className="cu-chat-confirm-body">{confirmDelete?.body}</p>
       </Modal>
-      <CreatePollModal
-        open={createPollOpen}
-        onClose={() => onCloseCreatePoll?.()}
-        onSubmit={createPoll}
-      />
+      {conversationKind !== 'DIRECT' && (
+        <CreatePollModal
+          open={createPollOpen}
+          onClose={() => onCloseCreatePoll?.()}
+          onSubmit={createPoll}
+        />
+      )}
       <ForwardMessageModal
         message={forwardTarget}
         sourceGroupId={groupId}

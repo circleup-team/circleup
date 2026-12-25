@@ -60,6 +60,26 @@ class CallChatAnnouncerTest {
         assertThatCode(() -> CallChatAnnouncer.NOOP.callStarted(call(CallType.VIDEO))).doesNotThrowAnyException();
     }
 
+    @Test
+    void postsDirectCallDurationAndMissedCallInsteadOfStartLine() {
+        CallEntity missedDirect = CallEntity.direct(UUID.randomUUID(), UUID.randomUUID(), GROUP, "call-d1",
+                CallType.AUDIO, "IN-KL", "org-1", NOW);
+        announcer.callStarted(missedDirect);
+        org.mockito.Mockito.verifyNoInteractions(chat);
+
+        missedDirect.end(NOW.plusSeconds(30), CallEndReason.NO_ANSWER, null);
+        announcer.callEnded(missedDirect);
+        verify(chat).postSystemMessage(GROUP, "Missed call");
+
+        UUID caller = UUID.randomUUID();
+        UUID callee = UUID.randomUUID();
+        CallEntity finishedDirect = CallEntity.direct(caller, callee, null, "call-d2",
+                CallType.VIDEO, "IN-KL", "org-1", NOW);
+        finishedDirect.end(NOW.plusSeconds(240), CallEndReason.ENDED_BY_USER, caller);
+        announcer.callEnded(finishedDirect);
+        verify(chat).postDirectCallSystemMessage(caller, callee, "Call, 4 min");
+    }
+
     private static CallEntity call(CallType type) {
         return new CallEntity(GROUP, "call-x", type, UUID.randomUUID(), "IN-KL", null, null, NOW);
     }

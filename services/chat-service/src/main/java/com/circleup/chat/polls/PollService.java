@@ -92,6 +92,9 @@ public class PollService {
         boolean allowMultiple = Boolean.TRUE.equals(request.allowMultiple());
 
         membership.requireMember(groupId, sender.userId());
+        if (membership.isDirect(groupId)) {
+            throw new ChatException(Reason.BAD_REQUEST, "Polls are not available in direct chats");
+        }
         EffectiveChatRules rules = ruleService.getEffectiveRules(sender.orgId(), sender.region());
         if (!rules.chatEnabled()) {
             throw new ChatException(Reason.FORBIDDEN, "Chat is turned off");
@@ -164,6 +167,9 @@ public class PollService {
             throw new ChatException(Reason.NOT_FOUND, "Polls are switched off");
         }
         membership.requireMember(groupId, user.userId());
+        if (membership.isDirect(groupId)) {
+            throw new ChatException(Reason.BAD_REQUEST, "Polls are not available in direct chats");
+        }
         if (!ruleService.getEffectiveRules(user.orgId(), user.region()).chatEnabled()) {
             throw new ChatException(Reason.FORBIDDEN, "Chat is turned off");
         }

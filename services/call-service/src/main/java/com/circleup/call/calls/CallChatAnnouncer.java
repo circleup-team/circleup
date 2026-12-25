@@ -35,6 +35,9 @@ public class CallChatAnnouncer {
     }
 
     public void callStarted(CallEntity call) {
+        if (call.isDirect()) {
+            return;
+        }
         post(call, call.getType() == CallType.VIDEO ? "Video call started" : "Audio call started");
     }
 
@@ -46,7 +49,24 @@ public class CallChatAnnouncer {
         if (chat == null) {
             return;
         }
-        UUID conversationId = call.isDirect() ? call.getConversationId() : call.getGroupId();
+        if (call.isDirect()) {
+            if (call.getConversationId() != null) {
+                try {
+                    chat.postSystemMessage(call.getConversationId(), body);
+                } catch (StatusRuntimeException ex) {
+                    log.warn("Could not post \"{}\" to direct conversation {} for call {}",
+                            body, call.getConversationId(), call.getId(), ex);
+                }
+            } else if (call.getTargetUserId() != null) {
+                try {
+                    chat.postDirectCallSystemMessage(call.getStartedBy(), call.getTargetUserId(), body);
+                } catch (StatusRuntimeException ex) {
+                    log.warn("Could not post direct call \"{}\" for call {}", body, call.getId(), ex);
+                }
+            }
+            return;
+        }
+        UUID conversationId = call.getGroupId();
         if (conversationId == null) {
             return;
         }

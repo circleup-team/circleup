@@ -23,7 +23,11 @@ function WebShell() {
           pageTitle={matched?.route.label ?? 'Page not found'}
           currentPath={currentPath}
           onNavigate={navigate}
-          fill={matched?.route.id === 'groups-detail' || matched?.route.id === 'groups-chat'}
+          fill={
+        matched?.route.id === 'groups-detail' ||
+        matched?.route.id === 'groups-chat' ||
+        matched?.route.id === 'chats-direct'
+      }
           sidebar={
             isAuthenticated ? (
               <GroupSidebar

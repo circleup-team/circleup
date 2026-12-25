@@ -9,6 +9,7 @@ import {
 import { AdminPortalPage } from '../features/admin/index.ts';
 import { BlockedUsersPage } from '../features/blocks/index.ts';
 import { CallPage, CallsHomePage } from '../features/calls/index.ts';
+import { DirectChatPage } from '../features/chat/index.ts';
 import { ContactsPage } from '../features/contacts/index.ts';
 import { EventPage, EventsHomePage } from '../features/events/index.ts';
 import { GroupHomePage, GroupsListPage, InviteAcceptPage } from '../features/groups/index.ts';
@@ -156,6 +157,21 @@ export const FEATURE_MODULE_ROUTES: Record<FeatureModuleId, readonly AppRouteDef
           onOpenEvent={(eventId) => navigate(`/events/${encodeURIComponent(eventId)}`)}
           onTabChange={(tab) => navigate(groupTabPath(params.groupId ?? '', tab))}
           onOpenPhotos={() => navigate(`/groups/${encodeURIComponent(params.groupId ?? '')}/media`)}
+        />
+      ),
+    },
+    {
+      id: 'chats-direct',
+      path: '/chats/:conversationId',
+      label: 'Direct Chat',
+      section: 'workspace',
+      showInNav: false,
+      requiresAuth: true,
+      render: ({ params, navigate }) => (
+        <DirectChatPage
+          key={params.conversationId ?? ''}
+          conversationId={params.conversationId ?? ''}
+          onBackToGroups={() => navigate('/groups')}
         />
       ),
     },

@@ -5,6 +5,7 @@ import { isFlagOn } from '../../shared/flags/index.ts';
 import { UserAvatar } from '../../shared/photos/index.ts';
 import { startOrOpenDirectCall, useOptionalCalls } from '../calls/callsContext.ts';
 import { type CallType } from '../calls/types.ts';
+import { DirectChatButton } from '../chat/DirectChatButton.tsx';
 import { formatApiErrorMessage } from '../groups/validation.ts';
 import { createBlocksClient } from './blocksClient.ts';
 import './blocks.css';
@@ -146,6 +147,15 @@ function MemberProfileContent({
 
       <div className="cu-member-profile-actions">
         {actions}
+        {!isSelf && !blockedByMe && (
+          <DirectChatButton
+            targetUserId={member.userId}
+            displayName={member.displayName}
+            variant="primary"
+            label="Message"
+            onOpened={() => onClose()}
+          />
+        )}
         {!isSelf && directCallsEnabled && calls && !blockedByMe && (
           <>
             <Button

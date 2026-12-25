@@ -34,6 +34,9 @@ public class PresenceController {
             throw new ChatException(Reason.NOT_FOUND, "Online status is switched off");
         }
         List<UUID> members = membership.requireMemberAndList(groupId, user.userId());
+        if (membership.isDirectBlocked(groupId)) {
+            return new GroupPresenceResponse(groupId, onlineUsers.of(List.of(user.userId())));
+        }
         return new GroupPresenceResponse(groupId, onlineUsers.of(members));
     }
 

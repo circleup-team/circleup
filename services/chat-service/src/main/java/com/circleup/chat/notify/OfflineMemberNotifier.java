@@ -1,5 +1,6 @@
 package com.circleup.chat.notify;
 
+import com.circleup.chat.direct.DirectConversationStore;
 import com.circleup.chat.grpc.client.GroupServiceClient;
 import com.circleup.chat.grpc.client.GroupServiceException;
 import com.circleup.chat.live.ChatPresence;
@@ -9,12 +10,14 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -39,7 +42,9 @@ public class OfflineMemberNotifier {
     private final StringRedisTemplate redis;
     private final Executor executor;
     private final Duration quietPeriod;
+    private DirectConversationStore directConversations;
 
+    @Autowired
     public OfflineMemberNotifier(
             GroupServiceClient groupService,
             ChatPresence presence,
@@ -52,6 +57,11 @@ public class OfflineMemberNotifier {
         this.redis = redis;
         this.executor = executor;
         this.quietPeriod = quietPeriod;
+    }
+
+    @Autowired(required = false)
+    public void setDirectConversations(DirectConversationStore directConversations) {
+        this.directConversations = directConversations;
     }
 
     /** Notifies, in the background, the members of the message's group who are away. */
@@ -75,6 +85,13 @@ public class OfflineMemberNotifier {
     void notifyAway(MessageDto message) {
         UUID groupId = message.groupId();
         try {
+            Optional<DirectConversationStore.Pair> direct = directConversations == null
+                    ? Optional.empty()
+                    : directConversations.findParticipants(groupId);
+            if (direct.isPresent()) {
+                notifyDirectPeer(message, groupId, direct.get());
+                return;
+            }
             List<UUID> members = groupService.memberIds(groupId);
             Set<UUID> online = presence.onlineUserIds(groupId);
             Set<UUID> exclude = new HashSet<>(members);
@@ -98,6 +115,31 @@ public class OfflineMemberNotifier {
         } catch (RuntimeException ex) {
             log.error("Chat notification for message {} failed", message.messageId(), ex);
         }
+    }
+
+    private void notifyDirectPeer(MessageDto message, UUID conversationId, DirectConversationStore.Pair pair) {
+        if (message.senderId() == null) {
+            return;
+        }
+        UUID peerId = pair.peerOf(message.senderId());
+        if (groupService.isBlocked(pair.low(), pair.high())) {
+            return;
+        }
+        Set<UUID> online = presence.onlineUserIds(conversationId);
+        if (online.contains(peerId) || !startQuietPeriod(conversationId, peerId)) {
+            return;
+        }
+        Map<String, String> data = new LinkedHashMap<>();
+        data.put("conversationId", conversationId.toString());
+        data.put("callScope", "DIRECT");
+        data.put("messageId", message.messageId().toString());
+        groupService.notifyUsers(
+                List.of(peerId),
+                NOTIFICATION_TYPE,
+                "New direct message",
+                preview(message.body()),
+                data
+        );
     }
 
     /** @return true if the member was not told about this group within the quiet period */

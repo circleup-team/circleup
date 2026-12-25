@@ -32,10 +32,18 @@ test('notifications client calls the /api/v1/notifications paths that APISIX rou
   ]);
 });
 
-test('a chat notification opens the group chat, any other one the group', () => {
+test('a chat notification opens the group or direct chat, any other one the group', () => {
   const chat = { notificationType: 'CHAT_MESSAGE', groupId: 'g 1', data: null };
   assert.equal(resolveNotificationTarget(chat), '/groups/g%201/chat');
   assert.equal(resolveNotificationTarget({ ...chat, groupId: null, data: { groupId: 'g-2' } }), '/groups/g-2/chat');
+  assert.equal(
+    resolveNotificationTarget({
+      notificationType: 'CHAT_MESSAGE',
+      groupId: null,
+      data: { conversationId: 'dm 1', callScope: 'DIRECT' },
+    }),
+    '/chats/dm%201',
+  );
   assert.equal(resolveNotificationTarget({ ...chat, notificationType: 'GROUP_INVITE' }), '/groups/g%201');
   assert.equal(resolveNotificationTarget({ ...chat, groupId: null }), null);
 });

@@ -3,9 +3,12 @@ package com.circleup.chat.grpc.client;
 import com.circleup.proto.group.GetGroupRequest;
 import com.circleup.proto.group.GetMemberIdsRequest;
 import com.circleup.proto.group.GroupServiceGrpc;
+import com.circleup.proto.group.IsBlockedRequest;
 import com.circleup.proto.group.IsMemberRequest;
 import com.circleup.proto.group.IsMemberResponse;
 import com.circleup.proto.group.NotifyGroupRequest;
+import com.circleup.proto.group.NotifyUsersRequest;
+import com.circleup.proto.group.SharesGroupRequest;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import java.time.Duration;
@@ -124,6 +127,69 @@ public class GroupServiceClient {
             return stub().notifyGroup(request).getNotifiedCount();
         } catch (StatusRuntimeException ex) {
             throw new GroupServiceException("NotifyGroup", ex);
+        }
+    }
+
+    /**
+     * Stores a notification for the specified users and pushes it over WebSocket.
+     *
+     * @return how many users were notified
+     * @throws GroupServiceException if Group Service cannot answer
+     */
+    public int notifyUsers(
+            Collection<UUID> userIds,
+            String notificationType,
+            String title,
+            String message,
+            Map<String, String> data
+    ) {
+        NotifyUsersRequest request = NotifyUsersRequest.newBuilder()
+                .addAllUserIds(userIds.stream().map(UUID::toString).toList())
+                .setNotificationType(notificationType)
+                .setTitle(title)
+                .setMessage(message)
+                .putAllData(data)
+                .build();
+        try {
+            return stub().notifyUsers(request).getNotifiedCount();
+        } catch (StatusRuntimeException ex) {
+            throw new GroupServiceException("NotifyUsers", ex);
+        }
+    }
+
+    /**
+     * @return whether {@code userA} and {@code userB} share membership in at least one group
+     * @throws GroupServiceException if Group Service cannot answer
+     */
+    public boolean sharesGroup(UUID userA, UUID userB) {
+        if (userA.equals(userB)) {
+            return false;
+        }
+        try {
+            return stub().sharesGroup(SharesGroupRequest.newBuilder()
+                    .setUserA(userA.toString())
+                    .setUserB(userB.toString())
+                    .build()).getSharesGroup();
+        } catch (StatusRuntimeException ex) {
+            throw new GroupServiceException("SharesGroup", ex);
+        }
+    }
+
+    /**
+     * @return whether either user has blocked the other
+     * @throws GroupServiceException if Group Service cannot answer
+     */
+    public boolean isBlocked(UUID userA, UUID userB) {
+        if (userA.equals(userB)) {
+            return false;
+        }
+        try {
+            return stub().isBlocked(IsBlockedRequest.newBuilder()
+                    .setUserA(userA.toString())
+                    .setUserB(userB.toString())
+                    .build()).getBlocked();
+        } catch (StatusRuntimeException ex) {
+            throw new GroupServiceException("IsBlocked", ex);
         }
     }
 

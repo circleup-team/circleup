@@ -19,6 +19,7 @@ import { MemberProfileModal, type ProfileSubject } from '../blocks/index.ts';
 import { GroupMap } from '../location/GroupMap.tsx';
 import { CallButton } from '../calls/CallButton.tsx';
 import { DirectCallButtons } from '../calls/DirectCallButtons.tsx';
+import { DirectChatButton } from '../chat/DirectChatButton.tsx';
 import { GroupExpensesPanel } from '../expenses/GroupExpensesPanel.tsx';
 import { GroupPaymentsPanel } from '../payments/GroupPaymentsPanel.tsx';
 import { GroupEventsPanel } from '../events/GroupEventsPanel.tsx';
@@ -437,6 +438,11 @@ export function GroupHomePage({
         const isSelf = row.userId === user?.id;
         return (
           <div className="cu-groups-actions" style={{ justifyContent: 'flex-end' }}>
+            <DirectChatButton
+              targetUserId={row.userId}
+              displayName={displayMemberName(row, user)}
+              compact
+            />
             <DirectCallButtons
               targetUserId={row.userId}
               displayName={displayMemberName(row, user)}
@@ -594,6 +600,10 @@ export function GroupHomePage({
                   </div>
                   {((isOwner || canManageMembers || isSelf) && !isRowOwner) || !isSelf ? (
                     <div className="cu-groups-mobile-card-actions">
+                      <DirectChatButton
+                        targetUserId={row.userId}
+                        displayName={displayMemberName(row, user)}
+                      />
                       <DirectCallButtons
                         targetUserId={row.userId}
                         displayName={displayMemberName(row, user)}

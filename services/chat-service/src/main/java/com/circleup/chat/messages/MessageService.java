@@ -147,6 +147,7 @@ public class MessageService {
         if (!rules.chatEnabled()) {
             throw new ChatException(Reason.FORBIDDEN, "Chat is turned off");
         }
+        membership.requireCanWriteDirect(groupId, sender.userId(), rules);
         if (body.codePointCount(0, body.length()) > rules.maxMessageLength()) {
             throw new ChatException(Reason.BAD_REQUEST,
                     "Message must be at most " + rules.maxMessageLength() + " characters");
@@ -226,6 +227,7 @@ public class MessageService {
         if (!rules.chatEnabled()) {
             throw new ChatException(Reason.FORBIDDEN, "Chat is turned off");
         }
+        membership.requireCanWriteDirect(groupId, sender.userId(), rules);
         if (body.codePointCount(0, body.length()) > rules.maxMessageLength()) {
             throw new ChatException(Reason.BAD_REQUEST,
                     "Message must be at most " + rules.maxMessageLength() + " characters");
@@ -255,9 +257,11 @@ public class MessageService {
             throw new ChatException(Reason.NOT_FOUND, "Message pinning is switched off");
         }
         membership.requireAdminOrOwner(groupId, actor.userId());
-        if (!ruleService.getEffectiveRules(actor.orgId(), actor.region()).chatEnabled()) {
+        EffectiveChatRules rules = ruleService.getEffectiveRules(actor.orgId(), actor.region());
+        if (!rules.chatEnabled()) {
             throw new ChatException(Reason.FORBIDDEN, "Chat is turned off");
         }
+        membership.requireCanWriteDirect(groupId, actor.userId(), rules);
         MessageEntity message = messageRepository.findByIdAndGroupId(messageId, groupId)
                 .orElseThrow(() -> new ChatException(Reason.NOT_FOUND, "There is no such message in this group"));
         if (message.isDeleted()) {
@@ -280,6 +284,11 @@ public class MessageService {
             throw new ChatException(Reason.NOT_FOUND, "Message pinning is switched off");
         }
         membership.requireAdminOrOwner(groupId, actor.userId());
+        EffectiveChatRules rules = ruleService.getEffectiveRules(actor.orgId(), actor.region());
+        if (!rules.chatEnabled()) {
+            throw new ChatException(Reason.FORBIDDEN, "Chat is turned off");
+        }
+        membership.requireCanWriteDirect(groupId, actor.userId(), rules);
         MessageEntity message = messageRepository.findByIdAndGroupId(messageId, groupId)
                 .orElseThrow(() -> new ChatException(Reason.NOT_FOUND, "There is no such message in this group"));
         if (message.isDeleted()) {
@@ -319,6 +328,7 @@ public class MessageService {
         if (!rules.chatEnabled()) {
             throw new ChatException(Reason.FORBIDDEN, "Chat is turned off");
         }
+        membership.requireCanWriteDirect(targetGroupId, sender.userId(), rules);
         MessageEntity source = messageRepository.findByIdAndGroupId(messageId, groupId)
                 .orElseThrow(() -> new ChatException(Reason.NOT_FOUND, "There is no such message in this group"));
         if (source.isDeleted() || source.getType() != MessageType.TEXT || source.getBody() == null) {
@@ -392,6 +402,10 @@ public class MessageService {
                     "Preview must be 1 to " + MAX_CARD_PREVIEW_LENGTH + " characters");
         }
         membership.requireMember(conversationId, senderId);
+        if (membership.isDirect(conversationId)
+                && (type == MessageType.EXPENSE || type == MessageType.EVENT || type == MessageType.PAYMENT)) {
+            throw new ChatException(Reason.FORBIDDEN, type + " cards are not available in direct chats");
+        }
 
         Optional<SendResult> posted = findCard(senderId, conversationId, type, referenceId);
         if (posted.isPresent()) {
@@ -401,6 +415,7 @@ public class MessageService {
         if (!rules.chatEnabled()) {
             throw new ChatException(Reason.FORBIDDEN, "Chat is turned off");
         }
+        membership.requireCanWriteDirect(conversationId, senderId, rules);
         if (type.isAttachment()
                 && !rateLimiter.tryAcquire(conversationId, senderId, rules.maxMessagesPerMinute())) {
             throw new ChatException(Reason.TOO_MANY_REQUESTS,
