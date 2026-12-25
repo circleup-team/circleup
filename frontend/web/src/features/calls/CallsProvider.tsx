@@ -168,11 +168,13 @@ export function CallsProvider({
 
   /** A ring stopped unanswered: swap its system notification for a "missed call" one. */
   const reportMissed = useCallback(
-    (call: { callId: string; groupId: string }, message?: string) => {
+    (call: { callId: string; groupId: string | null; callScope?: 'GROUP' | 'DIRECT' }, message?: string) => {
       const wentToSystem = systemRingRef.current?.callId === call.callId;
       void notifier.close(ringTag(call.callId));
       if (wentToSystem && (pageIsHidden() || !pageHasFocus())) {
-        void notifier.show(buildMissedNotification(call, ringNamesRef.current.groupName, message));
+        void notifier.show(
+          buildMissedNotification(call, ringNamesRef.current.groupName, message, ringNamesRef.current.callerName),
+        );
       }
     },
     [notifier],
@@ -185,12 +187,20 @@ export function CallsProvider({
       } else if (signal.kind === 'ended') {
         const wasRinging = incomingRef.current?.callId === signal.callId;
         if (wasRinging) {
-          reportMissed({ callId: signal.callId, groupId: signal.groupId }, signal.message);
+          reportMissed(
+            { callId: signal.callId, groupId: signal.groupId, callScope: signal.callScope },
+            signal.message,
+          );
         }
         handledRef.current.add(signal.callId);
         clearRing(signal.callId);
         if (wasRinging) {
-          showToast({ tone: 'info', title: 'Missed group call', message: signal.message });
+          const isDirect = signal.callScope === 'DIRECT' || !signal.groupId;
+          showToast({
+            tone: 'info',
+            title: isDirect ? 'Missed call' : 'Missed group call',
+            message: signal.message,
+          });
         }
       } else if (signal.kind === 'declined' && currentCallIdRef.current === signal.callId) {
         showToast({ tone: 'info', title: 'Call declined', message: signal.message });
@@ -289,6 +299,21 @@ export function CallsProvider({
     const { callId } = incomingCall;
     const merge = (patch: { groupName?: string; callerName?: string }) =>
       setRingNames((prev) => ({ ...(prev?.callId === callId ? prev : {}), callId, ...patch }));
+    if (!incomingCall.groupId) {
+      groupsClient
+        .listContacts()
+        .then((contacts) => {
+          if (cancelled) return;
+          const caller = contacts.find((c) => c.userId === incomingCall.startedBy);
+          if (caller) {
+            merge({ callerName: caller.displayName });
+          }
+        })
+        .catch(() => undefined);
+      return () => {
+        cancelled = true;
+      };
+    }
     groupsClient
       .getGroup(incomingCall.groupId)
       .then((group) => {
@@ -523,6 +548,14 @@ export function CallsProvider({
     [client, openCall],
   );
 
+  const startDirectCall = useCallback(
+    async (targetUserId: string, type: 'AUDIO' | 'VIDEO', conversationId?: string | null) => {
+      const call = await client.startDirectCall(targetUserId, type, conversationId);
+      openCall(call.callId, { autoJoin: true });
+    },
+    [client, openCall],
+  );
+
   const setCurrentCallId = useCallback(
     (callId: string | null) => {
       currentCallIdRef.current = callId;
@@ -560,6 +593,7 @@ export function CallsProvider({
       declineIncoming,
       dismissIncoming,
       startCall,
+      startDirectCall,
       openCall,
       setCurrentCallId,
       subscribe,
@@ -583,6 +617,7 @@ export function CallsProvider({
       declineIncoming,
       dismissIncoming,
       startCall,
+      startDirectCall,
       openCall,
       setCurrentCallId,
       subscribe,

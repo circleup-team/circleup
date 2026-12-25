@@ -129,7 +129,10 @@ public class CallAutoEndService {
             if (!outcome.ended()) {
                 return false;
             }
-            log.info("Call {} in group {} ended automatically: {}", call.getId(), call.getGroupId(), reason);
+            log.info("Call {} ({}) ended automatically: {}",
+                    call.getId(),
+                    call.isDirect() ? "direct " + call.getTargetUserId() : "group " + call.getGroupId(),
+                    reason);
             endAnnouncer.callEnded(outcome.call(), null);
             return true;
         } catch (RuntimeException ex) {

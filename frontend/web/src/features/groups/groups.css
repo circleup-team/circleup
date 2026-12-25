@@ -238,6 +238,10 @@
   gap: 8px;
 }
 
+.cu-groups-mobile-card-actions:empty {
+  display: none;
+}
+
 @keyframes cu-skeleton-pulse {
   0% {
     background-position: 200% 0;

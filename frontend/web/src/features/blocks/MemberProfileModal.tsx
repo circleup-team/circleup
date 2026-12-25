@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Alert, Badge, Button, Modal, Spinner, useToast } from '../../components/ui/index.ts';
+import { Alert, Badge, Button, Icon, Modal, Spinner, useToast } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
 import { isFlagOn } from '../../shared/flags/index.ts';
 import { UserAvatar } from '../../shared/photos/index.ts';
+import { startOrOpenDirectCall, useOptionalCalls } from '../calls/callsContext.ts';
+import { type CallType } from '../calls/types.ts';
+import { formatApiErrorMessage } from '../groups/validation.ts';
 import { createBlocksClient } from './blocksClient.ts';
 import './blocks.css';
 
@@ -27,23 +30,27 @@ export interface MemberProfileModalProps {
 
 function MemberProfileContent({
   member,
+  onClose,
   actions,
   onBlockedChange,
   initialBlockedByMe,
 }: {
   member: ProfileSubject;
+  onClose: () => void;
   actions?: ReactNode;
   onBlockedChange?: (userId: string, blocked: boolean) => void;
   initialBlockedByMe?: boolean;
 }) {
   const { authorizedFetch, apiBaseUrl, user } = useAuth();
   const { showToast } = useToast();
+  const calls = useOptionalCalls();
   const blocksClient = useMemo(
     () => createBlocksClient(authorizedFetch, apiBaseUrl),
     [authorizedFetch, apiBaseUrl],
   );
 
   const blocksEnabled = isFlagOn('FEATURE_USER_BLOCKS');
+  const directCallsEnabled = isFlagOn('FEATURE_DIRECT_CALLS');
   const isSelf = user?.id === member.userId;
 
   const [blockedByMe, setBlockedByMe] = useState(initialBlockedByMe ?? false);
@@ -51,6 +58,7 @@ function MemberProfileContent({
     !isSelf && blocksEnabled && initialBlockedByMe === undefined,
   );
   const [busy, setBusy] = useState(false);
+  const [callingType, setCallingType] = useState<CallType | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -96,6 +104,20 @@ function MemberProfileContent({
     }
   }
 
+  async function startDirectCall(type: CallType) {
+    if (!calls || isSelf || callingType) return;
+    setCallingType(type);
+    setError(null);
+    try {
+      await startOrOpenDirectCall(calls, member.userId, type);
+      onClose();
+    } catch (err) {
+      setError(formatApiErrorMessage(err, 'Unable to start direct call.'));
+    } finally {
+      setCallingType(null);
+    }
+  }
+
   return (
     <div className="cu-member-profile">
       <UserAvatar
@@ -124,6 +146,28 @@ function MemberProfileContent({
 
       <div className="cu-member-profile-actions">
         {actions}
+        {!isSelf && directCallsEnabled && calls && !blockedByMe && (
+          <>
+            <Button
+              variant="primary"
+              size="sm"
+              loading={callingType === 'AUDIO'}
+              disabled={busy || callingType !== null}
+              onClick={() => void startDirectCall('AUDIO')}
+            >
+              <Icon name="phone" size={16} /> Audio call
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={callingType === 'VIDEO'}
+              disabled={busy || callingType !== null}
+              onClick={() => void startDirectCall('VIDEO')}
+            >
+              <Icon name="video" size={16} /> Video call
+            </Button>
+          </>
+        )}
         {!isSelf && blocksEnabled && (
           statusLoading ? (
             <Spinner size="sm" label="Checking status..." />
@@ -156,6 +200,7 @@ export function MemberProfileModal({
         <MemberProfileContent
           key={member.userId}
           member={member}
+          onClose={onClose}
           actions={actions}
           onBlockedChange={onBlockedChange}
           initialBlockedByMe={initialBlockedByMe}

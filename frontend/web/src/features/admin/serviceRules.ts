@@ -58,7 +58,7 @@ export const CALL_RULES_CONFIG: ServiceRulesConfig<CallRuleKey> = {
   noun: 'Call',
   title: 'Call Rules',
   subtitle:
-    'R-CALL-1 to R-CALL-4 for Call Service. ORG overrides REGION, REGION overrides GLOBAL; a blank field inherits.',
+    'R-CALL-1 to R-CALL-5 for Call Service. ORG overrides REGION, REGION overrides GLOBAL; a blank field inherits.',
   fields: [
     {
       key: 'callsEnabled',
@@ -67,7 +67,7 @@ export const CALL_RULES_CONFIG: ServiceRulesConfig<CallRuleKey> = {
       kind: 'boolean',
       trueLabel: 'Enabled',
       falseLabel: 'Disabled',
-      help: 'Whether users may start group calls.',
+      help: 'Whether users may start calls.',
     },
     {
       key: 'maxParticipants',
@@ -96,8 +96,23 @@ export const CALL_RULES_CONFIG: ServiceRulesConfig<CallRuleKey> = {
       falseLabel: 'Audio only',
       help: 'Whether video calls and cameras are allowed.',
     },
+    {
+      key: 'directCallsEnabled',
+      code: 'R-CALL-5',
+      label: 'Direct calls',
+      kind: 'boolean',
+      trueLabel: 'Enabled',
+      falseLabel: 'Disabled',
+      help: 'Whether users may start 1:1 personal calls.',
+    },
   ],
-  defaults: { callsEnabled: true, maxParticipants: 8, maxDurationMinutes: 60, videoAllowed: true },
+  defaults: {
+    callsEnabled: true,
+    maxParticipants: 8,
+    maxDurationMinutes: 60,
+    videoAllowed: true,
+    directCallsEnabled: true,
+  },
 };
 
 export const EVENT_RULES_CONFIG: ServiceRulesConfig<EventRuleKey> = {

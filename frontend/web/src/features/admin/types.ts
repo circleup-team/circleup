@@ -96,6 +96,7 @@ export interface CallRuleValuesDto {
   maxParticipants: number | null;
   maxDurationMinutes: number | null;
   videoAllowed: boolean | null;
+  directCallsEnabled: boolean | null;
 }
 
 /** One row of {@code GET /api/v1/admin/call/rules}. */
@@ -132,7 +133,7 @@ export type AdminCallStatus = 'RINGING' | 'ACTIVE';
 /** One open call in {@code GET /api/v1/admin/calls/active}. */
 export interface AdminCallDto {
   callId: string;
-  groupId: string;
+  groupId: string | null;
   type: AdminCallType;
   status: AdminCallStatus;
   startedBy: string;
@@ -141,6 +142,8 @@ export interface AdminCallDto {
   orgId: string | null;
   startedAt: string;
   participantIds: string[];
+  callScope?: 'GROUP' | 'DIRECT';
+  targetUserId?: string | null;
 }
 
 /** {@code total} counts every open call; it exceeds {@code items.length} when the list was cut. */

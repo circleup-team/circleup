@@ -2,6 +2,7 @@ package com.circleup.call.calls;
 
 import com.circleup.call.grpc.client.GroupServiceClient;
 import com.circleup.call.grpc.client.GroupServiceException;
+import java.util.List;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -34,6 +35,16 @@ public class CallRingRecorder {
 
     public void callStarted(CallEntity call) {
         if (!enabled) {
+            return;
+        }
+        if (call.isDirect()) {
+            try {
+                if (call.getTargetUserId() != null) {
+                    store.saveRings(call.getId(), List.of(call.getTargetUserId()));
+                }
+            } catch (DataAccessException ex) {
+                log.warn("Could not record direct ring for call {}", call.getId(), ex);
+            }
             return;
         }
         UUID groupId = call.getGroupId();

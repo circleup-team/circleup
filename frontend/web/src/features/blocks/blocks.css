@@ -52,7 +52,18 @@
   outline-offset: 2px;
 }
 
+.cu-info-member-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding-right: 8px;
+  box-sizing: border-box;
+}
+
 .cu-info-member-btn {
+  flex: 1;
+  min-width: 0;
   width: 100%;
   display: flex;
   align-items: center;

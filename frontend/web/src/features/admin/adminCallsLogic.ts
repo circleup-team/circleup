@@ -25,7 +25,8 @@ export function filterAdminCalls(
     if (!needle) return true;
     const haystack = [
       call.callId,
-      call.groupId,
+      call.groupId ?? '',
+      call.targetUserId ?? '',
       call.startedBy,
       call.eventId ?? '',
       call.region,

@@ -18,6 +18,7 @@ import { MemberPhotosContext, memberPhotos } from '../../shared/photos/index.ts'
 import { MemberProfileModal, type ProfileSubject } from '../blocks/index.ts';
 import { GroupMap } from '../location/GroupMap.tsx';
 import { CallButton } from '../calls/CallButton.tsx';
+import { DirectCallButtons } from '../calls/DirectCallButtons.tsx';
 import { GroupExpensesPanel } from '../expenses/GroupExpensesPanel.tsx';
 import { GroupPaymentsPanel } from '../payments/GroupPaymentsPanel.tsx';
 import { GroupEventsPanel } from '../events/GroupEventsPanel.tsx';
@@ -439,6 +440,11 @@ export function GroupHomePage({
         const isSelf = row.userId === user?.id;
         return (
           <div className="cu-groups-actions" style={{ justifyContent: 'flex-end' }}>
+            <DirectCallButtons
+              targetUserId={row.userId}
+              displayName={displayMemberName(row, user)}
+              compact
+            />
             {isOwner && !isRowOwner && (
               <Button
                 variant="secondary"
@@ -589,9 +595,13 @@ export function GroupHomePage({
                   <div className="cu-groups-mobile-card-meta">
                     Joined {row.joinedAt ? new Date(row.joinedAt).toLocaleDateString() : '—'}
                   </div>
-                  {(isOwner || canManageMembers || isSelf) && !isRowOwner && (
+                  {((isOwner || canManageMembers || isSelf) && !isRowOwner) || !isSelf ? (
                     <div className="cu-groups-mobile-card-actions">
-                      {isOwner && (
+                      <DirectCallButtons
+                        targetUserId={row.userId}
+                        displayName={displayMemberName(row, user)}
+                      />
+                      {isOwner && !isRowOwner && (
                         <Button
                           variant="secondary"
                           size="sm"
@@ -600,7 +610,7 @@ export function GroupHomePage({
                           Make owner
                         </Button>
                       )}
-                      {canManageMembers && !isSelf && (
+                      {canManageMembers && !isRowOwner && !isSelf && (
                         <Button
                           variant="danger"
                           size="sm"
@@ -609,7 +619,7 @@ export function GroupHomePage({
                           Remove
                         </Button>
                       )}
-                      {isSelf && (
+                      {isSelf && !isRowOwner && (
                         <Button
                           variant="secondary"
                           size="sm"
@@ -619,7 +629,7 @@ export function GroupHomePage({
                         </Button>
                       )}
                     </div>
-                  )}
+                  ) : null}
                 </div>
               );
             })}

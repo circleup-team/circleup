@@ -39,18 +39,21 @@ public class CallChatAnnouncer {
     }
 
     public void callEnded(CallEntity call) {
-        post(call, CallEndAnnouncer.message(call.getEndReason()));
+        post(call, CallEndAnnouncer.message(call));
     }
 
     private void post(CallEntity call, String body) {
         if (chat == null) {
             return;
         }
-        UUID groupId = call.getGroupId();
+        UUID conversationId = call.isDirect() ? call.getConversationId() : call.getGroupId();
+        if (conversationId == null) {
+            return;
+        }
         try {
-            chat.postSystemMessage(groupId, body);
+            chat.postSystemMessage(conversationId, body);
         } catch (StatusRuntimeException ex) {
-            log.warn("Could not post \"{}\" to the chat of group {} for call {}", body, groupId, call.getId(), ex);
+            log.warn("Could not post \"{}\" to conversation {} for call {}", body, conversationId, call.getId(), ex);
         }
     }
 }

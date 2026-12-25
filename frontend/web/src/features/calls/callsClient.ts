@@ -51,8 +51,12 @@ async function parseJsonOrThrow<T>(response: Response, fallbackMessage: string):
 export interface CallsClient {
   /** Starts a group call and rings the other members (FR-CALL-01, FR-CALL-02). 409 if one is open. */
   startCall(groupId: string, type: CallType): Promise<CallDto>;
+  /** Starts a 1:1 personal call with {@code targetUserId}. 409 if one is already open. */
+  startDirectCall(targetUserId: string, type: CallType, conversationId?: string | null): Promise<CallDto>;
   /** The group's ringing or active call, or {@code null} when it has none (204). */
   getActiveCall(groupId: string): Promise<ActiveCallDto | null>;
+  /** Any open 1:1 call between the caller and {@code targetUserId}, or {@code null} (204). */
+  getActiveDirectCall(targetUserId: string): Promise<ActiveCallDto | null>;
   getCall(callId: string): Promise<CallDetailsDto>;
   /** The user's own calls, newest first; {@code before} is the last call of the previous page. */
   listHistory(before?: string): Promise<CallHistoryResponse>;
@@ -78,8 +82,27 @@ export function createCallsClient(authorizedFetch: AuthorizedFetch, apiBaseUrl: 
       return parseJsonOrThrow<CallDto>(response, 'Unable to start the call.');
     },
 
+    async startDirectCall(targetUserId, type, conversationId) {
+      const body = conversationId ? { targetUserId, type, conversationId } : { targetUserId, type };
+      const response = await authorizedFetch(`${root}/calls/direct`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      });
+      return parseJsonOrThrow<CallDto>(response, 'Unable to start the call.');
+    },
+
     async getActiveCall(groupId) {
       const response = await authorizedFetch(`${root}/groups/${encodeURIComponent(groupId)}/calls/active`);
+      if (response.status === 204) {
+        return null;
+      }
+      return parseJsonOrThrow<ActiveCallDto>(response, 'Unable to check for an active call.');
+    },
+
+    async getActiveDirectCall(targetUserId) {
+      const response = await authorizedFetch(
+        `${root}/calls/direct/${encodeURIComponent(targetUserId)}/active`,
+      );
       if (response.status === 204) {
         return null;
       }

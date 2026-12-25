@@ -42,6 +42,7 @@ function callRule(partial: Partial<CallRuleDto> & Pick<CallRuleDto, 'scope' | 's
     maxParticipants: null,
     maxDurationMinutes: null,
     videoAllowed: null,
+    directCallsEnabled: null,
     updatedBy: ADMIN_ID,
     updatedAt: '2026-12-22T10:00:00Z',
     ...partial,
@@ -55,6 +56,7 @@ const GLOBAL_CALL = callRule({
   maxParticipants: 8,
   maxDurationMinutes: 60,
   videoAllowed: true,
+  directCallsEnabled: true,
 });
 
 function call(partial: Partial<AdminCallDto> & Pick<AdminCallDto, 'callId'>): AdminCallDto {
@@ -141,12 +143,14 @@ test('admin client calls the Call and Events Service admin routes', async () => 
     maxParticipants: 8,
     maxDurationMinutes: 60,
     videoAllowed: false,
+    directCallsEnabled: true,
   });
   await client.updateCallRules('REGION', '  IN-KL ', {
     callsEnabled: null,
     maxParticipants: 4,
     maxDurationMinutes: null,
     videoAllowed: null,
+    directCallsEnabled: null,
   });
   assert.equal((await client.listEventRules()).items[0]?.scopeId, 'college a/b');
   await client.updateEventRules('ORG', 'college a/b', {
@@ -175,6 +179,7 @@ test('admin client calls the Call and Events Service admin routes', async () => 
     maxParticipants: 4,
     maxDurationMinutes: null,
     videoAllowed: null,
+    directCallsEnabled: null,
   });
   assert.deepEqual(JSON.parse(String(requests[4]!.init.body)), {
     eventsEnabled: null,
@@ -202,6 +207,7 @@ test('admin client turns service errors into AdminApiError with the service mess
       maxParticipants: null,
       maxDurationMinutes: 60,
       videoAllowed: true,
+      directCallsEnabled: true,
     }),
     (err: unknown) =>
       err instanceof AdminApiError && err.status === 400 && err.message === 'GLOBAL rules must set every call rule',
@@ -231,10 +237,12 @@ test('GLOBAL needs every rule; REGION and ORG need an ID and at least one rule',
     maxParticipants: '',
     maxDurationMinutes: '60',
     videoAllowed: '',
+    directCallsEnabled: '',
   });
   assert.equal(missing.ok, false);
   assert.equal(missing.errors.maxParticipants, 'Required for GLOBAL.');
   assert.equal(missing.errors.videoAllowed, 'Required for GLOBAL.');
+  assert.equal(missing.errors.directCallsEnabled, 'Required for GLOBAL.');
   assert.equal(missing.errors.scopeId, undefined);
 
   const global = validateRuleForm(fields, 'GLOBAL', '', {
@@ -242,6 +250,7 @@ test('GLOBAL needs every rule; REGION and ORG need an ID and at least one rule',
     maxParticipants: '12',
     maxDurationMinutes: '90',
     videoAllowed: 'true',
+    directCallsEnabled: 'false',
   });
   assert.equal(global.ok, true);
   assert.deepEqual(global.values, {
@@ -249,6 +258,7 @@ test('GLOBAL needs every rule; REGION and ORG need an ID and at least one rule',
     maxParticipants: 12,
     maxDurationMinutes: 90,
     videoAllowed: true,
+    directCallsEnabled: false,
   });
 
   const blank = toRuleForm(fields, null);
@@ -268,6 +278,7 @@ test('GLOBAL needs every rule; REGION and ORG need an ID and at least one rule',
     maxParticipants: null,
     maxDurationMinutes: null,
     videoAllowed: false,
+    directCallsEnabled: null,
   });
 });
 
@@ -318,6 +329,7 @@ test('effective rules take each rule from ORG, then REGION, then GLOBAL, then th
       ['maxParticipants', 4, 'REGION', 'IN-KL'],
       ['maxDurationMinutes', 60, 'DEFAULT', null],
       ['videoAllowed', false, 'ORG', 'college-a'],
+      ['directCallsEnabled', true, 'GLOBAL', null],
     ],
   );
 
@@ -357,6 +369,7 @@ test('rule rows sort GLOBAL, REGION, ORG and are found by scope and trimmed ID',
     maxParticipants: '8',
     maxDurationMinutes: '60',
     videoAllowed: 'true',
+    directCallsEnabled: 'true',
   });
   const [calls, max, , video] = CALL_RULES_CONFIG.fields;
   assert.equal(formatRuleValue(calls!, false), 'Disabled');

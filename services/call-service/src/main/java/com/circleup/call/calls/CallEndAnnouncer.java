@@ -56,16 +56,46 @@ public class CallEndAnnouncer {
             log.warn("Could not close room {} of ended call {}", call.getRoomName(), call.getId(), ex);
         }
         Map<String, String> data = new LinkedHashMap<>();
-        data.put("callId", call.getId().toString());
-        data.put("groupId", call.getGroupId().toString());
+        call.writeContextTo(data);
         data.put("endReason", call.getEndReason().name());
+        String msg = message(call);
         try {
-            groupService.notifyGroup(call.getGroupId(), ENDED_NOTIFICATION_TYPE, "Call ended",
-                    message(call.getEndReason()), endedBy == null ? List.of() : List.of(endedBy), data);
+            if (call.isDirect()) {
+                List<UUID> targets = directTargets(call, endedBy);
+                if (!targets.isEmpty()) {
+                    groupService.notifyUsers(targets, ENDED_NOTIFICATION_TYPE, "Call ended", msg, data);
+                }
+            } else {
+                groupService.notifyGroup(call.getGroupId(), ENDED_NOTIFICATION_TYPE, "Call ended",
+                        msg, endedBy == null ? List.of() : List.of(endedBy), data);
+            }
         } catch (GroupServiceException ex) {
-            log.warn("Could not tell group {} that call {} ended", call.getGroupId(), call.getId(), ex);
+            log.warn("Could not tell participants that call {} ended", call.getId(), ex);
         }
         chatAnnouncer.callEnded(call);
+    }
+
+    private static List<UUID> directTargets(CallEntity call, UUID endedBy) {
+        if (endedBy == null) {
+            return call.getTargetUserId() == null
+                    ? List.of(call.getStartedBy())
+                    : List.of(call.getStartedBy(), call.getTargetUserId());
+        }
+        if (endedBy.equals(call.getStartedBy())) {
+            return call.getTargetUserId() == null ? List.of() : List.of(call.getTargetUserId());
+        }
+        return List.of(call.getStartedBy());
+    }
+
+    static String message(CallEntity call) {
+        if (call.isDirect()) {
+            return switch (call.getEndReason()) {
+                case NO_ANSWER, EVERYONE_DECLINED -> "Missed call";
+                case MAX_DURATION -> "The call reached its time limit";
+                default -> "The call has ended";
+            };
+        }
+        return message(call.getEndReason());
     }
 
     static String message(CallEndReason reason) {
