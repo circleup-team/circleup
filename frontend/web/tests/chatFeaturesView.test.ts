@@ -115,6 +115,39 @@ test('poll messages render options, live percentages, voted state, and total vot
   assert.match(html, /3 votes/);
 });
 
+test('every card type shows what it is and its preview, with the time and ticks', async () => {
+  const labels = {
+    PHOTO: 'Photo', VOICE: 'Voice message', FILE: 'File', EXPENSE: 'Expense',
+    EVENT: 'Event', LOCATION: 'Location', PAYMENT: 'Payment',
+  } as const;
+  for (const [type, label] of Object.entries(labels) as [keyof typeof labels, string][]) {
+    const card: ChatMessageDto = { ...MESSAGES[1]!, type, body: 'The preview', referenceId: 'ref-1' };
+    const html = await render({ messages: [card] });
+    assert.match(html, new RegExp(`class="cu-chat-card">.*<strong>${label}</strong><span>The preview</span>`), type);
+    assert.match(html, /title="Sent"/, type);
+    assert.match(html, /aria-label="Delete message"/, `${type} can be deleted by its sender`);
+  }
+});
+
+test('a deleted card and a type from a newer server fall back to text', async () => {
+  const deleted = await render({ messages: [{ ...MESSAGES[0]!, type: 'EXPENSE', body: null, deleted: true }] });
+  assert.match(deleted, /cu-chat-msg-body">Message deleted/);
+  assert.doesNotMatch(deleted, /cu-chat-card/);
+  const unknown = await render({
+    messages: [{ ...MESSAGES[0]!, type: 'STICKER' as ChatMessageDto['type'], body: 'A sticker' }],
+  });
+  assert.match(unknown, /cu-chat-msg-body">A sticker/);
+});
+
+test('live frames are read for every message type and no other', async () => {
+  const { CHAT_MESSAGE_TYPES, parseChatFrame } = await vite.ssrLoadModule('/src/features/chat/index.ts');
+  for (const type of CHAT_MESSAGE_TYPES) {
+    const frame = { type: 'MESSAGE', groupId: GROUP, message: { ...MESSAGES[0]!, type } };
+    assert.equal(parseChatFrame(JSON.stringify(frame))?.message.type, type);
+  }
+  assert.equal(parseChatFrame({ type: 'MESSAGE', groupId: GROUP, message: { ...MESSAGES[0]!, type: 'NOPE' } }), null);
+});
+
 test('CreatePollModal renders question, dynamic options, and multiple-choice toggle', async () => {
   const { CreatePollModal } = await vite.ssrLoadModule('/src/features/chat/index.ts');
   const html = renderToStaticMarkup(

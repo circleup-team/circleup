@@ -1,3 +1,4 @@
+import { formatMessageTime } from './chatLogic.ts';
 import type { ChatMessageDto } from './types.ts';
 
 export interface MessageRow {
@@ -24,6 +25,11 @@ export function formatDayLabel(iso: string, now: Date = new Date()): string {
     month: 'long',
     ...(date.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
   });
+}
+
+/** The time inside a bubble; the day is on the pill above. */
+export function clockTime(iso: string): string {
+  return formatMessageTime(iso, new Date(iso));
 }
 
 /** How each message is drawn, given the ones around it. */

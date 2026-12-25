@@ -1,6 +1,7 @@
 package com.circleup.chat.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.assertj.core.api.Assertions.within;
 import static org.awaitility.Awaitility.await;
@@ -21,7 +22,9 @@ import com.circleup.chat.live.ChatWebSocketHandler;
 import com.circleup.chat.messages.MessageDto;
 import com.circleup.chat.messages.MessageSearchResponse;
 import com.circleup.chat.messages.MessageService;
+import com.circleup.chat.messages.MessageType;
 import com.circleup.chat.messages.ReactionDto;
+import com.circleup.chat.messages.SendResult;
 import com.circleup.chat.presence.OnlineUsers;
 import com.circleup.chat.presence.OnlineUsers.UserPresence;
 import com.circleup.chat.reactions.ReactionService;
@@ -42,6 +45,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -134,6 +138,64 @@ class ChatFeaturesIntegrationTest {
         for (FakeSocket socket : sockets) {
             socket.close();
         }
+    }
+
+    @Test
+    void aCardIsStoredOnceReachesOpenChatsAndActsLikeAMessage() throws Exception {
+        UUID expense = UUID.randomUUID();
+        FakeSocket ravi = open(RAVI);
+
+        MessageDto card = postCard(MessageType.EXPENSE, expense, "Expense: Dinner").message();
+        SendResult again = postCard(MessageType.EXPENSE, expense, "Expense: Dinner");
+        // The same ID in another service is another thing.
+        postCard(MessageType.EVENT, expense, "Event: Trek");
+
+        assertThat(again.created()).isFalse();
+        assertThat(again.message().messageId()).isEqualTo(card.messageId());
+        await().atMost(WAIT).until(() -> ravi.ofType("MESSAGE").size() == 2);
+        JsonNode live = ravi.ofType("MESSAGE").getFirst().path("message");
+        assertThat(live.path("type").asString()).isEqualTo("EXPENSE");
+        assertThat(live.path("referenceId").asString()).isEqualTo(expense.toString());
+        assertThat(messageService.history(RAVI.userId(), GROUP, null, null).items())
+                .extracting(MessageDto::type).containsExactly(MessageType.EXPENSE, MessageType.EVENT);
+
+        MessageDto reply = messageService.send(RAVI, GROUP, "I paid", null, card.messageId()).message();
+        assertThat(reply.replyTo().body()).isEqualTo("Expense: Dinner");
+        MessageDto deleted = messageService.delete(ASHA.userId(), GROUP, card.messageId());
+        assertThat(deleted.referenceId()).isNull();
+        assertThat(postCard(MessageType.EXPENSE, expense, "Expense: Dinner").message().deleted()).isTrue();
+    }
+
+    @Test
+    void theDatabaseKeepsReferencesToCardsAndSendersToMembers() {
+        String insert = "INSERT INTO messages (group_id, sender_id, type, body, reference_id) VALUES (?, ?, ?, 'x', ?)";
+        UUID user = ASHA.userId();
+        for (MessageType type : MessageType.values()) {
+            UUID sender = type == MessageType.SYSTEM ? null : user;
+            jdbc.update(insert, GROUP, sender, type.name(), type.isCard() ? UUID.randomUUID() : null);
+            assertThatThrownBy(() -> jdbc.update(insert, GROUP, sender, type.name(),
+                    type.isCard() ? null : UUID.randomUUID())).isInstanceOf(DataIntegrityViolationException.class);
+            assertThatThrownBy(() -> jdbc.update(insert, GROUP, sender == null ? user : null, type.name(),
+                    type.isCard() ? UUID.randomUUID() : null)).isInstanceOf(DataIntegrityViolationException.class);
+        }
+    }
+
+    @Test
+    void theFirstMessageOfAGroupMakesItsConversationAndADirectOneStaysDirect() {
+        String typeOf = "SELECT type FROM conversations WHERE id = ?";
+        messageService.send(ASHA, GROUP, "one", null);
+        messageService.send(ASHA, GROUP, "two", null);
+        assertThat(jdbc.queryForList(typeOf, String.class, GROUP)).containsExactly("GROUP");
+
+        UUID direct = UUID.randomUUID();
+        jdbc.update("INSERT INTO conversations (id, type) VALUES (?, 'DIRECT')", direct);
+        when(groupServiceClient.isMember(direct, ASHA.userId())).thenReturn(true);
+        messageService.send(ASHA, direct, "hi", null);
+        assertThat(jdbc.queryForList(typeOf, String.class, direct)).containsExactly("DIRECT");
+    }
+
+    private SendResult postCard(MessageType type, UUID referenceId, String preview) {
+        return messageService.postCard(ASHA.userId(), null, "IN-KL", GROUP, type, referenceId, preview);
     }
 
     @Test

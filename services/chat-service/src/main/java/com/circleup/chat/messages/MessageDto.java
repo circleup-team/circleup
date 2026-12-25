@@ -10,7 +10,7 @@ import java.util.UUID;
  * A chat message as the apps see it.
  *
  * @param senderId               null for a SYSTEM message
- * @param body                   null once the message is deleted
+ * @param body                   null once the message is deleted; the preview of a card
  * @param replyTo                the message this one answers; not in the JSON of a message that answers none
  * @param reactions              not in the JSON of a message without any
  * @param poll                   poll details and live counts for a POLL message; null otherwise
@@ -19,6 +19,7 @@ import java.util.UUID;
  * @param forwardedFromMessageId original message ID if forwarded; null otherwise
  * @param pinnedAt               when a moderator pinned this message; null if unpinned
  * @param pinnedBy               user ID who pinned this message; null if unpinned
+ * @param referenceId            what a card is about, in the service that owns it; null otherwise
  */
 public record MessageDto(
         UUID messageId,
@@ -35,7 +36,8 @@ public record MessageDto(
         @JsonInclude(JsonInclude.Include.NON_NULL) UUID forwardedFromGroupId,
         @JsonInclude(JsonInclude.Include.NON_NULL) UUID forwardedFromMessageId,
         @JsonInclude(JsonInclude.Include.NON_NULL) Instant pinnedAt,
-        @JsonInclude(JsonInclude.Include.NON_NULL) UUID pinnedBy
+        @JsonInclude(JsonInclude.Include.NON_NULL) UUID pinnedBy,
+        @JsonInclude(JsonInclude.Include.NON_NULL) UUID referenceId
 ) {
 
     /** A message that answers no other and has no reactions or poll. */
@@ -49,7 +51,7 @@ public record MessageDto(
             boolean deleted
     ) {
         this(messageId, groupId, senderId, type, body, createdAt, deleted,
-                null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null);
     }
 
     public MessageDto(
@@ -64,7 +66,7 @@ public record MessageDto(
             List<ReactionDto> reactions
     ) {
         this(messageId, groupId, senderId, type, body, createdAt, deleted,
-                replyTo, reactions, null, null, null, null, null, null);
+                replyTo, reactions, null, null, null, null, null, null, null);
     }
 
     public MessageDto(
@@ -80,7 +82,7 @@ public record MessageDto(
             PollDto poll
     ) {
         this(messageId, groupId, senderId, type, body, createdAt, deleted,
-                replyTo, reactions, poll, null, null, null, null, null);
+                replyTo, reactions, poll, null, null, null, null, null, null);
     }
 
     public static MessageDto from(MessageEntity entity) {
@@ -113,7 +115,8 @@ public record MessageDto(
                 deleted ? null : entity.getForwardedFromGroupId(),
                 deleted ? null : entity.getForwardedFromMessageId(),
                 deleted ? null : entity.getPinnedAt(),
-                deleted ? null : entity.getPinnedBy()
+                deleted ? null : entity.getPinnedBy(),
+                deleted ? null : entity.getReferenceId()
         );
     }
 }

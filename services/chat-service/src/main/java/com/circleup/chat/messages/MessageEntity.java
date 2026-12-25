@@ -42,6 +42,9 @@ public class MessageEntity {
     @Column(name = "reply_to_id", updatable = false)
     private UUID replyToId;
 
+    @Column(name = "reference_id", updatable = false)
+    private UUID referenceId;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -123,6 +126,20 @@ public class MessageEntity {
         return new MessageEntity(groupId, senderId, MessageType.POLL, question, clientMessageId, now);
     }
 
+    /** A card about {@code referenceId} in the service that owns {@code type}. */
+    public static MessageEntity card(
+            UUID groupId,
+            UUID senderId,
+            MessageType type,
+            UUID referenceId,
+            String preview,
+            Instant now
+    ) {
+        MessageEntity message = new MessageEntity(groupId, senderId, type, preview, null, now);
+        message.referenceId = referenceId;
+        return message;
+    }
+
     /** A message forwarded from another group chat. */
     public static MessageEntity forwarded(
             UUID groupId,
@@ -193,6 +210,11 @@ public class MessageEntity {
     /** The message this one answers; null for most. */
     public UUID getReplyToId() {
         return replyToId;
+    }
+
+    /** What a card is about, in the service that owns it; null for other messages. */
+    public UUID getReferenceId() {
+        return referenceId;
     }
 
     public Instant getCreatedAt() {

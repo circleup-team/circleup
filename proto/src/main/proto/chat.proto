@@ -14,6 +14,16 @@ service ChatService {
   // Members who have the chat open see it at once; it counts as unread for the others.
   // INVALID_ARGUMENT for a bad group_id or an empty or too long body (over 4000 characters).
   rpc PostSystemMessage(PostSystemMessageRequest) returns (PostSystemMessageResponse);
+  // Adds a card about something the calling service owns, e.g. an expense just created, as a
+  // message from the member who made it. Members see it live and those who are away are notified.
+  // Safe to repeat: there is one card per type, reference_id and conversation.
+  // Call it after your own data is stored, and only for a user you have authenticated.
+  // Errors:
+  //   INVALID_ARGUMENT    a bad ID or type, or a preview that is empty or over 300 characters
+  //   PERMISSION_DENIED   the sender is not a member, or chat is off for them (R-CHAT-1)
+  //   RESOURCE_EXHAUSTED  a PHOTO, VOICE or FILE past the sender's messages per minute (R-CHAT-3)
+  //   UNAVAILABLE         membership could not be checked; try again
+  rpc PostCardMessage(PostCardMessageRequest) returns (PostCardMessageResponse);
 }
 
 // The org's rules win over the region's, which win over the global ones.
@@ -39,4 +49,37 @@ message PostSystemMessageRequest {
 
 message PostSystemMessageResponse {
   string message_id = 1;
+}
+
+// The messages that are cards. TEXT, POLL and SYSTEM messages have their own ways in.
+enum CardType {
+  CARD_TYPE_UNSPECIFIED = 0;
+  CARD_TYPE_PHOTO = 1;
+  CARD_TYPE_VOICE = 2;
+  CARD_TYPE_FILE = 3;
+  CARD_TYPE_EXPENSE = 4;
+  CARD_TYPE_EVENT = 5;
+  CARD_TYPE_LOCATION = 6;
+  CARD_TYPE_PAYMENT = 7;
+}
+
+message PostCardMessageRequest {
+  // For a group conversation, the group's ID.
+  string conversation_id = 1;
+  CardType type = 2;
+  // The ID of the thing in the calling service (a UUID). The card loads its live data with it.
+  string reference_id = 3;
+  // Short plain text for the group list, notifications, replies and apps without the card,
+  // e.g. "Expense: Dinner, INR 1,200.00". Never put coordinates or other private data in it.
+  string preview = 4;
+  string sender_id = 5;
+  // Of the sender, for the chat rules. Empty if there is none or it is not known.
+  string sender_org_id = 6;
+  string sender_region = 7;
+}
+
+message PostCardMessageResponse {
+  string message_id = 1;
+  // False when the card was already there.
+  bool created = 2;
 }

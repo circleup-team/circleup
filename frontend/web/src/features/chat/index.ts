@@ -31,7 +31,7 @@ export {
 export { OnlineConnection } from './OnlineConnection.tsx';
 export { ChatSocket } from './chatSocket.ts';
 export type { ChatSocketOptions, ChatSocketTimers, ChatWebSocketLike } from './chatSocket.ts';
-export { ChatApiError } from './types.ts';
+export { CHAT_MESSAGE_TYPES, ChatApiError } from './types.ts';
 export type {
   ChatEventFrame,
   ChatHistoryDto,

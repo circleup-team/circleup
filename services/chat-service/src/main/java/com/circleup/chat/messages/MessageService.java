@@ -48,6 +48,9 @@ public class MessageService {
     /** Longest SYSTEM message, in characters (the most R-CHAT-2 allows a member). */
     public static final int MAX_SYSTEM_MESSAGE_LENGTH = 4000;
 
+    /** Longest preview of a card, in characters. */
+    public static final int MAX_CARD_PREVIEW_LENGTH = 300;
+
     public static final int MAX_SEARCH_LENGTH = 100;
     /** Later than any message: where a search without {@code before} starts. */
     private static final Instant END_OF_TIME = Instant.parse("9999-01-01T00:00:00Z");
@@ -357,6 +360,70 @@ public class MessageService {
         MessageDto stored = MessageDto.from(messageRepository.saveAndFlush(MessageEntity.system(groupId, body, now())));
         events.publish(ChatEvent.message(stored));
         return stored;
+    }
+
+    /**
+     * Stores a card about {@code referenceId}, something of {@code senderId} in the service that
+     * owns {@code type}, publishes it and notifies the members who are away. There is one card per thing
+     * and conversation, so posting it again returns the first one, even if it was deleted since.
+     *
+     * @param orgId          of the sender, for the chat rules; null or empty if none, as is region
+     * @param conversationId for a group conversation, the group's ID
+     * @throws ChatException BAD_REQUEST for a type that is not a card, or a preview that is empty or
+     *                       over {@value #MAX_CARD_PREVIEW_LENGTH} characters, FORBIDDEN for a
+     *                       non-member or when chat is off, TOO_MANY_REQUESTS for an attachment past
+     *                       R-CHAT-3, UNAVAILABLE when Group Service cannot answer
+     */
+    public SendResult postCard(
+            UUID senderId,
+            String orgId,
+            String region,
+            UUID conversationId,
+            MessageType type,
+            UUID referenceId,
+            String rawPreview
+    ) {
+        if (!type.isCard()) {
+            throw new ChatException(Reason.BAD_REQUEST, type + " messages are not cards");
+        }
+        String preview = rawPreview == null ? "" : rawPreview.strip();
+        if (preview.isEmpty() || preview.codePointCount(0, preview.length()) > MAX_CARD_PREVIEW_LENGTH) {
+            throw new ChatException(Reason.BAD_REQUEST,
+                    "Preview must be 1 to " + MAX_CARD_PREVIEW_LENGTH + " characters");
+        }
+        membership.requireMember(conversationId, senderId);
+
+        Optional<SendResult> posted = findCard(senderId, conversationId, type, referenceId);
+        if (posted.isPresent()) {
+            return posted.get();
+        }
+        EffectiveChatRules rules = ruleService.getEffectiveRules(orgId, region);
+        if (!rules.chatEnabled()) {
+            throw new ChatException(Reason.FORBIDDEN, "Chat is turned off");
+        }
+        if (type.isAttachment()
+                && !rateLimiter.tryAcquire(conversationId, senderId, rules.maxMessagesPerMinute())) {
+            throw new ChatException(Reason.TOO_MANY_REQUESTS,
+                    "You can send " + rules.maxMessagesPerMinute() + " messages a minute; wait a moment");
+        }
+
+        MessageDto stored;
+        try {
+            stored = MessageDto.from(messageRepository.saveAndFlush(MessageEntity.card(
+                    conversationId, senderId, type, referenceId, preview, now())));
+        } catch (DataIntegrityViolationException ex) {
+            // The same card got in first.
+            return findCard(senderId, conversationId, type, referenceId).orElseThrow(() -> ex);
+        }
+        markOwnMessageRead(stored);
+        events.publish(ChatEvent.message(stored));
+        notifier.messageSent(stored);
+        return new SendResult(stored, true);
+    }
+
+    private Optional<SendResult> findCard(UUID viewerId, UUID groupId, MessageType type, UUID referenceId) {
+        return messageRepository.findByGroupIdAndTypeAndReferenceId(groupId, type, referenceId)
+                .map(card -> new SendResult(toDtos(List.of(card), viewerId).getFirst(), false));
     }
 
     /**

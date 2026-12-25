@@ -1158,3 +1158,39 @@
     padding: 6px 8px calc(8px + env(safe-area-inset-bottom));
   }
 }
+
+/* A message about something another service owns (cards/PreviewCard.tsx). */
+.cu-chat-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: min(220px, 60vw);
+}
+
+.cu-chat-card-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-button);
+}
+
+.cu-chat-card-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  font-size: 0.92rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.cu-chat-card-meta {
+  float: none;
+  align-self: flex-end;
+  margin: 0 0 0 auto;
+}
