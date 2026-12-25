@@ -23,6 +23,7 @@ import {
 import { useAuth } from '../../shared/auth/index.ts';
 import { isFlagOn } from '../../shared/flags/index.ts';
 import { UserAvatar } from '../../shared/photos/index.ts';
+import { MessageContent, SystemMessage } from './cards/index.ts';
 import { createChatClient } from './chatClient.ts';
 import { toMessageRows } from './chatDisplay.ts';
 import {
@@ -37,13 +38,11 @@ import {
   characterCount,
   checkDraft,
   DEFAULT_CHAT_RULES,
-  formatMessageTime,
   isReadByAll,
   latestPinnedMessage,
   mergeMessages,
   newestMessageId,
   ownReaction,
-  pollOptionPercent,
   quoteFor,
   REACTION_EMOJI,
   senderLabel,
@@ -138,11 +137,6 @@ const STATUS_TEXT: Record<ChatSocketStatus, string> = {
   offline: 'Offline',
 };
 
-/** The time inside a bubble; the day is on the pill above. */
-function clockTime(iso: string): string {
-  return formatMessageTime(iso, new Date(iso));
-}
-
 /** The chat of one group: history, live status and the composer. Holds only which menu is open. */
 export function ChatView({
   messages,
@@ -225,12 +219,15 @@ export function ChatView({
   function messageMenuItems(message: ChatMessageDto): MenuItem[] {
     const items: MenuItem[] = [];
     if (onReply) items.push({ id: 'reply', label: 'Reply', icon: 'reply', onSelect: () => onReply(message) });
-    items.push({
-      id: 'copy',
-      label: 'Copy text',
-      icon: 'copy',
-      onSelect: () => void navigator.clipboard?.writeText(message.body ?? '').catch(() => undefined),
-    });
+    // The body of a card is only its preview.
+    if (!message.referenceId) {
+      items.push({
+        id: 'copy',
+        label: 'Copy text',
+        icon: 'copy',
+        onSelect: () => void navigator.clipboard?.writeText(message.body ?? '').catch(() => undefined),
+      });
+    }
     if (onForward && canForwardMessage(message)) {
       items.push({ id: 'forward', label: 'Forward', icon: 'forward', onSelect: () => onForward(message) });
     }
@@ -265,12 +262,7 @@ export function ChatView({
 
   function renderMessage(message: ChatMessageDto, first: boolean, last: boolean) {
     if (message.type === 'SYSTEM') {
-      return (
-        <li className="cu-chat-system">
-          <span>{message.deleted ? 'Message deleted' : message.body}</span>
-          <time dateTime={message.createdAt}>{clockTime(message.createdAt)}</time>
-        </li>
-      );
+      return <SystemMessage message={message} />;
     }
     const own = Boolean(currentUserId) && message.senderId === currentUserId;
     const sender = senderLabel(message, namesById, currentUserId);
@@ -321,80 +313,13 @@ export function ChatView({
               <span>{quote.deleted ? 'Message deleted' : quote.body}</span>
             </button>
           )}
-          {message.type === 'POLL' && message.poll && !message.deleted ? (
-            <div className="cu-chat-poll">
-              <div className="cu-chat-poll-question">{message.poll.question}</div>
-              <div className="cu-chat-poll-hint">
-                {message.poll.allowMultiple ? 'Multiple choice' : 'Single choice'}
-                {message.poll.closed ? ' · Closed' : ''}
-              </div>
-              <div className="cu-chat-poll-options" role="group" aria-label={message.poll.question}>
-                {message.poll.options.map((option) => {
-                  const pct = pollOptionPercent(option.voteCount, message.poll!.totalVotes);
-                  const interactive = Boolean(onVotePoll) && !message.poll!.closed && rules.chatEnabled;
-                  return (
-                    <button
-                      key={option.id}
-                      type="button"
-                      disabled={!interactive}
-                      aria-pressed={option.votedByMe}
-                      className={['cu-chat-poll-option', option.votedByMe ? 'cu-chat-poll-option-voted' : '']
-                        .filter(Boolean)
-                        .join(' ')}
-                      onClick={() => onVotePoll?.(message, option.id)}
-                    >
-                      <span className="cu-chat-poll-bar" aria-hidden="true" style={{ width: `${pct}%` }} />
-                      <span className="cu-chat-poll-option-content">
-                        <span
-                          className={[
-                            'cu-chat-poll-check',
-                            message.poll!.allowMultiple ? 'cu-chat-poll-check-multi' : 'cu-chat-poll-check-single',
-                          ].join(' ')}
-                          aria-hidden="true"
-                        >
-                          {option.votedByMe && <Icon name="check" size={12} />}
-                        </span>
-                        <span className="cu-chat-poll-label">{option.label}</span>
-                        <span className="cu-chat-poll-stats">
-                          <span className="cu-chat-poll-pct">{pct}%</span>
-                          <span className="cu-chat-poll-votes">{option.voteCount}</span>
-                        </span>
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-              <div className="cu-chat-poll-footer">
-                <span className="cu-chat-poll-total">
-                  {message.poll.totalVotes} {message.poll.totalVotes === 1 ? 'vote' : 'votes'}
-                </span>
-                <span className="cu-chat-msg-meta cu-chat-poll-meta">
-                  {message.editedAt && <span className="cu-chat-edited">edited</span>}
-                  <time dateTime={message.createdAt}>{clockTime(message.createdAt)}</time>
-                  {own && (
-                    <span className="cu-chat-tick" title={read ? 'Read by everyone' : 'Sent'}>
-                      <Icon name={read ? 'checks' : 'check'} size={16} />
-                      <span className="cu-sr-only">{read ? 'Read by everyone' : 'Sent'}</span>
-                    </span>
-                  )}
-                </span>
-              </div>
-            </div>
-          ) : (
-            <p className="cu-chat-msg-body">
-              {message.deleted ? 'Message deleted' : message.body}
-              <span className="cu-chat-msg-meta">
-                {!message.deleted && message.editedAt && <span className="cu-chat-edited">edited</span>}
-                <time dateTime={message.createdAt}>{clockTime(message.createdAt)}</time>
-                {own && !message.deleted && (
-                  <span className="cu-chat-tick" title={read ? 'Read by everyone' : 'Sent'}>
-                    <Icon name={read ? 'checks' : 'check'} size={16} />
-                    <span className="cu-sr-only">{read ? 'Read by everyone' : 'Sent'}</span>
-                  </span>
-                )}
-              </span>
-            </p>
-          )}
+          <MessageContent
+            message={message}
+            own={own}
+            read={read}
+            chatEnabled={rules.chatEnabled}
+            onVotePoll={onVotePoll}
+          />
           {!message.deleted && message.reactions && message.reactions.length > 0 && (
             <div className="cu-chat-reactions">
               {message.reactions.map(({ emoji, userIds }) => {

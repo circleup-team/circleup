@@ -19,6 +19,9 @@ public interface MessageRepository extends JpaRepository<MessageEntity, UUID> {
             UUID clientMessageId
     );
 
+    /** The card about {@code referenceId}, deleted or not. */
+    Optional<MessageEntity> findByGroupIdAndTypeAndReferenceId(UUID groupId, MessageType type, UUID referenceId);
+
     /** The newest messages of a group, newest first. */
     @Query("select m from MessageEntity m where m.groupId = :groupId order by m.createdAt desc, m.id desc")
     List<MessageEntity> findNewest(UUID groupId, Pageable page);

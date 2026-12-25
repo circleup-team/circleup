@@ -1,10 +1,12 @@
-import type {
-  ChatMessageDto,
-  ChatPollUpdatedFrame,
-  ChatServerFrame,
-  EffectiveChatRulesDto,
-  PollDto,
-  QuotedMessageDto,
+import {
+  CHAT_MESSAGE_TYPES,
+  type ChatMessageDto,
+  type ChatMessageType,
+  type ChatPollUpdatedFrame,
+  type ChatServerFrame,
+  type EffectiveChatRulesDto,
+  type PollDto,
+  type QuotedMessageDto,
 } from './types.ts';
 
 /** What Chat Service applies when its rules cannot be loaded (the GLOBAL defaults). */
@@ -85,7 +87,7 @@ export function parseChatFrame(raw: unknown): ChatServerFrame | null {
         !message ||
         typeof message.messageId !== 'string' ||
         typeof message.createdAt !== 'string' ||
-        (message.type !== 'TEXT' && message.type !== 'SYSTEM' && message.type !== 'POLL')
+        !CHAT_MESSAGE_TYPES.includes(message.type as ChatMessageType)
       ) {
         return null;
       }
@@ -205,11 +207,11 @@ export function latestPinnedMessage(messages: readonly ChatMessageDto[]): ChatMe
   return latest;
 }
 
-/** Only the sender may delete, and only a TEXT or POLL message that is not deleted yet. */
+/** Only the sender may delete, and only a message that is not deleted yet. */
 export function canDeleteMessage(message: ChatMessageDto, currentUserId: string | null | undefined): boolean {
   return (
     Boolean(currentUserId) &&
-    (message.type === 'TEXT' || message.type === 'POLL') &&
+    message.type !== 'SYSTEM' &&
     !message.deleted &&
     message.senderId === currentUserId
   );

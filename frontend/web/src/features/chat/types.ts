@@ -1,7 +1,13 @@
 import type { ApiErrorPayload } from '../../shared/auth/index.ts';
 
-/** TEXT from a member, SYSTEM from CircleUp itself (e.g. "Video call started"), or POLL. */
-export type ChatMessageType = 'TEXT' | 'SYSTEM' | 'POLL';
+/**
+ * TEXT from a member, SYSTEM from CircleUp itself (e.g. "Video call started"), POLL, or a card about
+ * something another service owns. Each has its own component in {@code cards/}.
+ */
+export const CHAT_MESSAGE_TYPES = [
+  'TEXT', 'PHOTO', 'VOICE', 'FILE', 'POLL', 'EXPENSE', 'EVENT', 'LOCATION', 'PAYMENT', 'SYSTEM',
+] as const;
+export type ChatMessageType = (typeof CHAT_MESSAGE_TYPES)[number];
 
 export interface PollOptionDto {
   id: string;
@@ -33,10 +39,12 @@ export interface ChatMessageDto {
   /** null for a SYSTEM message */
   senderId: string | null;
   type: ChatMessageType;
-  /** null once the message is deleted */
+  /** null once the message is deleted; the preview of a card */
   body: string | null;
   createdAt: string;
   deleted: boolean;
+  /** What a card is about, in the service that owns it; absent on other messages and once deleted. */
+  referenceId?: string;
   /** The message this one answers; absent when it answers none. */
   replyTo?: QuotedMessageDto;
   /** Absent when there are none. */

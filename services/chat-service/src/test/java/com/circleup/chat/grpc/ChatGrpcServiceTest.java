@@ -3,6 +3,7 @@ package com.circleup.chat.grpc;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -12,11 +13,15 @@ import com.circleup.chat.grpc.server.ChatGrpcService;
 import com.circleup.chat.messages.MessageDto;
 import com.circleup.chat.messages.MessageService;
 import com.circleup.chat.messages.MessageType;
+import com.circleup.chat.messages.SendResult;
 import com.circleup.chat.rules.ChatRuleService;
 import com.circleup.chat.rules.EffectiveChatRules;
+import com.circleup.proto.chat.v1.CardType;
 import com.circleup.proto.chat.v1.ChatServiceGrpc;
 import com.circleup.proto.chat.v1.GetRulesRequest;
 import com.circleup.proto.chat.v1.GetRulesResponse;
+import com.circleup.proto.chat.v1.PostCardMessageRequest;
+import com.circleup.proto.chat.v1.PostCardMessageResponse;
 import com.circleup.proto.chat.v1.PostSystemMessageRequest;
 import io.grpc.ManagedChannel;
 import io.grpc.Server;
@@ -25,6 +30,8 @@ import io.grpc.StatusRuntimeException;
 import io.grpc.inprocess.InProcessChannelBuilder;
 import io.grpc.inprocess.InProcessServerBuilder;
 import java.time.Instant;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -116,5 +123,74 @@ class ChatGrpcServiceTest {
                 () -> stub.postSystemMessage(PostSystemMessageRequest.newBuilder().setBody("hi").build()));
         assertThat(ex.getStatus().getCode()).isEqualTo(Status.Code.INVALID_ARGUMENT);
         verifyNoInteractions(messageService);
+    }
+
+    @Test
+    void postsACardOfEachTypeForItsSender() {
+        UUID group = UUID.randomUUID();
+        UUID sender = UUID.randomUUID();
+        UUID reference = UUID.randomUUID();
+        for (CardType type : CardType.values()) {
+            if (type == CardType.CARD_TYPE_UNSPECIFIED || type == CardType.UNRECOGNIZED) {
+                continue;
+            }
+            MessageType expected = MessageType.valueOf(type.name().substring("CARD_TYPE_".length()));
+            MessageDto posted = new MessageDto(UUID.randomUUID(), group, sender, expected, "preview",
+                    Instant.parse("2026-12-25T10:00:00Z"), false);
+            when(messageService.postCard(sender, "org-1", "IN-KL", group, expected, reference, "preview"))
+                    .thenReturn(new SendResult(posted, true));
+
+            PostCardMessageResponse response = stub.postCardMessage(card(group, sender, reference, type));
+
+            assertThat(response.getMessageId()).isEqualTo(posted.messageId().toString());
+            assertThat(response.getCreated()).isTrue();
+        }
+    }
+
+    @Test
+    void refusesACardWithABadIdOrTypeWithoutTouchingStorage() {
+        PostCardMessageRequest good =
+                card(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), CardType.CARD_TYPE_EXPENSE);
+        for (PostCardMessageRequest bad : List.of(
+                good.toBuilder().clearType().build(),
+                good.toBuilder().setTypeValue(99).build(),
+                good.toBuilder().setConversationId("nope").build(),
+                good.toBuilder().clearSenderId().build(),
+                good.toBuilder().setReferenceId("12").build())) {
+            assertThat(cardError(bad)).isEqualTo(Status.Code.INVALID_ARGUMENT);
+        }
+        verifyNoInteractions(messageService);
+    }
+
+    @Test
+    void tellsTheCallerWhyACardWasRefused() {
+        PostCardMessageRequest request =
+                card(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), CardType.CARD_TYPE_PHOTO);
+        Map<ChatException.Reason, Status.Code> codes = Map.of(
+                ChatException.Reason.FORBIDDEN, Status.Code.PERMISSION_DENIED,
+                ChatException.Reason.TOO_MANY_REQUESTS, Status.Code.RESOURCE_EXHAUSTED,
+                ChatException.Reason.UNAVAILABLE, Status.Code.UNAVAILABLE);
+        codes.forEach((reason, code) -> {
+            doThrow(new ChatException(reason, "no")).when(messageService)
+                    .postCard(any(), any(), any(), any(), any(), any(), any());
+            assertThat(cardError(request)).isEqualTo(code);
+        });
+    }
+
+    private Status.Code cardError(PostCardMessageRequest request) {
+        return catchThrowableOfType(StatusRuntimeException.class, () -> stub.postCardMessage(request))
+                .getStatus().getCode();
+    }
+
+    private static PostCardMessageRequest card(UUID group, UUID sender, UUID reference, CardType type) {
+        return PostCardMessageRequest.newBuilder()
+                .setConversationId(group.toString())
+                .setSenderId(sender.toString())
+                .setSenderOrgId("org-1")
+                .setSenderRegion("IN-KL")
+                .setType(type)
+                .setReferenceId(reference.toString())
+                .setPreview("preview")
+                .build();
     }
 }

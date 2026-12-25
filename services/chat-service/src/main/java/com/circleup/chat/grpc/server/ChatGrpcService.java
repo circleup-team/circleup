@@ -3,11 +3,16 @@ package com.circleup.chat.grpc.server;
 import com.circleup.chat.exception.ChatException;
 import com.circleup.chat.messages.MessageDto;
 import com.circleup.chat.messages.MessageService;
+import com.circleup.chat.messages.MessageType;
+import com.circleup.chat.messages.SendResult;
 import com.circleup.chat.rules.ChatRuleService;
 import com.circleup.chat.rules.EffectiveChatRules;
+import com.circleup.proto.chat.v1.CardType;
 import com.circleup.proto.chat.v1.ChatServiceGrpc;
 import com.circleup.proto.chat.v1.GetRulesRequest;
 import com.circleup.proto.chat.v1.GetRulesResponse;
+import com.circleup.proto.chat.v1.PostCardMessageRequest;
+import com.circleup.proto.chat.v1.PostCardMessageResponse;
 import com.circleup.proto.chat.v1.PostSystemMessageRequest;
 import com.circleup.proto.chat.v1.PostSystemMessageResponse;
 import io.grpc.Status;
@@ -82,5 +87,67 @@ public class ChatGrpcService extends ChatServiceGrpc.ChatServiceImplBase {
                 .setMessageId(message.messageId().toString())
                 .build());
         responseObserver.onCompleted();
+    }
+
+    @Override
+    public void postCardMessage(
+            PostCardMessageRequest request,
+            StreamObserver<PostCardMessageResponse> responseObserver
+    ) {
+        SendResult result;
+        try {
+            MessageType type = messageType(request.getType());
+            UUID conversationId = uuid("conversation_id", request.getConversationId());
+            UUID senderId = uuid("sender_id", request.getSenderId());
+            UUID referenceId = uuid("reference_id", request.getReferenceId());
+            result = messageService.postCard(senderId, request.getSenderOrgId(), request.getSenderRegion(),
+                    conversationId, type, referenceId, request.getPreview());
+        } catch (ChatException ex) {
+            responseObserver.onError(status(ex.getReason()).withDescription(ex.getMessage()).asRuntimeException());
+            return;
+        } catch (RuntimeException ex) {
+            log.error("Could not post a {} card to conversation {}",
+                    request.getType(), request.getConversationId(), ex);
+            responseObserver.onError(
+                    Status.INTERNAL.withDescription("Could not post the message").asRuntimeException());
+            return;
+        }
+        responseObserver.onNext(PostCardMessageResponse.newBuilder()
+                .setMessageId(result.message().messageId().toString())
+                .setCreated(result.created())
+                .build());
+        responseObserver.onCompleted();
+    }
+
+    private static UUID uuid(String field, String value) {
+        try {
+            return UUID.fromString(value.trim());
+        } catch (IllegalArgumentException ex) {
+            throw new ChatException(ChatException.Reason.BAD_REQUEST, field + " must be a UUID");
+        }
+    }
+
+    private static MessageType messageType(CardType type) {
+        return switch (type) {
+            case CARD_TYPE_PHOTO -> MessageType.PHOTO;
+            case CARD_TYPE_VOICE -> MessageType.VOICE;
+            case CARD_TYPE_FILE -> MessageType.FILE;
+            case CARD_TYPE_EXPENSE -> MessageType.EXPENSE;
+            case CARD_TYPE_EVENT -> MessageType.EVENT;
+            case CARD_TYPE_LOCATION -> MessageType.LOCATION;
+            case CARD_TYPE_PAYMENT -> MessageType.PAYMENT;
+            case CARD_TYPE_UNSPECIFIED, UNRECOGNIZED ->
+                    throw new ChatException(ChatException.Reason.BAD_REQUEST, "type must be a card type");
+        };
+    }
+
+    private static Status status(ChatException.Reason reason) {
+        return switch (reason) {
+            case BAD_REQUEST -> Status.INVALID_ARGUMENT;
+            case FORBIDDEN -> Status.PERMISSION_DENIED;
+            case NOT_FOUND -> Status.NOT_FOUND;
+            case TOO_MANY_REQUESTS -> Status.RESOURCE_EXHAUSTED;
+            case UNAVAILABLE -> Status.UNAVAILABLE;
+        };
     }
 }

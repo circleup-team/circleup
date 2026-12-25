@@ -55,7 +55,7 @@ class MessageActionsControllerTest {
     void editReturnsEditedMessageOnChatAndV1PathsAnd403ForOtherSender() throws Exception {
         MessageDto edited = new MessageDto(
                 MESSAGE_ID, GROUP, USER_ID, MessageType.TEXT, "edited body",
-                NOW, false, null, null, null, NOW, null, null, null, null);
+                NOW, false, null, null, null, NOW, null, null, null, null, null);
         when(messageService.edit(CURRENT_USER, GROUP, MESSAGE_ID, "edited body")).thenReturn(edited);
 
         mockMvc.perform(patch("/api/chat/groups/" + GROUP + "/messages/" + MESSAGE_ID)
@@ -80,7 +80,7 @@ class MessageActionsControllerTest {
     void pinUnpinAndFetchPinnedReturnExpectedPayloads() throws Exception {
         MessageDto pinned = new MessageDto(
                 MESSAGE_ID, GROUP, USER_ID, MessageType.TEXT, "Gate 2",
-                NOW, false, null, null, null, null, null, null, NOW, USER_ID);
+                NOW, false, null, null, null, null, null, null, NOW, USER_ID, null);
         when(messageService.pin(CURRENT_USER, GROUP, MESSAGE_ID)).thenReturn(pinned);
         when(messageService.pinned(USER_ID, GROUP)).thenReturn(List.of(pinned));
 
@@ -109,7 +109,7 @@ class MessageActionsControllerTest {
         UUID newId = UUID.randomUUID();
         MessageDto forwarded = new MessageDto(
                 newId, TARGET_GROUP, USER_ID, MessageType.TEXT, "Gate 2",
-                NOW, false, null, null, null, null, GROUP, MESSAGE_ID, null, null);
+                NOW, false, null, null, null, null, GROUP, MESSAGE_ID, null, null, null);
         when(messageService.forward(CURRENT_USER, GROUP, MESSAGE_ID, TARGET_GROUP)).thenReturn(forwarded);
 
         mockMvc.perform(post("/api/chat/groups/" + GROUP + "/messages/" + MESSAGE_ID + "/forward")
