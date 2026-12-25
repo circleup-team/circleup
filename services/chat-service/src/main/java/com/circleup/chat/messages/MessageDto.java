@@ -1,5 +1,6 @@
 package com.circleup.chat.messages;
 
+import com.circleup.chat.polls.PollDto;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.time.Instant;
 import java.util.List;
@@ -8,10 +9,16 @@ import java.util.UUID;
 /**
  * A chat message as the apps see it.
  *
- * @param senderId  null for a SYSTEM message
- * @param body      null once the message is deleted
- * @param replyTo   the message this one answers; not in the JSON of a message that answers none
- * @param reactions not in the JSON of a message without any
+ * @param senderId               null for a SYSTEM message
+ * @param body                   null once the message is deleted
+ * @param replyTo                the message this one answers; not in the JSON of a message that answers none
+ * @param reactions              not in the JSON of a message without any
+ * @param poll                   poll details and live counts for a POLL message; null otherwise
+ * @param editedAt               when the sender last edited this message; null if unedited
+ * @param forwardedFromGroupId   original group ID if forwarded; null otherwise
+ * @param forwardedFromMessageId original message ID if forwarded; null otherwise
+ * @param pinnedAt               when a moderator pinned this message; null if unpinned
+ * @param pinnedBy               user ID who pinned this message; null if unpinned
  */
 public record MessageDto(
         UUID messageId,
@@ -22,10 +29,16 @@ public record MessageDto(
         Instant createdAt,
         boolean deleted,
         @JsonInclude(JsonInclude.Include.NON_NULL) QuotedMessage replyTo,
-        @JsonInclude(JsonInclude.Include.NON_EMPTY) List<ReactionDto> reactions
+        @JsonInclude(JsonInclude.Include.NON_EMPTY) List<ReactionDto> reactions,
+        @JsonInclude(JsonInclude.Include.NON_NULL) PollDto poll,
+        @JsonInclude(JsonInclude.Include.NON_NULL) Instant editedAt,
+        @JsonInclude(JsonInclude.Include.NON_NULL) UUID forwardedFromGroupId,
+        @JsonInclude(JsonInclude.Include.NON_NULL) UUID forwardedFromMessageId,
+        @JsonInclude(JsonInclude.Include.NON_NULL) Instant pinnedAt,
+        @JsonInclude(JsonInclude.Include.NON_NULL) UUID pinnedBy
 ) {
 
-    /** A message that answers no other and has no reactions. */
+    /** A message that answers no other and has no reactions or poll. */
     public MessageDto(
             UUID messageId,
             UUID groupId,
@@ -35,24 +48,72 @@ public record MessageDto(
             Instant createdAt,
             boolean deleted
     ) {
-        this(messageId, groupId, senderId, type, body, createdAt, deleted, null, null);
+        this(messageId, groupId, senderId, type, body, createdAt, deleted,
+                null, null, null, null, null, null, null, null);
     }
 
-    static MessageDto from(MessageEntity entity) {
-        return from(entity, null, null);
+    public MessageDto(
+            UUID messageId,
+            UUID groupId,
+            UUID senderId,
+            MessageType type,
+            String body,
+            Instant createdAt,
+            boolean deleted,
+            QuotedMessage replyTo,
+            List<ReactionDto> reactions
+    ) {
+        this(messageId, groupId, senderId, type, body, createdAt, deleted,
+                replyTo, reactions, null, null, null, null, null, null);
+    }
+
+    public MessageDto(
+            UUID messageId,
+            UUID groupId,
+            UUID senderId,
+            MessageType type,
+            String body,
+            Instant createdAt,
+            boolean deleted,
+            QuotedMessage replyTo,
+            List<ReactionDto> reactions,
+            PollDto poll
+    ) {
+        this(messageId, groupId, senderId, type, body, createdAt, deleted,
+                replyTo, reactions, poll, null, null, null, null, null);
+    }
+
+    public static MessageDto from(MessageEntity entity) {
+        return from(entity, null, null, null);
     }
 
     static MessageDto from(MessageEntity entity, QuotedMessage replyTo, List<ReactionDto> reactions) {
+        return from(entity, replyTo, reactions, null);
+    }
+
+    public static MessageDto from(
+            MessageEntity entity,
+            QuotedMessage replyTo,
+            List<ReactionDto> reactions,
+            PollDto poll
+    ) {
+        boolean deleted = entity.isDeleted();
         return new MessageDto(
                 entity.getId(),
                 entity.getGroupId(),
                 entity.getSenderId(),
                 entity.getType(),
-                entity.isDeleted() ? null : entity.getBody(),
+                deleted ? null : entity.getBody(),
                 entity.getCreatedAt(),
-                entity.isDeleted(),
-                entity.isDeleted() ? null : replyTo,
-                entity.isDeleted() ? null : reactions
+                deleted,
+                deleted ? null : replyTo,
+                deleted ? null : reactions,
+                deleted ? null : poll,
+                deleted ? null : entity.getEditedAt(),
+                deleted ? null : entity.getForwardedFromGroupId(),
+                deleted ? null : entity.getForwardedFromMessageId(),
+                deleted ? null : entity.getPinnedAt(),
+                deleted ? null : entity.getPinnedBy()
         );
     }
 }

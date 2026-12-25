@@ -1,8 +1,10 @@
 package com.circleup.chat.live;
 
 import com.circleup.chat.messages.MessageDto;
+import com.circleup.chat.polls.PollDto;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -11,15 +13,15 @@ import java.util.UUID;
  *
  * <p>Fields an event does not use are left out of its JSON.
  *
- * @param type       {@code MESSAGE} for a new message, {@code DELETED} for one that was deleted,
- *                   {@code READ} when a member has read further, {@code TYPING} while one is writing,
- *                   {@code REACTION} when one sets or removes their emoji on a message
- * @param message    the message as it is now (for {@code DELETED}: without its text)
- * @param userId     {@code READ}: who read; {@code TYPING}: who is writing;
- *                   {@code REACTION}: whose emoji it is
- * @param lastReadAt {@code READ}: {@code createdAt} of the newest message they have read
- * @param messageId  {@code REACTION}: the message it is on
- * @param emoji      {@code REACTION}: their emoji now, in place of any other; left out when removed
+ * @param type              {@code MESSAGE}, {@code DELETED}, {@code READ}, {@code TYPING},
+ *                          {@code REACTION}, or {@code POLL_UPDATED}
+ * @param message           the message as it is now (for {@code DELETED}: without its text)
+ * @param userId            the acting member for {@code READ}, {@code TYPING}, {@code REACTION}, or {@code POLL_UPDATED}
+ * @param lastReadAt        {@code READ}: {@code createdAt} of the newest message they have read
+ * @param messageId         {@code REACTION} / {@code POLL_UPDATED}: the target message
+ * @param emoji             {@code REACTION}: their emoji now, in place of any other; left out when removed
+ * @param poll              {@code POLL_UPDATED}: updated poll options and vote counts
+ * @param selectedOptionIds {@code POLL_UPDATED}: the acting member's currently selected option IDs
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record ChatEvent(
@@ -29,32 +31,75 @@ public record ChatEvent(
         UUID userId,
         Instant lastReadAt,
         UUID messageId,
-        String emoji
+        String emoji,
+        PollDto poll,
+        List<UUID> selectedOptionIds
 ) {
 
     public static final String MESSAGE = "MESSAGE";
     public static final String DELETED = "DELETED";
+    public static final String MESSAGE_EDITED = "MESSAGE_EDITED";
+    public static final String MESSAGE_PINNED = "MESSAGE_PINNED";
+    public static final String MESSAGE_UNPINNED = "MESSAGE_UNPINNED";
     public static final String READ = "READ";
     public static final String TYPING = "TYPING";
     public static final String REACTION = "REACTION";
+    public static final String POLL_UPDATED = "POLL_UPDATED";
+
+    public ChatEvent(
+            String type,
+            UUID groupId,
+            MessageDto message,
+            UUID userId,
+            Instant lastReadAt,
+            UUID messageId,
+            String emoji
+    ) {
+        this(type, groupId, message, userId, lastReadAt, messageId, emoji, null, null);
+    }
 
     public static ChatEvent message(MessageDto message) {
-        return new ChatEvent(MESSAGE, message.groupId(), message, null, null, null, null);
+        return new ChatEvent(MESSAGE, message.groupId(), message, null, null, null, null, null, null);
     }
 
     public static ChatEvent deleted(MessageDto message) {
-        return new ChatEvent(DELETED, message.groupId(), message, null, null, null, null);
+        return new ChatEvent(DELETED, message.groupId(), message, null, null, null, null, null, null);
+    }
+
+    public static ChatEvent messageEdited(MessageDto message) {
+        return new ChatEvent(MESSAGE_EDITED, message.groupId(), message, message.senderId(),
+                null, message.messageId(), null, null, null);
+    }
+
+    public static ChatEvent messagePinned(MessageDto message, UUID actorId) {
+        return new ChatEvent(MESSAGE_PINNED, message.groupId(), message, actorId,
+                null, message.messageId(), null, null, null);
+    }
+
+    public static ChatEvent messageUnpinned(UUID groupId, UUID messageId, UUID actorId, MessageDto message) {
+        return new ChatEvent(MESSAGE_UNPINNED, groupId, message, actorId,
+                null, messageId, null, null, null);
     }
 
     public static ChatEvent read(UUID groupId, UUID userId, Instant lastReadAt) {
-        return new ChatEvent(READ, groupId, null, userId, lastReadAt, null, null);
+        return new ChatEvent(READ, groupId, null, userId, lastReadAt, null, null, null, null);
     }
 
     public static ChatEvent typing(UUID groupId, UUID userId) {
-        return new ChatEvent(TYPING, groupId, null, userId, null, null, null);
+        return new ChatEvent(TYPING, groupId, null, userId, null, null, null, null, null);
     }
 
     public static ChatEvent reaction(UUID groupId, UUID messageId, UUID userId, String emoji) {
-        return new ChatEvent(REACTION, groupId, null, userId, null, messageId, emoji);
+        return new ChatEvent(REACTION, groupId, null, userId, null, messageId, emoji, null, null);
+    }
+
+    public static ChatEvent pollUpdated(
+            UUID groupId,
+            UUID messageId,
+            UUID userId,
+            PollDto poll,
+            List<UUID> selectedOptionIds
+    ) {
+        return new ChatEvent(POLL_UPDATED, groupId, null, userId, null, messageId, null, poll, selectedOptionIds);
     }
 }

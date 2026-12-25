@@ -1,7 +1,30 @@
 import type { ApiErrorPayload } from '../../shared/auth/index.ts';
 
-/** TEXT from a member, SYSTEM from CircleUp itself (e.g. "Video call started"). */
-export type ChatMessageType = 'TEXT' | 'SYSTEM';
+/** TEXT from a member, SYSTEM from CircleUp itself (e.g. "Video call started"), or POLL. */
+export type ChatMessageType = 'TEXT' | 'SYSTEM' | 'POLL';
+
+export interface PollOptionDto {
+  id: string;
+  label: string;
+  voteCount: number;
+  votedByMe: boolean;
+}
+
+export interface PollDto {
+  messageId: string;
+  question: string;
+  allowMultiple: boolean;
+  closed: boolean;
+  options: PollOptionDto[];
+  totalVotes: number;
+}
+
+export interface CreatePollRequest {
+  question: string;
+  options: string[];
+  allowMultiple: boolean;
+  clientMessageId?: string;
+}
 
 /** A message as Chat Service returns it. */
 export interface ChatMessageDto {
@@ -18,6 +41,18 @@ export interface ChatMessageDto {
   replyTo?: QuotedMessageDto;
   /** Absent when there are none. */
   reactions?: ReactionDto[];
+  /** Present on POLL messages unless deleted. */
+  poll?: PollDto;
+  /** Timestamp when the sender last edited this message. */
+  editedAt?: string | null;
+  /** Source group ID when forwarded from another chat. */
+  forwardedFromGroupId?: string | null;
+  /** Source message ID when forwarded from another chat. */
+  forwardedFromMessageId?: string | null;
+  /** Timestamp when pinned in the group. */
+  pinnedAt?: string | null;
+  /** User ID who pinned this message. */
+  pinnedBy?: string | null;
 }
 
 /** One emoji on a message and who chose it. */
@@ -83,9 +118,9 @@ export interface EffectiveChatRulesDto {
   maxMessagesPerMinute: number;
 }
 
-/** A new or deleted message in a followed chat, from {@code /ws/chat}. */
+/** A new, edited, pinned, unpinned, or deleted message in a followed chat, from {@code /ws/chat}. */
 export interface ChatEventFrame {
-  type: 'MESSAGE' | 'DELETED';
+  type: 'MESSAGE' | 'DELETED' | 'MESSAGE_EDITED' | 'MESSAGE_PINNED' | 'MESSAGE_UNPINNED';
   groupId: string;
   message: ChatMessageDto;
 }
@@ -114,12 +149,23 @@ export interface ChatReactionFrame {
   emoji?: string;
 }
 
+/** Live poll vote counts updated after a member votes or clears their vote. */
+export interface ChatPollUpdatedFrame {
+  type: 'POLL_UPDATED';
+  groupId: string;
+  messageId: string;
+  userId?: string;
+  poll: PollDto;
+  selectedOptionIds?: string[];
+}
+
 /** Everything {@code /ws/chat} sends. */
 export type ChatServerFrame =
   | ChatEventFrame
   | ChatReadFrame
   | ChatTypingFrame
   | ChatReactionFrame
+  | ChatPollUpdatedFrame
   | { type: 'SUBSCRIBED' | 'UNSUBSCRIBED'; groupId: string }
   | { type: 'PONG' }
   | { type: 'ERROR'; groupId?: string; message: string };

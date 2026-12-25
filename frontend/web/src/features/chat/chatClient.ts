@@ -6,8 +6,10 @@ import {
   type ChatReadsDto,
   type ChatSearchDto,
   type ChatUnreadDto,
+  type CreatePollRequest,
   type EffectiveChatRulesDto,
   type GroupPresenceDto,
+  type PollDto,
 } from './types.ts';
 
 export type AuthorizedFetch = (pathOrUrl: string, init?: RequestInit) => Promise<Response>;
@@ -40,6 +42,16 @@ export interface ChatClient {
   listMessages(groupId: string, options?: { before?: string | null; limit?: number }): Promise<ChatHistoryDto>;
   /** A retry with the same {@code clientMessageId} returns the stored message instead of a second one. */
   sendMessage(groupId: string, body: string, clientMessageId?: string, replyToId?: string): Promise<ChatMessageDto>;
+  /** Sends your edit for one of your own text messages. */
+  editMessage(groupId: string, messageId: string, body: string): Promise<ChatMessageDto>;
+  /** Pins a message in a group (owner/admin only). */
+  pinMessage(groupId: string, messageId: string): Promise<ChatMessageDto>;
+  /** Unpins a message in a group (owner/admin only). */
+  unpinMessage(groupId: string, messageId: string): Promise<ChatMessageDto>;
+  /** Currently pinned messages of a group, newest pinned first. */
+  listPinned(groupId: string): Promise<ChatMessageDto[]>;
+  /** Forwards a message to another group where the user is a member. */
+  forwardMessage(groupId: string, messageId: string, targetGroupId: string): Promise<ChatMessageDto>;
   /** Only your own message; returns it without its text. */
   deleteMessage(groupId: string, messageId: string): Promise<ChatMessageDto>;
   getUnread(groupId: string): Promise<ChatUnreadDto>;
@@ -52,6 +64,12 @@ export interface ChatClient {
   getReads(groupId: string): Promise<ChatReadsDto>;
   /** Who is online in a group, and when the others were last seen. */
   getPresence(groupId: string): Promise<GroupPresenceDto>;
+  /** Creates a live poll message in the group chat. */
+  createPoll(groupId: string, request: CreatePollRequest): Promise<ChatMessageDto>;
+  /** Records or toggles a vote on a poll option. */
+  votePoll(groupId: string, messageId: string, optionId: string): Promise<PollDto>;
+  /** Clears the caller's vote(s) on a poll. */
+  removePollVote(groupId: string, messageId: string): Promise<PollDto>;
   getEffectiveRules(): Promise<EffectiveChatRulesDto>;
 }
 
@@ -59,6 +77,8 @@ export function createChatClient(authorizedFetch: AuthorizedFetch, apiBaseUrl: s
   const root = resolveChatApiRoot(apiBaseUrl);
   const messagesUrl = (groupId: string, suffix = '') =>
     `${root}/groups/${encodeURIComponent(groupId)}/messages${suffix}`;
+  const pollsUrl = (groupId: string, suffix = '') =>
+    `${root}/groups/${encodeURIComponent(groupId)}/polls${suffix}`;
 
   return {
     async listMessages(groupId, options = {}) {
@@ -79,6 +99,43 @@ export function createChatClient(authorizedFetch: AuthorizedFetch, apiBaseUrl: s
         body: JSON.stringify({ body, ...(clientMessageId && { clientMessageId }), ...(replyToId && { replyToId }) }),
       });
       return parseJsonOrThrow<ChatMessageDto>(response, 'Unable to send the message.');
+    },
+
+    async editMessage(groupId, messageId, body) {
+      const response = await authorizedFetch(messagesUrl(groupId, `/${encodeURIComponent(messageId)}`), {
+        method: 'PATCH',
+        body: JSON.stringify({ body }),
+      });
+      return parseJsonOrThrow<ChatMessageDto>(response, 'Unable to edit the message.');
+    },
+
+    async pinMessage(groupId, messageId) {
+      const response = await authorizedFetch(messagesUrl(groupId, `/${encodeURIComponent(messageId)}/pin`), {
+        method: 'POST',
+      });
+      return parseJsonOrThrow<ChatMessageDto>(response, 'Unable to pin the message.');
+    },
+
+    async unpinMessage(groupId, messageId) {
+      const response = await authorizedFetch(messagesUrl(groupId, `/${encodeURIComponent(messageId)}/pin`), {
+        method: 'DELETE',
+      });
+      return parseJsonOrThrow<ChatMessageDto>(response, 'Unable to unpin the message.');
+    },
+
+    async listPinned(groupId) {
+      return parseJsonOrThrow<ChatMessageDto[]>(
+        await authorizedFetch(`${root}/groups/${encodeURIComponent(groupId)}/pinned`),
+        'Unable to load pinned messages.',
+      );
+    },
+
+    async forwardMessage(groupId, messageId, targetGroupId) {
+      const response = await authorizedFetch(messagesUrl(groupId, `/${encodeURIComponent(messageId)}/forward`), {
+        method: 'POST',
+        body: JSON.stringify({ targetGroupId }),
+      });
+      return parseJsonOrThrow<ChatMessageDto>(response, 'Unable to forward the message.');
     },
 
     async deleteMessage(groupId, messageId) {
@@ -132,6 +189,29 @@ export function createChatClient(authorizedFetch: AuthorizedFetch, apiBaseUrl: s
         await authorizedFetch(`${root}/groups/${encodeURIComponent(groupId)}/presence`),
         'Unable to load who is online.',
       );
+    },
+
+    async createPoll(groupId, request) {
+      const response = await authorizedFetch(pollsUrl(groupId), {
+        method: 'POST',
+        body: JSON.stringify(request),
+      });
+      return parseJsonOrThrow<ChatMessageDto>(response, 'Unable to create poll.');
+    },
+
+    async votePoll(groupId, messageId, optionId) {
+      const response = await authorizedFetch(pollsUrl(groupId, `/${encodeURIComponent(messageId)}/vote`), {
+        method: 'POST',
+        body: JSON.stringify({ optionId }),
+      });
+      return parseJsonOrThrow<PollDto>(response, 'Unable to submit vote.');
+    },
+
+    async removePollVote(groupId, messageId) {
+      const response = await authorizedFetch(pollsUrl(groupId, `/${encodeURIComponent(messageId)}/vote`), {
+        method: 'DELETE',
+      });
+      return parseJsonOrThrow<PollDto>(response, 'Unable to remove vote.');
     },
 
     async getEffectiveRules() {

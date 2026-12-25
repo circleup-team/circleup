@@ -155,7 +155,7 @@ export function InviteAcceptPage({ initialToken = '', onNavigate }: InviteAccept
     setActing(true);
     setActionError(null);
     try {
-      const accepted = await client.acceptInvite(activeToken, user.createdAt);
+      const accepted = await client.acceptInvite(activeToken);
       showToast({
         tone: 'success',
         title: 'Joined group',

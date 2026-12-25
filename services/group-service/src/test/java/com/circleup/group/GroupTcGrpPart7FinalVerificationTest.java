@@ -31,6 +31,7 @@ import com.circleup.group.group.GroupRequestExceptionHandler;
 import com.circleup.group.group.GroupResponse;
 import com.circleup.group.group.GroupRole;
 import com.circleup.group.group.GroupService;
+import com.circleup.group.group.UserAccountLookup;
 import com.circleup.group.grpc.GroupMemberCache;
 import com.circleup.group.invites.InviteController;
 import com.circleup.group.invites.InviteEntity;
@@ -103,6 +104,7 @@ class GroupTcGrpPart7FinalVerificationTest {
     private GroupMemberCache groupMemberCache;
 
     private GroupService groupService;
+    private UserAccountLookup userAccountLookup;
     private InviteService inviteService;
     private AdminGroupService adminGroupService;
     private MockMvc mockMvc;
@@ -116,6 +118,8 @@ class GroupTcGrpPart7FinalVerificationTest {
         reportRepository = mock(ReportRepository.class);
         auditLogRepository = mock(AuditLogRepository.class);
         rulesService = mock(RulesService.class);
+        userAccountLookup = mock(UserAccountLookup.class);
+        when(userAccountLookup.getAccountCreatedAt(any())).thenReturn(FIXED_NOW.minus(Duration.ofDays(10)));
         cleanupClient = mock(GroupCleanupClient.class);
         redisTemplate = mock(StringRedisTemplate.class);
         setOperations = mock(SetOperations.class);
@@ -134,7 +138,8 @@ class GroupTcGrpPart7FinalVerificationTest {
                 groupRepository,
                 groupMemberRepository,
                 rulesService,
-                groupMemberCache
+                groupMemberCache,
+                userAccountLookup
         );
         adminGroupService = new AdminGroupService(
                 groupRepository,

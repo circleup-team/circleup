@@ -88,6 +88,11 @@ public class GroupController {
         return PagedResponse.from(groupService.listGroups(actorId, trimmedSearch, pageRequest));
     }
 
+    @GetMapping("/contacts")
+    public List<ContactResponse> listContacts(@AuthenticationPrincipal CurrentUser currentUser) {
+        return groupService.listContacts(requireActorId(currentUser));
+    }
+
     @GetMapping("/{groupId}")
     public GroupResponse getGroup(@PathVariable UUID groupId) {
         return groupService.getGroup(groupId);

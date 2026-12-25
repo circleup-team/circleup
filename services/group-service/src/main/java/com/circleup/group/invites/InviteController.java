@@ -4,7 +4,6 @@ import com.circleup.common.security.CurrentUser;
 import com.circleup.group.group.PagedResponse;
 import io.grpc.Status;
 import jakarta.validation.Valid;
-import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
 import org.springframework.data.domain.PageRequest;
@@ -16,7 +15,6 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
@@ -93,20 +91,12 @@ public class InviteController {
     public InviteResponse acceptInvite(
             @PathVariable String tokenOrId,
             @RequestBody(required = false) AcceptInviteRequest request,
-            @RequestHeader(value = "X-User-Created-At", required = false) Instant headerAccountCreatedAt,
             @AuthenticationPrincipal CurrentUser currentUser
     ) {
         CurrentUser user = requireCurrentUser(currentUser);
-        Instant createdAt = request != null && request.userAccountCreatedAt() != null
-                ? request.userAccountCreatedAt()
-                : headerAccountCreatedAt;
-        if (createdAt == null) {
-            throw new IllegalArgumentException("userAccountCreatedAt is required");
-        }
         return inviteService.acceptInvite(
                 tokenOrId,
                 user.userId(),
-                createdAt,
                 user.orgId(),
                 user.region()
         );

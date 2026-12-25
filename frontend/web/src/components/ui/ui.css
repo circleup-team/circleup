@@ -11,9 +11,13 @@
   font-weight: 600;
   line-height: 1.2;
   cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease, transform 120ms ease;
   text-decoration: none;
   box-sizing: border-box;
+}
+
+.cu-btn:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 .cu-btn:focus-visible {
@@ -493,7 +497,9 @@
   justify-content: center;
   padding: 16px;
   background: var(--backdrop);
+  backdrop-filter: blur(6px);
   box-sizing: border-box;
+  animation: cu-fade-in 160ms ease-out;
 }
 
 .cu-modal {
@@ -507,6 +513,7 @@
   box-shadow: var(--shadow);
   overflow: hidden;
   text-align: left;
+  animation: cu-modal-in 160ms var(--ease-pane, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
 .cu-modal-sm {
@@ -603,11 +610,15 @@
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
-  transition: color 0.12s ease, border-color 0.12s ease;
+  transition: color 180ms ease, border-color 180ms ease, background-color 180ms ease, transform 120ms ease;
 }
 
 .cu-tab:hover:not(:disabled) {
   color: var(--text-h);
+}
+
+.cu-tab:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 .cu-tab:focus-visible {
@@ -628,6 +639,7 @@
 
 .cu-tabpanel {
   text-align: left;
+  animation: cu-pane-enter 160ms ease-out;
 }
 
 /* Table */
@@ -707,7 +719,9 @@
   z-index: 50;
   display: flex;
   background: var(--backdrop);
+  backdrop-filter: blur(4px);
   box-sizing: border-box;
+  animation: cu-fade-in 180ms ease-out;
 }
 
 .cu-drawer-backdrop-left {
@@ -740,12 +754,21 @@
   height: 100%;
 }
 
+.cu-drawer-left {
+  animation: cu-slide-in-left 200ms var(--ease-drawer, cubic-bezier(0.2, 0.8, 0.2, 1));
+}
+
+.cu-drawer-right {
+  animation: cu-slide-in-right 200ms var(--ease-drawer, cubic-bezier(0.2, 0.8, 0.2, 1));
+}
+
 .cu-drawer-bottom {
   width: min(640px, 100%);
   max-height: 90svh;
   border-radius: 18px 18px 0 0;
   border-bottom: none;
   padding-bottom: env(safe-area-inset-bottom);
+  animation: cu-slide-in-bottom 200ms var(--ease-drawer, cubic-bezier(0.2, 0.8, 0.2, 1));
 }
 
 .cu-icon {
@@ -803,12 +826,17 @@
   background: transparent;
   color: var(--text);
   cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, transform 120ms ease;
 }
 
 .cu-icon-btn:hover:not(:disabled),
 .cu-icon-btn[aria-expanded='true'] {
   background: var(--row-hover);
   color: var(--text-h);
+}
+
+.cu-icon-btn:active:not(:disabled) {
+  transform: scale(0.93);
 }
 
 .cu-icon-btn:focus-visible {
@@ -834,6 +862,8 @@
   background: var(--panel);
   box-shadow: var(--shadow);
   box-sizing: border-box;
+  transform-origin: top left;
+  animation: cu-modal-in 150ms var(--ease-pane, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
 .cu-popup-item {
@@ -851,6 +881,7 @@
   font-size: 0.92rem;
   text-align: left;
   cursor: pointer;
+  transition: background-color 130ms ease, transform 110ms ease;
 }
 
 .cu-popup-item .cu-icon {
@@ -861,6 +892,68 @@
 .cu-popup-item:focus-visible {
   outline: none;
   background: var(--row-hover);
+}
+
+.cu-popup-item:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+@keyframes cu-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes cu-modal-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes cu-pane-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes cu-slide-in-left {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes cu-slide-in-right {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes cu-slide-in-bottom {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
 }
 
 .cu-popup-item:disabled {

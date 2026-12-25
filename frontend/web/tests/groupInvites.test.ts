@@ -32,3 +32,21 @@ test('previewInvite sends the request through the signed-in fetch, not a bare fe
   assert.equal(preview.groupName, 'Trip');
   assert.deepEqual(calls, [`https://localhost:5173/api/invites/${CODE}`]);
 });
+
+test('acceptInvite posts without sending userAccountCreatedAt from the client', async () => {
+  const requests: { url: string; init: RequestInit }[] = [];
+  const client = createGroupsClient(async (url, init = {}) => {
+    requests.push({ url, init });
+    return new Response(
+      JSON.stringify({ id: 'inv-1', groupId: 'grp-1', groupName: 'Trip', status: 'ACCEPTED' }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    );
+  }, 'https://localhost:5173/api/v1');
+
+  const accepted = await client.acceptInvite(` ${CODE} `);
+  assert.equal(accepted.status, 'ACCEPTED');
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0]!.url, `https://localhost:5173/api/invites/${CODE}/accept`);
+  assert.equal(requests[0]!.init.method, 'POST');
+  assert.equal(requests[0]!.init.body, undefined);
+});

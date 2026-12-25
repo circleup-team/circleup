@@ -75,4 +75,13 @@ public interface MessageRepository extends JpaRepository<MessageEntity, UUID> {
               and m.deletedAt is null
               and (m.senderId is null or m.senderId <> :userId)""")
     long countUnread(UUID groupId, UUID userId, Instant after);
+
+    /** Currently pinned active messages in a group, newest pinned first. */
+    @Query("""
+            select m from MessageEntity m
+            where m.groupId = :groupId
+              and m.pinnedAt is not null
+              and m.deletedAt is null
+            order by m.pinnedAt desc, m.id desc""")
+    List<MessageEntity> findPinned(UUID groupId);
 }
