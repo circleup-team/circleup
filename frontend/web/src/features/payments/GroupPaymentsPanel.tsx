@@ -142,6 +142,24 @@ export function GroupPaymentsPanel({ groupId, members, currentUserId }: Props) {
           caption="Group payment history"
         />
       </div>
+      <div className="cu-groups-mobile-list">
+        {!loading && rows.length === 0 && (
+          <Card title="No payments yet">
+            <p className="cu-groups-meta">Completed and in-progress payments for this group will appear here.</p>
+          </Card>
+        )}
+        {rows.map((entry) => (
+          <Card
+            key={entry.paymentId}
+            title={`${userName(entry.payerId)} → ${userName(entry.payeeId)}`}
+            subtitle={`${formatAmount(entry)} • ${entry.status}`}
+          >
+            <p className="cu-groups-meta">
+              {formatDate(entry.createdAt)} • Receipt: {entry.receiptNumber || '—'}
+            </p>
+          </Card>
+        ))}
+      </div>
       {!loading && rows.length >= PAGE_SIZE && (
         <Button variant="secondary" onClick={() => void loadMore()} loading={loadingMore}>
           Load more payments
