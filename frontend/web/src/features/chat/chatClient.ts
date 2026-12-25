@@ -3,6 +3,7 @@ import {
   ChatApiError,
   type ChatHistoryDto,
   type ChatMessageDto,
+  type ChatReadsDto,
   type ChatUnreadDto,
   type EffectiveChatRulesDto,
 } from './types.ts';
@@ -41,6 +42,8 @@ export interface ChatClient {
   deleteMessage(groupId: string, messageId: string): Promise<ChatMessageDto>;
   getUnread(groupId: string): Promise<ChatUnreadDto>;
   markRead(groupId: string, messageId: string): Promise<ChatUnreadDto>;
+  /** How far the other members have read, for the read ticks. */
+  getReads(groupId: string): Promise<ChatReadsDto>;
   getEffectiveRules(): Promise<EffectiveChatRulesDto>;
 }
 
@@ -90,6 +93,13 @@ export function createChatClient(authorizedFetch: AuthorizedFetch, apiBaseUrl: s
         body: JSON.stringify({ messageId }),
       });
       return parseJsonOrThrow<ChatUnreadDto>(response, 'Unable to mark the chat as read.');
+    },
+
+    async getReads(groupId) {
+      return parseJsonOrThrow<ChatReadsDto>(
+        await authorizedFetch(messagesUrl(groupId, '/reads')),
+        'Unable to load who has read the chat.',
+      );
     },
 
     async getEffectiveRules() {

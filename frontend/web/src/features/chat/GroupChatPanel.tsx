@@ -26,15 +26,18 @@ import { UserAvatar } from '../../shared/photos/index.ts';
 import { createChatClient } from './chatClient.ts';
 import { findInMessages, toMessageRows } from './chatDisplay.ts';
 import {
+  advanceRead,
   buildChatSocketUrl,
   canDeleteMessage,
   characterCount,
   checkDraft,
   DEFAULT_CHAT_RULES,
   formatMessageTime,
+  isReadByAll,
   mergeMessages,
   newestMessageId,
   senderLabel,
+  type ReadPositions,
 } from './chatLogic.ts';
 import { ChatSocket } from './chatSocket.ts';
 import { EmojiPicker } from './EmojiPicker.tsx';
@@ -78,7 +81,11 @@ export interface ChatViewProps {
   /** Shows the button back to the newest message. */
   scrolledUp?: boolean;
   onJumpToNewest?: () => void;
+  /** How far the others have read; own messages get two ticks once all have. */
+  readPositions?: ReadPositions;
 }
+
+const NO_READS: ReadPositions = new Map();
 
 const STATUS_TEXT: Record<ChatSocketStatus, string> = {
   connecting: 'Connecting',
@@ -120,6 +127,7 @@ export function ChatView({
   highlightedId = null,
   scrolledUp = false,
   onJumpToNewest,
+  readPositions = NO_READS,
 }: ChatViewProps) {
   const [menu, setMenu] = useState<'attach' | 'emoji' | null>(null);
   const [messageMenu, setMessageMenu] = useState<{ message: ChatMessageDto; x: number; y: number } | null>(null);
@@ -192,6 +200,7 @@ export function ChatView({
     }
     const own = Boolean(currentUserId) && message.senderId === currentUserId;
     const sender = senderLabel(message, namesById, currentUserId);
+    const read = own && isReadByAll(message, readPositions);
     return (
       <li
         id={`cu-msg-${message.messageId}`}
@@ -225,9 +234,9 @@ export function ChatView({
             <span className="cu-chat-msg-meta">
               <time dateTime={message.createdAt}>{clockTime(message.createdAt)}</time>
               {own && !message.deleted && (
-                <span className="cu-chat-tick" title="Sent">
-                  <Icon name="check" size={16} />
-                  <span className="cu-sr-only">Sent</span>
+                <span className="cu-chat-tick" title={read ? 'Read by everyone' : 'Sent'}>
+                  <Icon name={read ? 'checks' : 'check'} size={16} />
+                  <span className="cu-sr-only">{read ? 'Read by everyone' : 'Sent'}</span>
                 </span>
               )}
             </span>
@@ -529,6 +538,8 @@ export function GroupChatPanel({
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
 
+  const [reads, setReads] = useState<ReadPositions>(NO_READS);
+
   const logRef = useRef<HTMLDivElement | null>(null);
   const stickToBottomRef = useRef(true);
   const lastMarkedRef = useRef<string | null>(null);
@@ -622,6 +633,28 @@ export function GroupChatPanel({
     };
   }, [client, groupId, reloadNonce, refreshRules]);
 
+  // How far the others have read; again after a reconnect and when someone joins or leaves.
+  const memberKey = useMemo(() => members.map((member) => member.userId).sort().join(), [members]);
+  useEffect(() => {
+    if (!isFlagOn('FEATURE_READ_TICKS')) return;
+    let cancelled = false;
+    client
+      .getReads(groupId)
+      .then((result) => {
+        if (cancelled) return;
+        // Keeps a position that a live event moved further while this was loading.
+        setReads((previous) => {
+          let next: ReadPositions = new Map(result.members.map((member) => [member.userId, member.lastReadAt]));
+          for (const [userId, readAt] of previous) if (readAt) next = advanceRead(next, userId, readAt);
+          return next;
+        });
+      })
+      .catch(() => undefined); // One tick stays: "sent" is still true.
+    return () => {
+      cancelled = true;
+    };
+  }, [client, groupId, reloadNonce, memberKey]);
+
   // Live messages while the tab is open.
   useEffect(() => {
     const socket = new ChatSocket({
@@ -632,7 +665,15 @@ export function GroupChatPanel({
         if (isAccessTokenExpiring(current, 30)) current = await refreshSession();
         return buildChatSocketUrl(apiBaseUrl, current.accessToken);
       },
-      onEvent: (event) => setMessages((previous) => mergeMessages(previous, [event.message])),
+      onEvent: ({ type, message }) => {
+        setMessages((previous) => mergeMessages(previous, [message]));
+        // Whoever writes has read what came before.
+        if (type === 'MESSAGE' && message.senderId) {
+          const { senderId, createdAt } = message;
+          setReads((previous) => advanceRead(previous, senderId, createdAt));
+        }
+      },
+      onRead: ({ userId, lastReadAt }) => setReads((previous) => advanceRead(previous, userId, lastReadAt)),
       onStatus: setStatus,
       onServerError: (message) => setLoadError(message),
       onResubscribed: () => setReloadNonce((n) => n + 1),
@@ -759,6 +800,7 @@ export function GroupChatPanel({
         highlightedId={foundId}
         scrolledUp={scrolledUp}
         onJumpToNewest={jumpToNewest}
+        readPositions={reads}
         messages={messages}
         namesById={namesById}
         currentUserId={currentUserId}
