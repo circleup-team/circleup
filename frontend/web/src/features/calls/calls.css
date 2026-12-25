@@ -25,7 +25,7 @@
   align-items: center;
   justify-content: center;
   padding: 16px;
-  background: rgba(8, 6, 13, 0.72);
+  background: var(--backdrop);
   backdrop-filter: blur(6px);
 }
 
@@ -151,7 +151,7 @@
 }
 
 .cu-call-accept:hover:not(:disabled) {
-  background: #15803d;
+  background: #157a38;
   border-color: #15803d;
 }
 
@@ -208,7 +208,7 @@
   min-height: min(78vh, 760px);
   padding: 14px;
   border-radius: 16px;
-  background: #111118;
+  background: #0e1621;
   color: #f3f4f6;
 }
 
@@ -229,7 +229,7 @@
 .cu-call-header-sub {
   margin: 2px 0 0;
   font-size: 14px;
-  color: #9ca3af;
+  color: #7f91a4;
 }
 
 .cu-call-stage {
@@ -260,7 +260,7 @@
   inset: 0;
   display: grid;
   place-items: center;
-  background: #1f2028;
+  background: #182533;
   border-radius: 12px;
   outline: 3px solid transparent;
   transition: outline-color 120ms ease;
@@ -289,7 +289,7 @@
 .cu-call-video[data-lk-orientation='portrait'],
 .cu-call-video[data-lk-source='screen_share'] {
   object-fit: contain;
-  background: #1f2028;
+  background: #182533;
 }
 
 .cu-call-tile-avatar {
@@ -383,9 +383,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 12px 0;
+  gap: 12px;
+  padding: 10px 0;
   border-bottom: 1px solid var(--border);
 }
 
@@ -394,6 +393,8 @@
 }
 
 .cu-call-group-name {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -410,6 +411,27 @@
 .cu-call-group-meta {
   font-size: 13px;
   font-weight: 400;
+  color: var(--text);
+}
+
+/* Recent calls: an arrow pointing in (down left) or out (up right). */
+.cu-call-direction {
+  display: inline-block;
+  margin-right: 4px;
+  vertical-align: -2px;
+  transform: rotate(-45deg);
+}
+
+.cu-call-direction.is-outgoing {
+  transform: rotate(135deg);
+}
+
+.cu-call-missed {
+  color: var(--danger-text);
+}
+
+.cu-call-time {
+  font-size: 13px;
   color: var(--text);
 }
 
@@ -631,23 +653,12 @@
     flex: 1 1 140px;
   }
 
-  .cu-call-group-row {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .cu-call-group-row .cu-call-button-group > .cu-btn {
-    flex: 1 1 0;
-  }
-
-  .cu-call-button-group {
-    width: 100%;
-  }
-
   .cu-ring-prompt {
     left: 12px;
     right: 12px;
-    bottom: max(12px, env(safe-area-inset-bottom));
+    /* Below the header, not over the message box. */
+    top: calc(var(--shell-header-height) + 8px);
+    bottom: auto;
     width: auto;
   }
 

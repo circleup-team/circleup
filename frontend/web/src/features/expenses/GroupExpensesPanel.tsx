@@ -15,6 +15,8 @@ import { loadRazorpayCheckout, openRazorpayCheckout } from '../payments/razorpay
 interface Props {
   groupId: string;
   members: GroupMemberDto[];
+  /** Opens the Add expense form straight away (the chat's paperclip menu). */
+  initialAdding?: boolean;
 }
 
 type ExpenseClient = ReturnType<typeof createExpensesClient>;
@@ -107,7 +109,7 @@ function ExpenseForm({ members, onSave, busy }: {
   );
 }
 
-export function GroupExpensesPanel({ groupId, members }: Props) {
+export function GroupExpensesPanel({ groupId, members, initialAdding = false }: Props) {
   const { authorizedFetch, apiBaseUrl, user } = useAuth();
   const client = useMemo(() => createExpensesClient(authorizedFetch, groupId), [authorizedFetch, groupId]);
   const payments = useMemo(
@@ -124,7 +126,7 @@ export function GroupExpensesPanel({ groupId, members }: Props) {
   const [requestingDebt, setRequestingDebt] = useState<string | null>(null);
   const [requestMessage, setRequestMessage] = useState('');
   const [reload, setReload] = useState(0);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(initialAdding);
   const [payment, setPayment] = useState<Debt | null>(null);
   const [busy, setBusy] = useState(false);
   const settlementKeys = useRef(new Map<string, string>());

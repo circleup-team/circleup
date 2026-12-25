@@ -15,11 +15,22 @@ export interface GroupDto {
   updatedAt: string;
 }
 
+/** How you keep a group in your own list; the other members do not see it. */
+export interface GroupSettingsDto {
+  groupId: string;
+  /** No notifications about new messages; calls, events and payments still notify. */
+  muted: boolean;
+  /** Under "Archived" instead of in the list. */
+  archived: boolean;
+}
+
 export interface GroupMemberDto {
   groupId: string;
   userId: string;
   role: GroupRole;
   displayName?: string | null;
+  /** Address of the member's profile photo; absent without one. */
+  avatarUrl?: string | null;
   joinedAt?: string | null;
 }
 

@@ -66,6 +66,8 @@ services:
       VITE_LIVEKIT_URL: /livekit
     volumes:
       - ./frontend/web:/app
+      # vite.config.ts reads ../../config/feature-flags.env, which is /config from /app.
+      - ./config:/config:ro
       - web_dist:/out
     command: sh -c "npm ci && npm run build && rm -rf /out/* && cp -r dist/. /out/"
     networks:

@@ -1,0 +1,30 @@
+/** The flags of config/feature-flags.env, put in by vite.config.ts at build time. */
+declare const __FEATURE_FLAGS__: Record<string, string> | undefined;
+
+const FLAGS: Record<string, string> = typeof __FEATURE_FLAGS__ === 'undefined' ? {} : __FEATURE_FLAGS__;
+
+export type FeatureFlag =
+  | 'FEATURE_READ_TICKS'
+  | 'FEATURE_TYPING_INDICATOR'
+  | 'FEATURE_PRESENCE'
+  | 'FEATURE_MESSAGE_REPLIES'
+  | 'FEATURE_MESSAGE_REACTIONS'
+  | 'FEATURE_CHAT_SEARCH'
+  | 'FEATURE_GROUP_MUTE_ARCHIVE'
+  | 'FEATURE_CALL_HISTORY'
+  | 'FEATURE_PROFILE_PHOTO';
+
+/** Elements shown disabled as "Coming soon". */
+export type SoonFlag =
+  | 'SOON_CHAT_PHOTOS'
+  | 'SOON_VOICE_MESSAGES'
+  | 'SOON_CHAT_FILES'
+  | 'SOON_POLLS'
+  | 'SOON_FORWARD_MESSAGE'
+  | 'SOON_EDIT_MESSAGE'
+  | 'SOON_PIN_MESSAGE'
+  | 'SOON_CONTACTS';
+
+export function isFlagOn(flag: FeatureFlag | SoonFlag, flags: Record<string, string> = FLAGS): boolean {
+  return flags[flag] === 'true';
+}

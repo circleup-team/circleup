@@ -33,6 +33,22 @@ export interface ActiveCallDto extends CallDto {
   participantIds: string[];
 }
 
+/** What a call was to the user whose history it is in (Call Service {@code CallOutcome}). */
+export type CallOutcome = 'OUTGOING' | 'JOINED' | 'DECLINED' | 'MISSED' | 'WAITING';
+
+export interface CallHistoryItemDto {
+  call: CallDto;
+  outcome: CallOutcome;
+  /** Whether anyone but the caller joined. */
+  answered: boolean;
+}
+
+/** {@code GET /api/v1/calls/history}: the user's calls, newest first. */
+export interface CallHistoryResponse {
+  items: CallHistoryItemDto[];
+  hasMore: boolean;
+}
+
 /** Someone in a call, with their microphone and camera state (FR-CALL-07). */
 export interface ParticipantDto {
   userId: string;

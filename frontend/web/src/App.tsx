@@ -5,7 +5,9 @@ import { matchRoute, NAV_ITEMS } from './app/routes.tsx';
 import { AppLayout } from './components/layout/index.ts';
 import { ToastProvider } from './components/ui/index.ts';
 import { CallsProvider } from './features/calls/index.ts';
+import { OnlineConnection } from './features/chat/index.ts';
 import { EventNotices } from './features/events/index.ts';
+import { GroupSidebar } from './features/groups/index.ts';
 import { NotificationBell, NotificationsProvider } from './features/notifications/index.ts';
 import { AuthProvider, useAuth } from './shared/auth/index.ts';
 
@@ -20,12 +22,22 @@ function WebShell() {
         <AppLayout
           pageTitle={matched?.route.label ?? 'Page not found'}
           currentPath={currentPath}
-          navItems={NAV_ITEMS}
           onNavigate={navigate}
-          headerActions={isAuthenticated ? <NotificationBell onNavigate={navigate} /> : null}
+          fill={matched?.route.id === 'groups-detail' || matched?.route.id === 'groups-chat'}
+          sidebar={
+            isAuthenticated ? (
+              <GroupSidebar
+                currentPath={currentPath}
+                navItems={NAV_ITEMS}
+                onNavigate={navigate}
+                actions={<NotificationBell onNavigate={navigate} />}
+              />
+            ) : null
+          }
         >
           <AppRouteView currentPath={currentPath} onNavigate={navigate} />
         </AppLayout>
+        <OnlineConnection />
         <EventNotices onNavigate={navigate} />
       </CallsProvider>
     </NotificationsProvider>

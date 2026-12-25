@@ -1,5 +1,6 @@
 import { createAlbumsService } from './albums/albumsService.js';
 import { createApp } from './app.js';
+import { createAvatarsService } from './avatars/avatarsService.js';
 import { config } from './config.js';
 import { createPool } from './db.js';
 import { createMediaGrpcServer, startGrpcServer } from './grpc/mediaGrpcServer.js';
@@ -54,11 +55,15 @@ async function main() {
   const rulesService = createRulesService({ pool, cache: rulesCache });
   const albumsService = createAlbumsService({ pool, rulesService, storage, albumCache });
   const photosService = createPhotosService({ pool, rulesService, storage, albumCache });
+  const avatarsService = config.profilePhotoEnabled
+    ? createAvatarsService({ pool, rulesService, storage })
+    : null;
 
   const app = createApp({
     rulesService,
     albumsService,
     photosService,
+    avatarsService,
     gatewayTrust: security.gatewayTrust,
     groupAccess: security.groupAccess,
   });

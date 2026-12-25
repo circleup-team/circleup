@@ -1,4 +1,4 @@
-import type { ChatMessageDto, ChatServerFrame, EffectiveChatRulesDto } from './types.ts';
+import type { ChatMessageDto, ChatServerFrame, EffectiveChatRulesDto, QuotedMessageDto } from './types.ts';
 
 /** What Chat Service applies when its rules cannot be loaded (the GLOBAL defaults). */
 export const DEFAULT_CHAT_RULES: EffectiveChatRulesDto = {
@@ -81,6 +81,24 @@ export function parseChatFrame(raw: unknown): ChatServerFrame | null {
       }
       return { type: frame.type, groupId: frame.groupId, message: message as unknown as ChatMessageDto };
     }
+    case 'READ':
+      return typeof frame.groupId === 'string' && typeof frame.userId === 'string' && typeof frame.lastReadAt === 'string'
+        ? { type: 'READ', groupId: frame.groupId, userId: frame.userId, lastReadAt: frame.lastReadAt }
+        : null;
+    case 'TYPING':
+      return typeof frame.groupId === 'string' && typeof frame.userId === 'string'
+        ? { type: 'TYPING', groupId: frame.groupId, userId: frame.userId }
+        : null;
+    case 'REACTION':
+      return typeof frame.groupId === 'string' && typeof frame.messageId === 'string' && typeof frame.userId === 'string'
+        ? {
+            type: 'REACTION',
+            groupId: frame.groupId,
+            messageId: frame.messageId,
+            userId: frame.userId,
+            emoji: typeof frame.emoji === 'string' ? frame.emoji : undefined,
+          }
+        : null;
     case 'SUBSCRIBED':
     case 'UNSUBSCRIBED':
       return typeof frame.groupId === 'string' ? { type: frame.type, groupId: frame.groupId } : null;
@@ -135,7 +153,7 @@ export function canDeleteMessage(message: ChatMessageDto, currentUserId: string 
  * someone who has left the group since.
  */
 export function senderLabel(
-  message: ChatMessageDto,
+  message: Pick<ChatMessageDto, 'senderId'>,
   namesById: ReadonlyMap<string, string>,
   currentUserId: string | null | undefined,
 ): string {
@@ -154,6 +172,78 @@ export function formatMessageTime(iso: string, now: Date = new Date()): string {
   if (sameDay) return time;
   const month = date.toLocaleString('en-GB', { month: 'short' });
   return `${date.getDate()} ${month}, ${time}`;
+}
+
+/** How far each other member has read, by user ID; null for one who has not read the chat yet. */
+export type ReadPositions = ReadonlyMap<string, string | null>;
+
+/** Moves {@code userId}'s position forward; the same map when nothing changes. */
+export function advanceRead(positions: ReadPositions, userId: string, readAt: string): ReadPositions {
+  // Not one of the others (yourself, or someone who has left): ticks do not wait for them.
+  if (!positions.has(userId)) return positions;
+  const previous = positions.get(userId);
+  if (previous && Date.parse(previous) >= Date.parse(readAt)) return positions;
+  return new Map(positions).set(userId, readAt);
+}
+
+/** Whether every other current member has read past the message; false when there is nobody else. */
+export function isReadByAll(message: ChatMessageDto, positions: ReadPositions): boolean {
+  if (positions.size === 0) return false;
+  const sentAt = Date.parse(message.createdAt);
+  for (const readAt of positions.values()) {
+    if (!readAt || Date.parse(readAt) < sentAt) return false;
+  }
+  return true;
+}
+
+/** "Ravi is typing…" for the group header; null when nobody is. */
+export function typingLabel(names: readonly string[]): string | null {
+  const first = names.map((name) => name.trim().split(/\s+/)[0] || 'Someone');
+  if (first.length === 0) return null;
+  if (first.length === 1) return `${first[0]} is typing…`;
+  if (first.length === 2) return `${first[0]} and ${first[1]} are typing…`;
+  return `${first.length} people are typing…`;
+}
+
+/**
+ * What a reply shows of the message it answers: as that message is now when it is loaded (it may
+ * have been deleted since), else as it was when the reply was loaded.
+ */
+export function quoteFor(reply: ChatMessageDto, messages: readonly ChatMessageDto[]): QuotedMessageDto | null {
+  if (!reply.replyTo || reply.deleted) return null;
+  const { messageId } = reply.replyTo;
+  return messages.find((message) => message.messageId === messageId) ?? reply.replyTo;
+}
+
+/** The emoji Chat Service accepts as reactions. */
+export const REACTION_EMOJI = ['👍', '❤️', '😂', '😮', '😢', '🙏', '🔥', '🎉'] as const;
+
+/** Puts {@code userId}'s emoji on a message, in place of the one they had; null takes it off. */
+export function applyReaction(
+  messages: readonly ChatMessageDto[],
+  { messageId, userId, emoji }: { messageId: string; userId: string; emoji?: string | null },
+): ChatMessageDto[] {
+  return messages.map((message) => {
+    if (message.messageId !== messageId || message.deleted) return message;
+    const before = message.reactions ?? [];
+    // Already so (the live echo of your own tap): keep the order.
+    if (emoji && before.some((reaction) => reaction.emoji === emoji && reaction.userIds.includes(userId))) return message;
+    const reactions = before
+      .map((reaction) => ({ ...reaction, userIds: reaction.userIds.filter((id) => id !== userId) }))
+      .filter((reaction) => reaction.userIds.length > 0 || reaction.emoji === emoji);
+    if (emoji) {
+      const same = reactions.find((reaction) => reaction.emoji === emoji);
+      if (same) same.userIds.push(userId);
+      else reactions.push({ emoji, userIds: [userId] });
+    }
+    return { ...message, reactions };
+  });
+}
+
+/** The emoji this user has on the message. */
+export function ownReaction(message: ChatMessageDto, userId: string | null | undefined): string | null {
+  if (!userId) return null;
+  return message.reactions?.find((reaction) => reaction.userIds.includes(userId))?.emoji ?? null;
 }
 
 /** The newest message loaded: what marking the chat read points at. */

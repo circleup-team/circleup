@@ -239,11 +239,13 @@ public class GroupService {
         if (members.isEmpty()) {
             return List.of();
         }
-        Map<UUID, String> displayNames = resolveDisplayNamesSafely(
-                members.stream().map(GroupMemberEntity::getUserId).toList()
-        );
+        List<UUID> memberIds = members.stream().map(GroupMemberEntity::getUserId).toList();
+        Map<UUID, String> displayNames = resolveDisplayNamesSafely(memberIds);
+        // No names means Auth Service did not answer, so it is not asked again.
+        Map<UUID, String> avatarUrls = displayNames.isEmpty() ? Map.of() : userProfileLookup.findAvatarUrls(memberIds);
         return members.stream()
-                .map(member -> GroupMemberResponse.from(member, displayNames.get(member.getUserId())))
+                .map(member -> GroupMemberResponse.from(
+                        member, displayNames.get(member.getUserId()), avatarUrls.get(member.getUserId())))
                 .toList();
     }
 

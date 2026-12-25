@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Badge, Button, Card, EmptyState, Spinner } from '../../components/ui/index.ts';
+import { Alert, Avatar, Badge, Button, Card, EmptyState, Spinner } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
+import { isFlagOn } from '../../shared/flags/index.ts';
 import { createGroupsClient } from '../groups/groupsClient.ts';
 import type { GroupDto } from '../groups/types.ts';
 import { formatApiErrorMessage } from '../groups/validation.ts';
 import { CallButton } from './CallButton.tsx';
 import { useCalls } from './callsContext.ts';
+import { RecentCalls } from './RecentCalls.tsx';
 import { RingAlertsSettings } from './RingAlertsPrompt.tsx';
 import './calls.css';
 
@@ -14,8 +16,8 @@ export interface CallsHomePageProps {
 }
 
 /**
- * {@code /calls}: the user's groups, each with its call button, so a call is one click away; and
- * the call alert settings of this device.
+ * {@code /calls}: the user's groups, each with its call button, so a call is one click away; their
+ * recent calls; and the call alert settings of this device.
  */
 export function CallsHomePage({ onNavigate }: CallsHomePageProps) {
   const { authorizedFetch, apiBaseUrl } = useAuth();
@@ -41,6 +43,8 @@ export function CallsHomePage({ onNavigate }: CallsHomePageProps) {
       cancelled = true;
     };
   }, [groupsClient]);
+
+  const groupNames = useMemo(() => new Map((groups ?? []).map((group) => [group.id, group.name])), [groups]);
 
   return (
     <div className="cu-call-home">
@@ -72,10 +76,11 @@ export function CallsHomePage({ onNavigate }: CallsHomePageProps) {
           <ul className="cu-call-group-list">
             {groups.map((group) => (
               <li key={group.id} className="cu-call-group-row">
+                <Avatar id={group.id} name={group.name} size={42} />
                 <button
                   type="button"
                   className="cu-call-group-name"
-                  onClick={() => onNavigate(`/groups/${encodeURIComponent(group.id)}`)}
+                  onClick={() => onNavigate(`/groups/${encodeURIComponent(group.id)}/chat`)}
                 >
                   <span>{group.name}</span>
                   <span className="cu-call-group-meta">
@@ -88,6 +93,9 @@ export function CallsHomePage({ onNavigate }: CallsHomePageProps) {
           </ul>
         )}
       </Card>
+      {isFlagOn('FEATURE_CALL_HISTORY') && groups !== null && (
+        <RecentCalls groupNames={groupNames} onNavigate={onNavigate} />
+      )}
       <RingAlertsSettings />
     </div>
   );

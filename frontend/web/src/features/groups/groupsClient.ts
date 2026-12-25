@@ -5,6 +5,7 @@ import {
   type CreateInviteRequest,
   type GroupDto,
   type GroupMemberDto,
+  type GroupSettingsDto,
   type InviteDto,
   type InvitePreviewDto,
   type InviteStatus,
@@ -58,6 +59,12 @@ export interface GroupsClient {
   removeMember(groupId: string, userId: string): Promise<void>;
   transferOwnership(groupId: string, newOwnerId: string): Promise<GroupDto>;
   leaveGroup(groupId: string): Promise<void>;
+  /** Only the groups you muted or archived. */
+  listGroupSettings(): Promise<GroupSettingsDto[]>;
+  updateGroupSettings(
+    groupId: string,
+    change: Partial<Pick<GroupSettingsDto, 'muted' | 'archived'>>,
+  ): Promise<GroupSettingsDto>;
   listGroupInvites(
     groupId: string,
     page?: number,
@@ -163,6 +170,19 @@ export function createGroupsClient(
         { method: 'POST' },
       );
       return parseJsonOrThrow<void>(response, 'Unable to leave group.');
+    },
+
+    async listGroupSettings() {
+      const response = await authorizedFetch(`${root}/api/groups/settings`);
+      return parseJsonOrThrow<GroupSettingsDto[]>(response, 'Unable to load muted and archived groups.');
+    },
+
+    async updateGroupSettings(groupId, change) {
+      const response = await authorizedFetch(`${root}/api/groups/${encodeURIComponent(groupId)}/settings`, {
+        method: 'PATCH',
+        body: JSON.stringify(change),
+      });
+      return parseJsonOrThrow<GroupSettingsDto>(response, 'Unable to change this group.');
     },
 
     async listGroupInvites(groupId, page = 0, size = 20, status) {

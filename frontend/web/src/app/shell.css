@@ -36,3 +36,31 @@
     gap: 12px;
   }
 }
+
+.cu-welcome {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  max-width: 340px;
+  margin: 10vh auto 0;
+  text-align: center;
+}
+
+.cu-welcome .cu-brand-mark {
+  width: 96px;
+  height: 96px;
+  font-size: 3rem;
+  font-weight: 700;
+}
+
+.cu-welcome h1 {
+  margin: 8px 0 0;
+  font-size: 1.9rem;
+  letter-spacing: 0;
+}
+
+.cu-welcome p {
+  margin: 0 0 16px;
+  line-height: 1.5;
+}

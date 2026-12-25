@@ -31,6 +31,10 @@ public interface GroupMemberRepository extends JpaRepository<GroupMemberEntity, 
             """)
     List<GroupMemberCount> countMembersByGroupIds(@Param("groupIds") Collection<UUID> groupIds);
 
+    /** The members who muted the group ({@code group_member_settings}). */
+    @Query(nativeQuery = true, value = "SELECT user_id FROM group_member_settings WHERE group_id = :groupId AND muted")
+    List<UUID> findUserIdsWhoMuted(@Param("groupId") UUID groupId);
+
     interface GroupMemberCount {
         UUID getGroupId();
 

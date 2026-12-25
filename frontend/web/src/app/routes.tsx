@@ -106,7 +106,7 @@ export const FEATURE_MODULE_ROUTES: Record<FeatureModuleId, readonly AppRouteDef
       requiresAuth: true,
       render: ({ navigate }) => (
         <GroupsListPage
-          onOpenGroup={(groupId) => navigate(`/groups/${encodeURIComponent(groupId)}`)}
+          onOpenGroup={(groupId) => navigate(groupTabPath(groupId, 'chat'))}
           onOpenInvites={() => navigate('/invites')}
         />
       ),
@@ -125,6 +125,7 @@ export const FEATURE_MODULE_ROUTES: Record<FeatureModuleId, readonly AppRouteDef
           onBackToGroups={() => navigate('/groups')}
           onOpenEvent={(eventId) => navigate(`/events/${encodeURIComponent(eventId)}`)}
           onTabChange={(tab) => navigate(groupTabPath(params.groupId ?? '', tab))}
+          onOpenPhotos={() => navigate(`/groups/${encodeURIComponent(params.groupId ?? '')}/media`)}
         />
       ),
     },
@@ -143,13 +144,14 @@ export const FEATURE_MODULE_ROUTES: Record<FeatureModuleId, readonly AppRouteDef
           onBackToGroups={() => navigate('/groups')}
           onOpenEvent={(eventId) => navigate(`/events/${encodeURIComponent(eventId)}`)}
           onTabChange={(tab) => navigate(groupTabPath(params.groupId ?? '', tab))}
+          onOpenPhotos={() => navigate(`/groups/${encodeURIComponent(params.groupId ?? '')}/media`)}
         />
       ),
     },
     {
       id: 'groups-media',
       path: '/groups/:groupId/media',
-      label: 'Group Media',
+      label: 'Photos',
       section: 'workspace',
       showInNav: false,
       requiresAuth: true,
@@ -157,7 +159,7 @@ export const FEATURE_MODULE_ROUTES: Record<FeatureModuleId, readonly AppRouteDef
         <GroupMediaPage
           key={params.groupId ?? ''}
           groupId={params.groupId ?? ''}
-          onBackToGroup={() => navigate(`/groups/${encodeURIComponent(params.groupId ?? '')}`)}
+          onBackToGroup={() => navigate(groupTabPath(params.groupId ?? '', 'chat'))}
         />
       ),
     },

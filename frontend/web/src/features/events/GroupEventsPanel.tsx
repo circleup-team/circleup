@@ -16,10 +16,18 @@ export interface GroupEventsPanelProps {
   /** R-EVT-1; when false the New event button is hidden. Loaded from the rules when left out. */
   eventsEnabled?: boolean;
   client?: EventsClient;
+  /** Opens the New event form straight away (the chat's paperclip menu). */
+  initialCreateOpen?: boolean;
 }
 
 /** A group's events, upcoming or past, with a New event button (FR-EVT-01). */
-export function GroupEventsPanel({ groupId, onOpenEvent, eventsEnabled, client: clientOverride }: GroupEventsPanelProps) {
+export function GroupEventsPanel({
+  groupId,
+  onOpenEvent,
+  eventsEnabled,
+  client: clientOverride,
+  initialCreateOpen = false,
+}: GroupEventsPanelProps) {
   const client = useEventsClient(clientOverride);
   const [when, setWhen] = useState<EventListWhen>('upcoming');
   const [events, setEvents] = useState<EventDto[] | null>(null);
@@ -27,7 +35,7 @@ export function GroupEventsPanel({ groupId, onOpenEvent, eventsEnabled, client: 
   const [page, setPage] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [createOpen, setCreateOpen] = useState(false);
+  const [createOpen, setCreateOpen] = useState(initialCreateOpen);
   const [rulesEnabled, setRulesEnabled] = useState<boolean>(eventsEnabled ?? true);
   const [reloadNonce, setReloadNonce] = useState(0);
 
@@ -156,7 +164,7 @@ export function GroupEventsPanel({ groupId, onOpenEvent, eventsEnabled, client: 
       )}
 
       <EventFormModal
-        open={createOpen}
+        open={createOpen && canCreate}
         onClose={() => setCreateOpen(false)}
         client={client}
         mode="create"

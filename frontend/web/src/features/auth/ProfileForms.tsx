@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { presentAuthError, useAuth } from '../../shared/auth/index.ts';
+import { isFlagOn } from '../../shared/flags/index.ts';
 import { passwordProblem, validPhone } from '../../shared/auth/errorMapping.ts';
 
 export function ProfileForms() {
@@ -43,8 +44,10 @@ export function ProfileForms() {
         if (!name) return setError('Enter your name.');
         if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return setError('Enter a valid email address.');
         if (!validPhone(phone)) return setError('Enter a phone number with 6 to 15 digits.');
-        const avatarUrl = field('avatarUrl').trim() || null;
-        if (avatarUrl && !/^https:\/\//i.test(avatarUrl)) return setError('Use an HTTPS avatar URL.');
+        // With photo uploads on there is no address to type; the saved one stays as it is.
+        const photoUploads = isFlagOn('FEATURE_PROFILE_PHOTO');
+        const avatarUrl = photoUploads ? (user?.avatarUrl ?? null) : field('avatarUrl').trim() || null;
+        if (!photoUploads && avatarUrl && !/^https:\/\//i.test(avatarUrl)) return setError('Use an HTTPS avatar URL.');
         await profile({ name, email, phone, avatarUrl });
         setSaved(true);
       }
@@ -72,9 +75,9 @@ export function ProfileForms() {
             <label className="cu-auth-field">Phone
               <input className="cu-auth-input" name="phone" type="tel" defaultValue={user.phone} autoComplete="tel" maxLength={32} required />
             </label>
-            <label className="cu-auth-field">Avatar URL (optional)
+            {!isFlagOn('FEATURE_PROFILE_PHOTO') && <label className="cu-auth-field">Avatar URL (optional)
               <input className="cu-auth-input" name="avatarUrl" type="url" autoCapitalize="none" spellCheck={false} defaultValue={user.avatarUrl ?? ''} maxLength={512} />
-            </label>
+            </label>}
             <button className="cu-auth-button cu-auth-button-primary" disabled={busy}>Save profile</button>
           </form>
         </details>

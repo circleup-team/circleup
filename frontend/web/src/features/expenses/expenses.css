@@ -1,11 +1,82 @@
+/* Expenses and balances as rows, like the group info panel. */
+.cu-expenses h3,
+.cu-expenses h4 {
+  margin: 0 0 10px;
+  color: var(--text-h);
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.cu-expenses h4 {
+  margin-top: 18px;
+  font-size: 0.95rem;
+}
+
+.cu-expenses ul {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cu-expenses li {
+  padding: 11px 4px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-h);
+  overflow-wrap: anywhere;
+}
+
+.cu-expenses li:last-child {
+  border-bottom: 0;
+}
+
+.cu-expenses li ul {
+  margin: 8px 0 0 18px;
+}
+
+.cu-expenses li li {
+  padding: 5px 0;
+  border: 0;
+  color: var(--text);
+}
+
+.cu-expenses summary {
+  cursor: pointer;
+}
+
+.cu-expenses fieldset {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.cu-expenses label {
+  color: var(--text-h);
+}
+
+.cu-expenses select {
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--search-bg);
+  color: var(--text-h);
+  font: inherit;
+}
+
+.cu-expenses input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+  vertical-align: middle;
+}
+
 @media (max-width: 640px) {
   .cu-expenses {
     min-width: 0;
     grid-template-columns: minmax(0, 1fr);
     overflow-wrap: anywhere;
   }
-  .cu-expenses ul { padding-inline-start: 1rem; }
-  .cu-expenses li { margin-block: .6rem; }
   .cu-expenses fieldset { min-width: 0; padding: .6rem; }
   .cu-expenses :is(select, input:not([type=checkbox])) {
     width: 100%;

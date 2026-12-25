@@ -22,6 +22,9 @@ services:
         condition: service_healthy
       livekit:
         condition: service_healthy
+    # FEATURE_* switches, shared with the web app.
+    env_file:
+      - ../../config/feature-flags.env
     # No depends_on group-service: Compose rejects a dependency on a service the project does not
     # define (even with required: false), and the gRPC channel to it connects on first use anyway.
     environment:
