@@ -1,3 +1,4 @@
+import type { PaymentRuleState } from '../../payments/onlinePayments.ts';
 import type { ChatMessageDto } from '../types.ts';
 
 /** What a card needs from the app to load its live data and to open other parts of the group. */
@@ -5,6 +6,8 @@ export interface CardHost {
   currentUserId: string | null;
   memberName: (userId: string) => string;
   authorizedFetch: (path: string, init?: RequestInit) => Promise<Response>;
+  /** Whether the user may pay online; the same rule Balances shows. */
+  paymentRule?: PaymentRuleState;
   /** Opens "Settle up" in Expenses at what the user owes this member. */
   onSettleUp?: (payeeId: string) => void;
 }

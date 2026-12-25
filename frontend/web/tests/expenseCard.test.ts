@@ -22,7 +22,7 @@ const expense = {
 };
 const debt = (toUserId: string, amount: number) => ({ fromUserId: ME, toUserId, amount });
 
-async function render(overrides: object = {}): Promise<string> {
+async function render(overrides: object = {}, paymentRule: unknown = { paymentsEnabled: true, maxAmountPaise: 1_000_000 }): Promise<string> {
   const { ExpenseCardView } = await vite.ssrLoadModule('/src/features/chat/cards/ExpenseCard.tsx');
   return renderToStaticMarkup(React.createElement(ExpenseCardView, {
     message: {
@@ -35,6 +35,7 @@ async function render(overrides: object = {}): Promise<string> {
       memberName: (id: string) => ({ [RAVI]: 'Ravi', [PRIYA]: 'Priya' })[id] ?? 'You',
       authorizedFetch: async () => new Response(),
       onSettleUp: () => undefined,
+      paymentRule,
     },
     ...overrides,
   }));
@@ -48,6 +49,26 @@ test('shows the total, the split, your share and what you owe in total', async (
   assert.match(html, /Your share <strong>₹400\.00/);
   assert.match(html, /You owe Ravi <strong>₹650\.00<\/strong> in total/);
   assert.match(html, /<button[^>]*>(<span>)?Settle ₹650\.00/);
+});
+
+test('Settle follows the same payment rule and wording as Balances', async () => {
+  const { PAYMENTS_DISABLED } = await vite.ssrLoadModule('/src/features/payments/onlinePayments.ts');
+  const DISABLED = /<button[^>]*disabled=""[^>]*>(<span>)?Settle/;
+  assert.doesNotMatch(await render(), DISABLED);
+
+  const off = await render({}, { paymentsEnabled: false, maxAmountPaise: 1_000_000 });
+  assert.match(off, DISABLED);
+  assert.ok(off.includes(PAYMENTS_DISABLED));
+
+  const overLimit = await render({}, { paymentsEnabled: true, maxAmountPaise: 64_999 });
+  assert.match(overLimit, DISABLED);
+  assert.match(overLimit, /Over online payment limit/);
+  assert.doesNotMatch(await render({}, { paymentsEnabled: true, maxAmountPaise: 65_000 }), DISABLED);
+
+  assert.match(await render({}, 'unavailable'), /Online payments unavailable/);
+  const loading = await render({}, null);
+  assert.match(loading, DISABLED);
+  assert.doesNotMatch(loading, /Online payments/);
 });
 
 test('settling goes to whoever the simplified debts say, the payer first', async () => {

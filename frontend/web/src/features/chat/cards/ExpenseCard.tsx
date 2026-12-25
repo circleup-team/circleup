@@ -8,6 +8,7 @@ import {
   type Expense,
   type SplitMode,
 } from '../../expenses/expensesClient.ts';
+import { onlinePayment } from '../../payments/onlinePayments.ts';
 import { MessageMeta } from './MessageMeta.tsx';
 import { PreviewCard } from './PreviewCard.tsx';
 import type { CardHost, MessageCardProps } from './types.ts';
@@ -82,11 +83,12 @@ export function ExpenseCardView({
   expense,
   debts,
 }: MessageCardProps & { host: CardHost; expense: Expense; debts?: readonly Debt[] }) {
-  const { currentUserId, memberName, onSettleUp } = host;
+  const { currentUserId, memberName, onSettleUp, paymentRule = null } = host;
   const cancelled = expense.status === 'CANCELLED';
   const share = expense.splits.find((split) => split.userId === currentUserId)?.share;
   const owes = owesShare(expense, currentUserId);
   const debt = owes && debts ? debtToSettle(debts, currentUserId, expense.paidBy) : null;
+  const online = debt && onlinePayment(paymentRule, debt.amount, expense.currency);
   const people = expense.splits.length;
 
   return (
@@ -127,10 +129,16 @@ export function ExpenseCardView({
         {owes && debts && !debt && <span>You are settled up</span>}
       </div>
       {debt && onSettleUp && (
-        <Button size="sm" className="cu-chat-expense-settle" onClick={() => onSettleUp(debt.toUserId)}>
+        <Button
+          size="sm"
+          className="cu-chat-expense-settle"
+          disabled={!online?.allowed}
+          onClick={() => onSettleUp(debt.toUserId)}
+        >
           Settle {money(debt.amount)}
         </Button>
       )}
+      {online?.reason && <span className="cu-chat-expense-note">{online.reason}</span>}
       <MessageMeta message={message} own={own} read={read} className="cu-chat-card-meta" />
     </div>
   );

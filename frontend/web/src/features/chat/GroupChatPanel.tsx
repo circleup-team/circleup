@@ -23,6 +23,8 @@ import {
 import { useAuth } from '../../shared/auth/index.ts';
 import { isFlagOn } from '../../shared/flags/index.ts';
 import { UserAvatar } from '../../shared/photos/index.ts';
+import type { PaymentRuleState } from '../payments/onlinePayments.ts';
+import { createPaymentsClient } from '../payments/paymentsClient.ts';
 import { MessageContent, SystemMessage, type CardHost } from './cards/index.ts';
 import { createChatClient } from './chatClient.ts';
 import { toMessageRows } from './chatDisplay.ts';
@@ -763,6 +765,7 @@ export function GroupChatPanel({
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [rules, setRules] = useState<EffectiveChatRulesDto>(DEFAULT_CHAT_RULES);
+  const [paymentRule, setPaymentRule] = useState<PaymentRuleState>(null);
   const [status, setStatus] = useState<ChatSocketStatus>('connecting');
   const draftKey = `${currentUserId}:${groupId}`;
   const [draft, setDraftState] = useState(() => drafts.get(draftKey) ?? '');
@@ -862,6 +865,7 @@ export function GroupChatPanel({
     currentUserId,
     memberName: (senderId) => senderLabel({ senderId }, namesById, currentUserId),
     authorizedFetch,
+    paymentRule,
     onSettleUp,
   };
 
@@ -1021,6 +1025,29 @@ export function GroupChatPanel({
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [messages, markRead]);
+
+  // Decides whether the expense cards offer Settle; again when the user comes back to the chat.
+  useEffect(() => {
+    if (!isFlagOn('FEATURE_EXPENSE_CARDS')) return;
+    let latest = 0;
+    let cancelled = false;
+    const payments = createPaymentsClient(authorizedFetch, apiBaseUrl);
+    const load = () => {
+      const request = ++latest;
+      payments
+        .getEffectiveRule()
+        .catch((): PaymentRuleState => 'unavailable')
+        .then((rule) => {
+          if (!cancelled && request === latest) setPaymentRule(rule);
+        });
+    };
+    load();
+    window.addEventListener('focus', load);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('focus', load);
+    };
+  }, [authorizedFetch, apiBaseUrl]);
 
   // Coming back to the chat picks up a rule changed meanwhile.
   useEffect(() => {

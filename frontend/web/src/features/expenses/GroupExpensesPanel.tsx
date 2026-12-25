@@ -10,6 +10,7 @@ import {
   type PaymentRuleValues,
   type PaymentVerification,
 } from '../payments/paymentsClient.ts';
+import { OVER_PAYMENT_LIMIT, onlinePayment, PAYMENTS_DISABLED, PAYMENTS_UNAVAILABLE } from '../payments/onlinePayments.ts';
 import { loadRazorpayCheckout, openRazorpayCheckout } from '../payments/razorpayCheckout.ts';
 
 interface Props {
@@ -297,9 +298,9 @@ export function GroupExpensesPanel({ groupId, members, initialAdding = false, se
       </section>
       <section>
         <h3>Balances</h3>
-        {paymentRuleError && <Alert tone="warning" title="Online payments unavailable">{paymentRuleError}</Alert>}
+        {paymentRuleError && <Alert tone="warning" title={PAYMENTS_UNAVAILABLE}>{paymentRuleError}</Alert>}
         {paymentRule && !paymentRule.paymentsEnabled && (
-          <Alert tone="info">Online payments are currently disabled for your account.</Alert>
+          <Alert tone="info">{PAYMENTS_DISABLED}</Alert>
         )}
         {requestMessage && <Alert tone="success" onDismiss={() => setRequestMessage('')}>{requestMessage}</Alert>}
         {balances.balances.length === 0 && <p>No balances yet.</p>}
@@ -329,12 +330,12 @@ export function GroupExpensesPanel({ groupId, members, initialAdding = false, se
                     <Button
                       size="sm"
                       variant="secondary"
-                      disabled={Math.round(debt.amount * 100) > paymentRule.maxAmountPaise}
+                      disabled={!onlinePayment(paymentRule, debt.amount, balances.currency).allowed}
                       onClick={() => void beginCheckout(debt)}
                     >
-                      {Math.round(debt.amount * 100) > paymentRule.maxAmountPaise
-                        ? 'Over online payment limit'
-                        : 'Pay with Razorpay'}
+                      {onlinePayment(paymentRule, debt.amount, balances.currency).allowed
+                        ? 'Pay with Razorpay'
+                        : OVER_PAYMENT_LIMIT}
                     </Button>
                   )}
                 </>
