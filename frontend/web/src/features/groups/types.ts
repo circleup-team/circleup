@@ -29,6 +29,8 @@ export interface GroupMemberDto {
   userId: string;
   role: GroupRole;
   displayName?: string | null;
+  /** Address of the member's profile photo; absent without one. */
+  avatarUrl?: string | null;
   joinedAt?: string | null;
 }
 

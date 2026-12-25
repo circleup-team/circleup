@@ -1,5 +1,6 @@
 import { Fragment, type ReactNode } from 'react';
 import { Avatar, Badge, Icon, type IconName } from '../../components/ui/index.ts';
+import { UserAvatar } from '../../shared/photos/index.ts';
 import { groupSettingsMenu, type GroupSettingsChange } from './groupSettings.ts';
 import type { GroupTabId } from './groupTabs.ts';
 import type { GroupDto, GroupMemberDto, GroupSettingsDto } from './types.ts';
@@ -115,7 +116,7 @@ export function GroupInfoPanel({
           <ul className="cu-info-members" aria-label="Members">
             {members.map((member) => (
               <li key={member.userId}>
-                <Avatar id={member.userId} name={memberName(member)} size={40} />
+                <UserAvatar id={member.userId} name={memberName(member)} size={40} />
                 <span className="cu-info-member-name">{memberName(member)}</span>
                 {ROLE_LABELS[member.role] && <small>{ROLE_LABELS[member.role]}</small>}
               </li>

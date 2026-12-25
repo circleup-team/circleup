@@ -210,6 +210,9 @@ def main() -> int:
         ("GET", "/api/v1/groups/abc/storage", "media-group-scoped", "media-service-upstream"),
         ("PUT", "/circleup-media/groups/abc/albums/def/p.jpg", "media-storage-presigned", "media-storage-upstream"),
         ("GET", "/circleup-media/groups/abc/albums/def/thumbs/p.jpg", "media-storage-presigned", "media-storage-upstream"),
+        ("PUT", "/api/v1/avatars/me", "media-protected-user", "media-service-upstream"),
+        ("DELETE", "/api/v1/avatars/me", "media-protected-user", "media-service-upstream"),
+        ("GET", "/api/v1/avatars/u1/a1", "media-protected-user", "media-service-upstream"),
         ("GET", "/api/v1/photos/p1/download", "media-protected-user", "media-service-upstream"),
         ("DELETE", "/api/v1/admin/photos/p1", "media-admin", "media-service-upstream"),
         ("POST", "/api/v1/payments/webhook", "payment-webhook", "payment-service-upstream"),
@@ -240,6 +243,7 @@ def main() -> int:
         # CallRulesController) reaches call-service-upstream through the right route.
         ("GET", "/api/v1/groups/abc/calls/active", "call-group-scoped", "call-service-upstream"),
         ("OPTIONS", "/api/v1/groups/abc/calls", "call-group-scoped", "call-service-upstream"),
+        ("GET", "/api/v1/calls/history", "call-protected-user", "call-service-upstream"),
         ("GET", "/api/v1/calls/c1", "call-protected-user", "call-service-upstream"),
         ("POST", "/api/v1/calls/c1/decline", "call-protected-user", "call-service-upstream"),
         ("POST", "/api/v1/calls/c1/leave", "call-protected-user", "call-service-upstream"),

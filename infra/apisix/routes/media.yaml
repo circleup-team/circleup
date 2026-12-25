@@ -48,6 +48,7 @@ routes:
     uris:
       - /api/v1/albums/*
       - /api/v1/photos/*
+      - /api/v1/avatars/*
       - /api/v1/media/rules/effective
     methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"]
     priority: 40

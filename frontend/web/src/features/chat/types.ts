@@ -31,6 +31,12 @@ export interface ChatUnreadDto {
   lastReadMessageId: string | null;
 }
 
+/** {@code GET .../messages/reads}: every other current member, null if they have not read yet. */
+export interface ChatReadsDto {
+  groupId: string;
+  members: { userId: string; lastReadAt: string | null }[];
+}
+
 /** {@code GET /api/v1/chat/rules/effective}: R-CHAT-1 to R-CHAT-3 for the signed-in user. */
 export interface EffectiveChatRulesDto {
   chatEnabled: boolean;
@@ -45,9 +51,18 @@ export interface ChatEventFrame {
   message: ChatMessageDto;
 }
 
+/** A member has read everything up to {@code lastReadAt}. */
+export interface ChatReadFrame {
+  type: 'READ';
+  groupId: string;
+  userId: string;
+  lastReadAt: string;
+}
+
 /** Everything {@code /ws/chat} sends. */
 export type ChatServerFrame =
   | ChatEventFrame
+  | ChatReadFrame
   | { type: 'SUBSCRIBED' | 'UNSUBSCRIBED'; groupId: string }
   | { type: 'PONG' }
   | { type: 'ERROR'; groupId?: string; message: string };

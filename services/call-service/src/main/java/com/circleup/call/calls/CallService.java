@@ -64,6 +64,7 @@ public class CallService {
     private final CallPresence presence;
     private final Clock clock;
     private CallChatAnnouncer chatAnnouncer = CallChatAnnouncer.NOOP;
+    private CallRingRecorder ringRecorder;
 
     @Autowired
     public CallService(
@@ -99,6 +100,12 @@ public class CallService {
     @Autowired(required = false)
     public void setChatAnnouncer(CallChatAnnouncer chatAnnouncer) {
         this.chatAnnouncer = chatAnnouncer;
+    }
+
+    /** Keeps who was rung for the call history; keeps nothing until set. */
+    @Autowired(required = false)
+    public void setRingRecorder(CallRingRecorder ringRecorder) {
+        this.ringRecorder = ringRecorder;
     }
 
     /**
@@ -142,6 +149,9 @@ public class CallService {
         createRoom(call, rules.maxParticipants());
         presence.callStarted(call.getId(), Duration.ofMinutes(rules.maxDurationMinutes()));
         ring(call);
+        if (ringRecorder != null) {
+            ringRecorder.callStarted(call);
+        }
         chatAnnouncer.callStarted(call);
 
         log.info("Call {} started in group {} by {} ({}, room {})",

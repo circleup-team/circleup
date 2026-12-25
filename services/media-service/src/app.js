@@ -1,5 +1,6 @@
 import express from 'express';
 import { createAlbumsRouter } from './albums/albumsRoutes.js';
+import { createAvatarsRouter } from './avatars/avatarsRoutes.js';
 import { HttpError } from './middleware/auth.js';
 import { createPhotosRouter } from './photos/photosRoutes.js';
 import { createRulesRouter } from './rules/rulesRoutes.js';
@@ -16,6 +17,7 @@ export function createApp({
   rulesService,
   albumsService = null,
   photosService = null,
+  avatarsService = null,
   gatewayTrust = undefined,
   groupAccess = noGroupAccessCheck,
 }) {
@@ -37,6 +39,9 @@ export function createApp({
   }
   if (photosService) {
     app.use(createPhotosRouter(photosService, groupAccess, albumsService));
+  }
+  if (avatarsService) {
+    app.use(createAvatarsRouter(avatarsService));
   }
 
   // 404 handler in CircleUp ApiError format.

@@ -1,5 +1,5 @@
 import { chatReconnectDelayMs, parseChatFrame } from './chatLogic.ts';
-import type { ChatEventFrame, ChatSocketStatus } from './types.ts';
+import type { ChatEventFrame, ChatReadFrame, ChatSocketStatus } from './types.ts';
 
 /** The parts of a browser WebSocket that {@link ChatSocket} uses, so tests can pass a fake. */
 export interface ChatWebSocketLike {
@@ -24,6 +24,8 @@ export interface ChatSocketOptions {
   /** The {@code /ws/chat} URL with a fresh token, or null when signed out. */
   getUrl: () => Promise<string | null>;
   onEvent: (event: ChatEventFrame) => void;
+  /** A member has read further. */
+  onRead?: (event: ChatReadFrame) => void;
   onStatus?: (status: ChatSocketStatus) => void;
   /** An ERROR frame, e.g. "You are not a member of this group". */
   onServerError?: (message: string) => void;
@@ -135,6 +137,8 @@ export class ChatSocket {
         this.subscribedOnce = true;
       } else if ((frame.type === 'MESSAGE' || frame.type === 'DELETED') && frame.groupId === this.options.groupId) {
         this.options.onEvent(frame);
+      } else if (frame.type === 'READ' && frame.groupId === this.options.groupId) {
+        this.options.onRead?.(frame);
       } else if (frame.type === 'ERROR') {
         this.options.onServerError?.(frame.message);
       }

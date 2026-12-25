@@ -766,6 +766,12 @@
   user-select: none;
 }
 
+.cu-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
 .cu-icon-btn {
   display: inline-flex;
   align-items: center;

@@ -81,6 +81,10 @@ export function parseChatFrame(raw: unknown): ChatServerFrame | null {
       }
       return { type: frame.type, groupId: frame.groupId, message: message as unknown as ChatMessageDto };
     }
+    case 'READ':
+      return typeof frame.groupId === 'string' && typeof frame.userId === 'string' && typeof frame.lastReadAt === 'string'
+        ? { type: 'READ', groupId: frame.groupId, userId: frame.userId, lastReadAt: frame.lastReadAt }
+        : null;
     case 'SUBSCRIBED':
     case 'UNSUBSCRIBED':
       return typeof frame.groupId === 'string' ? { type: frame.type, groupId: frame.groupId } : null;
@@ -154,6 +158,28 @@ export function formatMessageTime(iso: string, now: Date = new Date()): string {
   if (sameDay) return time;
   const month = date.toLocaleString('en-GB', { month: 'short' });
   return `${date.getDate()} ${month}, ${time}`;
+}
+
+/** How far each other member has read, by user ID; null for one who has not read the chat yet. */
+export type ReadPositions = ReadonlyMap<string, string | null>;
+
+/** Moves {@code userId}'s position forward; the same map when nothing changes. */
+export function advanceRead(positions: ReadPositions, userId: string, readAt: string): ReadPositions {
+  // Not one of the others (yourself, or someone who has left): ticks do not wait for them.
+  if (!positions.has(userId)) return positions;
+  const previous = positions.get(userId);
+  if (previous && Date.parse(previous) >= Date.parse(readAt)) return positions;
+  return new Map(positions).set(userId, readAt);
+}
+
+/** Whether every other current member has read past the message; false when there is nobody else. */
+export function isReadByAll(message: ChatMessageDto, positions: ReadPositions): boolean {
+  if (positions.size === 0) return false;
+  const sentAt = Date.parse(message.createdAt);
+  for (const readAt of positions.values()) {
+    if (!readAt || Date.parse(readAt) < sentAt) return false;
+  }
+  return true;
 }
 
 /** The newest message loaded: what marking the chat read points at. */
