@@ -1,18 +1,24 @@
 package com.circleup.group.group;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.circleup.proto.auth.v1.AuthServiceGrpc;
+import com.circleup.proto.auth.v1.GetUserRequest;
+import com.circleup.proto.auth.v1.GetUserResponse;
 import com.circleup.proto.auth.v1.GetUsersByIdsRequest;
 import com.circleup.proto.auth.v1.GetUsersByIdsResponse;
 import com.circleup.proto.auth.v1.UserSummary;
+import com.google.protobuf.Timestamp;
 import io.grpc.ManagedChannel;
 import io.grpc.Server;
 import io.grpc.Status;
+import io.grpc.StatusRuntimeException;
 import io.grpc.inprocess.InProcessChannelBuilder;
 import io.grpc.inprocess.InProcessServerBuilder;
 import io.grpc.stub.StreamObserver;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -100,5 +106,84 @@ class GrpcAuthUserProfileLookupTest {
             downChannel.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
             downServer.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
         }
+    }
+
+    @Test
+    void getAccountCreatedAtReturnsTimestampAndMapsUnknownOrUnavailableErrors() throws Exception {
+        UUID knownUser = UUID.randomUUID();
+        UUID missingUser = UUID.randomUUID();
+        UUID noTimestampUser = UUID.randomUUID();
+        UUID timeoutUser = UUID.randomUUID();
+        Instant createdAt = Instant.parse("2026-10-01T08:30:15.123456Z");
+
+        AuthServiceGrpc.AuthServiceImplBase fakeAuth = new AuthServiceGrpc.AuthServiceImplBase() {
+            @Override
+            public void getUser(
+                    GetUserRequest request,
+                    StreamObserver<GetUserResponse> responseObserver
+            ) {
+                String id = request.getUserId();
+                if (knownUser.toString().equals(id)) {
+                    responseObserver.onNext(GetUserResponse.newBuilder()
+                            .setUser(UserSummary.newBuilder()
+                                    .setUserId(id)
+                                    .setCreatedAt(Timestamp.newBuilder()
+                                            .setSeconds(createdAt.getEpochSecond())
+                                            .setNanos(createdAt.getNano())
+                                            .build())
+                                    .build())
+                            .build());
+                    responseObserver.onCompleted();
+                } else if (noTimestampUser.toString().equals(id)) {
+                    responseObserver.onNext(GetUserResponse.newBuilder()
+                            .setUser(UserSummary.newBuilder().setUserId(id).build())
+                            .build());
+                    responseObserver.onCompleted();
+                } else if (timeoutUser.toString().equals(id)) {
+                    responseObserver.onError(
+                            Status.DEADLINE_EXCEEDED.withDescription("timed out").asRuntimeException());
+                } else {
+                    responseObserver.onError(
+                            Status.NOT_FOUND.withDescription("User not found").asRuntimeException());
+                }
+            }
+        };
+
+        String serverName = InProcessServerBuilder.generateName();
+        Server server = InProcessServerBuilder.forName(serverName).directExecutor().addService(fakeAuth).build().start();
+        ManagedChannel channel = InProcessChannelBuilder.forName(serverName).directExecutor().build();
+        try {
+            GrpcAuthUserProfileLookup lookup = new GrpcAuthUserProfileLookup(
+                    AuthServiceGrpc.newBlockingStub(channel),
+                    Duration.ofSeconds(2)
+            );
+
+            assertThat(lookup.getAccountCreatedAt(knownUser)).isEqualTo(createdAt);
+
+            assertThatThrownBy(() -> lookup.getAccountCreatedAt(missingUser))
+                    .isInstanceOf(StatusRuntimeException.class)
+                    .extracting(ex -> ((StatusRuntimeException) ex).getStatus().getCode())
+                    .isEqualTo(Status.Code.NOT_FOUND);
+
+            assertThatThrownBy(() -> lookup.getAccountCreatedAt(noTimestampUser))
+                    .isInstanceOf(StatusRuntimeException.class)
+                    .extracting(ex -> ((StatusRuntimeException) ex).getStatus().getCode())
+                    .isEqualTo(Status.Code.UNAVAILABLE);
+
+            assertThatThrownBy(() -> lookup.getAccountCreatedAt(timeoutUser))
+                    .isInstanceOf(StatusRuntimeException.class)
+                    .extracting(ex -> ((StatusRuntimeException) ex).getStatus().getCode())
+                    .isEqualTo(Status.Code.UNAVAILABLE);
+        } finally {
+            channel.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
+            server.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
+        }
+
+        GrpcAuthUserProfileLookup unconfigured = new GrpcAuthUserProfileLookup(
+                "", "auth-service", 9081, Duration.ofSeconds(2));
+        assertThatThrownBy(() -> unconfigured.getAccountCreatedAt(knownUser))
+                .isInstanceOf(StatusRuntimeException.class)
+                .extracting(ex -> ((StatusRuntimeException) ex).getStatus().getCode())
+                .isEqualTo(Status.Code.UNAVAILABLE);
     }
 }

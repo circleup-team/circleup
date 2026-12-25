@@ -33,6 +33,7 @@ import com.circleup.group.group.GroupRepository;
 import com.circleup.group.group.GroupRequestExceptionHandler;
 import com.circleup.group.group.GroupRole;
 import com.circleup.group.group.GroupService;
+import com.circleup.group.group.UserAccountLookup;
 import com.circleup.group.grpc.GroupGrpcService;
 import com.circleup.group.grpc.GroupMemberCache;
 import com.circleup.group.invites.InviteController;
@@ -339,12 +340,10 @@ class GroupTcGrpPart3ContractAndEdgeTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400));
 
-        // Accept invite falls back cleanly to X-User-Created-At header when body is omitted; rejects missing both
-        Instant accountCreatedAt = FIXED_NOW.minus(48, ChronoUnit.HOURS);
+        // Accept invite ignores omitted body/header and resolves account age via AuthService -> 200 or 503 when down
         when(inviteService.acceptInvite(
                 eq("hdr-code-1"),
                 eq(userId),
-                eq(accountCreatedAt),
                 eq("org-1"),
                 eq("US")
         )).thenReturn(new InviteResponse(
@@ -361,14 +360,20 @@ class GroupTcGrpPart3ContractAndEdgeTest {
                 FIXED_NOW
         ));
 
-        mvc.perform(post("/api/invites/{tokenOrId}/accept", "hdr-code-1")
-                        .header("X-User-Created-At", accountCreatedAt.toString()))
+        mvc.perform(post("/api/invites/{tokenOrId}/accept", "hdr-code-1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("ACCEPTED"));
 
-        mvc.perform(post("/api/invites/{tokenOrId}/accept", "hdr-code-1"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.status").value(400));
+        when(inviteService.acceptInvite(
+                eq("hdr-code-down"),
+                eq(userId),
+                eq("org-1"),
+                eq("US")
+        )).thenThrow(Status.UNAVAILABLE.withDescription("Auth service is unavailable").asRuntimeException());
+
+        mvc.perform(post("/api/invites/{tokenOrId}/accept", "hdr-code-down"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.status").value(503));
 
         // Unhandled runtime exception returns sanitized 500 ApiError without internal leak
         when(groupService.getGroup(groupId)).thenThrow(new RuntimeException("internal jdbc detail"));
@@ -417,12 +422,14 @@ class GroupTcGrpPart3ContractAndEdgeTest {
         GroupService realGroupService = new GroupService(
                 groupRepository, groupMemberRepository, groupMemberCache, FIXED_CLOCK
         );
+        UserAccountLookup accountLookup = mock(UserAccountLookup.class);
         InviteService realInviteService = new InviteService(
                 inviteRepository,
                 groupRepository,
                 groupMemberRepository,
                 realRulesService,
-                groupMemberCache
+                groupMemberCache,
+                accountLookup
         );
         GroupGrpcService realGrpcService = new GroupGrpcService(
                 groupRepository, groupMemberRepository, groupMemberCache
@@ -468,12 +475,14 @@ class GroupTcGrpPart3ContractAndEdgeTest {
 
         // Just shy of 24h minAccountAge must fail; >= 24h succeeds when count == maxGroupSize - 1 (2 < 3)
         Instant tooNewAccount = Instant.now().minus(Duration.ofHours(24).minusSeconds(10));
-        assertThatThrownBy(() -> realInviteService.acceptInvite("life-code-1", joinerId, tooNewAccount, null, null))
+        when(accountLookup.getAccountCreatedAt(joinerId)).thenReturn(tooNewAccount);
+        assertThatThrownBy(() -> realInviteService.acceptInvite("life-code-1", joinerId, null, null))
                 .isInstanceOf(StatusRuntimeException.class)
                 .hasMessageContaining("minimum join age");
 
         Instant eligibleAccount = Instant.now().minus(Duration.ofHours(24).plusSeconds(10));
-        InviteResponse accepted = realInviteService.acceptInvite("life-code-1", joinerId, eligibleAccount, null, null);
+        when(accountLookup.getAccountCreatedAt(joinerId)).thenReturn(eligibleAccount);
+        InviteResponse accepted = realInviteService.acceptInvite("life-code-1", joinerId, null, null);
         assertThat(accepted.status()).isEqualTo(InviteStatus.ACCEPTED);
         verify(setOperations).add(GroupMemberCache.cacheKey(groupId), joinerId.toString());
 

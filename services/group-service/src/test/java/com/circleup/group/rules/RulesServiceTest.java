@@ -23,6 +23,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -196,6 +197,135 @@ class RulesServiceTest {
         verify(ruleRepository, never()).save(any());
         verify(auditLogRepository, never()).save(any());
         verify(cacheInvalidator, never()).invalidateScope(any(), any());
+    }
+
+    @Test
+    void updateRulesRejectsOrgOverrideWhenMaxGroupSizeFallsBelowInheritedGlobalMin() {
+        UUID actorId = UUID.randomUUID();
+        when(ruleRepository.findByScopeAndScopeIdIsNull(RuleScope.GLOBAL))
+                .thenReturn(Optional.of(new RuleEntity(RuleScope.GLOBAL, null, RuleSet.DEFAULT, 1, null)));
+
+        assertThatThrownBy(() -> rulesService.updateRules(
+                RuleScope.ORG, "org-1", RuleSet.builder().maxGroupSize(1).build(), actorId))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("minGroupSize (2) must be <= maxGroupSize (1)");
+
+        verify(ruleRepository, never()).save(any());
+        verify(auditLogRepository, never()).save(any());
+        verify(cacheInvalidator, never()).invalidateScope(any(), any());
+    }
+
+    @Test
+    void updateRulesRejectsRegionOverrideWhenMaxGroupSizeFallsBelowInheritedGlobalMin() {
+        UUID actorId = UUID.randomUUID();
+        when(ruleRepository.findByScopeAndScopeIdIsNull(RuleScope.GLOBAL))
+                .thenReturn(Optional.of(new RuleEntity(RuleScope.GLOBAL, null, RuleSet.DEFAULT, 1, null)));
+
+        assertThatThrownBy(() -> rulesService.updateRules(
+                RuleScope.REGION, "EU", RuleSet.builder().maxGroupSize(1).build(), actorId))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("minGroupSize (2) must be <= maxGroupSize (1)");
+
+        verify(ruleRepository, never()).save(any());
+        verify(auditLogRepository, never()).save(any());
+        verify(cacheInvalidator, never()).invalidateScope(any(), any());
+    }
+
+    @Test
+    void updateRulesRejectsMinMaxAgeConflictsAcrossInheritedScopes() {
+        UUID actorId = UUID.randomUUID();
+        RuleSet globalWithMin18Max60 = new RuleSet(2, 50, 18, 60, 10, 8);
+        when(ruleRepository.findByScopeAndScopeIdIsNull(RuleScope.GLOBAL))
+                .thenReturn(Optional.of(new RuleEntity(RuleScope.GLOBAL, null, globalWithMin18Max60, 1, null)));
+
+        assertThatThrownBy(() -> rulesService.updateRules(
+                RuleScope.ORG, "org-youth", RuleSet.builder().maxAge(16).build(), actorId))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("minAge (18) must be <= maxAge (16)");
+
+        assertThatThrownBy(() -> rulesService.updateRules(
+                RuleScope.REGION, "IN", RuleSet.builder().minAge(65).build(), actorId))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("minAge (65) must be <= maxAge (60)");
+
+        verify(ruleRepository, never()).save(any());
+        verify(auditLogRepository, never()).save(any());
+        verify(cacheInvalidator, never()).invalidateScope(any(), any());
+    }
+
+    @Test
+    void updateRulesRejectsGlobalChangeConflictingWithExistingOrgRow() {
+        UUID actorId = UUID.randomUUID();
+        RuleEntity existingOrg = new RuleEntity(
+                RuleScope.ORG, "org-small", RuleSet.builder().maxGroupSize(10).build(), 1, actorId);
+        when(ruleRepository.findAllByScope(RuleScope.ORG)).thenReturn(List.of(existingOrg));
+        when(ruleRepository.findAllByScope(RuleScope.REGION)).thenReturn(List.of());
+
+        RuleSet stricterGlobal = new RuleSet(12, 50, 13, 120, 10, 8);
+        assertThatThrownBy(() -> rulesService.updateRules(RuleScope.GLOBAL, null, stricterGlobal, actorId))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("ORG:org-small")
+                .hasMessageContaining("minGroupSize (12) must be <= maxGroupSize (10)");
+
+        verify(ruleRepository, never()).save(any());
+        verify(auditLogRepository, never()).save(any());
+        verify(cacheInvalidator, never()).invalidateScope(any(), any());
+    }
+
+    @Test
+    void updateRulesRejectsOrgOrRegionConflictAcrossNarrowerAndSiblingScopes() {
+        UUID actorId = UUID.randomUUID();
+        RuleEntity regionEu = new RuleEntity(
+                RuleScope.REGION, "EU", RuleSet.builder().minGroupSize(10).build(), 1, actorId);
+        RuleEntity orgCaps = new RuleEntity(
+                RuleScope.ORG, "org-cap", RuleSet.builder().maxGroupSize(8).build(), 1, actorId);
+
+        when(ruleRepository.findByScopeAndScopeIdIsNull(RuleScope.GLOBAL))
+                .thenReturn(Optional.of(new RuleEntity(RuleScope.GLOBAL, null, RuleSet.DEFAULT, 1, null)));
+        when(ruleRepository.findAllByScope(RuleScope.REGION)).thenReturn(List.of(regionEu));
+        when(ruleRepository.findAllByScope(RuleScope.ORG)).thenReturn(List.of(orgCaps));
+
+        assertThatThrownBy(() -> rulesService.updateRules(
+                RuleScope.ORG, "org-new", RuleSet.builder().maxGroupSize(5).build(), actorId))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("REGION:EU")
+                .hasMessageContaining("minGroupSize (10) must be <= maxGroupSize (5)");
+
+        assertThatThrownBy(() -> rulesService.updateRules(
+                RuleScope.REGION, "APAC", RuleSet.builder().minGroupSize(12).build(), actorId))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("ORG:org-cap")
+                .hasMessageContaining("minGroupSize (12) must be <= maxGroupSize (8)");
+
+        verify(ruleRepository, never()).save(any());
+        verify(auditLogRepository, never()).save(any());
+        verify(cacheInvalidator, never()).invalidateScope(any(), any());
+    }
+
+    @Test
+    void updateRulesAllowsValidPartialOverrideThatRespectsInheritedBounds() {
+        UUID actorId = UUID.randomUUID();
+        UUID savedId = UUID.randomUUID();
+        RuleEntity regionEu = new RuleEntity(
+                RuleScope.REGION, "EU", RuleSet.builder().minAge(16).build(), 1, actorId);
+        when(ruleRepository.findByScopeAndScopeIdIsNull(RuleScope.GLOBAL))
+                .thenReturn(Optional.of(new RuleEntity(RuleScope.GLOBAL, null, RuleSet.DEFAULT, 1, null)));
+        when(ruleRepository.findAllByScope(RuleScope.REGION)).thenReturn(List.of(regionEu));
+        when(ruleRepository.findByScopeAndScopeId(RuleScope.ORG, "org-valid")).thenReturn(Optional.empty());
+        when(ruleRepository.save(any(RuleEntity.class))).thenAnswer(inv -> {
+            RuleEntity entity = inv.getArgument(0, RuleEntity.class);
+            entity.setId(savedId);
+            return entity;
+        });
+
+        RuleSet partialOrg = RuleSet.builder().maxGroupSize(10).maxAge(90).build();
+        RuleResponse saved = rulesService.updateRules(RuleScope.ORG, "org-valid", partialOrg, actorId);
+
+        assertThat(saved.id()).isEqualTo(savedId);
+        assertThat(saved.rules()).isEqualTo(partialOrg);
+        verify(ruleRepository).save(any(RuleEntity.class));
+        verify(auditLogRepository).save(any(AuditLogEntity.class));
+        verify(cacheInvalidator).invalidateScope(RuleScope.ORG, "org-valid");
     }
 
     @Test
