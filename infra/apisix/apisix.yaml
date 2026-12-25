@@ -311,6 +311,7 @@ routes:
   - /api/v1/avatars/*
   - /api/v1/chat-attachments/*
   - /api/v1/media/rules/effective
+  - /api/v1/media/cache
   methods:
   - GET
   - POST

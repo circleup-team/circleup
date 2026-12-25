@@ -9,6 +9,8 @@ function readFeatureFlags(): Record<string, string> {
   return Object.fromEntries([...text.matchAll(/^([A-Z_]+)=(\S*)/gm)].map(([, name, value]) => [name, value]))
 }
 
+const { version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string }
+
 /**
  * `npm run dev` serves the app on http://localhost:5173 and the browser calls APISIX directly.
  *
@@ -38,7 +40,10 @@ export default defineConfig(({ mode }) => {
   })
 
   return {
-    define: { __FEATURE_FLAGS__: JSON.stringify(readFeatureFlags()) },
+    define: {
+      __FEATURE_FLAGS__: JSON.stringify(readFeatureFlags()),
+      __APP_VERSION__: JSON.stringify(version),
+    },
     plugins: [react(), ...(lan ? [basicSsl({ name: 'circleup-lan-dev' })] : [])],
     server: {
       host: lan ? true : undefined,

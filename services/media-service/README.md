@@ -32,6 +32,7 @@ CircleUp Media Service — Tasks **B-04** (V1 schema + rules `R-MED-1` to `R-MED
 | `PUT` | `/api/v1/avatars/me` | Authenticated (`X-User-Id`) | Body is the photo. Checks `R-MED-1` and `R-MED-2` (never more than 20 MB), stores a 320 px square JPEG without metadata, returns its `path` |
 | `GET` | `/api/v1/avatars/:userId/:avatarId` | Authenticated (`X-User-Id`) | The profile photo itself |
 | `DELETE` | `/api/v1/avatars/me` | Authenticated (`X-User-Id`) | Removes the caller's photo |
+| `DELETE` | `/api/v1/media/cache` | Authenticated (`X-User-Id`) | Changes nothing on the server: answers `Clear-Site-Data: "cache"`, so the browser drops the photos and files it kept |
 
 The three avatar routes answer `404` with `FEATURE_PROFILE_PHOTO=false` (`config/feature-flags.env`).
 

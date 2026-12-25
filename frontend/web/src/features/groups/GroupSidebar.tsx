@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { MainMenu, SettingsModal, type GroupSort, type NavItem } from '../../components/layout/index.ts';
+import { MainMenu, type NavItem } from '../../components/layout/index.ts';
 import { Avatar, Button, Icon, PopupMenu } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
 import { isFlagOn } from '../../shared/flags/index.ts';
 import { UserAvatar } from '../../shared/photos/index.ts';
 import { createChatClient } from '../chat/chatClient.ts';
+import { groupSort, usePreference } from '../../shared/preferences/index.ts';
 import { formatUnreadBadge } from '../chat/chatLogic.ts';
 import { NewDirectChatModal } from '../chat/NewDirectChatModal.tsx';
 import type { DirectChatDto } from '../chat/types.ts';
@@ -18,6 +19,7 @@ import { buildUnifiedSidebarItems, rowActivityTime, type SidebarConversationItem
 import type { ContactDto, GroupDto } from './types.ts';
 import { useGroupPreviews } from './useGroupPreviews.ts';
 import { useGroupSettings } from './useGroupSettings.ts';
+import { useMessageSound } from './useMessageSound.ts';
 import { formatApiErrorMessage } from './validation.ts';
 import './groupSidebar.css';
 
@@ -47,11 +49,10 @@ export function GroupSidebar({ currentPath, navItems, onNavigate, actions }: Gro
   const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
-  const [sort, setSort] = useState<GroupSort>('recent');
+  const sort = usePreference(groupSort);
   const [reloadNonce, setReloadNonce] = useState(0);
   const [createOpen, setCreateOpen] = useState(false);
   const [newChatOpen, setNewChatOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [rowMenu, setRowMenu] = useState<{ groupId: string; x: number; y: number } | null>(null);
 
@@ -125,6 +126,7 @@ export function GroupSidebar({ currentPath, navItems, onNavigate, actions }: Gro
         row.kind === 'group' && Boolean(settings.get(row.id)?.archived),
     )
     .map((row) => row.group);
+  useMessageSound(previews, settings, user?.id, activeGroupId ?? activeDirectId);
   const searching = Boolean(search.trim());
   // Unarchiving the last one leads back to the list.
   const inArchive = archiveOpen && !searching && archived.length > 0;
@@ -221,7 +223,6 @@ export function GroupSidebar({ currentPath, navItems, onNavigate, actions }: Gro
           onNavigate={onNavigate}
           onNewGroup={() => setCreateOpen(true)}
           onNewChat={directChatEnabled ? () => setNewChatOpen(true) : undefined}
-          onOpenSettings={() => setSettingsOpen(true)}
         />
         <label className="cu-side-search">
           <Icon name="search" size={18} />
@@ -347,16 +348,6 @@ export function GroupSidebar({ currentPath, navItems, onNavigate, actions }: Gro
       <NewDirectChatModal
         open={newChatOpen}
         onClose={() => setNewChatOpen(false)}
-        onNavigate={onNavigate}
-      />
-      <SettingsModal
-        open={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-        sort={sort}
-        onSortChange={(next) => {
-          setPages(1);
-          setSort(next);
-        }}
         onNavigate={onNavigate}
       />
     </>

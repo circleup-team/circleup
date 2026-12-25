@@ -85,22 +85,16 @@ test('accent theme and reduced motion persist client-side and update document at
   }
 });
 
-test('SettingsModal renders theme selector, accent preview cards, and reduced motion switch', async () => {
+test('Appearance has the theme, the colour themes, the order of groups and reduced motion', async () => {
   const vite = await createServer({
     server: { middlewareMode: true },
     appType: 'custom',
     optimizeDeps: { noDiscovery: true },
   });
   try {
-    const { SettingsModal } = await vite.ssrLoadModule('/src/components/layout/SettingsModal.tsx');
+    const { AppearanceSettings } = await vite.ssrLoadModule('/src/features/settings/AppearanceSettings.tsx');
     const html = renderToStaticMarkup(
-      React.createElement(SettingsModal, {
-        open: true,
-        onClose: () => {},
-        sort: 'recent',
-        onSortChange: () => {},
-        onNavigate: () => {},
-      }),
+      React.createElement(AppearanceSettings),
     );
 
     assert.match(html, /role="radiogroup"/);
@@ -113,6 +107,7 @@ test('SettingsModal renders theme selector, accent preview cards, and reduced mo
     assert.match(html, /Sunset Coral/);
     assert.match(html, /role="switch"/);
     assert.match(html, /Reduced motion/);
+    assert.match(html, /Sort groups by/);
   } finally {
     await vite.close();
   }
