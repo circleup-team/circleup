@@ -206,7 +206,10 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-  min-height: min(78vh, 760px);
+  /* As high as the window leaves, below the page's bar and inside its padding. */
+  min-height: max(420px, calc(100vh - var(--shell-header-height) - 44px));
+  min-height: max(420px, calc(100dvh - var(--shell-header-height) - 44px));
+  box-sizing: border-box;
   padding: 16px;
   border-radius: 16px;
   background: linear-gradient(145deg, #4b8cf5 0%, #6e68d8 50%, #9b4dca 100%);
@@ -331,20 +334,84 @@
   display: flex;
 }
 
-/*
- * The grid fills the stage exactly. LiveKit sizes its rows from the grid's own measured height, so a
- * grid that only grows with its content measures ~0px and every tile collapses to nothing.
- */
+/* The tiles are placed by callLayout.ts from the stage's measured size; a big group scrolls. */
 .cu-call-grid {
   position: absolute;
   inset: 0;
-  width: auto;
-  height: auto;
+  overflow: hidden auto;
 }
 
 .cu-call-tile {
   border-radius: 14px;
   overflow: hidden;
+  transition: left 200ms ease, top 200ms ease, width 200ms ease, height 200ms ease;
+}
+
+/* Your own preview, over the others. */
+.cu-call-self {
+  z-index: 3;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.22), 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+.cu-call-self .cu-call-tile-label {
+  left: 4px;
+  bottom: 4px;
+  max-width: calc(100% - 8px);
+  padding: 2px 8px;
+  font-size: 12px;
+}
+
+.cu-call-stage-note {
+  position: absolute;
+  z-index: 4;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+/* ---------- Camera or microphone does not work ---------- */
+
+.cu-call-notices {
+  position: relative;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cu-call-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.5);
+  color: #fff;
+  font-size: 14px;
+}
+
+.cu-call-notice > div:first-child {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.cu-call-notice p {
+  margin: 2px 0 0;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.cu-call-notice-actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
 }
 
 .cu-call-tile-inner {
@@ -357,11 +424,13 @@
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 14px;
   outline: 3px solid transparent;
+  outline-offset: -3px;
   transition: outline-color 140ms ease, background-color 140ms ease;
 }
 
+/* A person whose camera is off, in a video call. */
 .cu-call-room-video .cu-call-tile-inner {
-  background: #182533;
+  background: linear-gradient(145deg, #2f5fa8 0%, #4b469c 55%, #6b3690 100%);
   border-color: transparent;
 }
 
@@ -389,6 +458,25 @@
 .cu-call-video[data-lk-source='screen_share'] {
   object-fit: contain;
   background: #182533;
+}
+
+.cu-call-self .cu-call-tile-avatar-wrap {
+  width: 44px;
+  margin-bottom: 18px;
+}
+
+.cu-call-self .cu-call-tile-avatar {
+  font-size: 16px;
+}
+
+/* In the small corner tile a portrait camera fills it. */
+.cu-call-self .cu-call-video[data-lk-orientation='portrait'] {
+  object-fit: cover;
+}
+
+/* LiveKit mirrors your preview; from the back camera that would turn signs and text around. */
+.cu-call-tile .cu-call-tile-inner[data-back-camera] .cu-call-video.cu-call-video {
+  transform: none;
 }
 
 .cu-call-tile-avatar-wrap {
@@ -448,12 +536,9 @@
 }
 
 .cu-call-tile-muted {
-  padding: 0 6px;
-  border-radius: 999px;
-  background: #dc2626;
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  flex-shrink: 0;
+  display: inline-flex;
+  color: #ff8a80;
 }
 
 .cu-call-controls {
@@ -501,7 +586,8 @@
   transform: scale(0.95);
 }
 
-.cu-call-controls .lk-button.cu-call-speaker[aria-pressed='true'] {
+.cu-call-controls .lk-button.cu-call-speaker[aria-pressed='true'],
+.cu-call-controls .lk-button[aria-label='Grid view'][aria-pressed='true'] {
   background-color: var(--lk-accent-bg, #1f8cf9);
   border-color: rgba(255, 255, 255, 0.4);
   color: var(--lk-accent-fg, #fff);
@@ -675,11 +761,14 @@
   gap: 8px;
 }
 
-/* ---------- Tablets and small laptops ---------- */
+/* The phone's own system picks the microphone; without the lists all buttons fit in one row. */
+@media (max-width: 640px) and (pointer: coarse) {
+  .cu-call-controls .lk-button-group-menu {
+    display: none;
+  }
 
-@media (max-width: 820px) {
-  .cu-call-room {
-    min-height: min(72vh, 680px);
+  .cu-call-controls .lk-button-group > .lk-button.lk-button {
+    border-radius: 999px;
   }
 }
 
@@ -905,6 +994,10 @@
 @media (prefers-reduced-motion: reduce) {
   .cu-call-room {
     animation: none;
+  }
+
+  .cu-call-tile {
+    transition: none;
   }
 
   .cu-call-ring-pulse,
