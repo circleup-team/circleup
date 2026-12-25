@@ -41,9 +41,16 @@ export function PopupMenu({ label, items, onClose, className = '', style, header
       const target = event.target as Node;
       if (!menu?.contains(target) && !opener?.contains(target)) onCloseRef.current();
     };
+    const onWindowKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onCloseRef.current();
+      }
+    };
     document.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onWindowKeyDown);
     return () => {
       document.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onWindowKeyDown);
       if (menu?.contains(document.activeElement) || document.activeElement === document.body) {
         opener?.focus({ preventScroll: true });
       }

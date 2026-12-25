@@ -1,4 +1,11 @@
-import type { ChatMessageDto, ChatServerFrame, EffectiveChatRulesDto, QuotedMessageDto } from './types.ts';
+import type {
+  ChatMessageDto,
+  ChatPollUpdatedFrame,
+  ChatServerFrame,
+  EffectiveChatRulesDto,
+  PollDto,
+  QuotedMessageDto,
+} from './types.ts';
 
 /** What Chat Service applies when its rules cannot be loaded (the GLOBAL defaults). */
 export const DEFAULT_CHAT_RULES: EffectiveChatRulesDto = {
@@ -68,14 +75,17 @@ export function parseChatFrame(raw: unknown): ChatServerFrame | null {
   const frame = value as Record<string, unknown>;
   switch (frame.type) {
     case 'MESSAGE':
-    case 'DELETED': {
+    case 'DELETED':
+    case 'MESSAGE_EDITED':
+    case 'MESSAGE_PINNED':
+    case 'MESSAGE_UNPINNED': {
       const message = frame.message as Record<string, unknown> | undefined;
       if (
         typeof frame.groupId !== 'string' ||
         !message ||
         typeof message.messageId !== 'string' ||
         typeof message.createdAt !== 'string' ||
-        (message.type !== 'TEXT' && message.type !== 'SYSTEM')
+        (message.type !== 'TEXT' && message.type !== 'SYSTEM' && message.type !== 'POLL')
       ) {
         return null;
       }
@@ -99,6 +109,27 @@ export function parseChatFrame(raw: unknown): ChatServerFrame | null {
             emoji: typeof frame.emoji === 'string' ? frame.emoji : undefined,
           }
         : null;
+    case 'POLL_UPDATED': {
+      const poll = frame.poll as Record<string, unknown> | undefined;
+      if (
+        typeof frame.groupId !== 'string' ||
+        typeof frame.messageId !== 'string' ||
+        !poll ||
+        !Array.isArray(poll.options)
+      ) {
+        return null;
+      }
+      return {
+        type: 'POLL_UPDATED',
+        groupId: frame.groupId,
+        messageId: frame.messageId,
+        userId: typeof frame.userId === 'string' ? frame.userId : undefined,
+        poll: poll as unknown as PollDto,
+        selectedOptionIds: Array.isArray(frame.selectedOptionIds)
+          ? frame.selectedOptionIds.filter((id): id is string => typeof id === 'string')
+          : undefined,
+      };
+    }
     case 'SUBSCRIBED':
     case 'UNSUBSCRIBED':
       return typeof frame.groupId === 'string' ? { type: frame.type, groupId: frame.groupId } : null;
@@ -143,9 +174,45 @@ export function formatUnreadBadge(count: number): string | undefined {
   return count > 99 ? '99+' : String(Math.floor(count));
 }
 
-/** Only the sender may delete, and only a TEXT message that is not deleted yet. */
-export function canDeleteMessage(message: ChatMessageDto, currentUserId: string | null | undefined): boolean {
+/** Only the sender may edit their own active TEXT message. */
+export function canEditMessage(message: ChatMessageDto, currentUserId: string | null | undefined): boolean {
   return Boolean(currentUserId) && message.type === 'TEXT' && !message.deleted && message.senderId === currentUserId;
+}
+
+/** Active TEXT messages can be forwarded. */
+export function canForwardMessage(message: ChatMessageDto): boolean {
+  return message.type === 'TEXT' && !message.deleted && Boolean(message.body);
+}
+
+/** Owners/admins can pin or unpin active non-SYSTEM messages. */
+export function canPinMessage(message: ChatMessageDto, canPin: boolean): boolean {
+  return canPin && !message.deleted && message.type !== 'SYSTEM';
+}
+
+/** Newest currently pinned active message, or null when none is pinned. */
+export function latestPinnedMessage(messages: readonly ChatMessageDto[]): ChatMessageDto | null {
+  let latest: ChatMessageDto | null = null;
+  let latestTs = -Infinity;
+  for (const message of messages) {
+    if (message.deleted || !message.pinnedAt) continue;
+    const ts = Date.parse(message.pinnedAt);
+    const score = Number.isFinite(ts) ? ts : 0;
+    if (!latest || score > latestTs || (score === latestTs && message.messageId > latest.messageId)) {
+      latest = message;
+      latestTs = score;
+    }
+  }
+  return latest;
+}
+
+/** Only the sender may delete, and only a TEXT or POLL message that is not deleted yet. */
+export function canDeleteMessage(message: ChatMessageDto, currentUserId: string | null | undefined): boolean {
+  return (
+    Boolean(currentUserId) &&
+    (message.type === 'TEXT' || message.type === 'POLL') &&
+    !message.deleted &&
+    message.senderId === currentUserId
+  );
 }
 
 /**
@@ -244,6 +311,99 @@ export function applyReaction(
 export function ownReaction(message: ChatMessageDto, userId: string | null | undefined): string | null {
   if (!userId) return null;
   return message.reactions?.find((reaction) => reaction.userIds.includes(userId))?.emoji ?? null;
+}
+
+/** Percentage (0–100) for a poll option bar. */
+export function pollOptionPercent(voteCount: number, totalVotes: number): number {
+  if (!Number.isFinite(totalVotes) || totalVotes <= 0 || !Number.isFinite(voteCount) || voteCount <= 0) {
+    return 0;
+  }
+  return Math.round((voteCount / totalVotes) * 100);
+}
+
+/** Merges a {@code POLL_UPDATED} event or HTTP poll response into the loaded message list. */
+export function applyPollUpdate(
+  messages: readonly ChatMessageDto[],
+  event: Pick<ChatPollUpdatedFrame, 'messageId' | 'poll' | 'userId' | 'selectedOptionIds'> | { messageId: string; poll: PollDto },
+  currentUserId: string | null | undefined,
+): ChatMessageDto[] {
+  return messages.map((message) => {
+    if (message.messageId !== event.messageId || message.deleted) return message;
+    const previousById = new Map((message.poll?.options ?? []).map((opt) => [opt.id, opt.votedByMe]));
+    const frameUserId = 'userId' in event ? event.userId : undefined;
+    const isFromWs = frameUserId !== undefined;
+    const isOwnWs = Boolean(frameUserId && currentUserId && frameUserId === currentUserId);
+    const selectedSet =
+      isOwnWs && 'selectedOptionIds' in event && event.selectedOptionIds
+        ? new Set(event.selectedOptionIds)
+        : null;
+
+    const options = event.poll.options.map((option) => ({
+      ...option,
+      votedByMe: selectedSet
+        ? selectedSet.has(option.id)
+        : isFromWs
+          ? (previousById.get(option.id) ?? false)
+          : option.votedByMe,
+    }));
+    return {
+      ...message,
+      poll: { ...event.poll, options },
+    };
+  });
+}
+
+/** Applies an optimistic vote toggle locally before the server confirms. */
+export function applyOptimisticPollVote(
+  messages: readonly ChatMessageDto[],
+  messageId: string,
+  optionId: string,
+): ChatMessageDto[] {
+  return messages.map((message) => {
+    if (message.messageId !== messageId || message.deleted || !message.poll) return message;
+    const poll = message.poll;
+    if (poll.closed) return message;
+
+    const target = poll.options.find((opt) => opt.id === optionId);
+    if (!target) return message;
+
+    const options = poll.options.map((opt) => {
+      if (!poll.allowMultiple) {
+        if (opt.id === optionId) {
+          const nextVoted = !opt.votedByMe;
+          return {
+            ...opt,
+            votedByMe: nextVoted,
+            voteCount: Math.max(0, opt.voteCount + (nextVoted ? 1 : -1)),
+          };
+        }
+        if (opt.votedByMe) {
+          return {
+            ...opt,
+            votedByMe: false,
+            voteCount: Math.max(0, opt.voteCount - 1),
+          };
+        }
+        return opt;
+      }
+
+      if (opt.id === optionId) {
+        const nextVoted = !opt.votedByMe;
+        return {
+          ...opt,
+          votedByMe: nextVoted,
+          voteCount: Math.max(0, opt.voteCount + (nextVoted ? 1 : -1)),
+        };
+      }
+      return opt;
+    });
+
+    const totalVotes = options.reduce((sum, opt) => sum + opt.voteCount, 0);
+    return {
+      ...message,
+      poll: { ...poll, options, totalVotes },
+    };
+  });
 }
 
 /** The newest message loaded: what marking the chat read points at. */

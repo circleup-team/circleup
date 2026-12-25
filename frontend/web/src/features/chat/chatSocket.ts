@@ -1,5 +1,12 @@
 import { chatReconnectDelayMs, parseChatFrame } from './chatLogic.ts';
-import type { ChatEventFrame, ChatReactionFrame, ChatReadFrame, ChatSocketStatus, ChatTypingFrame } from './types.ts';
+import type {
+  ChatEventFrame,
+  ChatPollUpdatedFrame,
+  ChatReactionFrame,
+  ChatReadFrame,
+  ChatSocketStatus,
+  ChatTypingFrame,
+} from './types.ts';
 
 /** The parts of a browser WebSocket that {@link ChatSocket} uses, so tests can pass a fake. */
 export interface ChatWebSocketLike {
@@ -31,6 +38,8 @@ export interface ChatSocketOptions {
   onTyping?: (event: ChatTypingFrame) => void;
   /** Someone set or removed their emoji on a message. */
   onReaction?: (event: ChatReactionFrame) => void;
+  /** Someone voted or cleared their vote on a poll. */
+  onPollUpdated?: (event: ChatPollUpdatedFrame) => void;
   onStatus?: (status: ChatSocketStatus) => void;
   /** An ERROR frame, e.g. "You are not a member of this group". */
   onServerError?: (message: string) => void;
@@ -156,7 +165,14 @@ export class ChatSocket {
       } else if (frame.type === 'PONG' && !this.options.groupId) {
         this.attempt = 0;
         this.options.onStatus?.('live');
-      } else if ((frame.type === 'MESSAGE' || frame.type === 'DELETED') && frame.groupId === this.options.groupId) {
+      } else if (
+        (frame.type === 'MESSAGE' ||
+          frame.type === 'DELETED' ||
+          frame.type === 'MESSAGE_EDITED' ||
+          frame.type === 'MESSAGE_PINNED' ||
+          frame.type === 'MESSAGE_UNPINNED') &&
+        frame.groupId === this.options.groupId
+      ) {
         this.options.onEvent?.(frame);
       } else if (frame.type === 'READ' && frame.groupId === this.options.groupId) {
         this.options.onRead?.(frame);
@@ -164,6 +180,8 @@ export class ChatSocket {
         this.options.onTyping?.(frame);
       } else if (frame.type === 'REACTION' && frame.groupId === this.options.groupId) {
         this.options.onReaction?.(frame);
+      } else if (frame.type === 'POLL_UPDATED' && frame.groupId === this.options.groupId) {
+        this.options.onPollUpdated?.(frame);
       } else if (frame.type === 'ERROR') {
         this.options.onServerError?.(frame.message);
       }

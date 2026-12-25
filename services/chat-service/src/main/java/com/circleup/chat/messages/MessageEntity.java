@@ -51,6 +51,21 @@ public class MessageEntity {
     @Column(name = "deleted_by")
     private UUID deletedBy;
 
+    @Column(name = "edited_at")
+    private Instant editedAt;
+
+    @Column(name = "forwarded_from_group_id", updatable = false)
+    private UUID forwardedFromGroupId;
+
+    @Column(name = "forwarded_from_message_id", updatable = false)
+    private UUID forwardedFromMessageId;
+
+    @Column(name = "pinned_at")
+    private Instant pinnedAt;
+
+    @Column(name = "pinned_by")
+    private UUID pinnedBy;
+
     protected MessageEntity() {
         // For JPA.
     }
@@ -97,6 +112,47 @@ public class MessageEntity {
         return new MessageEntity(groupId, null, MessageType.SYSTEM, body, null, now);
     }
 
+    /** A poll message created by a member; {@code body} holds the question text. */
+    public static MessageEntity poll(
+            UUID groupId,
+            UUID senderId,
+            String question,
+            UUID clientMessageId,
+            Instant now
+    ) {
+        return new MessageEntity(groupId, senderId, MessageType.POLL, question, clientMessageId, now);
+    }
+
+    /** A message forwarded from another group chat. */
+    public static MessageEntity forwarded(
+            UUID groupId,
+            UUID senderId,
+            String body,
+            UUID fromGroupId,
+            UUID fromMessageId,
+            Instant now
+    ) {
+        MessageEntity message = text(groupId, senderId, body, null, now);
+        message.forwardedFromGroupId = fromGroupId;
+        message.forwardedFromMessageId = fromMessageId;
+        return message;
+    }
+
+    public void editBody(String nextBody, Instant now) {
+        this.body = nextBody;
+        this.editedAt = now;
+    }
+
+    public void pin(UUID actorId, Instant now) {
+        this.pinnedAt = now;
+        this.pinnedBy = actorId;
+    }
+
+    public void unpin() {
+        this.pinnedAt = null;
+        this.pinnedBy = null;
+    }
+
     /**
      * Clears the text and records who deleted it and when. The row stays, so the history keeps its
      * place and apps can show "message deleted".
@@ -105,6 +161,8 @@ public class MessageEntity {
         this.body = null;
         this.deletedAt = now;
         this.deletedBy = deletedBy;
+        this.pinnedAt = null;
+        this.pinnedBy = null;
     }
 
     public UUID getId() {
@@ -147,6 +205,26 @@ public class MessageEntity {
 
     public UUID getDeletedBy() {
         return deletedBy;
+    }
+
+    public Instant getEditedAt() {
+        return editedAt;
+    }
+
+    public UUID getForwardedFromGroupId() {
+        return forwardedFromGroupId;
+    }
+
+    public UUID getForwardedFromMessageId() {
+        return forwardedFromMessageId;
+    }
+
+    public Instant getPinnedAt() {
+        return pinnedAt;
+    }
+
+    public UUID getPinnedBy() {
+        return pinnedBy;
     }
 
     public boolean isDeleted() {

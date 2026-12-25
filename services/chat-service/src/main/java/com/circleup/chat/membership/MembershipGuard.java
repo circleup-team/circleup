@@ -58,4 +58,25 @@ public class MembershipGuard {
         }
         return members;
     }
+
+    /**
+     * Requires the caller to be a group {@code OWNER} or {@code ADMIN}.
+     *
+     * @throws ChatException FORBIDDEN for non-members or plain members, UNAVAILABLE when Group Service cannot answer
+     */
+    public void requireAdminOrOwner(UUID groupId, UUID userId) {
+        String role;
+        try {
+            role = groupServiceClient.memberRole(groupId, userId).orElse(null);
+        } catch (GroupServiceException ex) {
+            log.warn("Could not check membership role of group {}", groupId, ex);
+            throw new ChatException(Reason.UNAVAILABLE, "Chat is not available right now; try again", ex);
+        }
+        if (role == null) {
+            throw new ChatException(Reason.FORBIDDEN, "You are not a member of this group");
+        }
+        if (!"OWNER".equals(role) && !"ADMIN".equals(role)) {
+            throw new ChatException(Reason.FORBIDDEN, "Only group owners and admins can pin or unpin messages");
+        }
+    }
 }

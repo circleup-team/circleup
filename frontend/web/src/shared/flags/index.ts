@@ -12,18 +12,18 @@ export type FeatureFlag =
   | 'FEATURE_CHAT_SEARCH'
   | 'FEATURE_GROUP_MUTE_ARCHIVE'
   | 'FEATURE_CALL_HISTORY'
-  | 'FEATURE_PROFILE_PHOTO';
+  | 'FEATURE_PROFILE_PHOTO'
+  | 'FEATURE_POLLS'
+  | 'FEATURE_FORWARD_MESSAGE'
+  | 'FEATURE_EDIT_MESSAGE'
+  | 'FEATURE_PIN_MESSAGE'
+  | 'FEATURE_CONTACTS';
 
 /** Elements shown disabled as "Coming soon". */
 export type SoonFlag =
   | 'SOON_CHAT_PHOTOS'
   | 'SOON_VOICE_MESSAGES'
-  | 'SOON_CHAT_FILES'
-  | 'SOON_POLLS'
-  | 'SOON_FORWARD_MESSAGE'
-  | 'SOON_EDIT_MESSAGE'
-  | 'SOON_PIN_MESSAGE'
-  | 'SOON_CONTACTS';
+  | 'SOON_CHAT_FILES';
 
 export function isFlagOn(flag: FeatureFlag | SoonFlag, flags: Record<string, string> = FLAGS): boolean {
   return flags[flag] === 'true';

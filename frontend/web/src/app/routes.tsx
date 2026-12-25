@@ -8,6 +8,7 @@ import {
 } from '../features/auth/index.ts';
 import { AdminPortalPage } from '../features/admin/index.ts';
 import { CallPage, CallsHomePage } from '../features/calls/index.ts';
+import { ContactsPage } from '../features/contacts/index.ts';
 import { EventPage, EventsHomePage } from '../features/events/index.ts';
 import { GroupHomePage, GroupsListPage, InviteAcceptPage } from '../features/groups/index.ts';
 import { GroupMediaPage } from '../features/media/index.ts';
@@ -110,6 +111,15 @@ export const FEATURE_MODULE_ROUTES: Record<FeatureModuleId, readonly AppRouteDef
           onOpenInvites={() => navigate('/invites')}
         />
       ),
+    },
+    {
+      id: 'contacts',
+      path: '/contacts',
+      label: 'Contacts',
+      section: 'workspace',
+      showInNav: true,
+      requiresAuth: true,
+      render: ({ navigate }) => <ContactsPage onNavigate={navigate} />,
     },
     {
       id: 'groups-detail',

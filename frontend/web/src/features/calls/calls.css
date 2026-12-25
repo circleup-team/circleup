@@ -202,38 +202,130 @@
 /* ---------- Call room ---------- */
 
 .cu-call-room {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 12px;
   min-height: min(78vh, 760px);
-  padding: 14px;
+  padding: 16px;
   border-radius: 16px;
-  background: #0e1621;
+  background: linear-gradient(145deg, #4b8cf5 0%, #6e68d8 50%, #9b4dca 100%);
+  background-size: 200% 200%;
+  animation: cu-call-gradient-shift 10s ease infinite;
   color: #f3f4f6;
+  overflow: hidden;
+  box-shadow: var(--shadow);
+}
+
+.cu-call-room.cu-call-room-video {
+  background: linear-gradient(165deg, #101827 0%, #162134 55%, #0e1621 100%);
+  animation: none;
+}
+
+.cu-call-room::before,
+.cu-call-room::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.cu-call-room::before {
+  top: 0;
+  height: 112px;
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.45), transparent);
+}
+
+.cu-call-room::after {
+  bottom: 0;
+  height: 140px;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.6), transparent);
+}
+
+@keyframes cu-call-gradient-shift {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
 }
 
 .cu-call-header {
+  position: relative;
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
 
+.cu-call-header-meta {
+  min-width: 0;
+}
+
+.cu-call-header-status {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cu-call-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(10px);
+  color: #ffffff;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.cu-call-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #fde047;
+  animation: cu-call-dot-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes cu-call-dot-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.8);
+  }
+}
+
 .cu-call-header-title {
   margin: 0;
   font-size: 20px;
-  color: #fff;
+  color: #ffffff;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.28);
   overflow-wrap: anywhere;
 }
 
 .cu-call-header-sub {
   margin: 2px 0 0;
   font-size: 14px;
-  color: #7f91a4;
+  color: rgba(255, 255, 255, 0.82);
 }
 
 .cu-call-stage {
   position: relative;
+  z-index: 2;
   flex: 1 1 auto;
   min-height: 320px;
   display: flex;
@@ -251,7 +343,7 @@
 }
 
 .cu-call-tile {
-  border-radius: 12px;
+  border-radius: 14px;
   overflow: hidden;
 }
 
@@ -260,10 +352,17 @@
   inset: 0;
   display: grid;
   place-items: center;
-  background: #182533;
-  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.26);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 14px;
   outline: 3px solid transparent;
-  transition: outline-color 120ms ease;
+  transition: outline-color 140ms ease, background-color 140ms ease;
+}
+
+.cu-call-room-video .cu-call-tile-inner {
+  background: #182533;
+  border-color: transparent;
 }
 
 .cu-call-tile-speaking {
@@ -292,16 +391,38 @@
   background: #182533;
 }
 
+.cu-call-tile-avatar-wrap {
+  position: relative;
+  width: clamp(64px, 24%, 116px);
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+}
+
+.cu-call-tile-pulse {
+  position: absolute;
+  inset: -8px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.14);
+  border: 2px solid rgba(255, 255, 255, 0.36);
+  animation: cu-call-ring 2s ease-out infinite;
+}
+
 .cu-call-tile-avatar {
-  width: clamp(56px, 22%, 112px);
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
   aspect-ratio: 1;
   display: grid;
   place-items: center;
   border-radius: 50%;
-  background: var(--accent);
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.08));
+  border: 2px solid rgba(255, 255, 255, 0.35);
   color: #fff;
   font-size: clamp(18px, 3vw, 36px);
   font-weight: 600;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
 }
 
 .cu-call-tile-label {
@@ -312,9 +433,10 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 10px;
+  padding: 4px 10px;
   border-radius: 999px;
-  background: rgba(0, 0, 0, 0.55);
+  background: rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(8px);
   color: #fff;
   font-size: 13px;
 }
@@ -335,16 +457,21 @@
 }
 
 .cu-call-controls {
+  position: relative;
+  z-index: 2;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: 12px;
+  padding-top: 4px;
 }
 
 .cu-call-controls .lk-control-bar {
   border-top: none;
   padding: 0;
+  gap: 10px;
+  background: transparent;
 }
 
 .cu-call-media-row {
@@ -352,17 +479,57 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 10px;
+}
+
+.cu-call-controls .lk-button {
+  min-height: 46px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(10px);
+  color: #ffffff;
+  transition: background-color 150ms ease, transform 120ms ease, border-color 150ms ease;
+}
+
+.cu-call-controls .lk-button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.26);
+}
+
+.cu-call-controls .lk-button:active:not(:disabled) {
+  transform: scale(0.95);
 }
 
 .cu-call-controls .lk-button.cu-call-speaker[aria-pressed='true'] {
   background-color: var(--lk-accent-bg, #1f8cf9);
+  border-color: rgba(255, 255, 255, 0.4);
   color: var(--lk-accent-fg, #fff);
 }
 
 .cu-call-end-actions {
   display: flex;
-  gap: 8px;
+  gap: 10px;
+}
+
+.cu-call-end-actions > .cu-btn-secondary {
+  border-radius: 999px;
+  border-color: rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(10px);
+  color: #ffffff;
+}
+
+.cu-call-end-actions > .cu-btn-secondary:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.26);
+}
+
+.cu-call-end-actions > .cu-btn-danger {
+  border-radius: 999px;
+  border-color: transparent;
+  background: linear-gradient(135deg, #e53935, #d32f2f);
+  color: #ffffff;
+  box-shadow: 0 4px 14px rgba(211, 47, 47, 0.35);
 }
 
 .cu-call-start-audio {
@@ -732,7 +899,13 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .cu-call-ring-pulse {
+  .cu-call-room {
+    animation: none;
+  }
+
+  .cu-call-ring-pulse,
+  .cu-call-tile-pulse,
+  .cu-call-status-dot {
     animation: none;
     opacity: 0.5;
   }
