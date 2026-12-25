@@ -14,6 +14,8 @@ service ChatService {
   // Members who have the chat open see it at once; it counts as unread for the others.
   // INVALID_ARGUMENT for a bad group_id or an empty or too long body (over 4000 characters).
   rpc PostSystemMessage(PostSystemMessageRequest) returns (PostSystemMessageResponse);
+  // Posts a SYSTEM line ("Missed call", "Call, 4 min") into an existing 1:1 direct chat if present.
+  rpc PostDirectCallSystemMessage(PostDirectCallSystemMessageRequest) returns (PostSystemMessageResponse);
   // Adds a card about something the calling service owns, e.g. an expense just created, as a
   // message from the member who made it. Members see it live and those who are away are notified.
   // Safe to repeat: there is one card per type, reference_id and conversation.
@@ -40,11 +42,19 @@ message GetRulesResponse {
   int32 max_message_length = 2;
   // R-CHAT-3, per member and group
   int32 max_messages_per_minute = 3;
+  // R-CHAT-4
+  bool direct_messages_enabled = 4;
 }
 
 message PostSystemMessageRequest {
   string group_id = 1;
   string body = 2;
+}
+
+message PostDirectCallSystemMessageRequest {
+  string user_a = 1;
+  string user_b = 2;
+  string body = 3;
 }
 
 message PostSystemMessageResponse {

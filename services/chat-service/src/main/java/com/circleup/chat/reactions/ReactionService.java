@@ -79,9 +79,11 @@ public class ReactionService {
             throw new ChatException(Reason.NOT_FOUND, "Reactions are switched off");
         }
         membership.requireMember(groupId, user.userId());
-        if (!rules.getEffectiveRules(user.orgId(), user.region()).chatEnabled()) {
+        var effectiveRules = rules.getEffectiveRules(user.orgId(), user.region());
+        if (!effectiveRules.chatEnabled()) {
             throw new ChatException(Reason.FORBIDDEN, "Chat is turned off");
         }
+        membership.requireCanWriteDirect(groupId, user.userId(), effectiveRules);
         messages.findByIdAndGroupId(messageId, groupId)
                 .filter(message -> message.getType() != MessageType.SYSTEM)
                 .filter(message -> !message.isDeleted())

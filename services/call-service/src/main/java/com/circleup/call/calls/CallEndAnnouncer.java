@@ -4,6 +4,7 @@ import com.circleup.call.grpc.client.GroupServiceClient;
 import com.circleup.call.grpc.client.GroupServiceException;
 import com.circleup.call.livekit.LiveKitException;
 import com.circleup.call.livekit.LiveKitRoomClient;
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -92,10 +93,22 @@ public class CallEndAnnouncer {
             return switch (call.getEndReason()) {
                 case NO_ANSWER, EVERYONE_DECLINED -> "Missed call";
                 case MAX_DURATION -> "The call reached its time limit";
-                default -> "The call has ended";
+                default -> formatDirectCallDuration(call);
             };
         }
         return message(call.getEndReason());
+    }
+
+    private static String formatDirectCallDuration(CallEntity call) {
+        if (call.getStartedAt() == null || call.getEndedAt() == null) {
+            return "Call ended";
+        }
+        long seconds = Math.max(0L, Duration.between(call.getStartedAt(), call.getEndedAt()).getSeconds());
+        if (seconds < 60L) {
+            return "Call, < 1 min";
+        }
+        long minutes = Math.max(1L, Math.round(seconds / 60.0));
+        return "Call, " + minutes + " min";
     }
 
     static String message(CallEndReason reason) {

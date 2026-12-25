@@ -2,6 +2,7 @@ import { Fragment, type ReactNode } from 'react';
 import { Avatar, Badge, Icon, type IconName } from '../../components/ui/index.ts';
 import { membersLabel, presenceLabel, type GroupPresence } from '../chat/presence.ts';
 import { DirectCallButtons } from '../calls/DirectCallButtons.tsx';
+import { DirectChatButton } from '../chat/DirectChatButton.tsx';
 import { UserAvatar } from '../../shared/photos/index.ts';
 import { groupSettingsMenu, type GroupSettingsChange } from './groupSettings.ts';
 import type { GroupTabId } from './groupTabs.ts';
@@ -155,6 +156,11 @@ export function GroupInfoPanel({
                     {ROLE_LABELS[member.role] && <small>{ROLE_LABELS[member.role]}</small>}
                   </div>
                 )}
+                <DirectChatButton
+                  targetUserId={member.userId}
+                  displayName={memberName(member)}
+                  compact
+                />
                 <DirectCallButtons
                   targetUserId={member.userId}
                   displayName={memberName(member)}

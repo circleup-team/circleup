@@ -102,11 +102,12 @@ export interface CallRuleValuesDto {
 /** One row of {@code GET /api/v1/admin/call/rules}. */
 export type CallRuleDto = ServiceRuleRowBase & CallRuleValuesDto;
 
-/** R-CHAT-1 to R-CHAT-3 as stored at one scope; null means "inherit from the wider scope". */
+/** R-CHAT-1 to R-CHAT-4 as stored at one scope; null means "inherit from the wider scope". */
 export interface ChatRuleValuesDto {
   chatEnabled: boolean | null;
   maxMessageLength: number | null;
   maxMessagesPerMinute: number | null;
+  directMessagesEnabled: boolean | null;
 }
 
 /** One row of {@code GET /api/v1/admin/chat/rules}. */

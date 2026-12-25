@@ -95,41 +95,59 @@ test('TC-CHAT-02: a draft is trimmed and counted in characters, as R-CHAT-2 coun
   assert.deepEqual(checkDraft('abcdef', 4), { ok: false, error: '2 characters over the limit of 4.' });
 });
 
-test('TC-CHAT-02: the Chat Rules tab checks R-CHAT-1 to R-CHAT-3 the way Chat Service does', () => {
+test('TC-CHAT-02: the Chat Rules tab checks R-CHAT-1 to R-CHAT-4 the way Chat Service does', () => {
   const fields = CHAT_RULES_CONFIG.fields;
-  assert.deepEqual(fields.map((f) => f.code), ['R-CHAT-1', 'R-CHAT-2', 'R-CHAT-3']);
-  assert.deepEqual(CHAT_RULES_CONFIG.defaults, { chatEnabled: true, maxMessageLength: 2000, maxMessagesPerMinute: 30 });
+  assert.deepEqual(fields.map((f) => f.code), ['R-CHAT-1', 'R-CHAT-2', 'R-CHAT-3', 'R-CHAT-4']);
+  assert.deepEqual(CHAT_RULES_CONFIG.defaults, {
+    chatEnabled: true,
+    maxMessageLength: 2000,
+    maxMessagesPerMinute: 30,
+    directMessagesEnabled: true,
+  });
 
   const ok = validateRuleForm(fields, 'REGION', ' IN-KL ', {
     chatEnabled: 'false',
     maxMessageLength: '4000',
     maxMessagesPerMinute: '',
+    directMessagesEnabled: 'false',
   });
   assert.equal(ok.ok, true);
-  assert.deepEqual(ok.values, { chatEnabled: false, maxMessageLength: 4000, maxMessagesPerMinute: null });
+  assert.deepEqual(ok.values, {
+    chatEnabled: false,
+    maxMessageLength: 4000,
+    maxMessagesPerMinute: null,
+    directMessagesEnabled: false,
+  });
 
   const tooBig = validateRuleForm(fields, 'ORG', 'college-a', {
     chatEnabled: '',
     maxMessageLength: '4001',
     maxMessagesPerMinute: '0',
+    directMessagesEnabled: '',
   });
   assert.equal(tooBig.ok, false);
   assert.equal(tooBig.errors.maxMessageLength, 'Must be at most 4000.');
   assert.equal(tooBig.errors.maxMessagesPerMinute, 'Must be at least 1.');
 
-  const global = validateRuleForm(fields, 'GLOBAL', '', { chatEnabled: 'true', maxMessageLength: '', maxMessagesPerMinute: '601' });
+  const global = validateRuleForm(fields, 'GLOBAL', '', {
+    chatEnabled: 'true',
+    maxMessageLength: '',
+    maxMessagesPerMinute: '601',
+    directMessagesEnabled: 'true',
+  });
   assert.equal(global.errors.maxMessageLength, 'Required for GLOBAL.');
   assert.equal(global.errors.maxMessagesPerMinute, 'Must be at most 600.');
 
   assert.equal(formatRuleValue(fields[0]!, false), 'Read only');
   assert.equal(formatRuleValue(fields[1]!, 1), '1 character');
   assert.equal(formatRuleValue(fields[2]!, 30), '30 messages');
+  assert.equal(formatRuleValue(fields[3]!, false), 'Disabled');
 });
 
 test('TC-CHAT-02: the admin client reads and replaces chat rules', async () => {
   const row = {
     id: 'r-1', scope: 'REGION', scopeId: 'IN-KL', chatEnabled: null, maxMessageLength: 500,
-    maxMessagesPerMinute: null, updatedBy: ME, updatedAt: '2026-12-24T10:00:00Z',
+    maxMessagesPerMinute: null, directMessagesEnabled: false, updatedBy: ME, updatedAt: '2026-12-24T10:00:00Z',
   };
   const { requests, fetchImpl } = recordingFetch([
     jsonResponse(200, { items: [row], total: 1 }),
@@ -138,13 +156,18 @@ test('TC-CHAT-02: the admin client reads and replaces chat rules', async () => {
   const client = createAdminClient(fetchImpl, 'https://localhost:9443/api/v1');
 
   assert.equal((await client.listChatRules()).total, 1);
-  await client.updateChatRules('REGION', ' IN-KL ', { chatEnabled: null, maxMessageLength: 500, maxMessagesPerMinute: null });
+  await client.updateChatRules('REGION', ' IN-KL ', {
+    chatEnabled: null,
+    maxMessageLength: 500,
+    maxMessagesPerMinute: null,
+    directMessagesEnabled: false,
+  });
 
   assert.match(requests[0]!.url, /\/api\/v1\/admin\/chat\/rules$/);
   assert.match(requests[1]!.url, /\/api\/v1\/admin\/chat\/rules\/REGION\/IN-KL$/);
   assert.equal(requests[1]!.init.method, 'PUT');
   assert.deepEqual(JSON.parse(String(requests[1]!.init.body)), {
-    chatEnabled: null, maxMessageLength: 500, maxMessagesPerMinute: null,
+    chatEnabled: null, maxMessageLength: 500, maxMessagesPerMinute: null, directMessagesEnabled: false,
   });
 });
 

@@ -160,7 +160,7 @@ export const CHAT_RULES_CONFIG: ServiceRulesConfig<ChatRuleKey> = {
   noun: 'Chat',
   title: 'Chat Rules',
   subtitle:
-    'R-CHAT-1 to R-CHAT-3 for Chat Service. ORG overrides REGION, REGION overrides GLOBAL; a blank field inherits.',
+    'R-CHAT-1 to R-CHAT-4 for Chat Service. ORG overrides REGION, REGION overrides GLOBAL; a blank field inherits.',
   fields: [
     {
       key: 'chatEnabled',
@@ -196,8 +196,23 @@ export const CHAT_RULES_CONFIG: ServiceRulesConfig<ChatRuleKey> = {
       unitOne: 'message',
       help: 'How many messages one member may send to one group each minute.',
     },
+    {
+      key: 'directMessagesEnabled',
+      code: 'R-CHAT-4',
+      label: 'Direct messages',
+      shortLabel: 'Direct chats',
+      kind: 'boolean',
+      trueLabel: 'Enabled',
+      falseLabel: 'Disabled',
+      help: 'Whether users may start or send messages in 1:1 personal chats. History stays readable.',
+    },
   ],
-  defaults: { chatEnabled: true, maxMessageLength: 2000, maxMessagesPerMinute: 30 },
+  defaults: {
+    chatEnabled: true,
+    maxMessageLength: 2000,
+    maxMessagesPerMinute: 30,
+    directMessagesEnabled: true,
+  },
 };
 
 export const MAX_SCOPE_ID_LENGTH = 128;

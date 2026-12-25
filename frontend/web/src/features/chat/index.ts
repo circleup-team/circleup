@@ -1,5 +1,12 @@
 export { ChatView, GroupChatPanel } from './GroupChatPanel.tsx';
 export type { ChatMember, ChatViewProps, GroupChatPanelProps } from './GroupChatPanel.tsx';
+export { DirectChatButton } from './DirectChatButton.tsx';
+export type { DirectChatButtonProps } from './DirectChatButton.tsx';
+export { openDirectChatWithUser } from './directChatNavigation.ts';
+export { DirectChatPage } from './DirectChatPage.tsx';
+export type { DirectChatPageProps } from './DirectChatPage.tsx';
+export { NewDirectChatModal } from './NewDirectChatModal.tsx';
+export type { NewDirectChatModalProps } from './NewDirectChatModal.tsx';
 export { CreatePollModal } from './CreatePollModal.tsx';
 export type { CreatePollModalProps } from './CreatePollModal.tsx';
 export { ForwardMessageModal } from './ForwardMessageModal.tsx';
@@ -42,6 +49,7 @@ export type {
   ChatSocketStatus,
   ChatUnreadDto,
   CreatePollRequest,
+  DirectChatDto,
   EffectiveChatRulesDto,
   PollDto,
   PollOptionDto,

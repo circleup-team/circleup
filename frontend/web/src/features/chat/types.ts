@@ -134,11 +134,21 @@ export interface MemberPresenceDto {
   lastSeenAt: string | null;
 }
 
-/** {@code GET /api/v1/chat/rules/effective}: R-CHAT-1 to R-CHAT-3 for the signed-in user. */
+/** One 1:1 personal conversation from {@code /api/v1/chats/direct}. */
+export interface DirectChatDto {
+  conversationId: string;
+  peerUserId: string;
+  createdAt: string;
+  canSend: boolean;
+  readOnlyReason?: string | null;
+}
+
+/** {@code GET /api/v1/chat/rules/effective}: R-CHAT-1 to R-CHAT-4 for the signed-in user. */
 export interface EffectiveChatRulesDto {
   chatEnabled: boolean;
   maxMessageLength: number;
   maxMessagesPerMinute: number;
+  directMessagesEnabled?: boolean;
 }
 
 /** A new, edited, pinned, unpinned, or deleted message in a followed chat, from {@code /ws/chat}. */

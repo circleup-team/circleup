@@ -7,18 +7,28 @@ package com.circleup.chat.rules;
 public record ChatRuleValues(
         Boolean chatEnabled,
         Integer maxMessageLength,
-        Integer maxMessagesPerMinute
+        Integer maxMessagesPerMinute,
+        Boolean directMessagesEnabled
 ) {
 
     /** Sets nothing. Stands for a scope that has no row. */
-    public static final ChatRuleValues NONE = new ChatRuleValues(null, null, null);
+    public static final ChatRuleValues NONE = new ChatRuleValues(null, null, null, null);
+
+    public ChatRuleValues(
+            Boolean chatEnabled,
+            Integer maxMessageLength,
+            Integer maxMessagesPerMinute
+    ) {
+        this(chatEnabled, maxMessageLength, maxMessagesPerMinute, null);
+    }
 
     /** Returns these values, with every unset one taken from {@code wider}. */
     public ChatRuleValues orElse(ChatRuleValues wider) {
         return new ChatRuleValues(
                 chatEnabled != null ? chatEnabled : wider.chatEnabled,
                 maxMessageLength != null ? maxMessageLength : wider.maxMessageLength,
-                maxMessagesPerMinute != null ? maxMessagesPerMinute : wider.maxMessagesPerMinute
+                maxMessagesPerMinute != null ? maxMessagesPerMinute : wider.maxMessagesPerMinute,
+                directMessagesEnabled != null ? directMessagesEnabled : wider.directMessagesEnabled
         );
     }
 }

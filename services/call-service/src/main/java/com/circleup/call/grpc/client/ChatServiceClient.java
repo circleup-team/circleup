@@ -1,6 +1,7 @@
 package com.circleup.call.grpc.client;
 
 import com.circleup.proto.chat.v1.ChatServiceGrpc;
+import com.circleup.proto.chat.v1.PostDirectCallSystemMessageRequest;
 import com.circleup.proto.chat.v1.PostSystemMessageRequest;
 import io.grpc.StatusRuntimeException;
 import java.time.Duration;
@@ -29,6 +30,20 @@ public class ChatServiceClient {
         stub.withDeadlineAfter(deadline.toMillis(), TimeUnit.MILLISECONDS)
                 .postSystemMessage(PostSystemMessageRequest.newBuilder()
                         .setGroupId(groupId.toString())
+                        .setBody(body)
+                        .build());
+    }
+
+    /**
+     * Posts a SYSTEM line into a 1:1 direct conversation between {@code userA} and {@code userB}.
+     *
+     * @throws StatusRuntimeException if Chat Service refuses it or cannot be reached
+     */
+    public void postDirectCallSystemMessage(UUID userA, UUID userB, String body) {
+        stub.withDeadlineAfter(deadline.toMillis(), TimeUnit.MILLISECONDS)
+                .postDirectCallSystemMessage(PostDirectCallSystemMessageRequest.newBuilder()
+                        .setUserA(userA.toString())
+                        .setUserB(userB.toString())
                         .setBody(body)
                         .build());
     }

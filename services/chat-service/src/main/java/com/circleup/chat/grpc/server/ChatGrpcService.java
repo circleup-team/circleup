@@ -1,5 +1,7 @@
 package com.circleup.chat.grpc.server;
 
+import com.circleup.chat.direct.DirectConversation;
+import com.circleup.chat.direct.DirectConversationStore;
 import com.circleup.chat.exception.ChatException;
 import com.circleup.chat.messages.MessageDto;
 import com.circleup.chat.messages.MessageService;
@@ -13,13 +15,17 @@ import com.circleup.proto.chat.v1.GetRulesRequest;
 import com.circleup.proto.chat.v1.GetRulesResponse;
 import com.circleup.proto.chat.v1.PostCardMessageRequest;
 import com.circleup.proto.chat.v1.PostCardMessageResponse;
+import com.circleup.proto.chat.v1.PostDirectCallSystemMessageRequest;
 import com.circleup.proto.chat.v1.PostSystemMessageRequest;
 import com.circleup.proto.chat.v1.PostSystemMessageResponse;
 import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /**
@@ -33,10 +39,17 @@ public class ChatGrpcService extends ChatServiceGrpc.ChatServiceImplBase {
 
     private final ChatRuleService ruleService;
     private final MessageService messageService;
+    private DirectConversationStore directConversations;
 
+    @Autowired
     public ChatGrpcService(ChatRuleService ruleService, MessageService messageService) {
         this.ruleService = ruleService;
         this.messageService = messageService;
+    }
+
+    @Autowired(required = false)
+    public void setDirectConversations(DirectConversationStore directConversations) {
+        this.directConversations = directConversations;
     }
 
     @Override
@@ -54,6 +67,7 @@ public class ChatGrpcService extends ChatServiceGrpc.ChatServiceImplBase {
                 .setChatEnabled(rules.chatEnabled())
                 .setMaxMessageLength(rules.maxMessageLength())
                 .setMaxMessagesPerMinute(rules.maxMessagesPerMinute())
+                .setDirectMessagesEnabled(rules.directMessagesEnabled())
                 .build());
         responseObserver.onCompleted();
     }
@@ -79,6 +93,50 @@ public class ChatGrpcService extends ChatServiceGrpc.ChatServiceImplBase {
             return;
         } catch (RuntimeException ex) {
             log.error("Could not post a system message to group {}", groupId, ex);
+            responseObserver.onError(
+                    Status.INTERNAL.withDescription("Could not post the message").asRuntimeException());
+            return;
+        }
+        responseObserver.onNext(PostSystemMessageResponse.newBuilder()
+                .setMessageId(message.messageId().toString())
+                .build());
+        responseObserver.onCompleted();
+    }
+
+    @Override
+    public void postDirectCallSystemMessage(
+            PostDirectCallSystemMessageRequest request,
+            StreamObserver<PostSystemMessageResponse> responseObserver
+    ) {
+        if (directConversations == null) {
+            responseObserver.onError(
+                    Status.UNAVAILABLE.withDescription("Direct conversations not enabled").asRuntimeException());
+            return;
+        }
+        UUID userA;
+        UUID userB;
+        try {
+            userA = uuid("user_a", request.getUserA());
+            userB = uuid("user_b", request.getUserB());
+        } catch (ChatException ex) {
+            responseObserver.onError(Status.INVALID_ARGUMENT.withDescription(ex.getMessage()).asRuntimeException());
+            return;
+        }
+        if (userA.equals(userB)) {
+            responseObserver.onError(
+                    Status.INVALID_ARGUMENT.withDescription("user_a and user_b must differ").asRuntimeException());
+            return;
+        }
+        MessageDto message;
+        try {
+            DirectConversation conv = directConversations.getOrCreate(
+                    userA, userB, Instant.now().truncatedTo(ChronoUnit.MICROS));
+            message = messageService.postSystemMessage(conv.conversationId(), request.getBody());
+        } catch (ChatException ex) {
+            responseObserver.onError(status(ex.getReason()).withDescription(ex.getMessage()).asRuntimeException());
+            return;
+        } catch (RuntimeException ex) {
+            log.error("Could not post direct call system message between {} and {}", userA, userB, ex);
             responseObserver.onError(
                     Status.INTERNAL.withDescription("Could not post the message").asRuntimeException());
             return;

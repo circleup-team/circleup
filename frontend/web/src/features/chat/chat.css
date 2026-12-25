@@ -1138,6 +1138,20 @@
   color: var(--text);
 }
 
+.cu-dm-picker-person {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.cu-dm-picker-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
 /* No hover on touch screens: the message buttons stay visible. */
 @media (hover: none) {
   .cu-chat-msg-actions {

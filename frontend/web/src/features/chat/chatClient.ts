@@ -9,6 +9,7 @@ import {
   type ChatSearchDto,
   type ChatUnreadDto,
   type CreatePollRequest,
+  type DirectChatDto,
   type EffectiveChatRulesDto,
   type GroupPresenceDto,
   type PollDto,
@@ -80,6 +81,12 @@ export interface ChatClient {
   votePoll(groupId: string, messageId: string, optionId: string): Promise<PollDto>;
   /** Clears the caller's vote(s) on a poll. */
   removePollVote(groupId: string, messageId: string): Promise<PollDto>;
+  /** Opens or returns the existing 1:1 direct conversation with {@code targetUserId}. */
+  openDirectChat(targetUserId: string): Promise<DirectChatDto>;
+  /** Lists all 1:1 direct conversations of the signed-in user. */
+  listDirectChats(): Promise<DirectChatDto[]>;
+  /** Loads metadata and send permission for one 1:1 direct conversation. */
+  getDirectChat(conversationId: string): Promise<DirectChatDto>;
   getEffectiveRules(): Promise<EffectiveChatRulesDto>;
 }
 
@@ -240,6 +247,24 @@ export function createChatClient(authorizedFetch: AuthorizedFetch, apiBaseUrl: s
         method: 'DELETE',
       });
       return parseJsonOrThrow<PollDto>(response, 'Unable to remove vote.');
+    },
+
+    async openDirectChat(targetUserId) {
+      const response = await authorizedFetch(`${root}/chats/direct`, {
+        method: 'POST',
+        body: JSON.stringify({ targetUserId }),
+      });
+      return parseJsonOrThrow<DirectChatDto>(response, 'Unable to open direct chat.');
+    },
+
+    async listDirectChats() {
+      const response = await authorizedFetch(`${root}/chats/direct`);
+      return parseJsonOrThrow<DirectChatDto[]>(response, 'Unable to load direct chats.');
+    },
+
+    async getDirectChat(conversationId) {
+      const response = await authorizedFetch(`${root}/chats/direct/${encodeURIComponent(conversationId)}`);
+      return parseJsonOrThrow<DirectChatDto>(response, 'Unable to load direct chat.');
     },
 
     async getEffectiveRules() {

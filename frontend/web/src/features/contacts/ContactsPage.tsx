@@ -15,6 +15,7 @@ import { useAuth } from '../../shared/auth/index.ts';
 import { isFlagOn } from '../../shared/flags/index.ts';
 import { CallsApiError, type CallType } from '../calls/types.ts';
 import { startOrOpenDirectCall, useOptionalCalls } from '../calls/callsContext.ts';
+import { DirectChatButton } from '../chat/DirectChatButton.tsx';
 import { MemberProfileModal, type ProfileSubject } from '../blocks/index.ts';
 import { createGroupsClient } from '../groups/groupsClient.ts';
 import type { ContactDto } from '../groups/types.ts';
@@ -194,15 +195,24 @@ export function ContactsPage({ onNavigate, initialContacts, onCall }: ContactsPa
                     </div>
                   </button>
                   <div className="cu-contacts-actions">
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      onClick={() =>
-                        onNavigate(`/groups/${encodeURIComponent(contact.primarySharedGroupId)}/chat`)
-                      }
-                    >
-                      Chat
-                    </Button>
+                    {isFlagOn('FEATURE_DIRECT_CHAT') ? (
+                      <DirectChatButton
+                        targetUserId={contact.userId}
+                        displayName={contact.displayName}
+                        label="Chat"
+                        onNavigate={onNavigate}
+                      />
+                    ) : (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() =>
+                          onNavigate(`/groups/${encodeURIComponent(contact.primarySharedGroupId)}/chat`)
+                        }
+                      >
+                        Chat
+                      </Button>
+                    )}
                     <Button
                       variant="primary"
                       size="sm"

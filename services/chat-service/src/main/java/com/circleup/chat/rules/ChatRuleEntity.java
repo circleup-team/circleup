@@ -40,6 +40,9 @@ public class ChatRuleEntity {
     @Column(name = "max_messages_per_minute")
     private Integer maxMessagesPerMinute;
 
+    @Column(name = "direct_messages_enabled")
+    private Boolean directMessagesEnabled;
+
     @Column(name = "updated_by")
     private UUID updatedBy;
 
@@ -59,12 +62,13 @@ public class ChatRuleEntity {
         chatEnabled = values.chatEnabled();
         maxMessageLength = values.maxMessageLength();
         maxMessagesPerMinute = values.maxMessagesPerMinute();
+        directMessagesEnabled = values.directMessagesEnabled();
         updatedBy = actorId;
         updatedAt = now;
     }
 
     public ChatRuleValues getValues() {
-        return new ChatRuleValues(chatEnabled, maxMessageLength, maxMessagesPerMinute);
+        return new ChatRuleValues(chatEnabled, maxMessageLength, maxMessagesPerMinute, directMessagesEnabled);
     }
 
     public UUID getId() {

@@ -3,11 +3,14 @@ package com.circleup.chat.grpc;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.circleup.chat.direct.DirectConversation;
+import com.circleup.chat.direct.DirectConversationStore;
 import com.circleup.chat.exception.ChatException;
 import com.circleup.chat.grpc.server.ChatGrpcService;
 import com.circleup.chat.messages.MessageDto;
@@ -22,6 +25,7 @@ import com.circleup.proto.chat.v1.GetRulesRequest;
 import com.circleup.proto.chat.v1.GetRulesResponse;
 import com.circleup.proto.chat.v1.PostCardMessageRequest;
 import com.circleup.proto.chat.v1.PostCardMessageResponse;
+import com.circleup.proto.chat.v1.PostDirectCallSystemMessageRequest;
 import com.circleup.proto.chat.v1.PostSystemMessageRequest;
 import io.grpc.ManagedChannel;
 import io.grpc.Server;
@@ -42,6 +46,7 @@ class ChatGrpcServiceTest {
 
     private final ChatRuleService ruleService = mock(ChatRuleService.class);
     private final MessageService messageService = mock(MessageService.class);
+    private final DirectConversationStore directConversations = mock(DirectConversationStore.class);
     private Server server;
     private ManagedChannel channel;
     private ChatServiceGrpc.ChatServiceBlockingStub stub;
@@ -49,8 +54,10 @@ class ChatGrpcServiceTest {
     @BeforeEach
     void startServer() throws Exception {
         String name = InProcessServerBuilder.generateName();
+        ChatGrpcService service = new ChatGrpcService(ruleService, messageService);
+        service.setDirectConversations(directConversations);
         server = InProcessServerBuilder.forName(name).directExecutor()
-                .addService(new ChatGrpcService(ruleService, messageService)).build().start();
+                .addService(service).build().start();
         channel = InProcessChannelBuilder.forName(name).directExecutor().build();
         stub = ChatServiceGrpc.newBlockingStub(channel);
     }
@@ -62,15 +69,34 @@ class ChatGrpcServiceTest {
     }
 
     @Test
-    void returnsAllThreeRules() {
-        when(ruleService.getEffectiveRules("org-1", "IN-KL")).thenReturn(new EffectiveChatRules(false, 500, 10));
+    void returnsAllFourRules() {
+        when(ruleService.getEffectiveRules("org-1", "IN-KL"))
+                .thenReturn(new EffectiveChatRules(false, 500, 10, false));
 
         assertThat(stub.getRules(GetRulesRequest.newBuilder().setOrgId("org-1").setRegion("IN-KL").build()))
                 .isEqualTo(GetRulesResponse.newBuilder()
                         .setChatEnabled(false)
                         .setMaxMessageLength(500)
                         .setMaxMessagesPerMinute(10)
+                        .setDirectMessagesEnabled(false)
                         .build());
+    }
+
+    @Test
+    void postsDirectCallSystemMessageToPairConversation() {
+        UUID a = UUID.randomUUID();
+        UUID b = UUID.randomUUID();
+        UUID convId = UUID.randomUUID();
+        when(directConversations.getOrCreate(eq(a), eq(b), any()))
+                .thenReturn(new DirectConversation(convId, b, Instant.parse("2026-12-25T10:00:00Z")));
+        MessageDto posted = new MessageDto(UUID.randomUUID(), convId, null, MessageType.SYSTEM,
+                "Missed call", Instant.parse("2026-12-25T10:00:00Z"), false);
+        when(messageService.postSystemMessage(convId, "Missed call")).thenReturn(posted);
+
+        String id = stub.postDirectCallSystemMessage(PostDirectCallSystemMessageRequest.newBuilder()
+                .setUserA(a.toString()).setUserB(b.toString()).setBody("Missed call").build()).getMessageId();
+
+        assertThat(id).isEqualTo(posted.messageId().toString());
     }
 
     @Test

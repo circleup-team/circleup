@@ -260,6 +260,9 @@ def main() -> int:
         ("GET", "/api/v1/groups/abc/messages", "chat-group-scoped", "chat-service-upstream"),
         ("OPTIONS", "/api/v1/groups/abc/messages", "chat-group-scoped", "chat-service-upstream"),
         ("GET", "/api/v1/chat/rules/effective", "chat-protected-user", "chat-service-upstream"),
+        ("POST", "/api/v1/chats/direct", "chat-direct", "chat-service-upstream"),
+        ("GET", "/api/v1/chats/direct", "chat-direct", "chat-service-upstream"),
+        ("GET", "/api/v1/chats/direct/c1", "chat-direct", "chat-service-upstream"),
         ("GET", "/api/v1/admin/chat/rules", "chat-admin", "chat-service-upstream"),
         ("PUT", "/api/v1/admin/chat/rules/REGION/IN-KL", "chat-admin", "chat-service-upstream"),
         # D-20: delete own message, unread count, read position and the live chat socket.

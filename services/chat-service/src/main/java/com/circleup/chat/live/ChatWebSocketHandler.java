@@ -150,6 +150,7 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
     /** Only for a chat this connection follows, so membership was checked when it subscribed. */
     private void typing(Connection connection, UUID groupId) {
         if (typingIndicator && groupId != null && connection.follows(groupId)
+                && !membership.isDirectBlocked(groupId)
                 && connection.mayType(clock.millis(), TYPING_GAP_MILLIS)) {
             events.publish(ChatEvent.typing(groupId, connection.userId()));
         }
