@@ -6,7 +6,7 @@
 #
 # What it creates (nothing is printed except file names):
 #   .env                      random secrets, mode 600 (git-ignored by the repo's .gitignore)
-#   deploy/generated/init.sql copy of infra/postgres/init.sql with the 7 per-service
+#   deploy/generated/init.sql copy of infra/postgres/init.sql with the per-service
 #                             database passwords replaced by random ones
 # It refuses to overwrite an existing .env.
 set -euo pipefail
@@ -23,7 +23,7 @@ command -v openssl >/dev/null || { echo "openssl is required" >&2; exit 1; }
 rnd() { openssl rand -hex "${1:-24}"; }
 
 # 1. Per-service database passwords, written both to .env and to a copy of init.sql.
-services=(auth location group media expense call events payment)
+services=(auth location group media expense call events payment chat)
 mkdir -p deploy/generated
 cp infra/postgres/init.sql deploy/generated/init.sql
 declare -A dbpass
