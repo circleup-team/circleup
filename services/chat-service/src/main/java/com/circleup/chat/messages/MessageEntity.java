@@ -39,6 +39,9 @@ public class MessageEntity {
     @Column(name = "client_message_id", updatable = false)
     private UUID clientMessageId;
 
+    @Column(name = "reply_to_id", updatable = false)
+    private UUID replyToId;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -73,6 +76,20 @@ public class MessageEntity {
      */
     public static MessageEntity text(UUID groupId, UUID senderId, String body, UUID clientMessageId, Instant now) {
         return new MessageEntity(groupId, senderId, MessageType.TEXT, body, clientMessageId, now);
+    }
+
+    /** A member's message that answers {@code replyToId}, a message of the same group. */
+    public static MessageEntity reply(
+            UUID groupId,
+            UUID senderId,
+            String body,
+            UUID clientMessageId,
+            UUID replyToId,
+            Instant now
+    ) {
+        MessageEntity message = text(groupId, senderId, body, clientMessageId, now);
+        message.replyToId = replyToId;
+        return message;
     }
 
     /** A message from CircleUp itself, such as "Video call started". It has no sender. */
@@ -113,6 +130,11 @@ public class MessageEntity {
 
     public UUID getClientMessageId() {
         return clientMessageId;
+    }
+
+    /** The message this one answers; null for most. */
+    public UUID getReplyToId() {
+        return replyToId;
     }
 
     public Instant getCreatedAt() {

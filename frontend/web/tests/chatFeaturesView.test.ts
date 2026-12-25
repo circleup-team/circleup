@@ -63,3 +63,14 @@ test('own messages show one tick until everyone has read them, then two', async 
   assert.match(read, /title="Read by everyone"/);
   assert.equal(read.match(/cu-chat-tick/g)?.length, 1, 'only on your own message');
 });
+
+test('a reply shows whom and what it answers, and the composer shows the message being answered', async () => {
+  const reply: ChatMessageDto = {
+    ...MESSAGES[1]!, messageId: 'm-3', body: 'Save me a seat',
+    replyTo: { messageId: 'm-1', senderId: RAVI, body: 'Reached the beach', deleted: false },
+  };
+  const html = await render({ messages: [reply], replyingTo: MESSAGES[0], onReply: noop });
+  assert.match(html, /class="cu-chat-quote[^>]*><strong>Ravi Kumar<\/strong><span>Reached the beach<\/span>/);
+  assert.match(html, /<strong>Reply to Ravi Kumar<\/strong><span>Reached the beach<\/span>/);
+  assert.match(html, /aria-label="Cancel reply"/);
+});

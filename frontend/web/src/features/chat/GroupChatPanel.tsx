@@ -35,6 +35,7 @@ import {
   isReadByAll,
   mergeMessages,
   newestMessageId,
+  quoteFor,
   senderLabel,
   type ReadPositions,
 } from './chatLogic.ts';
@@ -83,6 +84,12 @@ export interface ChatViewProps {
   onJumpToNewest?: () => void;
   /** How far the others have read; own messages get two ticks once all have. */
   readPositions?: ReadPositions;
+  /** The message being answered, above the composer. */
+  replyingTo?: ChatMessageDto | null;
+  /** Offers Reply; called with null to stop answering. */
+  onReply?: (message: ChatMessageDto | null) => void;
+  /** The quote of a reply was clicked. */
+  onOpenQuote?: (messageId: string) => void;
 }
 
 const NO_READS: ReadPositions = new Map();
@@ -128,6 +135,9 @@ export function ChatView({
   scrolledUp = false,
   onJumpToNewest,
   readPositions = NO_READS,
+  replyingTo = null,
+  onReply,
+  onOpenQuote,
 }: ChatViewProps) {
   const [menu, setMenu] = useState<'attach' | 'emoji' | null>(null);
   const [messageMenu, setMessageMenu] = useState<{ message: ChatMessageDto; x: number; y: number } | null>(null);
@@ -143,6 +153,11 @@ export function ChatView({
     input.style.height = 'auto';
     input.style.height = `${input.scrollHeight}px`;
   }, [draft]);
+
+  // Ready to type once a message was picked to answer.
+  useEffect(() => {
+    if (replyingTo) inputRef.current?.focus();
+  }, [replyingTo]);
 
   function insertEmoji(emoji: string) {
     const input = inputRef.current;
@@ -162,14 +177,14 @@ export function ChatView({
   }
 
   function messageMenuItems(message: ChatMessageDto): MenuItem[] {
-    const items: MenuItem[] = [
-      {
-        id: 'copy',
-        label: 'Copy text',
-        icon: 'copy',
-        onSelect: () => void navigator.clipboard?.writeText(message.body ?? '').catch(() => undefined),
-      },
-    ];
+    const items: MenuItem[] = [];
+    if (onReply) items.push({ id: 'reply', label: 'Reply', icon: 'reply', onSelect: () => onReply(message) });
+    items.push({
+      id: 'copy',
+      label: 'Copy text',
+      icon: 'copy',
+      onSelect: () => void navigator.clipboard?.writeText(message.body ?? '').catch(() => undefined),
+    });
     if (isFlagOn('SOON_FORWARD_MESSAGE')) items.push({ id: 'forward', label: 'Forward', icon: 'forward', soon: true });
     if (isFlagOn('SOON_PIN_MESSAGE')) items.push({ id: 'pin', label: 'Pin', icon: 'bookmark', soon: true });
     if (message.senderId === currentUserId && isFlagOn('SOON_EDIT_MESSAGE')) {
@@ -187,6 +202,7 @@ export function ChatView({
       event.preventDefault();
       if (check.ok && !sending) onSend();
     }
+    if (event.key === 'Escape' && replyingTo) onReply?.(null);
   }
 
   function renderMessage(message: ChatMessageDto, first: boolean, last: boolean) {
@@ -200,6 +216,7 @@ export function ChatView({
     }
     const own = Boolean(currentUserId) && message.senderId === currentUserId;
     const sender = senderLabel(message, namesById, currentUserId);
+    const quote = quoteFor(message, messages);
     const read = own && isReadByAll(message, readPositions);
     return (
       <li
@@ -229,6 +246,17 @@ export function ChatView({
           <span className={own || !first ? 'cu-sr-only' : `cu-chat-msg-sender cu-name-${colourIndex(message.senderId ?? '')}`}>
             {sender}
           </span>
+          {quote && (
+            <button
+              type="button"
+              className={`cu-chat-quote cu-name-${colourIndex(quote.senderId ?? '')}`}
+              aria-label={`Reply to ${senderLabel(quote, namesById, currentUserId)}. Go to that message`}
+              onClick={() => onOpenQuote?.(quote.messageId)}
+            >
+              <strong>{senderLabel(quote, namesById, currentUserId)}</strong>
+              <span>{quote.deleted ? 'Message deleted' : quote.body}</span>
+            </button>
+          )}
           <p className="cu-chat-msg-body">
             {message.deleted ? 'Message deleted' : message.body}
             <span className="cu-chat-msg-meta">
@@ -364,6 +392,18 @@ export function ChatView({
                 ? `${length} / ${rules.maxMessageLength}`
                 : 'Enter to send, Shift+Enter for a new line'}
           </span>
+          {replyingTo && (
+            <div className={`cu-chat-reply cu-name-${colourIndex(replyingTo.senderId ?? '')}`}>
+              <Icon name="reply" size={22} />
+              <div className="cu-chat-reply-text">
+                <strong>Reply to {senderLabel(replyingTo, namesById, currentUserId)}</strong>
+                <span>{replyingTo.body}</span>
+              </div>
+              <button type="button" className="cu-icon-btn" aria-label="Cancel reply" onClick={() => onReply?.(null)}>
+                <Icon name="close" size={20} />
+              </button>
+            </div>
+          )}
           <div className="cu-chat-composer-row">
             <div className="cu-chat-composer-box">
               <button
@@ -501,6 +541,8 @@ export interface GroupChatPanelProps {
 }
 
 const PAGE_SIZE = 50;
+/** A jump to an old message loads at most this many pages of 100 to reach it. */
+const MAX_JUMP_PAGES = 30;
 
 /** Someone counts as writing for this long after their last TYPING event (sent every 3 s). */
 const TYPING_SHOWN_MS = 5_000;
@@ -539,6 +581,7 @@ export function GroupChatPanel({
   const [draft, setDraftState] = useState(() => drafts.get(draftKey) ?? '');
   const [scrolledUp, setScrolledUp] = useState(false);
   const [foundId, setFoundId] = useState<string | null>(null);
+  const [replyingTo, setReplyingTo] = useState<ChatMessageDto | null>(null);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<ChatMessageDto | null>(null);
@@ -550,8 +593,9 @@ export function GroupChatPanel({
 
   const logRef = useRef<HTMLDivElement | null>(null);
   const stickToBottomRef = useRef(true);
+  const pendingJumpRef = useRef<string | null>(null);
   const lastMarkedRef = useRef<string | null>(null);
-  const pendingSendRef = useRef<{ body: string; clientMessageId: string } | null>(null);
+  const pendingSendRef = useRef<{ body: string; replyToId?: string; clientMessageId: string } | null>(null);
   const rulesRequestRef = useRef(0);
   const onUnreadChangeRef = useRef(onUnreadChange);
   const onLastMessageRef = useRef(onLastMessage);
@@ -715,6 +759,12 @@ export function GroupChatPanel({
     if (!loading) markRead(messages);
   }, [messages, loading, markRead]);
 
+  // The bar above the composer takes room from the list.
+  useEffect(() => {
+    const log = logRef.current;
+    if (log && stickToBottomRef.current) log.scrollTop = log.scrollHeight;
+  }, [replyingTo]);
+
   useEffect(() => {
     const onVisible = () => {
       if (document.visibilityState === 'visible') markRead(messages);
@@ -739,8 +789,41 @@ export function GroupChatPanel({
   function jumpToMessage(messageId: string) {
     stickToBottomRef.current = false;
     setFoundId(messageId);
-    document.getElementById(`cu-msg-${messageId}`)?.scrollIntoView({ block: 'center' });
+    const shown = document.getElementById(`cu-msg-${messageId}`);
+    if (shown) shown.scrollIntoView({ block: 'center' });
+    else void loadUntil(messageId);
   }
+
+  /** Loads older messages until {@code messageId} is there; the effect below then scrolls to it. */
+  async function loadUntil(messageId: string) {
+    if (loadingOlder) return;
+    setLoadingOlder(true);
+    try {
+      let before = nextBefore;
+      for (let page = 0; before && page < MAX_JUMP_PAGES; page += 1) {
+        const older = await client.listMessages(groupId, { before, limit: 100 });
+        const found = older.items.some((message) => message.messageId === messageId);
+        if (found) pendingJumpRef.current = messageId;
+        setMessages((previous) => mergeMessages(previous, older.items));
+        setHasMore(older.hasMore);
+        setNextBefore(older.nextBefore);
+        if (found) return;
+        before = older.nextBefore;
+      }
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Unable to load older messages.');
+    } finally {
+      setLoadingOlder(false);
+    }
+  }
+
+  useEffect(() => {
+    const messageId = pendingJumpRef.current;
+    const shown = messageId && document.getElementById(`cu-msg-${messageId}`);
+    if (!shown) return;
+    pendingJumpRef.current = null;
+    shown.scrollIntoView({ block: 'center' });
+  }, [messages]);
 
   async function loadOlder() {
     if (!nextBefore || loadingOlder) return;
@@ -763,18 +846,19 @@ export function GroupChatPanel({
     if (!check.ok || sending) return;
     // A retry of the same text after a failure reuses its ID, so it is never stored twice.
     const pending =
-      pendingSendRef.current?.body === check.body
+      pendingSendRef.current?.body === check.body && pendingSendRef.current.replyToId === replyingTo?.messageId
         ? pendingSendRef.current
-        : { body: check.body, clientMessageId: crypto.randomUUID() };
+        : { body: check.body, replyToId: replyingTo?.messageId, clientMessageId: crypto.randomUUID() };
     pendingSendRef.current = pending;
     setSending(true);
     setSendError(null);
     try {
-      const sent = await client.sendMessage(groupId, pending.body, pending.clientMessageId);
+      const sent = await client.sendMessage(groupId, pending.body, pending.clientMessageId, pending.replyToId);
       pendingSendRef.current = null;
       stickToBottomRef.current = true;
       setMessages((previous) => mergeMessages(previous, [sent]));
       setDraft('');
+      setReplyingTo(null);
     } catch (err) {
       setSendError(err instanceof Error ? err.message : 'Unable to send the message.');
       // Refused: chat may have just been turned off, so show it as read only right away.
@@ -827,6 +911,9 @@ export function GroupChatPanel({
         scrolledUp={scrolledUp}
         onJumpToNewest={jumpToNewest}
         readPositions={reads}
+        replyingTo={replyingTo}
+        onReply={isFlagOn('FEATURE_MESSAGE_REPLIES') ? setReplyingTo : undefined}
+        onOpenQuote={jumpToMessage}
         messages={messages}
         namesById={namesById}
         currentUserId={currentUserId}

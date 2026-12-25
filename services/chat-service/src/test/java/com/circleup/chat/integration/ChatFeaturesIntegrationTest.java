@@ -207,6 +207,41 @@ class ChatFeaturesIntegrationTest {
                 eq("anyone?"), argThat(excluded -> !excluded.contains(RAVI.userId())), anyMap());
     }
 
+    @Test
+    void aReplyQuotesTheMessageLiveAndInTheHistoryAsItIsNow() throws Exception {
+        MessageDto question = messageService.send(ASHA, GROUP, "Who drives? " + "x".repeat(300), null).message();
+        FakeSocket asha = open(ASHA);
+
+        MessageDto answer = messageService.send(RAVI, GROUP, "Me", null, question.messageId()).message();
+
+        assertThat(answer.replyTo().senderId()).isEqualTo(ASHA.userId());
+        assertThat(answer.replyTo().body()).startsWith("Who drives?").hasSize(200);
+        await().atMost(WAIT).until(() -> !asha.ofType("MESSAGE").isEmpty());
+        assertThat(asha.ofType("MESSAGE").getLast().path("message").path("replyTo").path("messageId").asString())
+                .isEqualTo(question.messageId().toString());
+
+        messageService.delete(ASHA.userId(), GROUP, question.messageId());
+        MessageDto later = messageService.history(RAVI.userId(), GROUP, null, 1).items().getFirst();
+        assertThat(later.replyTo().deleted()).isTrue();
+        assertThat(later.replyTo().body()).isNull();
+    }
+
+    @Test
+    void onlyAMembersMessageOfThisGroupThatIsStillThereCanBeAnswered() {
+        UUID otherGroup = UUID.randomUUID();
+        when(groupServiceClient.isMember(otherGroup, ASHA.userId())).thenReturn(true);
+        MessageDto elsewhere = messageService.send(ASHA, otherGroup, "secret", null).message();
+        MessageDto system = messageService.postSystemMessage(GROUP, "Video call started");
+        MessageDto gone = messageService.send(ASHA, GROUP, "oops", null).message();
+        messageService.delete(ASHA.userId(), GROUP, gone.messageId());
+
+        for (MessageDto target : List.of(elsewhere, system, gone)) {
+            ChatException refused = catchThrowableOfType(ChatException.class,
+                    () -> messageService.send(RAVI, GROUP, "re", null, target.messageId()));
+            assertThat(refused.getReason()).isEqualTo(ChatException.Reason.BAD_REQUEST);
+        }
+    }
+
     /** A member's socket with the group's chat open. */
     private FakeSocket open(CurrentUser member) throws Exception {
         FakeSocket socket = connect(member.userId());

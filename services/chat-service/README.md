@@ -12,7 +12,7 @@ Service asks Group Service (`IsMember`, gRPC 9087) on every request.
 
 | Method and path | What it does |
 | --- | --- |
-| `POST /api/v1/groups/{groupId}/messages` | Sends `{"body":"...","clientMessageId":"<uuid, optional>"}`. 201 with the message. Resending with the same `clientMessageId` returns the stored message with 200, so a retry after a timeout never posts twice. |
+| `POST /api/v1/groups/{groupId}/messages` | Sends `{"body":"...","clientMessageId":"<uuid, optional>","replyToId":"<uuid, optional>"}`. `replyToId` must be a member's message of the same group that is not deleted, else 400. 201 with the message. Resending with the same `clientMessageId` returns the stored message with 200, so a retry after a timeout never posts twice. |
 | `GET /api/v1/groups/{groupId}/messages?before=&limit=` | History, oldest first. `limit` 1 to 100 (default 50). Pass the `nextBefore` of a page as `before` to get older messages; `hasMore` says whether there are any. |
 | `DELETE /api/v1/groups/{groupId}/messages/{messageId}` | Deletes one of your own messages: 200 with it, now `deleted` and without `body`. The row stays so the history keeps its place. Someone else's message or a SYSTEM one: 403; not in this group: 404. Deleting again returns it unchanged. |
 | `GET /api/v1/groups/{groupId}/messages/unread` | `{"groupId","unreadCount","lastReadMessageId"}`: messages from others (SYSTEM ones too) after your read position, not counting deleted ones. Your own sends move your position. |
@@ -29,7 +29,8 @@ the per-minute limit; 503 Group Service not reachable.
 
 A message is a JSON object with `messageId`, `groupId`, `senderId` (null for
 SYSTEM), `type` (`TEXT` or `SYSTEM`), `body` (null once deleted), `createdAt`
-and `deleted`.
+and `deleted`. A reply also has `replyTo`: `messageId`, `senderId`, `body` (the
+first 200 characters, null once deleted) and `deleted` of the message it answers.
 
 ## Live messages: `/ws/chat`
 
@@ -75,7 +76,7 @@ go live, but notify nobody.
 
 The `FEATURE_*` values come from `config/feature-flags.env`, shared with the web
 app. Used here: `FEATURE_READ_TICKS`, `FEATURE_TYPING_INDICATOR`,
-`FEATURE_PRESENCE`. Recreate the container after a
+`FEATURE_PRESENCE`, `FEATURE_MESSAGE_REPLIES`. Recreate the container after a
 change. A flag that is not set counts as on.
 
 ## Rules
@@ -92,10 +93,10 @@ Rules are cached in Redis under `chat:rules:<scope>:<scopeId>` and the minute
 counters live under `chat:rate:<groupId>:<userId>:<minute>`. If Redis cannot
 count, messages are allowed rather than blocked.
 
-## Tables (Flyway `V1__init.sql`)
+## Tables (Flyway, `src/main/resources/db/migration`)
 
 `messages`, `chat_reads` (read position per member and group, for unread
-counts), `rules` and `audit_log`.
+counts), `rules` and `audit_log`. `V2` adds `messages.reply_to_id`.
 
 ## Local setup
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createChatClient } from '../src/features/chat/chatClient.ts';
-import { advanceRead, isReadByAll, parseChatFrame, typingLabel, type ReadPositions } from '../src/features/chat/chatLogic.ts';
+import { advanceRead, isReadByAll, parseChatFrame, quoteFor, typingLabel, type ReadPositions } from '../src/features/chat/chatLogic.ts';
 import { ChatSocket, type ChatWebSocketLike } from '../src/features/chat/chatSocket.ts';
 import { membersLabel, presenceLabel } from '../src/features/chat/presence.ts';
 import type { ChatMessageDto, ChatReadFrame } from '../src/features/chat/types.ts';
@@ -151,4 +151,21 @@ test('the header counts who is online once it is more than you, from the presenc
   assert.equal(membersLabel(3, new Map()), '3 members');
   assert.equal(membersLabel(3, new Map([member('me', true), member('ravi', false)])), '3 members');
   assert.equal(membersLabel(3, new Map([member('me', true), member('ravi', true)])), '3 members, 2 online');
+});
+
+// ---- Replies -----
+
+test('a reply is sent with the ID of the message it answers', async () => {
+  const { client, requests } = clientAnswering(message());
+  await client.sendMessage(GROUP, 'yes', 'c-1', 'm1');
+  assert.deepEqual(requests[0]!.body, { body: 'yes', clientMessageId: 'c-1', replyToId: 'm1' });
+});
+
+test('a quote follows the loaded message, which may have been deleted since', () => {
+  const quoted = { messageId: 'm1', senderId: 'asha', body: 'hi', deleted: false };
+  const reply = message({ messageId: 'm2', replyTo: quoted });
+  assert.equal(quoteFor(reply, []), quoted);
+  assert.equal(quoteFor(reply, [message({ deleted: true, body: null })])?.deleted, true);
+  assert.equal(quoteFor(message(), []), null);
+  assert.equal(quoteFor({ ...reply, deleted: true }, []), null);
 });

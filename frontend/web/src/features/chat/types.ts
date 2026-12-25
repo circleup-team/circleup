@@ -14,6 +14,16 @@ export interface ChatMessageDto {
   body: string | null;
   createdAt: string;
   deleted: boolean;
+  /** The message this one answers; absent when it answers none. */
+  replyTo?: QuotedMessageDto;
+}
+
+/** The start of a message that a reply answers. */
+export interface QuotedMessageDto {
+  messageId: string;
+  senderId: string | null;
+  body: string | null;
+  deleted: boolean;
 }
 
 /** {@code GET /api/v1/groups/{groupId}/messages}: oldest first. */
