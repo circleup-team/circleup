@@ -116,11 +116,11 @@ export function DirectChatPage({ conversationId, onBackToGroups }: DirectChatPag
 
   const attachItems = useMemo<MenuItem[]>(() => {
     const items: MenuItem[] = [];
-    if (isFlagOn('SOON_CHAT_PHOTOS')) {
-      items.push({ id: 'chat-photo', label: 'Photo in chat', icon: 'image', soon: true });
+    if (isFlagOn('FEATURE_CHAT_PHOTOS')) {
+      items.push({ id: 'chat-photo', label: 'Photo in chat', icon: 'image' });
     }
-    if (isFlagOn('SOON_CHAT_FILES')) {
-      items.push({ id: 'file', label: 'File', icon: 'file', soon: true });
+    if (isFlagOn('FEATURE_CHAT_FILES')) {
+      items.push({ id: 'file', label: 'File', icon: 'file' });
     }
     return items;
   }, []);
