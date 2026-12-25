@@ -18,6 +18,16 @@ for a `FEATURE_` flag. Sizes: S is up to 2 days, M is 3 to 5 days, L is more tha
 | Pin | Message menu | Chat Service: a `pinned_messages` table, pin and unpin endpoints for owners and admins, and a WebSocket event. The web app also needs a pinned bar under the chat header. | `SOON_PIN_MESSAGE` | M |
 | Contacts | Main menu | Auth Service: a `contacts` table and endpoints to add, list and remove. Adding by email or phone must not reveal whether an account exists. Group Service: inviting a contact directly. | `SOON_CONTACTS` | L |
 
-Payments, events and shared locations are not announced in the chat yet. The web app already draws every `SYSTEM`
-message as a centred grey line, but only the Call Service posts them today. Payment, Events and Location Service would
-each need to call the Chat Service's system-message gRPC method (S each).
+Expenses are announced in the chat (`FEATURE_EXPENSE_CARDS`): the card shows the total, how it was split, your share and
+what you owe in total, with a button to "Settle up". An expense made while the chat is down gets no card.
+
+Payments, events and shared locations are not announced in the chat yet, but the base for it is there: the
+Chat Service stores card messages (`PHOTO`, `VOICE`, `FILE`, `EXPENSE`, `EVENT`, `LOCATION`, `PAYMENT`) that the owning
+service posts with the gRPC method `PostCardMessage`, and the web app draws each with its own file in
+`frontend/web/src/features/chat/cards/`. Until a card is built, that file shows an icon and the message's preview text.
+"Photo in chat", "Voice message" and "File" use the same base, so they no longer need a message type or migration in the
+Chat Service.
+
+## Direct Calls & Direct Chat Rollout
+- `FEATURE_SHARES_GROUP=true`: Added `GroupService.SharesGroup(user_a, user_b)` mTLS gRPC endpoint to verify shared group membership before direct calls or direct chats.
+- `FEATURE_USER_BLOCKS=true`: Added silent `user_blocks` table (`V4__user_blocks.sql`), `GroupService.IsBlocked(user_a, user_b)` gRPC, `/api/v1/blocks` REST endpoints, Member Profile modal with Block/Unblock, and Settings → Blocked users list.

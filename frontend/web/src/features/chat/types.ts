@@ -1,7 +1,13 @@
 import type { ApiErrorPayload } from '../../shared/auth/index.ts';
 
-/** TEXT from a member, SYSTEM from CircleUp itself, or IMAGE/FILE with an attachment. */
-export type ChatMessageType = 'TEXT' | 'SYSTEM' | 'IMAGE' | 'FILE';
+/**
+ * TEXT from a member, SYSTEM from CircleUp itself (e.g. "Video call started"), POLL, or a card about
+ * something another service owns. Each has its own component in {@code cards/}.
+ */
+export const CHAT_MESSAGE_TYPES = [
+  'TEXT', 'PHOTO', 'VOICE', 'FILE', 'POLL', 'EXPENSE', 'EVENT', 'LOCATION', 'PAYMENT', 'SYSTEM',
+] as const;
+export type ChatMessageType = (typeof CHAT_MESSAGE_TYPES)[number];
 
 export type ChatAttachmentKind = 'IMAGE' | 'FILE';
 
@@ -16,6 +22,29 @@ export interface ChatAttachmentDto {
   thumbnailUrl?: string | null;
 }
 
+export interface PollOptionDto {
+  id: string;
+  label: string;
+  voteCount: number;
+  votedByMe: boolean;
+}
+
+export interface PollDto {
+  messageId: string;
+  question: string;
+  allowMultiple: boolean;
+  closed: boolean;
+  options: PollOptionDto[];
+  totalVotes: number;
+}
+
+export interface CreatePollRequest {
+  question: string;
+  options: string[];
+  allowMultiple: boolean;
+  clientMessageId?: string;
+}
+
 /** A message as Chat Service returns it. */
 export interface ChatMessageDto {
   messageId: string;
@@ -23,15 +52,29 @@ export interface ChatMessageDto {
   /** null for a SYSTEM message */
   senderId: string | null;
   type: ChatMessageType;
-  /** null once the message is deleted (or for an attachment without a caption) */
+  /** null once the message is deleted (or for an attachment without a caption); the preview of a card */
   body: string | null;
   createdAt: string;
   deleted: boolean;
+  /** What a card is about, in the service that owns it; absent on other messages and once deleted. */
+  referenceId?: string;
   /** The message this one answers; absent when it answers none. */
   replyTo?: QuotedMessageDto;
   /** Absent when there are none. */
   reactions?: ReactionDto[];
-  /** Absent on text/system or deleted messages. */
+  /** Present on POLL messages unless deleted. */
+  poll?: PollDto;
+  /** Timestamp when the sender last edited this message. */
+  editedAt?: string | null;
+  /** Source group ID when forwarded from another chat. */
+  forwardedFromGroupId?: string | null;
+  /** Source message ID when forwarded from another chat. */
+  forwardedFromMessageId?: string | null;
+  /** Timestamp when pinned in the group. */
+  pinnedAt?: string | null;
+  /** User ID who pinned this message. */
+  pinnedBy?: string | null;
+  /** Uploaded photo or file metadata; absent on text/system/card-only or deleted messages. */
   attachment?: ChatAttachmentDto | null;
 }
 
@@ -98,9 +141,9 @@ export interface EffectiveChatRulesDto {
   maxMessagesPerMinute: number;
 }
 
-/** A new or deleted message in a followed chat, from {@code /ws/chat}. */
+/** A new, edited, pinned, unpinned, or deleted message in a followed chat, from {@code /ws/chat}. */
 export interface ChatEventFrame {
-  type: 'MESSAGE' | 'DELETED';
+  type: 'MESSAGE' | 'DELETED' | 'MESSAGE_EDITED' | 'MESSAGE_PINNED' | 'MESSAGE_UNPINNED';
   groupId: string;
   message: ChatMessageDto;
 }
@@ -129,12 +172,23 @@ export interface ChatReactionFrame {
   emoji?: string;
 }
 
+/** Live poll vote counts updated after a member votes or clears their vote. */
+export interface ChatPollUpdatedFrame {
+  type: 'POLL_UPDATED';
+  groupId: string;
+  messageId: string;
+  userId?: string;
+  poll: PollDto;
+  selectedOptionIds?: string[];
+}
+
 /** Everything {@code /ws/chat} sends. */
 export type ChatServerFrame =
   | ChatEventFrame
   | ChatReadFrame
   | ChatTypingFrame
   | ChatReactionFrame
+  | ChatPollUpdatedFrame
   | { type: 'SUBSCRIBED' | 'UNSUBSCRIBED'; groupId: string }
   | { type: 'PONG' }
   | { type: 'ERROR'; groupId?: string; message: string };

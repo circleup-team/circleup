@@ -1,6 +1,7 @@
 import type { ApiErrorPayload } from '../../shared/auth/index.ts';
 import {
   GroupsApiError,
+  type ContactDto,
   type CreateGroupRequest,
   type CreateInviteRequest,
   type GroupDto,
@@ -51,6 +52,7 @@ async function parseJsonOrThrow<T>(response: Response, fallbackMessage: string):
 
 export interface GroupsClient {
   listGroups(params?: ListGroupsParams): Promise<PagedResponseDto<GroupDto>>;
+  listContacts(): Promise<ContactDto[]>;
   getGroup(groupId: string): Promise<GroupDto>;
   createGroup(request: CreateGroupRequest): Promise<GroupDto>;
   updateGroup(groupId: string, request: UpdateGroupRequest): Promise<GroupDto>;
@@ -79,7 +81,7 @@ export interface GroupsClient {
   createInvite(groupId: string, request: CreateInviteRequest): Promise<InviteDto>;
   cancelInvite(groupId: string, inviteId: string): Promise<InviteDto>;
   previewInvite(token: string): Promise<InvitePreviewDto>;
-  acceptInvite(tokenOrId: string, userAccountCreatedAt: string): Promise<InviteDto>;
+  acceptInvite(tokenOrId: string): Promise<InviteDto>;
   declineInvite(tokenOrId: string): Promise<InviteDto>;
 }
 
@@ -100,6 +102,11 @@ export function createGroupsClient(
       const query = searchParams.toString();
       const response = await authorizedFetch(`${root}/api/groups${query ? `?${query}` : ''}`);
       return parseJsonOrThrow<PagedResponseDto<GroupDto>>(response, 'Unable to load groups.');
+    },
+
+    async listContacts() {
+      const response = await authorizedFetch(`${root}/api/groups/contacts`);
+      return parseJsonOrThrow<ContactDto[]>(response, 'Unable to load contacts.');
     },
 
     async getGroup(groupId) {
@@ -242,13 +249,10 @@ export function createGroupsClient(
       return parseJsonOrThrow<InvitePreviewDto>(response, 'Unable to preview invite.');
     },
 
-    async acceptInvite(tokenOrId, userAccountCreatedAt) {
+    async acceptInvite(tokenOrId) {
       const response = await authorizedFetch(
         `${root}/api/invites/${encodeURIComponent(tokenOrId.trim())}/accept`,
-        {
-          method: 'POST',
-          body: JSON.stringify({ userAccountCreatedAt }),
-        },
+        { method: 'POST' },
       );
       return parseJsonOrThrow<InviteDto>(response, 'Unable to accept invite.');
     },

@@ -34,6 +34,14 @@ export interface GroupMemberDto {
   joinedAt?: string | null;
 }
 
+export interface ContactDto {
+  userId: string;
+  displayName: string;
+  sharedGroupCount: number;
+  primarySharedGroupId: string;
+  primarySharedGroupName: string;
+}
+
 export interface PagedResponseDto<T> {
   content: T[];
   page: number;

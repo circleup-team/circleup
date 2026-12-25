@@ -84,7 +84,9 @@ class RazorpayClient {
     String findOrder(String receipt, long amount) {
         keyId();
         var response = http.get().uri("/orders?receipt={receipt}", receipt).retrieve().body(JsonNode.class);
-        if (response == null) return null;
+        if (response == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Empty response from Razorpay");
+        }
         for (JsonNode item : response.path("items")) {
             String id = item.path("id").asString("");
             if (receipt.equals(item.path("receipt").asString("")) && matches(item, amount)
@@ -96,7 +98,9 @@ class RazorpayClient {
     String findCapture(String order) {
         keyId();
         var response = http.get().uri("/orders/{order}/payments", order).retrieve().body(JsonNode.class);
-        if (response == null) return null;
+        if (response == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Empty response from Razorpay");
+        }
         for (JsonNode item : response.path("items")) {
             String id = item.path("id").asString("");
             if ("captured".equals(item.path("status").asString("")) && id.matches("pay_[A-Za-z0-9]{1,64}")) return id;

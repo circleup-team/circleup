@@ -15,6 +15,7 @@ import {
 import { useAuth } from '../../shared/auth/index.ts';
 import { isFlagOn } from '../../shared/flags/index.ts';
 import { MemberPhotosContext, memberPhotos } from '../../shared/photos/index.ts';
+import { MemberProfileModal, type ProfileSubject } from '../blocks/index.ts';
 import { GroupMap } from '../location/GroupMap.tsx';
 import { CallButton } from '../calls/CallButton.tsx';
 import { GroupExpensesPanel } from '../expenses/GroupExpensesPanel.tsx';
@@ -96,6 +97,7 @@ export function GroupHomePage({
   const [members, setMembers] = useState<GroupMemberDto[]>([]);
   const [invites, setInvites] = useState<InviteDto[]>([]);
   const [invitesError, setInvitesError] = useState<string | null>(null);
+  const [pollModalOpen, setPollModalOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<GroupTabId>(initialTab);
   // Both group routes keep this page mounted, so follow the route when it changes ("Open chat").
   const [routeTab, setRouteTab] = useState<GroupTabId>(initialTab);
@@ -110,6 +112,8 @@ export function GroupHomePage({
   const [typingNames, setTypingNames] = useState<string[]>([]);
   // Set when the paperclip asked for a new expense or event: the section opens its form.
   const [openForm, setOpenForm] = useState(false);
+  // Set by an expense card: Expenses opens at what the user owes this member.
+  const [settleWith, setSettleWith] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -123,6 +127,7 @@ export function GroupHomePage({
   const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false);
   const [confirmTransferTarget, setConfirmTransferTarget] = useState<string | null>(null);
   const [confirmRemoveTarget, setConfirmRemoveTarget] = useState<string | null>(null);
+  const [selectedMember, setSelectedMember] = useState<GroupMemberDto | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
 
   const isOwner = Boolean(group && user && group.ownerId === user.id);
@@ -181,6 +186,7 @@ export function GroupHomePage({
 
   function openTab(tab: GroupTabId, withForm = false) {
     setOpenForm(withForm);
+    setSettleWith(null);
     setSearchOpen(false);
     setInfoOpen(false);
     setActiveTab(tab);
@@ -398,10 +404,16 @@ export function GroupHomePage({
       key: 'member',
       header: 'Member',
       render: (row) => (
-        <div>
-          {displayMemberName(row, user)}
-          <span className="cu-member-seen">{presenceLabel(presence.get(row.userId))}</span>
-        </div>
+        <button
+          type="button"
+          className="cu-member-row-btn"
+          onClick={() => setSelectedMember(row)}
+        >
+          <div>
+            {displayMemberName(row, user)}
+            <span className="cu-member-seen">{presenceLabel(presence.get(row.userId))}</span>
+          </div>
+        </button>
       ),
     },
     {
@@ -526,7 +538,9 @@ export function GroupHomePage({
       : []),
     // Paying a member back is under "Settle up" in Expenses.
     { id: 'payment', label: 'Payment', icon: 'card', onSelect: () => openTab('expenses') },
-    ...(isFlagOn('SOON_POLLS') ? [{ id: 'poll', label: 'Poll or checklist', icon: 'poll' as const, soon: true }] : []),
+    ...(isFlagOn('FEATURE_POLLS')
+      ? [{ id: 'poll', label: 'Poll or checklist', icon: 'poll' as const, onSelect: () => setPollModalOpen(true) }]
+      : []),
   ];
 
   const membersPanel = (
@@ -547,12 +561,19 @@ export function GroupHomePage({
               return (
                 <div key={row.userId} className="cu-groups-mobile-card">
                   <div className="cu-groups-mobile-card-head">
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontWeight: 600, color: 'var(--text-h)' }}>
-                        {displayMemberName(row, user)}
+                    <button
+                      type="button"
+                      className="cu-member-row-btn"
+                      style={{ minWidth: 0 }}
+                      onClick={() => setSelectedMember(row)}
+                    >
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: 600, color: 'var(--text-h)' }}>
+                          {displayMemberName(row, user)}
+                        </div>
+                        <span className="cu-member-seen">{presenceLabel(presence.get(row.userId))}</span>
                       </div>
-                      <span className="cu-member-seen">{presenceLabel(presence.get(row.userId))}</span>
-                    </div>
+                    </button>
                     <Badge
                       tone={
                         row.role === 'OWNER'
@@ -743,7 +764,7 @@ export function GroupHomePage({
           <GroupEventsPanel groupId={open.id} onOpenEvent={onOpenEvent} initialCreateOpen={openForm} />
         ) : null;
       case 'expenses':
-        return <GroupExpensesPanel groupId={open.id} members={effectiveMembers} initialAdding={openForm} />;
+        return <GroupExpensesPanel groupId={open.id} members={effectiveMembers} initialAdding={openForm} settleWith={settleWith} />;
       case 'payments':
         return <GroupPaymentsPanel groupId={open.id} members={effectiveMembers} currentUserId={user?.id} />;
       case 'map':
@@ -800,6 +821,13 @@ export function GroupHomePage({
             attachItems={attachItems}
             searchOpen={searchOpen}
             onCloseSearch={() => setSearchOpen(false)}
+            createPollOpen={pollModalOpen}
+            onCloseCreatePoll={() => setPollModalOpen(false)}
+            canPin={canManageInvites}
+            onSettleUp={(payeeId) => {
+              openTab('expenses');
+              setSettleWith(payeeId);
+            }}
           />
         ) : (
           <div className="cu-page-scroll">
@@ -838,6 +866,7 @@ export function GroupHomePage({
                 }
               : undefined
           }
+          onSelectMember={setSelectedMember}
         />
       )}
 
@@ -996,6 +1025,22 @@ export function GroupHomePage({
           </strong>
         </p>
       </Modal>
+
+      <MemberProfileModal
+        member={
+          selectedMember
+            ? ({
+                userId: selectedMember.userId,
+                displayName: displayMemberName(selectedMember, user),
+                role: selectedMember.role,
+                subtitle: presenceLabel(presence.get(selectedMember.userId)),
+                avatarUrl: selectedMember.avatarUrl,
+                online: presence.get(selectedMember.userId)?.online,
+              } satisfies ProfileSubject)
+            : null
+        }
+        onClose={() => setSelectedMember(null)}
+      />
     </div>
   );
   return <MemberPhotosContext value={photos}>{page}</MemberPhotosContext>;

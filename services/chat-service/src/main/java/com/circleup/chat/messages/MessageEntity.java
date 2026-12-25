@@ -42,6 +42,9 @@ public class MessageEntity {
     @Column(name = "reply_to_id", updatable = false)
     private UUID replyToId;
 
+    @Column(name = "reference_id", updatable = false)
+    private UUID referenceId;
+
     @Column(name = "attachment_id")
     private UUID attachmentId;
 
@@ -62,6 +65,21 @@ public class MessageEntity {
 
     @Column(name = "deleted_by")
     private UUID deletedBy;
+
+    @Column(name = "edited_at")
+    private Instant editedAt;
+
+    @Column(name = "forwarded_from_group_id", updatable = false)
+    private UUID forwardedFromGroupId;
+
+    @Column(name = "forwarded_from_message_id", updatable = false)
+    private UUID forwardedFromMessageId;
+
+    @Column(name = "pinned_at")
+    private Instant pinnedAt;
+
+    @Column(name = "pinned_by")
+    private UUID pinnedBy;
 
     protected MessageEntity() {
         // For JPA.
@@ -104,7 +122,10 @@ public class MessageEntity {
         return message;
     }
 
-    /** A member's message carrying an uploaded photo or file (and optional caption). */
+    /**
+     * A member's message carrying an uploaded photo or file (and optional caption).
+     * Sets {@code referenceId} to {@code attachmentId} to satisfy {@code chk_messages_reference}.
+     */
     public static MessageEntity attachment(
             UUID groupId,
             UUID senderId,
@@ -120,6 +141,7 @@ public class MessageEntity {
     ) {
         MessageEntity message = new MessageEntity(groupId, senderId, type, caption, clientMessageId, now);
         message.replyToId = replyToId;
+        message.referenceId = attachmentId;
         message.attachmentId = attachmentId;
         message.attachmentFileName = fileName;
         message.attachmentContentType = contentType;
@@ -132,9 +154,64 @@ public class MessageEntity {
         return new MessageEntity(groupId, null, MessageType.SYSTEM, body, null, now);
     }
 
+    /** A poll message created by a member; {@code body} holds the question text. */
+    public static MessageEntity poll(
+            UUID groupId,
+            UUID senderId,
+            String question,
+            UUID clientMessageId,
+            Instant now
+    ) {
+        return new MessageEntity(groupId, senderId, MessageType.POLL, question, clientMessageId, now);
+    }
+
+    /** A card about {@code referenceId} in the service that owns {@code type}. */
+    public static MessageEntity card(
+            UUID groupId,
+            UUID senderId,
+            MessageType type,
+            UUID referenceId,
+            String preview,
+            Instant now
+    ) {
+        MessageEntity message = new MessageEntity(groupId, senderId, type, preview, null, now);
+        message.referenceId = referenceId;
+        return message;
+    }
+
+    /** A message forwarded from another group chat. */
+    public static MessageEntity forwarded(
+            UUID groupId,
+            UUID senderId,
+            String body,
+            UUID fromGroupId,
+            UUID fromMessageId,
+            Instant now
+    ) {
+        MessageEntity message = text(groupId, senderId, body, null, now);
+        message.forwardedFromGroupId = fromGroupId;
+        message.forwardedFromMessageId = fromMessageId;
+        return message;
+    }
+
+    public void editBody(String nextBody, Instant now) {
+        this.body = nextBody;
+        this.editedAt = now;
+    }
+
+    public void pin(UUID actorId, Instant now) {
+        this.pinnedAt = now;
+        this.pinnedBy = actorId;
+    }
+
+    public void unpin() {
+        this.pinnedAt = null;
+        this.pinnedBy = null;
+    }
+
     /**
-     * Clears the text and records who deleted it and when. The row stays, so the history keeps its
-     * place and apps can show "message deleted".
+     * Clears the text and attachment metadata and records who deleted it and when.
+     * The row (and {@code referenceId}) stays so the history keeps its place and constraints hold.
      */
     public void markDeleted(UUID deletedBy, Instant now) {
         this.body = null;
@@ -144,6 +221,8 @@ public class MessageEntity {
         this.attachmentSizeBytes = null;
         this.deletedAt = now;
         this.deletedBy = deletedBy;
+        this.pinnedAt = null;
+        this.pinnedBy = null;
     }
 
     public UUID getId() {
@@ -162,7 +241,7 @@ public class MessageEntity {
         return type;
     }
 
-    /** Null once the message is deleted. */
+    /** Null once the message is deleted (or for an attachment without a caption). */
     public String getBody() {
         return body;
     }
@@ -174,6 +253,11 @@ public class MessageEntity {
     /** The message this one answers; null for most. */
     public UUID getReplyToId() {
         return replyToId;
+    }
+
+    /** What a card is about, in the service that owns it; null for other messages. */
+    public UUID getReferenceId() {
+        return referenceId;
     }
 
     public UUID getAttachmentId() {
@@ -202,6 +286,26 @@ public class MessageEntity {
 
     public UUID getDeletedBy() {
         return deletedBy;
+    }
+
+    public Instant getEditedAt() {
+        return editedAt;
+    }
+
+    public UUID getForwardedFromGroupId() {
+        return forwardedFromGroupId;
+    }
+
+    public UUID getForwardedFromMessageId() {
+        return forwardedFromMessageId;
+    }
+
+    public Instant getPinnedAt() {
+        return pinnedAt;
+    }
+
+    public UUID getPinnedBy() {
+        return pinnedBy;
     }
 
     public boolean isDeleted() {

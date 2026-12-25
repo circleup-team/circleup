@@ -17,6 +17,8 @@ interface Props {
   members: GroupMemberDto[];
   /** Opens the Add expense form straight away (the chat's paperclip menu). */
   initialAdding?: boolean;
+  /** Scrolls to what the user owes this member (an expense card in the chat). */
+  settleWith?: string | null;
 }
 
 type ExpenseClient = ReturnType<typeof createExpensesClient>;
@@ -109,7 +111,7 @@ function ExpenseForm({ members, onSave, busy }: {
   );
 }
 
-export function GroupExpensesPanel({ groupId, members, initialAdding = false }: Props) {
+export function GroupExpensesPanel({ groupId, members, initialAdding = false, settleWith = null }: Props) {
   const { authorizedFetch, apiBaseUrl, user } = useAuth();
   const client = useMemo(() => createExpensesClient(authorizedFetch, groupId), [authorizedFetch, groupId]);
   const payments = useMemo(
@@ -130,6 +132,11 @@ export function GroupExpensesPanel({ groupId, members, initialAdding = false }: 
   const [payment, setPayment] = useState<Debt | null>(null);
   const [busy, setBusy] = useState(false);
   const settlementKeys = useRef(new Map<string, string>());
+  const settleRowRef = useRef<HTMLLIElement | null>(null);
+
+  useEffect(() => {
+    if (settleWith && expenses && balances) settleRowRef.current?.scrollIntoView({ block: 'center' });
+  }, [settleWith, expenses, balances]);
 
   useEffect(() => {
     let current = true;
@@ -308,7 +315,10 @@ export function GroupExpensesPanel({ groupId, members, initialAdding = false }: 
         {balances.simplifiedDebts.length === 0 && <p>No outstanding payments.</p>}
         <ul>
           {balances.simplifiedDebts.map((debt) => (
-            <li key={debt.fromUserId + ':' + debt.toUserId}>
+            <li
+              key={debt.fromUserId + ':' + debt.toUserId}
+              ref={debt.fromUserId === user?.id && debt.toUserId === settleWith ? settleRowRef : undefined}
+            >
               {name(debt.fromUserId)} → {name(debt.toUserId)} · {money(debt.amount, balances.currency)}{' '}
               {debt.fromUserId === user?.id && (
                 <>

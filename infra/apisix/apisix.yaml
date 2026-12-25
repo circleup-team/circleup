@@ -749,6 +749,8 @@ routes:
   - /api/v1/notifications
   - /api/v1/notifications/*
   - /api/v1/reports
+  - /api/v1/blocks
+  - /api/v1/blocks/*
   - /api/v1/group/rules/effective
   - /api/groups
   - /api/groups/*
@@ -847,11 +849,42 @@ routes:
   vars:
   - - uri
     - ~~
-    - ^/api/v1/groups/[^/]+/(messages(/.*)?|presence)$
+    - ^/api/v1/groups/[^/]+/(messages(/.*)?|presence|polls(/.*)?|pinned)$
   methods:
   - GET
   - POST
   - PUT
+  - PATCH
+  - DELETE
+  - OPTIONS
+  priority: 100
+  upstream_id: chat-service-upstream
+  plugins:
+    forward-auth:
+      uri: https://auth-service:8081/api/v1/auth/verify
+      ssl_verify: true
+      request_headers:
+      - Authorization
+      upstream_headers:
+      - X-User-Id
+      - X-User-Role
+      - X-User-Region
+      - X-User-Org
+      client_headers:
+      - Content-Type
+      - WWW-Authenticate
+- id: chat-polls-alias
+  name: chat-polls-alias
+  uri: /api/chat/groups/*
+  vars:
+  - - uri
+    - ~~
+    - ^/api/chat/groups/[^/]+/(messages(/.*)?|polls(/.*)?|pinned)$
+  methods:
+  - GET
+  - POST
+  - PUT
+  - PATCH
   - DELETE
   - OPTIONS
   priority: 100

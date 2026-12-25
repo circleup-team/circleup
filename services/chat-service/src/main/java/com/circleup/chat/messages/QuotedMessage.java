@@ -17,7 +17,7 @@ public record QuotedMessage(UUID messageId, UUID senderId, String body, boolean 
         }
         String text = entity.getBody();
         if (text == null || text.isBlank()) {
-            text = entity.getType() == MessageType.IMAGE
+            text = entity.getType() == MessageType.PHOTO
                     ? "Photo"
                     : entity.getType() == MessageType.FILE
                             ? "File: " + (entity.getAttachmentFileName() == null ? "file" : entity.getAttachmentFileName())

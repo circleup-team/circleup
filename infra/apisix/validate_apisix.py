@@ -272,6 +272,10 @@ def main() -> int:
         ("GET", "/ws/chat", "chat-websocket", "chat-service-upstream"),
         ("GET", "/api/v1/groups/abc", "group-protected-user", "group-service-upstream"),
         ("GET", "/api/v1/groups/abc/members", "group-protected-user", "group-service-upstream"),
+        ("GET", "/api/v1/blocks", "group-protected-user", "group-service-upstream"),
+        ("GET", "/api/v1/blocks/u1/status", "group-protected-user", "group-service-upstream"),
+        ("POST", "/api/v1/blocks/u1", "group-protected-user", "group-service-upstream"),
+        ("DELETE", "/api/v1/blocks/u1", "group-protected-user", "group-service-upstream"),
         # D-11: every REST endpoint of events-service (EventController, EventCallController,
         # EventRulesController) reaches events-service-upstream through the right route.
         ("GET", "/api/v1/groups/abc/events", "events-group-scoped", "events-service-upstream"),

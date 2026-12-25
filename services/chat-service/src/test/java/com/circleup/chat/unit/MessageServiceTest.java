@@ -75,6 +75,66 @@ class MessageServiceTest {
     }
 
     @Test
+    void postsACardFromItsSenderAndTellsTheOthers() {
+        UUID expense = UUID.randomUUID();
+
+        SendResult result = postCard(MessageType.EXPENSE, expense, "  Expense: Dinner ");
+
+        assertThat(result.created()).isTrue();
+        assertThat(result.message().type()).isEqualTo(MessageType.EXPENSE);
+        assertThat(result.message().senderId()).isEqualTo(USER_ID);
+        assertThat(result.message().referenceId()).isEqualTo(expense);
+        assertThat(result.message().body()).isEqualTo("Expense: Dinner");
+        verify(events).publish(ChatEvent.message(result.message()));
+        verify(notifier).messageSent(result.message());
+        // Creating an expense is not sending messages.
+        verifyNoInteractions(rateLimiter);
+    }
+
+    @Test
+    void postingACardAgainReturnsTheFirstOne() {
+        UUID event = UUID.randomUUID();
+        MessageEntity first = withId(MessageEntity.card(GROUP, USER_ID, MessageType.EVENT, event, "Event: Trek", NOW));
+        when(repository.findByGroupIdAndTypeAndReferenceId(GROUP, MessageType.EVENT, event))
+                .thenReturn(Optional.empty(), Optional.of(first), Optional.of(first));
+        doThrow(new DataIntegrityViolationException("uk_messages_reference")).when(repository).saveAndFlush(any());
+
+        for (int attempt = 0; attempt < 2; attempt++) {
+            SendResult result = postCard(MessageType.EVENT, event, "Event: Trek");
+            assertThat(result.created()).isFalse();
+            assertThat(result.message().messageId()).isEqualTo(first.getId());
+        }
+        verifyNoInteractions(events, notifier);
+    }
+
+    @Test
+    void refusesACardFromANonMemberWithoutAPreviewOrOfAnotherType() {
+        UUID id = UUID.randomUUID();
+        for (MessageType type : List.of(MessageType.TEXT, MessageType.SYSTEM, MessageType.POLL)) {
+            assertReason(() -> postCard(type, id, "hi"), Reason.BAD_REQUEST);
+        }
+        assertReason(() -> postCard(MessageType.FILE, id, " "), Reason.BAD_REQUEST);
+        assertReason(() -> postCard(MessageType.FILE, id, "x".repeat(301)), Reason.BAD_REQUEST);
+        when(groups.isMember(GROUP, USER_ID)).thenReturn(false);
+        assertReason(() -> postCard(MessageType.FILE, id, "a.pdf"), Reason.FORBIDDEN);
+        verify(repository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void cardsFollowTheChatRulesOfTheSender() {
+        when(rateLimiter.tryAcquire(GROUP, USER_ID, 30)).thenReturn(false);
+        assertReason(() -> postCard(MessageType.PHOTO, UUID.randomUUID(), "Photo"), Reason.TOO_MANY_REQUESTS);
+
+        when(rules.getEffectiveRules("org-1", "IN-KL")).thenReturn(new EffectiveChatRules(false, 2000, 30));
+        assertReason(() -> postCard(MessageType.PAYMENT, UUID.randomUUID(), "Payment"), Reason.FORBIDDEN);
+        verify(repository, never()).saveAndFlush(any());
+    }
+
+    private SendResult postCard(MessageType type, UUID referenceId, String preview) {
+        return service.postCard(USER_ID, "org-1", "IN-KL", GROUP, type, referenceId, preview);
+    }
+
+    @Test
 
     @Tag("TC-CHAT-01")
     void storesTheTrimmedMessageAtMicrosecondPrecision() {

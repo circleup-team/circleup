@@ -4,7 +4,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import java.util.UUID;
 
 /**
- * Attachment metadata returned on an {@code IMAGE} or {@code FILE} message.
+ * Attachment metadata returned on a {@code PHOTO} or {@code FILE} message uploaded via Media Service.
  */
 public record AttachmentDto(
         UUID attachmentId,
@@ -20,10 +20,10 @@ public record AttachmentDto(
         if (entity.isDeleted() || entity.getAttachmentId() == null) {
             return null;
         }
-        String kind = entity.getType() == MessageType.IMAGE ? "IMAGE" : "FILE";
+        String kind = entity.getType() == MessageType.PHOTO ? "IMAGE" : "FILE";
         String id = entity.getAttachmentId().toString();
         String url = "/api/v1/chat-attachments/" + id;
-        String thumbnailUrl = entity.getType() == MessageType.IMAGE ? url + "/thumbnail" : null;
+        String thumbnailUrl = entity.getType() == MessageType.PHOTO ? url + "/thumbnail" : null;
         return new AttachmentDto(
                 entity.getAttachmentId(),
                 kind,

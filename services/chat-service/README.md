@@ -31,8 +31,9 @@ Errors use the shared `ApiError` body: 400 empty or too long message, bad
 the per-minute limit; 503 Group Service not reachable.
 
 A message is a JSON object with `messageId`, `groupId`, `senderId` (null for
-SYSTEM), `type` (`TEXT` or `SYSTEM`), `body` (null once deleted), `createdAt`
-and `deleted`. A reply also has `replyTo`: `messageId`, `senderId`, `body` (the
+SYSTEM), `type`, `body` (null once deleted), `createdAt` and `deleted`. `type` is
+`TEXT`, `SYSTEM`, `POLL` or a card: `PHOTO`, `VOICE`, `FILE`, `EXPENSE`, `EVENT`,
+`LOCATION` or `PAYMENT` (see "Cards"). A reply also has `replyTo`: `messageId`, `senderId`, `body` (the
 first 200 characters, null once deleted) and `deleted` of the message it answers. A message with reactions has `reactions`:
 `[{"emoji","userIds"}]`.
 
@@ -78,6 +79,36 @@ after the send has answered; if Group Service is down the message is still sent.
 "Audio call started" and how the call ended. SYSTEM messages count as unread and
 go live, but notify nobody.
 
+## Cards
+
+A card is a message about something another service owns. It has a `referenceId`,
+the ID in that service, and its `body` is a short preview. The preview is what the
+group list, notifications, replies and the pinned bar show; the card itself loads
+live data from the owning service, which checks membership again.
+
+The owning service posts the card once its own data is stored, with the gRPC method
+`PostCardMessage(conversation_id, type, reference_id, preview, sender_id,
+sender_org_id, sender_region)`:
+
+- The sender must be a member, and chat must be on for them (R-CHAT-1). `PHOTO`,
+  `VOICE` and `FILE` also count towards R-CHAT-3.
+- There is one card per type, `reference_id` and conversation. Repeating the call
+  returns the first message with `created` false, even if it was deleted since.
+- Apps cannot post cards: there is no REST endpoint for it.
+- Deleting the message removes only the card, not what it is about.
+
+Cards act like members' messages: they go live, notify away members and can be
+answered, pinned, reacted to and deleted by the sender. They cannot be edited or
+forwarded, and search covers only text.
+
+## Conversations
+
+`conversations` has one row per chat, with `type` `GROUP` or `DIRECT`. A group's
+conversation ID is the group's ID, and `messages.group_id` holds the conversation ID
+for both types. A trigger adds the `GROUP` row with a group's first message. Nothing
+creates `DIRECT` rows yet; one must exist before the conversation's first message.
+Membership of every conversation is still asked of Group Service (`MembershipGuard`).
+
 ## Feature flags
 
 The `FEATURE_*` values come from `config/feature-flags.env`, shared with the web
@@ -104,7 +135,8 @@ count, messages are allowed rather than blocked.
 
 `messages`, `chat_reads` (read position per member and group, for unread
 counts), `rules` and `audit_log`. `V2` adds `messages.reply_to_id`,
-`V3` the table `message_reactions`.
+`V3` the table `message_reactions`, `V4` polls, `V5` edit, forward and pin,
+`V6` `messages.reference_id`, the card types and `conversations`.
 
 ## Local setup
 

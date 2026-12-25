@@ -7,6 +7,8 @@ import com.circleup.chat.live.ChatEventPublisher;
 import com.circleup.chat.membership.MembershipGuard;
 import com.circleup.chat.messages.MessageRepository.ReactionRow;
 import com.circleup.chat.notify.OfflineMemberNotifier;
+import com.circleup.chat.polls.PollDto;
+import com.circleup.chat.polls.PollStore;
 import com.circleup.chat.reads.ChatReadStore;
 import com.circleup.chat.rules.ChatRuleService;
 import com.circleup.chat.rules.EffectiveChatRules;
@@ -27,6 +29,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
@@ -45,6 +48,9 @@ public class MessageService {
     /** Longest SYSTEM message, in characters (the most R-CHAT-2 allows a member). */
     public static final int MAX_SYSTEM_MESSAGE_LENGTH = 4000;
 
+    /** Longest preview of a card, in characters. */
+    public static final int MAX_CARD_PREVIEW_LENGTH = 300;
+
     public static final int MAX_SEARCH_LENGTH = 100;
     /** Later than any message: where a search without {@code before} starts. */
     private static final Instant END_OF_TIME = Instant.parse("9999-01-01T00:00:00Z");
@@ -58,6 +64,7 @@ public class MessageService {
     private final ChatEventPublisher events;
     private final OfflineMemberNotifier notifier;
     private final Clock clock;
+    private final PollStore pollStore;
     // Not constructor arguments, so that code built without Spring gets every feature.
     @Value("${FEATURE_MESSAGE_REPLIES:true}")
     private boolean replies = true;
@@ -69,6 +76,12 @@ public class MessageService {
     private boolean photosOn = true;
     @Value("${FEATURE_CHAT_FILES:true}")
     private boolean filesOn = true;
+    @Value("${FEATURE_EDIT_MESSAGE:true}")
+    private boolean editEnabled = true;
+    @Value("${FEATURE_PIN_MESSAGE:true}")
+    private boolean pinEnabled = true;
+    @Value("${FEATURE_FORWARD_MESSAGE:true}")
+    private boolean forwardEnabled = true;
 
     public MessageService(
             MessageRepository messageRepository,
@@ -80,6 +93,21 @@ public class MessageService {
             OfflineMemberNotifier notifier,
             Clock clock
     ) {
+        this(messageRepository, membership, ruleService, rateLimiter, readStore, events, notifier, clock, null);
+    }
+
+    @Autowired
+    public MessageService(
+            MessageRepository messageRepository,
+            MembershipGuard membership,
+            ChatRuleService ruleService,
+            SendRateLimiter rateLimiter,
+            ChatReadStore readStore,
+            ChatEventPublisher events,
+            OfflineMemberNotifier notifier,
+            Clock clock,
+            PollStore pollStore
+    ) {
         this.messageRepository = messageRepository;
         this.membership = membership;
         this.ruleService = ruleService;
@@ -88,6 +116,7 @@ public class MessageService {
         this.events = events;
         this.notifier = notifier;
         this.clock = clock;
+        this.pollStore = pollStore;
     }
 
     /**
@@ -130,7 +159,7 @@ public class MessageService {
         if (clientMessageId != null) {
             Optional<MessageEntity> stored = findRetry(groupId, sender.userId(), clientMessageId);
             if (stored.isPresent()) {
-                return new SendResult(toDtos(List.of(stored.get())).getFirst(), false);
+                return new SendResult(toDtos(List.of(stored.get()), sender.userId()).getFirst(), false);
             }
         }
         MessageEntity answered = replyToId == null ? null : findAnswered(groupId, replyToId);
@@ -143,13 +172,13 @@ public class MessageService {
         MessageDto stored;
         try {
             stored = MessageDto.from(messageRepository.saveAndFlush(message),
-                    answered == null ? null : QuotedMessage.from(answered), null);
+                    answered == null ? null : QuotedMessage.from(answered), null, null);
         } catch (DataIntegrityViolationException ex) {
             // A retry with the same clientMessageId got in first.
             if (clientMessageId != null) {
                 Optional<MessageEntity> first = findRetry(groupId, sender.userId(), clientMessageId);
                 if (first.isPresent()) {
-                    return new SendResult(toDtos(List.of(first.get())).getFirst(), false);
+                    return new SendResult(toDtos(List.of(first.get()), sender.userId()).getFirst(), false);
                 }
             }
             throw ex;
@@ -161,7 +190,7 @@ public class MessageService {
     }
 
     /**
-     * Stores an {@code IMAGE} or {@code FILE} message pointing at an attachment already uploaded to
+     * Stores a {@code PHOTO} or {@code FILE} message pointing at an attachment already uploaded to
      * Media Service, with an optional caption.
      */
     public SendResult sendAttachment(
@@ -177,18 +206,18 @@ public class MessageService {
         }
         String rawKind = attachment.kind() == null ? "" : attachment.kind().strip().toUpperCase(Locale.ROOT);
         MessageType type;
-        if ("IMAGE".equals(rawKind)) {
+        if ("IMAGE".equals(rawKind) || "PHOTO".equals(rawKind)) {
             if (!photosOn) {
                 throw new ChatException(Reason.NOT_FOUND, "Chat photos are turned off");
             }
-            type = MessageType.IMAGE;
+            type = MessageType.PHOTO;
         } else if ("FILE".equals(rawKind)) {
             if (!filesOn) {
                 throw new ChatException(Reason.NOT_FOUND, "Chat files are turned off");
             }
             type = MessageType.FILE;
         } else {
-            throw new ChatException(Reason.BAD_REQUEST, "attachment.kind must be IMAGE or FILE");
+            throw new ChatException(Reason.BAD_REQUEST, "attachment.kind must be IMAGE, PHOTO, or FILE");
         }
 
         String fileName = attachment.fileName() == null ? "" : attachment.fileName().strip();
@@ -220,8 +249,12 @@ public class MessageService {
         if (clientMessageId != null) {
             Optional<MessageEntity> stored = findRetry(groupId, sender.userId(), clientMessageId);
             if (stored.isPresent()) {
-                return new SendResult(toDtos(List.of(stored.get())).getFirst(), false);
+                return new SendResult(toDtos(List.of(stored.get()), sender.userId()).getFirst(), false);
             }
+        }
+        Optional<SendResult> existingRef = findCard(sender.userId(), groupId, type, attachment.attachmentId());
+        if (existingRef.isPresent()) {
+            return existingRef.get();
         }
         MessageEntity answered = replyToId == null ? null : findAnswered(groupId, replyToId);
         if (!rateLimiter.tryAcquire(groupId, sender.userId(), rules.maxMessagesPerMinute())) {
@@ -245,15 +278,15 @@ public class MessageService {
         MessageDto stored;
         try {
             stored = MessageDto.from(messageRepository.saveAndFlush(message),
-                    answered == null ? null : QuotedMessage.from(answered), null);
+                    answered == null ? null : QuotedMessage.from(answered), null, null);
         } catch (DataIntegrityViolationException ex) {
             if (clientMessageId != null) {
                 Optional<MessageEntity> first = findRetry(groupId, sender.userId(), clientMessageId);
                 if (first.isPresent()) {
-                    return new SendResult(toDtos(List.of(first.get())).getFirst(), false);
+                    return new SendResult(toDtos(List.of(first.get()), sender.userId()).getFirst(), false);
                 }
             }
-            throw ex;
+            return findCard(sender.userId(), groupId, type, attachment.attachmentId()).orElseThrow(() -> ex);
         }
         markOwnMessageRead(stored);
         events.publish(ChatEvent.message(stored));
@@ -287,6 +320,137 @@ public class MessageService {
     }
 
     /**
+     * Edits one of the user's own text messages and broadcasts {@code MESSAGE_EDITED}.
+     */
+    public MessageDto edit(CurrentUser sender, UUID groupId, UUID messageId, String rawBody) {
+        if (!editEnabled) {
+            throw new ChatException(Reason.NOT_FOUND, "Message editing is switched off");
+        }
+        String body = rawBody == null ? "" : rawBody.strip();
+        if (body.isEmpty()) {
+            throw new ChatException(Reason.BAD_REQUEST, "Message must not be empty");
+        }
+        membership.requireMember(groupId, sender.userId());
+        EffectiveChatRules rules = ruleService.getEffectiveRules(sender.orgId(), sender.region());
+        if (!rules.chatEnabled()) {
+            throw new ChatException(Reason.FORBIDDEN, "Chat is turned off");
+        }
+        if (body.codePointCount(0, body.length()) > rules.maxMessageLength()) {
+            throw new ChatException(Reason.BAD_REQUEST,
+                    "Message must be at most " + rules.maxMessageLength() + " characters");
+        }
+        MessageEntity message = messageRepository.findByIdAndGroupId(messageId, groupId)
+                .orElseThrow(() -> new ChatException(Reason.NOT_FOUND, "There is no such message in this group"));
+        if (message.isDeleted()) {
+            throw new ChatException(Reason.NOT_FOUND, "There is no such message in this group");
+        }
+        if (message.getType() != MessageType.TEXT) {
+            throw new ChatException(Reason.BAD_REQUEST, "Only text messages can be edited");
+        }
+        if (!sender.userId().equals(message.getSenderId())) {
+            throw new ChatException(Reason.FORBIDDEN, "You can only edit your own messages");
+        }
+        message.editBody(body, now());
+        MessageDto updated = toDtos(List.of(messageRepository.saveAndFlush(message)), sender.userId()).getFirst();
+        events.publish(ChatEvent.messageEdited(updated));
+        return updated;
+    }
+
+    /**
+     * Pins an active message in a group chat (owner/admin only) and broadcasts {@code MESSAGE_PINNED}.
+     */
+    public MessageDto pin(CurrentUser actor, UUID groupId, UUID messageId) {
+        if (!pinEnabled) {
+            throw new ChatException(Reason.NOT_FOUND, "Message pinning is switched off");
+        }
+        membership.requireAdminOrOwner(groupId, actor.userId());
+        if (!ruleService.getEffectiveRules(actor.orgId(), actor.region()).chatEnabled()) {
+            throw new ChatException(Reason.FORBIDDEN, "Chat is turned off");
+        }
+        MessageEntity message = messageRepository.findByIdAndGroupId(messageId, groupId)
+                .orElseThrow(() -> new ChatException(Reason.NOT_FOUND, "There is no such message in this group"));
+        if (message.isDeleted()) {
+            throw new ChatException(Reason.NOT_FOUND, "There is no such message in this group");
+        }
+        if (message.getType() == MessageType.SYSTEM) {
+            throw new ChatException(Reason.BAD_REQUEST, "System messages cannot be pinned");
+        }
+        message.pin(actor.userId(), now());
+        MessageDto pinned = toDtos(List.of(messageRepository.saveAndFlush(message)), actor.userId()).getFirst();
+        events.publish(ChatEvent.messagePinned(pinned, actor.userId()));
+        return pinned;
+    }
+
+    /**
+     * Unpins a message in a group chat (owner/admin only) and broadcasts {@code MESSAGE_UNPINNED}.
+     */
+    public MessageDto unpin(CurrentUser actor, UUID groupId, UUID messageId) {
+        if (!pinEnabled) {
+            throw new ChatException(Reason.NOT_FOUND, "Message pinning is switched off");
+        }
+        membership.requireAdminOrOwner(groupId, actor.userId());
+        MessageEntity message = messageRepository.findByIdAndGroupId(messageId, groupId)
+                .orElseThrow(() -> new ChatException(Reason.NOT_FOUND, "There is no such message in this group"));
+        if (message.isDeleted()) {
+            throw new ChatException(Reason.NOT_FOUND, "There is no such message in this group");
+        }
+        message.unpin();
+        MessageDto unpinned = toDtos(List.of(messageRepository.saveAndFlush(message)), actor.userId()).getFirst();
+        events.publish(ChatEvent.messageUnpinned(groupId, messageId, actor.userId(), unpinned));
+        return unpinned;
+    }
+
+    /**
+     * Lists currently pinned messages in {@code groupId}, newest pinned first.
+     */
+    public List<MessageDto> pinned(UUID userId, UUID groupId) {
+        if (!pinEnabled) {
+            throw new ChatException(Reason.NOT_FOUND, "Message pinning is switched off");
+        }
+        membership.requireMember(groupId, userId);
+        return toDtos(messageRepository.findPinned(groupId), userId);
+    }
+
+    /**
+     * Forwards an active text message from {@code groupId} to {@code targetGroupId}.
+     * Caller must be a member of both groups and chat must be enabled.
+     */
+    public MessageDto forward(CurrentUser sender, UUID groupId, UUID messageId, UUID targetGroupId) {
+        if (!forwardEnabled) {
+            throw new ChatException(Reason.NOT_FOUND, "Message forwarding is switched off");
+        }
+        if (targetGroupId == null) {
+            throw new ChatException(Reason.BAD_REQUEST, "targetGroupId is required");
+        }
+        membership.requireMember(groupId, sender.userId());
+        membership.requireMember(targetGroupId, sender.userId());
+        EffectiveChatRules rules = ruleService.getEffectiveRules(sender.orgId(), sender.region());
+        if (!rules.chatEnabled()) {
+            throw new ChatException(Reason.FORBIDDEN, "Chat is turned off");
+        }
+        MessageEntity source = messageRepository.findByIdAndGroupId(messageId, groupId)
+                .orElseThrow(() -> new ChatException(Reason.NOT_FOUND, "There is no such message in this group"));
+        if (source.isDeleted() || source.getType() != MessageType.TEXT || source.getBody() == null) {
+            throw new ChatException(Reason.BAD_REQUEST, "Only active text messages can be forwarded");
+        }
+        if (source.getBody().codePointCount(0, source.getBody().length()) > rules.maxMessageLength()) {
+            throw new ChatException(Reason.BAD_REQUEST,
+                    "Message must be at most " + rules.maxMessageLength() + " characters");
+        }
+        if (!rateLimiter.tryAcquire(targetGroupId, sender.userId(), rules.maxMessagesPerMinute())) {
+            throw new ChatException(Reason.TOO_MANY_REQUESTS,
+                    "You can send " + rules.maxMessagesPerMinute() + " messages a minute; wait a moment");
+        }
+        MessageEntity copy = MessageEntity.forwarded(
+                targetGroupId, sender.userId(), source.getBody(), groupId, messageId, now());
+        MessageDto stored = MessageDto.from(messageRepository.saveAndFlush(copy));
+        markOwnMessageRead(stored);
+        events.publish(ChatEvent.message(stored));
+        notifier.messageSent(stored);
+        return stored;
+    }
+
+    /**
      * Stores a SYSTEM message from CircleUp itself (no sender), such as "Video call started", and
      * publishes it like any other. Nobody is notified: whoever caused it notifies on its own.
      *
@@ -305,6 +469,70 @@ public class MessageService {
         MessageDto stored = MessageDto.from(messageRepository.saveAndFlush(MessageEntity.system(groupId, body, now())));
         events.publish(ChatEvent.message(stored));
         return stored;
+    }
+
+    /**
+     * Stores a card about {@code referenceId}, something of {@code senderId} in the service that
+     * owns {@code type}, publishes it and notifies the members who are away. There is one card per thing
+     * and conversation, so posting it again returns the first one, even if it was deleted since.
+     *
+     * @param orgId          of the sender, for the chat rules; null or empty if none, as is region
+     * @param conversationId for a group conversation, the group's ID
+     * @throws ChatException BAD_REQUEST for a type that is not a card, or a preview that is empty or
+     *                       over {@value #MAX_CARD_PREVIEW_LENGTH} characters, FORBIDDEN for a
+     *                       non-member or when chat is off, TOO_MANY_REQUESTS for an attachment past
+     *                       R-CHAT-3, UNAVAILABLE when Group Service cannot answer
+     */
+    public SendResult postCard(
+            UUID senderId,
+            String orgId,
+            String region,
+            UUID conversationId,
+            MessageType type,
+            UUID referenceId,
+            String rawPreview
+    ) {
+        if (!type.isCard()) {
+            throw new ChatException(Reason.BAD_REQUEST, type + " messages are not cards");
+        }
+        String preview = rawPreview == null ? "" : rawPreview.strip();
+        if (preview.isEmpty() || preview.codePointCount(0, preview.length()) > MAX_CARD_PREVIEW_LENGTH) {
+            throw new ChatException(Reason.BAD_REQUEST,
+                    "Preview must be 1 to " + MAX_CARD_PREVIEW_LENGTH + " characters");
+        }
+        membership.requireMember(conversationId, senderId);
+
+        Optional<SendResult> posted = findCard(senderId, conversationId, type, referenceId);
+        if (posted.isPresent()) {
+            return posted.get();
+        }
+        EffectiveChatRules rules = ruleService.getEffectiveRules(orgId, region);
+        if (!rules.chatEnabled()) {
+            throw new ChatException(Reason.FORBIDDEN, "Chat is turned off");
+        }
+        if (type.isAttachment()
+                && !rateLimiter.tryAcquire(conversationId, senderId, rules.maxMessagesPerMinute())) {
+            throw new ChatException(Reason.TOO_MANY_REQUESTS,
+                    "You can send " + rules.maxMessagesPerMinute() + " messages a minute; wait a moment");
+        }
+
+        MessageDto stored;
+        try {
+            stored = MessageDto.from(messageRepository.saveAndFlush(MessageEntity.card(
+                    conversationId, senderId, type, referenceId, preview, now())));
+        } catch (DataIntegrityViolationException ex) {
+            // The same card got in first.
+            return findCard(senderId, conversationId, type, referenceId).orElseThrow(() -> ex);
+        }
+        markOwnMessageRead(stored);
+        events.publish(ChatEvent.message(stored));
+        notifier.messageSent(stored);
+        return new SendResult(stored, true);
+    }
+
+    private Optional<SendResult> findCard(UUID viewerId, UUID groupId, MessageType type, UUID referenceId) {
+        return messageRepository.findByGroupIdAndTypeAndReferenceId(groupId, type, referenceId)
+                .map(card -> new SendResult(toDtos(List.of(card), viewerId).getFirst(), false));
     }
 
     /**
@@ -333,7 +561,7 @@ public class MessageService {
         }
 
         boolean hasMore = newestFirst.size() > size;
-        List<MessageDto> items = toDtos(newestFirst.subList(0, Math.min(size, newestFirst.size())));
+        List<MessageDto> items = toDtos(newestFirst.subList(0, Math.min(size, newestFirst.size())), userId);
         Collections.reverse(items);
         UUID nextBefore = hasMore ? items.getFirst().messageId() : null;
         return new MessageHistoryResponse(List.copyOf(items), hasMore, nextBefore);
@@ -375,7 +603,7 @@ public class MessageService {
         List<MessageEntity> found = messageRepository.search(groupId, pattern, beforeTime, beforeId,
                 PageRequest.of(0, size + 1));
         boolean hasMore = found.size() > size;
-        List<MessageDto> items = toDtos(found.subList(0, Math.min(size, found.size())));
+        List<MessageDto> items = toDtos(found.subList(0, Math.min(size, found.size())), userId);
         return new MessageSearchResponse(items, hasMore, hasMore ? items.getLast().messageId() : null);
     }
 
@@ -388,8 +616,8 @@ public class MessageService {
                 .orElseThrow(() -> new ChatException(Reason.BAD_REQUEST, "The message you reply to is no longer there"));
     }
 
-    /** With the messages they answer, as those are now, and their reactions. In the same order, in a list that can change. */
-    private List<MessageDto> toDtos(List<MessageEntity> messages) {
+    /** With the messages they answer, reactions, and poll data. In the same order, in a list that can change. */
+    private List<MessageDto> toDtos(List<MessageEntity> messages, UUID viewerUserId) {
         Set<UUID> answeredIds = messages.stream()
                 .filter(message -> replies && !message.isDeleted() && message.getReplyToId() != null)
                 .map(MessageEntity::getReplyToId)
@@ -399,13 +627,25 @@ public class MessageService {
                 : messageRepository.findAllById(answeredIds).stream()
                         .collect(Collectors.toMap(MessageEntity::getId, QuotedMessage::from));
         Map<UUID, List<ReactionDto>> reactionsById = reactionsOf(messages);
+        Map<UUID, PollDto> pollsById = pollsOf(messages, viewerUserId);
         List<MessageDto> items = new ArrayList<>(messages.size());
         for (MessageEntity message : messages) {
             UUID replyToId = message.getReplyToId();
             items.add(MessageDto.from(message, replyToId == null ? null : answered.get(replyToId),
-                    reactionsById.get(message.getId())));
+                    reactionsById.get(message.getId()), pollsById.get(message.getId())));
         }
         return items;
+    }
+
+    private Map<UUID, PollDto> pollsOf(List<MessageEntity> messages, UUID viewerUserId) {
+        if (pollStore == null || messages.isEmpty()) {
+            return Map.of();
+        }
+        List<UUID> pollIds = messages.stream()
+                .filter(message -> message.getType() == MessageType.POLL && !message.isDeleted())
+                .map(MessageEntity::getId)
+                .toList();
+        return pollIds.isEmpty() ? Map.of() : pollStore.findByMessageIds(pollIds, viewerUserId);
     }
 
     private Map<UUID, List<ReactionDto>> reactionsOf(List<MessageEntity> messages) {

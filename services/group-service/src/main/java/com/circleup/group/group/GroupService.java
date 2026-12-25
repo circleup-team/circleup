@@ -5,10 +5,15 @@ import com.circleup.group.grpc.GroupMemberCache;
 import io.grpc.Status;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -247,6 +252,69 @@ public class GroupService {
                 .map(member -> GroupMemberResponse.from(
                         member, displayNames.get(member.getUserId()), avatarUrls.get(member.getUserId())))
                 .toList();
+    }
+
+    /**
+     * Lists distinct peers sharing at least one group with {@code actorId}, sorted alphabetically
+     * by resolved display name. Intentionally non-transactional so the DB connection closes before
+     * calling Auth Service over gRPC.
+     */
+    public List<ContactResponse> listContacts(UUID actorId) {
+        Objects.requireNonNull(actorId, "actorId must not be null");
+
+        List<GroupMemberRepository.SharedGroupPeer> rows = groupMemberRepository.findSharedGroupPeers(actorId);
+        if (rows.isEmpty()) {
+            return List.of();
+        }
+
+        Map<UUID, ContactAccumulator> byPeer = new LinkedHashMap<>();
+        for (GroupMemberRepository.SharedGroupPeer row : rows) {
+            UUID peerId = row.getUserId();
+            if (peerId == null || peerId.equals(actorId)) {
+                continue;
+            }
+            byPeer.computeIfAbsent(peerId, ignored -> new ContactAccumulator(row.getGroupId(), row.getGroupName()))
+                    .addGroup(row.getGroupId());
+        }
+        if (byPeer.isEmpty()) {
+            return List.of();
+        }
+
+        Map<UUID, String> displayNames = resolveDisplayNamesSafely(new ArrayList<>(byPeer.keySet()));
+        List<ContactResponse> contacts = new ArrayList<>(byPeer.size());
+        byPeer.forEach((peerId, acc) -> {
+            String rawName = displayNames.get(peerId);
+            String displayName = (rawName == null || rawName.isBlank())
+                    ? GroupMemberResponse.UNKNOWN_DISPLAY_NAME
+                    : rawName.trim();
+            contacts.add(new ContactResponse(
+                    peerId,
+                    displayName,
+                    acc.groupIds.size(),
+                    acc.primaryGroupId,
+                    acc.primaryGroupName
+            ));
+        });
+
+        contacts.sort(Comparator.comparing(ContactResponse::displayName, String.CASE_INSENSITIVE_ORDER)
+                .thenComparing(ContactResponse::userId));
+        return List.copyOf(contacts);
+    }
+
+    private static final class ContactAccumulator {
+        private final UUID primaryGroupId;
+        private final String primaryGroupName;
+        private final Set<UUID> groupIds = new LinkedHashSet<>();
+
+        private ContactAccumulator(UUID primaryGroupId, String primaryGroupName) {
+            this.primaryGroupId = primaryGroupId;
+            this.primaryGroupName = primaryGroupName;
+            this.groupIds.add(primaryGroupId);
+        }
+
+        private void addGroup(UUID groupId) {
+            this.groupIds.add(groupId);
+        }
     }
 
     private Map<UUID, String> resolveDisplayNamesSafely(List<UUID> userIds) {
