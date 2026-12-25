@@ -241,6 +241,7 @@ def main() -> int:
         # CallRulesController) reaches call-service-upstream through the right route.
         ("GET", "/api/v1/groups/abc/calls/active", "call-group-scoped", "call-service-upstream"),
         ("OPTIONS", "/api/v1/groups/abc/calls", "call-group-scoped", "call-service-upstream"),
+        ("GET", "/api/v1/calls/history", "call-protected-user", "call-service-upstream"),
         ("GET", "/api/v1/calls/c1", "call-protected-user", "call-service-upstream"),
         ("POST", "/api/v1/calls/c1/decline", "call-protected-user", "call-service-upstream"),
         ("POST", "/api/v1/calls/c1/leave", "call-protected-user", "call-service-upstream"),

@@ -4,6 +4,7 @@ import {
   type ActiveCallDto,
   type CallDetailsDto,
   type CallDto,
+  type CallHistoryResponse,
   type CallType,
   type JoinCallRequest,
   type JoinCallResponse,
@@ -53,6 +54,8 @@ export interface CallsClient {
   /** The group's ringing or active call, or {@code null} when it has none (204). */
   getActiveCall(groupId: string): Promise<ActiveCallDto | null>;
   getCall(callId: string): Promise<CallDetailsDto>;
+  /** The user's own calls, newest first; {@code before} is the last call of the previous page. */
+  listHistory(before?: string): Promise<CallHistoryResponse>;
   /** Joins the call and returns the LiveKit address and room token (FR-CALL-03). */
   joinCall(callId: string, request?: JoinCallRequest): Promise<JoinCallResponse>;
   declineCall(callId: string): Promise<CallDto>;
@@ -86,6 +89,12 @@ export function createCallsClient(authorizedFetch: AuthorizedFetch, apiBaseUrl: 
     async getCall(callId) {
       const response = await authorizedFetch(callUrl(callId));
       return parseJsonOrThrow<CallDetailsDto>(response, 'Unable to load the call.');
+    },
+
+    async listHistory(before) {
+      const query = before ? `?before=${encodeURIComponent(before)}` : '';
+      const response = await authorizedFetch(`${root}/calls/history${query}`);
+      return parseJsonOrThrow<CallHistoryResponse>(response, 'Unable to load your calls.');
     },
 
     async joinCall(callId, request = {}) {

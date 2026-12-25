@@ -414,6 +414,27 @@
   color: var(--text);
 }
 
+/* Recent calls: an arrow pointing in (down left) or out (up right). */
+.cu-call-direction {
+  display: inline-block;
+  margin-right: 4px;
+  vertical-align: -2px;
+  transform: rotate(-45deg);
+}
+
+.cu-call-direction.is-outgoing {
+  transform: rotate(135deg);
+}
+
+.cu-call-missed {
+  color: var(--danger-text);
+}
+
+.cu-call-time {
+  font-size: 13px;
+  color: var(--text);
+}
+
 /* ---------- /calls page and call alerts (D-14) ---------- */
 
 .cu-call-home {

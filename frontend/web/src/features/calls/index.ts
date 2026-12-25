@@ -4,6 +4,8 @@ export { CallEndedView, CallPage, CallPreJoinView } from './CallPage.tsx';
 export type { CallEndedViewProps, CallPageProps, CallPreJoinViewProps } from './CallPage.tsx';
 export { CallsHomePage } from './CallsHomePage.tsx';
 export type { CallsHomePageProps } from './CallsHomePage.tsx';
+export { RecentCallRow, RecentCalls } from './RecentCalls.tsx';
+export type { RecentCallRowProps, RecentCallsProps } from './RecentCalls.tsx';
 export { CallsProvider } from './CallsProvider.tsx';
 export type { CallsProviderProps } from './CallsProvider.tsx';
 export { IncomingCallScreen } from './IncomingCallScreen.tsx';
@@ -66,6 +68,9 @@ export {
   type CallDetailsDto,
   type CallDto,
   type CallEndReason,
+  type CallHistoryItemDto,
+  type CallHistoryResponse,
+  type CallOutcome,
   type CallSignal,
   type CallStatus,
   type CallType,
