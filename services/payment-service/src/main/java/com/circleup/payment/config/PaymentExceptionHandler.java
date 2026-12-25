@@ -7,6 +7,7 @@ import java.time.Instant;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -29,5 +30,12 @@ class PaymentExceptionHandler {
         String message = "Required header '" + ex.getHeaderName() + "' is missing";
         return ResponseEntity.badRequest()
                 .body(ApiError.of(Instant.now(), HttpStatus.BAD_REQUEST, message, request.getRequestURI()));
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    ResponseEntity<ApiError> handleUnreadableBody(HttpMessageNotReadableException ex, HttpServletRequest request) {
+        return ResponseEntity.badRequest()
+                .body(ApiError.of(Instant.now(), HttpStatus.BAD_REQUEST,
+                        "Request body is missing or not valid", request.getRequestURI()));
     }
 }
