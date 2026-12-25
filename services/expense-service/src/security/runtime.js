@@ -1,5 +1,6 @@
 import http from 'node:http';
 import https from 'node:https';
+import { createChatClient } from '../grpc/chatClient.js';
 import { createGroupClient } from '../grpc/groupClient.js';
 import { allowAllGatewayTrust, createApisixGatewayTrust } from './gatewayTrust.js';
 import { createGroupAccess, noGroupAccessCheck } from './groupAccess.js';
@@ -11,6 +12,7 @@ import { loadServiceTls } from './tls.js';
  *  - HTTPS with the service certificate; X-User-* headers believed only from APISIX's cert
  *  - TLS material for the mTLS gRPC server (client certificate required)
  *  - an mTLS Group Service client for membership checks
+ *  - an mTLS Chat Service client for expense cards, unless they are switched off
  *
  * Without CIRCLEUP_CERTS_DIR the service refuses to start, unless CIRCLEUP_INSECURE_DEV=true
  * (laptop runs only: plain HTTP and gRPC, headers believed, no membership check).
@@ -32,6 +34,7 @@ export function createSecurityRuntime(config, log = console) {
       tls: null,
       gatewayTrust: allowAllGatewayTrust,
       groupAccess: noGroupAccessCheck,
+      chatClient: null,
       createHttpServer: (app) => http.createServer(app),
       close() {},
     };
@@ -45,8 +48,13 @@ export function createSecurityRuntime(config, log = console) {
     tls,
   });
 
+  const chatClient = config.expenseCardsEnabled
+    ? createChatClient({ ...config.chatService, protoPath: config.chatProtoPath, tls })
+    : null;
+
   return {
     tls,
+    chatClient,
     gatewayTrust: createApisixGatewayTrust(tls.caCertificate),
     groupAccess: createGroupAccess(groupClient),
     // Every connection must present a certificate issued by the CircleUp CA: APISIX, and the
@@ -59,6 +67,7 @@ export function createSecurityRuntime(config, log = console) {
       ),
     close() {
       groupClient.close();
+      chatClient?.close();
     },
   };
 }

@@ -112,6 +112,8 @@ export function GroupHomePage({
   const [typingNames, setTypingNames] = useState<string[]>([]);
   // Set when the paperclip asked for a new expense or event: the section opens its form.
   const [openForm, setOpenForm] = useState(false);
+  // Set by an expense card: Expenses opens at what the user owes this member.
+  const [settleWith, setSettleWith] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -184,6 +186,7 @@ export function GroupHomePage({
 
   function openTab(tab: GroupTabId, withForm = false) {
     setOpenForm(withForm);
+    setSettleWith(null);
     setSearchOpen(false);
     setInfoOpen(false);
     setActiveTab(tab);
@@ -761,7 +764,7 @@ export function GroupHomePage({
           <GroupEventsPanel groupId={open.id} onOpenEvent={onOpenEvent} initialCreateOpen={openForm} />
         ) : null;
       case 'expenses':
-        return <GroupExpensesPanel groupId={open.id} members={effectiveMembers} initialAdding={openForm} />;
+        return <GroupExpensesPanel groupId={open.id} members={effectiveMembers} initialAdding={openForm} settleWith={settleWith} />;
       case 'payments':
         return <GroupPaymentsPanel groupId={open.id} members={effectiveMembers} currentUserId={user?.id} />;
       case 'map':
@@ -821,6 +824,10 @@ export function GroupHomePage({
             createPollOpen={pollModalOpen}
             onCloseCreatePoll={() => setPollModalOpen(false)}
             canPin={canManageInvites}
+            onSettleUp={(payeeId) => {
+              openTab('expenses');
+              setSettleWith(payeeId);
+            }}
           />
         ) : (
           <div className="cu-page-scroll">

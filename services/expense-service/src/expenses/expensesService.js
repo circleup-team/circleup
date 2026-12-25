@@ -1,4 +1,5 @@
 import { HttpError } from '../middleware/auth.js';
+import { noExpenseCards } from './expenseChatCards.js';
 import { computeSplits, formatRupees, toRupees } from './splitEngine.js';
 
 // Format DB rows with rupee decimals instead of cents.
@@ -12,6 +13,7 @@ function toExpenseJson(row, splitRows = []) {
     amount: toRupees(Number(row.amount_cents)),
     currency: String(row.currency).trim(),
     status: row.status,
+    splitType: row.split_type ?? null,
     splits: splitRows.map((s) => ({
       id: s.id,
       userId: s.user_id,
@@ -24,7 +26,7 @@ function toExpenseJson(row, splitRows = []) {
   };
 }
 
-export function createExpensesService({ pool, rulesService, balanceCache = null }) {
+export function createExpensesService({ pool, rulesService, balanceCache = null, chatCards = noExpenseCards }) {
   async function saveExpense(groupId, actor, payload, expenseId = null) {
     const rules = await rulesService.getEffectiveRules(actor.orgId, actor.region);
     if (!rules.expensesEnabled) {
@@ -78,17 +80,20 @@ export function createExpensesService({ pool, rulesService, balanceCache = null 
         payload.paidBy = current.paid_by;
         const updated = await client.query(
           `UPDATE expenses SET title = $2, description = $3, amount_cents = $4,
-             currency = $5, updated_at = NOW() WHERE id = $1 RETURNING *`,
-          [expenseId, payload.title, payload.description, calc.amountUnits, payload.currency]
+             currency = $5, split_type = $6, updated_at = NOW() WHERE id = $1 RETURNING *`,
+          [expenseId, payload.title, payload.description, calc.amountUnits, payload.currency, calc.splitType]
         );
         expense = updated.rows[0];
         await client.query('DELETE FROM expense_splits WHERE expense_id = $1', [expenseId]);
       } else {
         const expRes = await client.query(
-          `INSERT INTO expenses (group_id, paid_by, title, description, amount_cents, currency, status)
-           VALUES ($1, $2, $3, $4, $5, $6, 'OPEN')
+          `INSERT INTO expenses (group_id, paid_by, title, description, amount_cents, currency, split_type, status)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, 'OPEN')
            RETURNING *`,
-          [groupId, payload.paidBy, payload.title, payload.description, calc.amountUnits, payload.currency]
+          [
+            groupId, payload.paidBy, payload.title, payload.description, calc.amountUnits, payload.currency,
+            calc.splitType,
+          ]
         );
         expense = expRes.rows[0];
       }
@@ -135,8 +140,11 @@ export function createExpensesService({ pool, rulesService, balanceCache = null 
       };
     },
 
-    createExpense({ groupId, actor, payload }) {
-      return saveExpense(groupId, actor, payload);
+    async createExpense({ groupId, actor, payload }) {
+      const expense = await saveExpense(groupId, actor, payload);
+      // Not awaited: a slow chat must not hold up the answer.
+      void chatCards.expenseCreated(expense, actor);
+      return expense;
     },
 
     updateExpense({ expenseId, groupId, actor, payload }) {

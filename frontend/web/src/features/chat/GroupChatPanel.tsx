@@ -23,7 +23,7 @@ import {
 import { useAuth } from '../../shared/auth/index.ts';
 import { isFlagOn } from '../../shared/flags/index.ts';
 import { UserAvatar } from '../../shared/photos/index.ts';
-import { MessageContent, SystemMessage } from './cards/index.ts';
+import { MessageContent, SystemMessage, type CardHost } from './cards/index.ts';
 import { createChatClient } from './chatClient.ts';
 import { toMessageRows } from './chatDisplay.ts';
 import {
@@ -110,6 +110,8 @@ export interface ChatViewProps {
   onReact?: (message: ChatMessageDto, emoji: string | null) => void;
   /** Records or toggles a vote on a poll option. */
   onVotePoll?: (message: ChatMessageDto, optionId: string) => void;
+  /** Lets cards load their live data. */
+  cardHost?: CardHost;
   /** The quote of a reply was clicked. */
   onOpenQuote?: (messageId: string) => void;
   /** Newest pinned message shown in the banner under the chat header. */
@@ -170,6 +172,7 @@ export function ChatView({
   onReply,
   onReact,
   onVotePoll,
+  cardHost,
   onOpenQuote,
   pinnedMessage = null,
   canPin = false,
@@ -318,6 +321,7 @@ export function ChatView({
             own={own}
             read={read}
             chatEnabled={rules.chatEnabled}
+            host={cardHost}
             onVotePoll={onVotePoll}
           />
           {!message.deleted && message.reactions && message.reactions.length > 0 && (
@@ -628,6 +632,8 @@ export interface GroupChatPanelProps {
   createPollOpen?: boolean;
   onCloseCreatePoll?: () => void;
   canPin?: boolean;
+  /** Opens "Settle up" in Expenses at what the user owes this member (the expense card). */
+  onSettleUp?: (payeeId: string) => void;
 }
 
 const PAGE_SIZE = 50;
@@ -656,6 +662,7 @@ export function GroupChatPanel({
   createPollOpen = false,
   onCloseCreatePoll,
   canPin = false,
+  onSettleUp,
 }: GroupChatPanelProps) {
   const { authorizedFetch, apiBaseUrl, user } = useAuth();
   const getSocketUrl = useChatSocketUrl();
@@ -729,6 +736,12 @@ export function GroupChatPanel({
     }
     return names;
   }, [members]);
+  const cardHost: CardHost = {
+    currentUserId,
+    memberName: (senderId) => senderLabel({ senderId }, namesById, currentUserId),
+    authorizedFetch,
+    onSettleUp,
+  };
 
   useEffect(() => {
     onTypingChangeRef.current?.(typingIds.map((id) => namesById.get(id) ?? 'Someone'));
@@ -1149,6 +1162,7 @@ export function GroupChatPanel({
             ? (message, optionId) => void votePoll(message, optionId)
             : undefined
         }
+        cardHost={cardHost}
         onOpenQuote={jumpToMessage}
         messages={messages}
         namesById={namesById}
