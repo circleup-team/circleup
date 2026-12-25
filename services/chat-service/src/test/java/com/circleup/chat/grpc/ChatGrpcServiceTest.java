@@ -25,6 +25,7 @@ import com.circleup.proto.chat.v1.CardsChangedRequest;
 import com.circleup.proto.chat.v1.ChatServiceGrpc;
 import com.circleup.proto.chat.v1.GetRulesRequest;
 import com.circleup.proto.chat.v1.GetRulesResponse;
+import com.circleup.proto.chat.v1.IsDirectParticipantRequest;
 import com.circleup.proto.chat.v1.PostCardMessageRequest;
 import com.circleup.proto.chat.v1.PostCardMessageResponse;
 import com.circleup.proto.chat.v1.PostDirectCallSystemMessageRequest;
@@ -38,6 +39,7 @@ import io.grpc.inprocess.InProcessServerBuilder;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -99,6 +101,28 @@ class ChatGrpcServiceTest {
                 .setUserA(a.toString()).setUserB(b.toString()).setBody("Missed call").build()).getMessageId();
 
         assertThat(id).isEqualTo(posted.messageId().toString());
+    }
+
+    @Test
+    void knowsWhoIsInADirectChat() {
+        UUID asha = UUID.randomUUID();
+        UUID ravi = UUID.randomUUID();
+        UUID conversation = UUID.randomUUID();
+        when(directConversations.findParticipants(any())).thenReturn(Optional.empty());
+        when(directConversations.findParticipants(conversation))
+                .thenReturn(Optional.of(DirectConversationStore.canonicalPair(asha, ravi)));
+
+        assertThat(isParticipant(conversation.toString(), asha)).isTrue();
+        assertThat(isParticipant(conversation.toString(), ravi)).isTrue();
+        assertThat(isParticipant(conversation.toString(), UUID.randomUUID())).isFalse();
+        assertThat(isParticipant(UUID.randomUUID().toString(), asha)).isFalse();
+        assertThat(catchThrowableOfType(StatusRuntimeException.class, () -> isParticipant("nope", asha))
+                .getStatus().getCode()).isEqualTo(Status.Code.INVALID_ARGUMENT);
+    }
+
+    private boolean isParticipant(String conversationId, UUID userId) {
+        return stub.isDirectParticipant(IsDirectParticipantRequest.newBuilder()
+                .setConversationId(conversationId).setUserId(userId.toString()).build()).getParticipant();
     }
 
     @Test

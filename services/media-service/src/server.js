@@ -60,13 +60,14 @@ async function main() {
     ? createAvatarsService({ pool, rulesService, storage })
     : null;
   const chatAttachmentsService =
-    config.chatPhotosEnabled || config.chatFilesEnabled
+    config.chatPhotosEnabled || config.chatFilesEnabled || config.chatVoiceEnabled
       ? createChatAttachmentsService({
           pool,
           rulesService,
           storage,
           photosEnabled: config.chatPhotosEnabled,
           filesEnabled: config.chatFilesEnabled,
+          voiceEnabled: config.chatVoiceEnabled,
         })
       : null;
 
@@ -78,6 +79,7 @@ async function main() {
     chatAttachmentsService,
     gatewayTrust: security.gatewayTrust,
     groupAccess: security.groupAccess,
+    chatAccess: security.chatAccess,
   });
   const httpServer = security.createHttpServer(app);
   httpServer.listen(config.port, () => {

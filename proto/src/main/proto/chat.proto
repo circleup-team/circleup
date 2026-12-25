@@ -30,6 +30,10 @@ service ChatService {
   // calling service's data changed (an expense was paid, edited or cancelled). Stores nothing.
   // INVALID_ARGUMENT for a bad conversation_id or type.
   rpc CardsChanged(CardsChangedRequest) returns (CardsChangedResponse);
+  // Whether the user is one of the two people of a direct chat. False also when there is no direct
+  // chat with this ID, e.g. for a group. For Media Service, which guards the chat's attachments.
+  // INVALID_ARGUMENT for a bad ID.
+  rpc IsDirectParticipant(IsDirectParticipantRequest) returns (IsDirectParticipantResponse);
 }
 
 // The org's rules win over the region's, which win over the global ones.
@@ -98,6 +102,15 @@ message CardsChangedRequest {
 }
 
 message CardsChangedResponse {}
+
+message IsDirectParticipantRequest {
+  string conversation_id = 1;
+  string user_id = 2;
+}
+
+message IsDirectParticipantResponse {
+  bool participant = 1;
+}
 
 message PostCardMessageResponse {
   string message_id = 1;

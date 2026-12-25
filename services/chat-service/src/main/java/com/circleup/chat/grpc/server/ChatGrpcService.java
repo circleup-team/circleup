@@ -15,6 +15,8 @@ import com.circleup.proto.chat.v1.CardsChangedResponse;
 import com.circleup.proto.chat.v1.ChatServiceGrpc;
 import com.circleup.proto.chat.v1.GetRulesRequest;
 import com.circleup.proto.chat.v1.GetRulesResponse;
+import com.circleup.proto.chat.v1.IsDirectParticipantRequest;
+import com.circleup.proto.chat.v1.IsDirectParticipantResponse;
 import com.circleup.proto.chat.v1.PostCardMessageRequest;
 import com.circleup.proto.chat.v1.PostCardMessageResponse;
 import com.circleup.proto.chat.v1.PostDirectCallSystemMessageRequest;
@@ -195,6 +197,32 @@ public class ChatGrpcService extends ChatServiceGrpc.ChatServiceImplBase {
             return;
         }
         responseObserver.onNext(CardsChangedResponse.getDefaultInstance());
+        responseObserver.onCompleted();
+    }
+
+    @Override
+    public void isDirectParticipant(
+            IsDirectParticipantRequest request,
+            StreamObserver<IsDirectParticipantResponse> responseObserver
+    ) {
+        boolean participant;
+        try {
+            UUID conversationId = uuid("conversation_id", request.getConversationId());
+            UUID userId = uuid("user_id", request.getUserId());
+            participant = directConversations != null
+                    && directConversations.findParticipants(conversationId)
+                            .filter(pair -> pair.includes(userId))
+                            .isPresent();
+        } catch (ChatException ex) {
+            responseObserver.onError(status(ex.getReason()).withDescription(ex.getMessage()).asRuntimeException());
+            return;
+        } catch (RuntimeException ex) {
+            log.error("Could not look up the participants of conversation {}", request.getConversationId(), ex);
+            responseObserver.onError(
+                    Status.INTERNAL.withDescription("Could not look up the conversation").asRuntimeException());
+            return;
+        }
+        responseObserver.onNext(IsDirectParticipantResponse.newBuilder().setParticipant(participant).build());
         responseObserver.onCompleted();
     }
 

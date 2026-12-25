@@ -22,6 +22,7 @@ export function createApp({
   chatAttachmentsService = null,
   gatewayTrust = undefined,
   groupAccess = noGroupAccessCheck,
+  chatAccess = groupAccess,
 }) {
   const app = express();
   app.disable('x-powered-by');
@@ -51,7 +52,7 @@ export function createApp({
     app.use(createAvatarsRouter(avatarsService));
   }
   if (chatAttachmentsService) {
-    app.use(createChatAttachmentsRouter(chatAttachmentsService, groupAccess));
+    app.use(createChatAttachmentsRouter(chatAttachmentsService, chatAccess));
   }
 
   // 404 handler in CircleUp ApiError format.
