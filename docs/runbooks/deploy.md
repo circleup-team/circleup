@@ -142,4 +142,29 @@ Limits of rolling back, so nobody is surprised:
 | Accept invite says "does not meet the minimum age requirement" | The rule is about the age of the account (24 h), not the person | Set `GROUP_MIN_ACCOUNT_AGE=PT0S` in `.env`, then `$C up -d group-service`. |
 | Site shows a certificate warning | Caddy could not get or renew the Let's Encrypt certificate | `sudo docker logs --tail 40 circleup-caddy-1`. Ports 80 and 443 must be open and DNS must point at the Elastic IP. |
 | Docker build is killed or the server freezes | Out of memory | Build with `COMPOSE_PARALLEL_LIMIT=2`, in the background with `nohup`. |
+| Photos do not upload or show (`/circleup-media/...` returns the home page) | Caddy did not send that path to APISIX | `deploy/Caddyfile` must list `/circleup-media/*` in the `@gateway` line (fixed). Reload: `$C exec caddy caddy reload --config /etc/caddy/Caddyfile`. |
+| chat-service restarts with `password authentication failed for user "chat_user"` | The database was created before chat existed, so `chat_user` and `chat_db` are missing. `init.sql` runs only on a new volume. | On an existing server, add them once (see "Add the chat database to an existing server"). `gen-env.sh` now covers new servers. |
 | Pasted multi-line commands run together in the SSM terminal | The browser terminal merges fast pastes | Paste one command per line. |
+
+## Add the chat database to an existing server (one time)
+
+Only needed on a server whose Postgres volume was created before chat-service was added.
+The password is generated on the server and never printed.
+
+```bash
+grep -c '^CHAT_DB_PASSWORD=' .env
+```
+
+If that prints `0`:
+
+```bash
+echo "CHAT_DB_PASSWORD=$(openssl rand -hex 24)" >> .env
+```
+```bash
+PW=$(grep '^CHAT_DB_PASSWORD=' .env | cut -d= -f2)
+```
+```bash
+printf "CREATE USER chat_user WITH PASSWORD '%s';\nCREATE DATABASE chat_db OWNER chat_user;\nGRANT ALL PRIVILEGES ON DATABASE chat_db TO chat_user;\n" "$PW" | $C exec -T postgres psql -U circleup -d postgres -v ON_ERROR_STOP=1
+```
+
+Expect `CREATE ROLE`, `CREATE DATABASE`, `GRANT`. Then `$C up -d chat-service` (after the image is built).

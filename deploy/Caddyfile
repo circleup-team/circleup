@@ -5,6 +5,7 @@
 # It copies what the dev server in frontend/web/vite.config.ts already does:
 #   /api/*      -> APISIX gateway (HTTPS, internal CA)
 #   /ws/*       -> APISIX gateway (WebSocket)
+#   /circleup-media/* -> APISIX gateway, which forwards signed photo URLs to MinIO
 #   /livekit/*  -> LiveKit signalling (WebSocket), prefix removed
 #   everything else -> the built web app (single-page app)
 {$PUBLIC_HOST} {
@@ -17,7 +18,7 @@
 		-Server
 	}
 
-	@gateway path /api/* /ws/*
+	@gateway path /api/* /ws/* /circleup-media/*
 	handle @gateway {
 		reverse_proxy https://apisix:9443 {
 			transport http {
