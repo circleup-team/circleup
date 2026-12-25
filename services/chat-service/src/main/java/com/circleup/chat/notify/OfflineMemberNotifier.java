@@ -137,7 +137,7 @@ public class OfflineMemberNotifier {
                 List.of(peerId),
                 NOTIFICATION_TYPE,
                 "New direct message",
-                preview(message.body()),
+                preview(message),
                 data
         );
     }
@@ -157,9 +157,11 @@ public class OfflineMemberNotifier {
             return preview(message.body());
         }
         if (message.attachment() != null) {
-            return "IMAGE".equals(message.attachment().kind())
-                    ? "Sent a photo"
-                    : "Sent a file: " + message.attachment().fileName();
+            return switch (message.attachment().kind()) {
+                case "IMAGE" -> "Sent a photo";
+                case "VOICE" -> "Sent a voice message";
+                default -> "Sent a file: " + message.attachment().fileName();
+            };
         }
         return "New message";
     }

@@ -1469,6 +1469,126 @@
   color: var(--text-muted);
 }
 
+/* Voice messages (FEATURE_VOICE_MESSAGES): the recorder in place of the message box, and the player. */
+.cu-chat-recording {
+  align-items: center;
+  gap: 8px;
+  padding-right: 14px;
+}
+
+.cu-chat-rec-dot {
+  flex-shrink: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--text);
+}
+
+.cu-chat-rec-dot-on {
+  background: var(--danger);
+  animation: cu-rec-dot 1.2s ease-in-out infinite;
+}
+
+@keyframes cu-rec-dot {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+.cu-chat-rec-time {
+  color: var(--text-h);
+  font-variant-numeric: tabular-nums;
+}
+
+.cu-chat-rec-status {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+  font-size: 0.9rem;
+}
+
+.cu-chat-voice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(260px, var(--card-room));
+  margin: 2px 0;
+}
+
+.cu-chat-voice-play {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-button);
+  cursor: pointer;
+}
+
+.cu-chat-voice-play:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.cu-chat-voice-track {
+  flex: 1;
+  min-width: 0;
+}
+
+.cu-chat-voice-track input {
+  display: block;
+  width: 100%;
+  height: 20px;
+  margin: 0;
+  appearance: none;
+  /* The played part, then the rest: a line in the middle of the box that takes the clicks. */
+  background:
+    linear-gradient(var(--accent), var(--accent)) left center / var(--played) 4px no-repeat,
+    linear-gradient(rgba(128, 128, 128, 0.45), rgba(128, 128, 128, 0.45)) center / 100% 4px no-repeat;
+  cursor: pointer;
+}
+
+.cu-chat-voice-track input::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.cu-chat-voice-track input::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.cu-chat-voice-track input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.cu-chat-voice-track span {
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cu-chat-rec-dot-on {
+    animation: none;
+  }
+}
+
 /* A message about something another service owns (cards/PreviewCard.tsx). */
 .cu-chat-card {
   display: flex;

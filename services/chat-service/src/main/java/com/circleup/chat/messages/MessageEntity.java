@@ -57,6 +57,9 @@ public class MessageEntity {
     @Column(name = "attachment_size_bytes")
     private Long attachmentSizeBytes;
 
+    @Column(name = "attachment_duration_ms")
+    private Integer attachmentDurationMs;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -126,7 +129,7 @@ public class MessageEntity {
     }
 
     /**
-     * A member's message carrying an uploaded photo or file (and optional caption).
+     * A member's message carrying an uploaded photo, file or recording (and optional caption).
      * Sets {@code referenceId} to {@code attachmentId} to satisfy {@code chk_messages_reference}.
      */
     public static MessageEntity attachment(
@@ -140,6 +143,7 @@ public class MessageEntity {
             String fileName,
             String contentType,
             long sizeBytes,
+            Integer durationMs,
             Instant now
     ) {
         MessageEntity message = new MessageEntity(groupId, senderId, type, caption, clientMessageId, now);
@@ -149,6 +153,7 @@ public class MessageEntity {
         message.attachmentFileName = fileName;
         message.attachmentContentType = contentType;
         message.attachmentSizeBytes = sizeBytes;
+        message.attachmentDurationMs = durationMs;
         return message;
     }
 
@@ -225,6 +230,7 @@ public class MessageEntity {
         this.attachmentFileName = null;
         this.attachmentContentType = null;
         this.attachmentSizeBytes = null;
+        this.attachmentDurationMs = null;
         this.deletedAt = now;
         this.deletedBy = deletedBy;
         unpin();
@@ -279,6 +285,11 @@ public class MessageEntity {
 
     public Long getAttachmentSizeBytes() {
         return attachmentSizeBytes;
+    }
+
+    /** How long a voice message is; null for the others. */
+    public Integer getAttachmentDurationMs() {
+        return attachmentDurationMs;
     }
 
     public Instant getCreatedAt() {

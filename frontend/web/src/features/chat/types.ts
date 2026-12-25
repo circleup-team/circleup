@@ -9,9 +9,9 @@ export const CHAT_MESSAGE_TYPES = [
 ] as const;
 export type ChatMessageType = (typeof CHAT_MESSAGE_TYPES)[number];
 
-export type ChatAttachmentKind = 'IMAGE' | 'FILE';
+export type ChatAttachmentKind = 'IMAGE' | 'FILE' | 'VOICE';
 
-/** Uploaded photo or file metadata stored on a chat message. */
+/** Uploaded photo, file or voice message metadata stored on a chat message. */
 export interface ChatAttachmentDto {
   attachmentId: string;
   kind: ChatAttachmentKind;
@@ -20,6 +20,8 @@ export interface ChatAttachmentDto {
   sizeBytes: number;
   url: string;
   thumbnailUrl?: string | null;
+  /** How long a voice message is; absent on the others. */
+  durationMs?: number;
 }
 
 export interface PollOptionDto {

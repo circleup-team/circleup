@@ -10,7 +10,6 @@ for a `FEATURE_` flag. Sizes: S is up to 2 days, M is 3 to 5 days, L is more tha
 | Element | Where it appears | Backend work needed | Flag | Size |
 |---|---|---|---|---|
 | Photo in chat | Paperclip menu, "Photo in chat" | Media Service: an upload that belongs to a chat rather than an album, with its own size rule. Chat Service: an `IMAGE` message type, an attachment reference on `messages` (new migration), and a membership check before a photo is shown. | `SOON_CHAT_PHOTOS` | L |
-| Voice message | Round microphone button, while the message box is empty | Media Service: audio types, a length limit and a rule. Chat Service: a `VOICE` message type with length and waveform. Reuses the attachment reference from "Photo in chat". | `SOON_VOICE_MESSAGES` | L |
 | File | Paperclip menu, "File" | Media Service: more content types, a size rule and a virus scan. Chat Service: a `FILE` message type with name and size. Reuses the attachment reference. | `SOON_CHAT_FILES` | M after "Photo in chat", else L |
 | Poll or checklist | Paperclip menu, "Poll or checklist" | Chat Service: `polls`, `poll_options` and `poll_votes` tables, endpoints to create, vote and close, and a WebSocket event for new votes. | `SOON_POLLS` | L |
 | Forward | Message menu (right-click, or the arrow beside a message) | Chat Service: an endpoint that copies a message to another group after checking membership in both, and a "forwarded from" field on `messages`. | `SOON_FORWARD_MESSAGE` | M |
@@ -25,8 +24,13 @@ Payments, events and shared locations are not announced in the chat yet, but the
 Chat Service stores card messages (`PHOTO`, `VOICE`, `FILE`, `EXPENSE`, `EVENT`, `LOCATION`, `PAYMENT`) that the owning
 service posts with the gRPC method `PostCardMessage`, and the web app draws each with its own file in
 `frontend/web/src/features/chat/cards/`. Until a card is built, that file shows an icon and the message's preview text.
-"Photo in chat", "Voice message" and "File" use the same base, so they no longer need a message type or migration in the
+"Photo in chat" and "File" use the same base, so they no longer need a message type or migration in the
 Chat Service.
+
+Voice messages are built (`FEATURE_VOICE_MESSAGES`): the microphone button records up to 5 minutes or 10 MB, in groups and
+direct chats. Media Service stores the recording as a chat attachment of kind `VOICE` (`V5__chat_voice_messages.sql`) and
+tells its type from the bytes; Chat Service keeps its length (`V11__voice_messages.sql`). Not there: a drawn waveform,
+playback speed, and a virus scan (as for files). The length is what the sender's app reports; the 10 MB limit is what holds.
 
 ## Direct Calls & Direct Chat Rollout
 - `FEATURE_SHARES_GROUP=true`: Added `GroupService.SharesGroup(user_a, user_b)` mTLS gRPC endpoint to verify shared group membership before direct calls or direct chats.

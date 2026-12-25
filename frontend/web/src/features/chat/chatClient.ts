@@ -50,9 +50,9 @@ export interface ChatClient {
     body: string,
     clientMessageId?: string,
     replyToId?: string,
-    attachment?: Pick<ChatAttachmentDto, 'attachmentId' | 'kind' | 'fileName' | 'contentType' | 'sizeBytes'>,
+    attachment?: Pick<ChatAttachmentDto, 'attachmentId' | 'kind' | 'fileName' | 'contentType' | 'sizeBytes' | 'durationMs'>,
   ): Promise<ChatMessageDto>;
-  /** Uploads a photo or file for a group chat to Media Service. */
+  /** Uploads a photo, file or recording for a chat to Media Service. */
   uploadAttachment(groupId: string, file: File, kind: ChatAttachmentKind): Promise<ChatAttachmentDto>;
   /** Sends your edit for one of your own text messages. */
   editMessage(groupId: string, messageId: string, body: string): Promise<ChatMessageDto>;

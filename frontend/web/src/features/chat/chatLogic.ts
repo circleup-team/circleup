@@ -193,6 +193,7 @@ export function messagePreviewText(message: Pick<ChatMessageDto, 'type' | 'body'
   if (message.deleted) return 'Message deleted';
   if (message.body?.trim()) return message.body;
   if (message.type === 'PHOTO' || message.attachment?.kind === 'IMAGE') return 'Photo';
+  if (message.type === 'VOICE') return 'Voice message';
   if (message.type === 'FILE' || message.attachment?.kind === 'FILE') {
     return message.attachment?.fileName ? `File: ${message.attachment.fileName}` : 'File';
   }
@@ -343,7 +344,9 @@ export function typingNames(names: readonly string[]): string {
 export function quoteFor(reply: ChatMessageDto, messages: readonly ChatMessageDto[]): QuotedMessageDto | null {
   if (!reply.replyTo || reply.deleted) return null;
   const { messageId } = reply.replyTo;
-  return messages.find((message) => message.messageId === messageId) ?? reply.replyTo;
+  const original = messages.find((message) => message.messageId === messageId);
+  if (!original || original.deleted) return original ?? reply.replyTo;
+  return { ...original, body: messagePreviewText(original) };
 }
 
 /** The emoji Chat Service accepts as reactions. */

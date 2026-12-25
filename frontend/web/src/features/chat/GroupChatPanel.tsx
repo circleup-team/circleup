@@ -73,6 +73,9 @@ import {
   type PinDuration,
 } from './types.ts';
 import { useChatSocketUrl } from './useChatSocketUrl.ts';
+import { useVoiceRecorder, type VoiceControls } from './useVoiceRecorder.ts';
+import { VoiceComposer } from './VoiceComposer.tsx';
+import type { VoiceClip } from './voiceRecorder.ts';
 import './chat.css';
 
 /** A group member as the chat needs it: who wrote a message. */
@@ -137,6 +140,8 @@ export interface ChatViewProps {
   stagedAttachment?: StagedAttachment | null;
   onClearStagedAttachment?: () => void;
   onPickAttachment?: (kind: ChatAttachmentKind) => void;
+  /** Recording voice messages; without it there is no microphone button. */
+  voice?: VoiceControls;
   /** Newest pinned message shown in the banner under the chat header. */
   pinnedMessage?: ChatMessageDto | null;
   /** Whether the viewer can pin or unpin messages (owner/admin). */
@@ -227,6 +232,7 @@ export function ChatView({
   emptyDescription,
   onShowPinnedList,
   typing = [],
+  voice,
 }: ChatViewProps) {
   const [menu, setMenu] = useState<'attach' | 'emoji' | null>(null);
   const [messageMenu, setMessageMenu] = useState<{ message: ChatMessageDto; x: number; y: number } | null>(null);
@@ -235,7 +241,8 @@ export function ChatView({
     rules.chatEnabled && (conversationKind !== 'DIRECT' || rules.directMessagesEnabled !== false);
   const canWrite = rulesWritable && !readOnlyReason;
   const effectiveReply = canWrite ? onReply : undefined;
-  const effectiveEdit = canWrite ? onEdit : undefined;
+  const recording = voice !== undefined && voice.phase !== 'idle';
+  const effectiveEdit = canWrite && !recording ? onEdit : undefined;
   const effectivePin = canWrite ? onPinToggle : undefined;
   const effectiveReact = canWrite ? onReact : undefined;
   const effectiveVotePoll = conversationKind === 'DIRECT' || !canWrite ? undefined : onVotePoll;
@@ -591,7 +598,7 @@ export function ChatView({
           className="cu-chat-composer"
           onSubmit={(event) => {
             event.preventDefault();
-            if (canSend && !sending) onSend();
+            if (canSend && !sending && !recording) onSend();
           }}
         >
           <span
@@ -649,7 +656,7 @@ export function ChatView({
                 <Icon name="reply" size={22} />
                 <div className="cu-chat-reply-text">
                   <strong>Reply to {senderLabel(replyingTo, namesById, currentUserId)}</strong>
-                  <span>{replyingTo.body}</span>
+                  <span>{messagePreviewText(replyingTo)}</span>
                 </div>
                 <button type="button" className="cu-icon-btn" aria-label="Cancel reply" onClick={() => onReply?.(null)}>
                   <Icon name="close" size={20} />
@@ -657,78 +664,89 @@ export function ChatView({
               </div>
             )
           )}
-          <div className="cu-chat-composer-row">
-            <div className="cu-chat-composer-box">
-              <button
-                type="button"
-                className="cu-icon-btn"
-                aria-label="Emoji"
-                aria-expanded={menu === 'emoji'}
-                onClick={() => setMenu(menu === 'emoji' ? null : 'emoji')}
-              >
-                <Icon name="smile" size={24} />
-              </button>
-              <label className="cu-sr-only" htmlFor="cu-chat-draft">
-                Message
-              </label>
-              <textarea
-                ref={inputRef}
-                id="cu-chat-draft"
-                className="cu-chat-input"
-                rows={1}
-                placeholder={stagedAttachment ? 'Add a caption…' : 'Message'}
-                value={draft}
-                aria-invalid={!check.ok && check.error !== null}
-                aria-describedby="cu-chat-count"
-                onChange={(event) => onDraftChange(event.target.value)}
-                onKeyDown={handleKeyDown}
-              />
-              {attachItems && (
+          {voice && recording ? (
+            <VoiceComposer voice={voice} />
+          ) : (
+            <div className="cu-chat-composer-row">
+              <div className="cu-chat-composer-box">
                 <button
                   type="button"
                   className="cu-icon-btn"
-                  aria-label="Attach"
-                  aria-haspopup="menu"
-                  aria-expanded={menu === 'attach'}
-                  onClick={() => setMenu(menu === 'attach' ? null : 'attach')}
+                  aria-label="Emoji"
+                  aria-expanded={menu === 'emoji'}
+                  onClick={() => setMenu(menu === 'emoji' ? null : 'emoji')}
                 >
-                  <Icon name="attach" size={24} />
+                  <Icon name="smile" size={24} />
+                </button>
+                <label className="cu-sr-only" htmlFor="cu-chat-draft">
+                  Message
+                </label>
+                <textarea
+                  ref={inputRef}
+                  id="cu-chat-draft"
+                  className="cu-chat-input"
+                  rows={1}
+                  placeholder={stagedAttachment ? 'Add a caption…' : 'Message'}
+                  value={draft}
+                  aria-invalid={!check.ok && check.error !== null}
+                  aria-describedby="cu-chat-count"
+                  onChange={(event) => onDraftChange(event.target.value)}
+                  onKeyDown={handleKeyDown}
+                />
+                {attachItems && (
+                  <button
+                    type="button"
+                    className="cu-icon-btn"
+                    aria-label="Attach"
+                    aria-haspopup="menu"
+                    aria-expanded={menu === 'attach'}
+                    onClick={() => setMenu(menu === 'attach' ? null : 'attach')}
+                  >
+                    <Icon name="attach" size={24} />
+                  </button>
+                )}
+                {menu === 'attach' && attachItems && (
+                  <PopupMenu
+                    label="Attach"
+                    className="cu-chat-attach-menu"
+                    items={attachItems.map((item) => {
+                      if (item.id === 'chat-photo' && onPickAttachment && !item.onSelect) {
+                        return { ...item, onSelect: () => onPickAttachment('IMAGE') };
+                      }
+                      if (item.id === 'file' && onPickAttachment && !item.onSelect) {
+                        return { ...item, onSelect: () => onPickAttachment('FILE') };
+                      }
+                      return item;
+                    })}
+                    onClose={() => setMenu(null)}
+                  />
+                )}
+                {menu === 'emoji' && <EmojiPicker onPick={insertEmoji} onClose={() => setMenu(null)} />}
+              </div>
+              {draft.trim() || stagedAttachment || editingMessage || !voice ? (
+                <button
+                  type="submit"
+                  className="cu-chat-send"
+                  aria-label={editingMessage ? 'Save edit' : 'Send message'}
+                  aria-busy={sending}
+                  disabled={!canSend || sending}
+                >
+                  <Icon name={editingMessage ? 'check' : 'send'} size={26} />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="cu-chat-send"
+                  aria-label="Record a voice message"
+                  title="Record a voice message"
+                  disabled={sending}
+                  onClick={voice.onStart}
+                >
+                  <Icon name="mic" size={26} />
                 </button>
               )}
-              {menu === 'attach' && attachItems && (
-                <PopupMenu
-                  label="Attach"
-                  className="cu-chat-attach-menu"
-                  items={attachItems.map((item) => {
-                    if (item.id === 'chat-photo' && onPickAttachment && !item.onSelect) {
-                      return { ...item, onSelect: () => onPickAttachment('IMAGE') };
-                    }
-                    if (item.id === 'file' && onPickAttachment && !item.onSelect) {
-                      return { ...item, onSelect: () => onPickAttachment('FILE') };
-                    }
-                    return item;
-                  })}
-                  onClose={() => setMenu(null)}
-                />
-              )}
-              {menu === 'emoji' && <EmojiPicker onPick={insertEmoji} onClose={() => setMenu(null)} />}
             </div>
-            {draft.trim() || stagedAttachment || editingMessage || !isFlagOn('SOON_VOICE_MESSAGES') ? (
-              <button
-                type="submit"
-                className="cu-chat-send"
-                aria-label={editingMessage ? 'Save edit' : 'Send message'}
-                aria-busy={sending}
-                disabled={!canSend || sending}
-              >
-                <Icon name={editingMessage ? 'check' : 'send'} size={26} />
-              </button>
-            ) : (
-              <button type="button" className="cu-chat-send" aria-label="Voice message, coming soon" title="Coming soon" disabled>
-                <Icon name="mic" size={26} />
-              </button>
-            )}
-          </div>
+          )}
         </form>
       ) : (
         <p className="cu-chat-readonly">
@@ -1194,6 +1212,29 @@ export function GroupChatPanel({
     }
   }
 
+  async function sendVoice({ file, durationMs }: VoiceClip, clientMessageId: string) {
+    try {
+      const uploaded = await client.uploadAttachment(groupId, file, 'VOICE');
+      const sent = await client.sendMessage(groupId, '', clientMessageId, replyingTo?.messageId, {
+        attachmentId: uploaded.attachmentId,
+        kind: uploaded.kind,
+        fileName: uploaded.fileName,
+        contentType: uploaded.contentType,
+        sizeBytes: uploaded.sizeBytes,
+        durationMs,
+      });
+      stickToBottomRef.current = true;
+      setMessages((previous) => mergeMessages(previous, [sent]));
+      setReplyingTo(null);
+    } catch (err) {
+      if (err instanceof ChatApiError && err.status === 403) {
+        await refreshRules();
+        onWriteForbidden?.();
+      }
+      throw err;
+    }
+  }
+
   async function send() {
     const check = checkDraft(draft, rules.maxMessageLength);
     if (sending) return;
@@ -1391,6 +1432,7 @@ export function GroupChatPanel({
   const rulesWritable =
     rules.chatEnabled && (conversationKind !== 'DIRECT' || rules.directMessagesEnabled !== false);
   const canWrite = rulesWritable && !readOnlyReason;
+  const voice = useVoiceRecorder({ enabled: canWrite, send: sendVoice, onError: setSendError });
 
   return (
     <div className="cu-chat-panel">
@@ -1432,6 +1474,7 @@ export function GroupChatPanel({
       />
       <ChatView
         logRef={logRef}
+        voice={isFlagOn('FEATURE_VOICE_MESSAGES') ? voice : undefined}
         stagedAttachment={staged}
         onClearStagedAttachment={clearStaged}
         onPickAttachment={(kind) => {

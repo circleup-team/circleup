@@ -15,6 +15,7 @@ export type FeatureFlag =
   | 'FEATURE_PROFILE_PHOTO'
   | 'FEATURE_CHAT_PHOTOS'
   | 'FEATURE_CHAT_FILES'
+  | 'FEATURE_VOICE_MESSAGES'
   | 'FEATURE_POLLS'
   | 'FEATURE_FORWARD_MESSAGE'
   | 'FEATURE_EDIT_MESSAGE'
@@ -27,9 +28,6 @@ export type FeatureFlag =
   | 'FEATURE_ACTIVE_SESSIONS'
   | 'FEATURE_LAST_SEEN_PRIVACY';
 
-/** Elements shown disabled as "Coming soon". */
-export type SoonFlag = 'SOON_VOICE_MESSAGES';
-
-export function isFlagOn(flag: FeatureFlag | SoonFlag, flags: Record<string, string> = FLAGS): boolean {
+export function isFlagOn(flag: FeatureFlag, flags: Record<string, string> = FLAGS): boolean {
   return flags[flag] === 'true';
 }

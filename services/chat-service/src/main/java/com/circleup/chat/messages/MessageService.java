@@ -43,6 +43,8 @@ import org.springframework.stereotype.Service;
 @Service
 public class MessageService {
 
+    public static final int MAX_VOICE_MS = 5 * 60 * 1000;
+
     public static final int DEFAULT_PAGE_SIZE = 50;
     public static final int MAX_PAGE_SIZE = 100;
     /** Longest SYSTEM message, in characters (the most R-CHAT-2 allows a member). */
@@ -78,6 +80,8 @@ public class MessageService {
     private boolean photosOn = true;
     @Value("${FEATURE_CHAT_FILES:true}")
     private boolean filesOn = true;
+    @Value("${FEATURE_VOICE_MESSAGES:true}")
+    private boolean voiceOn = true;
     @Value("${FEATURE_EDIT_MESSAGE:true}")
     private boolean editEnabled = true;
     @Value("${FEATURE_PIN_MESSAGE:true}")
@@ -193,7 +197,7 @@ public class MessageService {
     }
 
     /**
-     * Stores a {@code PHOTO} or {@code FILE} message pointing at an attachment already uploaded to
+     * Stores a {@code PHOTO}, {@code FILE} or {@code VOICE} message pointing at an attachment already uploaded to
      * Media Service, with an optional caption.
      */
     public SendResult sendAttachment(
@@ -219,8 +223,17 @@ public class MessageService {
                 throw new ChatException(Reason.NOT_FOUND, "Chat files are turned off");
             }
             type = MessageType.FILE;
+        } else if ("VOICE".equals(rawKind)) {
+            if (!voiceOn) {
+                throw new ChatException(Reason.NOT_FOUND, "Voice messages are turned off");
+            }
+            type = MessageType.VOICE;
         } else {
-            throw new ChatException(Reason.BAD_REQUEST, "attachment.kind must be IMAGE, PHOTO, or FILE");
+            throw new ChatException(Reason.BAD_REQUEST, "attachment.kind must be IMAGE, PHOTO, FILE, or VOICE");
+        }
+        Integer durationMs = type == MessageType.VOICE ? attachment.durationMs() : null;
+        if (type == MessageType.VOICE && (durationMs == null || durationMs < 1 || durationMs > MAX_VOICE_MS)) {
+            throw new ChatException(Reason.BAD_REQUEST, "A voice message can be at most 5 minutes long");
         }
 
         String fileName = attachment.fileName() == null ? "" : attachment.fileName().strip();
@@ -244,6 +257,7 @@ public class MessageService {
         if (!rules.chatEnabled()) {
             throw new ChatException(Reason.FORBIDDEN, "Chat is turned off");
         }
+        membership.requireCanWriteDirect(groupId, sender.userId(), rules);
         if (storedBody != null && storedBody.codePointCount(0, storedBody.length()) > rules.maxMessageLength()) {
             throw new ChatException(Reason.BAD_REQUEST,
                     "Caption must be at most " + rules.maxMessageLength() + " characters");
@@ -276,6 +290,7 @@ public class MessageService {
                 fileName,
                 contentType,
                 sizeBytes,
+                durationMs,
                 now()
         );
         MessageDto stored;

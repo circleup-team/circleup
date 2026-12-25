@@ -4,6 +4,7 @@ import sharp from 'sharp';
 import { HttpError } from '../middleware/auth.js';
 
 export const MAX_CHAT_UPLOAD_MB = 25;
+export const MAX_VOICE_UPLOAD_MB = 10;
 export const CHAT_THUMB_WIDTH_PX = 480;
 const MAX_INPUT_PIXELS = 50_000_000;
 const BYTES_PER_MB = 1024 * 1024;
@@ -144,6 +145,19 @@ export async function inspectAndThumbnailImage(input) {
   }
 }
 
+/**
+ * Tells from the first bytes which kind of recording this is (the client's Content-Type is ignored).
+ * Browsers record WebM, Ogg or MP4.
+ */
+export function inspectVoice(buffer) {
+  if (buffer.length >= 12) {
+    if (buffer.readUInt32BE(0) === 0x1a45dfa3) return { contentType: 'audio/webm', ext: 'webm' };
+    if (buffer.toString('latin1', 0, 4) === 'OggS') return { contentType: 'audio/ogg', ext: 'ogg' };
+    if (buffer.toString('latin1', 4, 8) === 'ftyp') return { contentType: 'audio/mp4', ext: 'm4a' };
+  }
+  throw new HttpError(400, 'Bad Request', 'The recording is not WebM, Ogg or MP4 audio');
+}
+
 export function validateChatFile(rawName, rawContentType) {
   const fileName = sanitizeFileName(rawName, 'file');
   const contentType = String(rawContentType || 'application/octet-stream')
@@ -168,6 +182,7 @@ export function createChatAttachmentsService({
   storage,
   photosEnabled = true,
   filesEnabled = true,
+  voiceEnabled = true,
 }) {
   async function withStorage(action) {
     try {
@@ -193,16 +208,20 @@ export function createChatAttachmentsService({
   return {
     photosEnabled,
     filesEnabled,
+    voiceEnabled,
 
     async uploadAttachment({ groupId, actor, kind, fileName, contentType, buffer }) {
-      if (kind !== 'IMAGE' && kind !== 'FILE') {
-        throw new HttpError(400, 'Bad Request', 'kind must be IMAGE or FILE');
+      if (kind !== 'IMAGE' && kind !== 'FILE' && kind !== 'VOICE') {
+        throw new HttpError(400, 'Bad Request', 'kind must be IMAGE, FILE or VOICE');
       }
       if (kind === 'IMAGE' && !photosEnabled) {
         throw new HttpError(404, 'Not Found', 'Chat photos are turned off');
       }
       if (kind === 'FILE' && !filesEnabled) {
         throw new HttpError(404, 'Not Found', 'Chat files are turned off');
+      }
+      if (kind === 'VOICE' && !voiceEnabled) {
+        throw new HttpError(404, 'Not Found', 'Voice messages are turned off');
       }
 
       const rules = await rulesService.getEffectiveRules(actor.orgId, actor.region);
@@ -216,6 +235,9 @@ export function createChatAttachmentsService({
           'Bad Request',
           `File size exceeds the maximum allowed size of ${rules.maxFileSizeMb} MB (R-MED-2)`
         );
+      }
+      if (kind === 'VOICE' && buffer.length > MAX_VOICE_UPLOAD_MB * BYTES_PER_MB) {
+        throw new HttpError(400, 'Bad Request', `A voice message can be at most ${MAX_VOICE_UPLOAD_MB} MB`);
       }
 
       const attachmentId = randomUUID();
@@ -239,6 +261,13 @@ export function createChatAttachmentsService({
           console.warn(`Failed to store chat photo thumbnail ${attachmentId}: ${err.message}`);
           thumbnailKey = null;
         }
+      } else if (kind === 'VOICE') {
+        const inspected = inspectVoice(buffer);
+        storedName = `voice-message.${inspected.ext}`;
+        storedContentType = inspected.contentType;
+        objectKey = attachmentObjectKey(groupId, attachmentId, inspected.ext);
+        objectsToCleanup = [objectKey];
+        await withStorage(() => storage.putObjectBuffer(objectKey, buffer, storedContentType));
       } else {
         const validated = validateChatFile(fileName, contentType);
         storedName = validated.fileName;

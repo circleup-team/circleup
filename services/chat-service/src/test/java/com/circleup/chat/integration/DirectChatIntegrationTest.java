@@ -11,6 +11,7 @@ import com.circleup.chat.direct.DirectConversationStore;
 import com.circleup.chat.exception.ChatException;
 import com.circleup.chat.exception.ChatException.Reason;
 import com.circleup.chat.grpc.client.GroupServiceClient;
+import com.circleup.chat.messages.AttachmentRequest;
 import com.circleup.chat.messages.MessageDto;
 import com.circleup.chat.messages.MessageService;
 import com.circleup.chat.messages.MessageType;
@@ -188,6 +189,28 @@ class DirectChatIntegrationTest {
     }
 
     @Test
+    void keepsVoiceMessagesUntilTheyAreDeleted() {
+        UUID convId = directChatService.openOrCreate(ASHA, RAVI_ID).conversationId();
+        MessageDto sent = sendAttachment(ASHA, convId, "VOICE", MessageService.MAX_VOICE_MS);
+
+        MessageDto read = messageService.history(RAVI_ID, convId, null, null).items().getFirst();
+        assertThat(read.type()).isEqualTo(MessageType.VOICE);
+        assertThat(read.attachment().durationMs()).isEqualTo(MessageService.MAX_VOICE_MS);
+        assertThat(messageService.send(RAVI, convId, "Heard it", null, sent.messageId()).message().replyTo().body())
+                .isEqualTo("Voice message");
+        assertThat(sendAttachment(RAVI, convId, "FILE", null).attachment().durationMs()).isNull();
+
+        assertThat(messageService.delete(ASHA_ID, convId, sent.messageId()).attachment()).isNull();
+        assertThat(jdbc.queryForObject("SELECT attachment_duration_ms FROM messages WHERE id = ?",
+                Integer.class, sent.messageId())).isNull();
+    }
+
+    private MessageDto sendAttachment(CurrentUser sender, UUID conversationId, String kind, Integer durationMs) {
+        return messageService.sendAttachment(sender, conversationId, null, UUID.randomUUID(), null,
+                new AttachmentRequest(UUID.randomUUID(), kind, "name", "audio/webm", 100L, durationMs)).message();
+    }
+
+    @Test
     void blockingLeavesHistoryReadableWhileBlockingWritesInBothDirectionsAndRespectsRule() {
         DirectChatDto dm = directChatService.openOrCreate(ASHA, RAVI_ID);
         UUID convId = dm.conversationId();
@@ -208,6 +231,10 @@ class DirectChatIntegrationTest {
                 () -> messageService.send(ASHA, convId, "blocked", null)).getReason()).isEqualTo(Reason.FORBIDDEN);
         assertThat(catchThrowableOfType(ChatException.class,
                 () -> messageService.send(RAVI, convId, "blocked too", null)).getReason()).isEqualTo(Reason.FORBIDDEN);
+        for (String kind : List.of("IMAGE", "FILE", "VOICE")) {
+            assertThat(catchThrowableOfType(ChatException.class,
+                    () -> sendAttachment(RAVI, convId, kind, 1_000)).getReason()).isEqualTo(Reason.FORBIDDEN);
+        }
         assertThat(catchThrowableOfType(ChatException.class,
                 () -> messageService.edit(ASHA, convId, m.messageId(), "nope")).getReason()).isEqualTo(Reason.FORBIDDEN);
         assertThat(catchThrowableOfType(ChatException.class,
