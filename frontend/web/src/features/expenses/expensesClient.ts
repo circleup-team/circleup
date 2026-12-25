@@ -8,13 +8,15 @@ export interface Debt {
   amount: number;
 }
 
-interface Expense {
+export interface Expense {
   id: string;
   title: string;
   paidBy: string;
   amount: number;
   currency: string;
   status: string;
+  /** null on expenses made before it was stored. */
+  splitType?: SplitMode | null;
   splits: { userId: string; share: number }[];
 }
 
@@ -31,11 +33,20 @@ export interface ExpenseDraft {
   participants: { userId: string; amount?: string; percent?: string }[];
 }
 
+/**
+ * What the user has to pay now. Settling up pays the group's simplified debts, so this can be more or
+ * less than their share of one expense, and even go to somebody other than its payer.
+ */
+export function debtToSettle(debts: readonly Debt[], userId: string | null, payerId: string): Debt | null {
+  const mine = debts.filter((debt) => debt.fromUserId === userId);
+  return mine.find((debt) => debt.toUserId === payerId) ?? mine[0] ?? null;
+}
+
 export function createExpensesClient(fetch: AuthorizedFetch, groupId: string) {
   const path = '/groups/' + encodeURIComponent(groupId);
 
-  async function request<T>(route: string, init?: RequestInit): Promise<T> {
-    const response = await fetch(path + route, init);
+  async function request<T>(route: string, init?: RequestInit, base = path): Promise<T> {
+    const response = await fetch(base + route, init);
     if (!response.ok) {
       const body = await response.json().catch(() => null) as { message?: string } | null;
       throw new Error(body?.message || 'Expense request failed (' + response.status + ').');
@@ -45,6 +56,7 @@ export function createExpensesClient(fetch: AuthorizedFetch, groupId: string) {
 
   return {
     list: () => request<{ items: Expense[] }>('/expenses'),
+    get: (expenseId: string) => request<Expense>('/expenses/' + encodeURIComponent(expenseId), undefined, ''),
     balances: () => request<Balances>('/balances'),
     create: (draft: ExpenseDraft) =>
       request<Expense>('/expenses', {
