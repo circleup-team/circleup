@@ -26,6 +26,8 @@ export interface GroupInfoPanelProps {
   settings?: GroupSettingsDto;
   /** Offers Mute and Archive. */
   onChangeSettings?: (change: GroupSettingsChange) => void;
+  /** Opens a member profile drawer/modal when clicked. */
+  onSelectMember?: (member: GroupMemberDto) => void;
 }
 
 const ROLE_LABELS = { OWNER: 'Owner', ADMIN: 'Admin', MEMBER: '' } as const;
@@ -49,6 +51,7 @@ export function GroupInfoPanel({
   onDelete,
   settings,
   onChangeSettings,
+  onSelectMember,
 }: GroupInfoPanelProps) {
   const owner = members.find((member) => member.role === 'OWNER' || member.userId === group.ownerId);
 
@@ -118,12 +121,39 @@ export function GroupInfoPanel({
           <ul className="cu-info-members" aria-label="Members">
             {members.map((member) => (
               <li key={member.userId}>
-                <UserAvatar id={member.userId} name={memberName(member)} size={40} online={presence.get(member.userId)?.online} />
-                <span className="cu-info-member-name">
-                  {memberName(member)}
-                  <span className="cu-member-seen">{presenceLabel(presence.get(member.userId))}</span>
-                </span>
-                {ROLE_LABELS[member.role] && <small>{ROLE_LABELS[member.role]}</small>}
+                {onSelectMember ? (
+                  <button
+                    type="button"
+                    className="cu-info-member-btn"
+                    onClick={() => onSelectMember(member)}
+                  >
+                    <UserAvatar
+                      id={member.userId}
+                      name={memberName(member)}
+                      size={40}
+                      online={presence.get(member.userId)?.online}
+                    />
+                    <span className="cu-info-member-name">
+                      {memberName(member)}
+                      <span className="cu-member-seen">{presenceLabel(presence.get(member.userId))}</span>
+                    </span>
+                    {ROLE_LABELS[member.role] && <small>{ROLE_LABELS[member.role]}</small>}
+                  </button>
+                ) : (
+                  <>
+                    <UserAvatar
+                      id={member.userId}
+                      name={memberName(member)}
+                      size={40}
+                      online={presence.get(member.userId)?.online}
+                    />
+                    <span className="cu-info-member-name">
+                      {memberName(member)}
+                      <span className="cu-member-seen">{presenceLabel(presence.get(member.userId))}</span>
+                    </span>
+                    {ROLE_LABELS[member.role] && <small>{ROLE_LABELS[member.role]}</small>}
+                  </>
+                )}
               </li>
             ))}
           </ul>

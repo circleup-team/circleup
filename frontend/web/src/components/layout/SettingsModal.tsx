@@ -1,3 +1,4 @@
+import { isFlagOn } from '../../shared/flags/index.ts';
 import {
   setAccentTheme,
   setReducedMotion,
@@ -30,10 +31,16 @@ const ACCENTS: readonly {
   { id: 'coral', label: 'Sunset Coral', bg: '#1c1215', inBubble: '#2c1c20', outBubble: '#6e353f', dot: '#f06548' },
 ];
 
-const LINKS: readonly { path: string; label: string; icon: IconName }[] = [
+const LINKS: readonly { path: string; label: string; icon: IconName; visible?: () => boolean }[] = [
   { path: '/account', label: 'Profile and password', icon: 'user' },
   { path: '/notifications', label: 'Notifications', icon: 'bell' },
   { path: '/calls', label: 'Call alerts and ringtone', icon: 'phone' },
+  {
+    path: '/blocked-users',
+    label: 'Blocked users',
+    icon: 'shield',
+    visible: () => isFlagOn('FEATURE_USER_BLOCKS'),
+  },
 ];
 
 export interface SettingsModalProps {
@@ -139,7 +146,7 @@ export function SettingsModal({ open, onClose, sort, onSortChange, onNavigate }:
         </label>
 
         <div className="cu-settings-links">
-          {LINKS.map((link) => (
+          {LINKS.filter((link) => (link.visible ? link.visible() : true)).map((link) => (
             <button
               key={link.path}
               type="button"

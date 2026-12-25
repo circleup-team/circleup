@@ -1,0 +1,139 @@
+.cu-member-profile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+}
+
+.cu-member-profile-name {
+  margin: 0;
+  color: var(--text-h);
+  font-size: 1.15rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.cu-member-profile-sub {
+  margin: 0;
+  color: var(--text);
+  font-size: 0.88rem;
+}
+
+.cu-member-profile-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  margin-top: 4px;
+}
+
+.cu-member-row-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cu-member-row-btn:hover {
+  color: var(--accent-text);
+}
+
+.cu-member-row-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.cu-info-member-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 12px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cu-info-member-btn:hover {
+  background: var(--social-bg);
+}
+
+.cu-info-member-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.cu-blocks-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 720px;
+}
+
+.cu-blocks-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cu-blocks-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+}
+
+.cu-blocks-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cu-blocks-name {
+  font-weight: 600;
+  color: var(--text-h);
+  overflow-wrap: anywhere;
+}
+
+.cu-blocks-date {
+  font-size: 0.82rem;
+  color: var(--text);
+}
+
+@media (max-width: 600px) {
+  .cu-blocks-row {
+    flex-wrap: wrap;
+  }
+
+  .cu-blocks-row > button {
+    width: 100%;
+  }
+
+  .cu-member-profile-actions {
+    flex-direction: column;
+  }
+
+  .cu-member-profile-actions > button {
+    width: 100%;
+  }
+}

@@ -14,6 +14,7 @@ import {
 import { useAuth } from '../../shared/auth/index.ts';
 import { CallsApiError } from '../calls/types.ts';
 import { useOptionalCalls } from '../calls/callsContext.ts';
+import { MemberProfileModal, type ProfileSubject } from '../blocks/index.ts';
 import { createGroupsClient } from '../groups/groupsClient.ts';
 import type { ContactDto } from '../groups/types.ts';
 import { formatApiErrorMessage } from '../groups/validation.ts';
@@ -39,6 +40,7 @@ export function ContactsPage({ onNavigate, initialContacts, onCall }: ContactsPa
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [callingId, setCallingId] = useState<string | null>(null);
+  const [selectedContact, setSelectedContact] = useState<ContactDto | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
 
   useEffect(() => {
@@ -166,11 +168,18 @@ export function ContactsPage({ onNavigate, initialContacts, onCall }: ContactsPa
             <ul className="cu-contacts-list" aria-label="Contacts">
               {visible.map((contact) => (
                 <li key={contact.userId} className="cu-contacts-row">
-                  <Avatar id={contact.userId} name={contact.displayName} size={42} />
-                  <div className="cu-contacts-info">
-                    <span className="cu-contacts-name">{contact.displayName}</span>
-                    <span className="cu-contacts-meta">{sharedGroupSubtitle(contact)}</span>
-                  </div>
+                  <button
+                    type="button"
+                    className="cu-member-row-btn"
+                    style={{ flex: 1, minWidth: 0 }}
+                    onClick={() => setSelectedContact(contact)}
+                  >
+                    <Avatar id={contact.userId} name={contact.displayName} size={42} />
+                    <div className="cu-contacts-info">
+                      <span className="cu-contacts-name">{contact.displayName}</span>
+                      <span className="cu-contacts-meta">{sharedGroupSubtitle(contact)}</span>
+                    </div>
+                  </button>
                   <div className="cu-contacts-actions">
                     <Button
                       variant="secondary"
@@ -198,6 +207,19 @@ export function ContactsPage({ onNavigate, initialContacts, onCall }: ContactsPa
           )}
         </div>
       </Card>
+
+      <MemberProfileModal
+        member={
+          selectedContact
+            ? ({
+                userId: selectedContact.userId,
+                displayName: selectedContact.displayName,
+                subtitle: sharedGroupSubtitle(selectedContact),
+              } satisfies ProfileSubject)
+            : null
+        }
+        onClose={() => setSelectedContact(null)}
+      />
     </div>
   );
 }

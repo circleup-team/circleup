@@ -13,6 +13,7 @@ service GroupService {
   rpc GetMemberIds(GetMemberIdsRequest) returns (GetMemberIdsResponse);
   rpc GetGroup(GetGroupRequest) returns (GetGroupResponse);
   rpc SharesGroup(SharesGroupRequest) returns (SharesGroupResponse);
+  rpc IsBlocked(IsBlockedRequest) returns (IsBlockedResponse);
   rpc NotifyUsers(NotifyUsersRequest) returns (NotifyResponse);
   rpc NotifyGroup(NotifyGroupRequest) returns (NotifyResponse);
   rpc GetRules(GetRulesRequest) returns (GetRulesResponse);
@@ -43,6 +44,17 @@ message SharesGroupRequest {
 
 message SharesGroupResponse {
   bool shares_group = 1;
+}
+
+message IsBlockedRequest {
+  string user_a = 1;
+  string user_b = 2;
+}
+
+message IsBlockedResponse {
+  bool blocked = 1;
+  bool blocked_by_a = 2;
+  bool blocked_by_b = 3;
 }
 
 message GetGroupRequest {
