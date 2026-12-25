@@ -23,6 +23,24 @@ and does not remember `C`).
 2. Never `cat .env`, paste it anywhere, or commit it. It holds every password. `.env` and `deploy/generated/` are in `.gitignore`.
 3. Do not stop the EC2 instance without a reason. Stopping is safe for the data (the disk and Elastic IP stay), but the demo is down until it starts again.
 4. Only ports 80, 443, 7881 and 7882/udp are open to the internet. Do not publish any other port.
+5. **Never run a smoke or test script against this server, least of all before a review.** See the next section.
+
+## Smoke and test scripts: local stack only
+
+`infra/scripts/*-smoke.mjs`, `tests/c18-gateway.mjs`, `tests/e2e/cp3` and `tests/load` create test users, groups and
+payments, and some switch admin rules (for example payments on and off) for everyone while they run. On the demo server
+reviewers would see all of that.
+
+- The scripts refuse to start when the gateway is on another computer, or when the checkout is a deployed server
+  (`deploy/generated/` exists or `.env` has `PUBLIC_HOST`).
+- `ALLOW_SERVER_SMOKE=1` in front of the command allows one run. Use it only with Person E's OK, never before or during a
+  review, and take a backup first. Do not `export` it and do not put it in `.env`.
+- Scripts that change rules (`cp2-smoke`, `d26-payment-smoke`, `cp3-demo`) save the rules of all nine services first and
+  put exactly those back at the end, also after a failed check or Ctrl+C. The last line says what was put back. After a
+  crash of the computer or a closed terminal, check the Admin > Rules pages by hand.
+- Test users, groups and payments stay in the database. Only the rules are put back.
+
+To check the server after a deploy, use "Check status" above and click through the site.
 
 ## Check status
 
