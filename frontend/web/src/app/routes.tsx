@@ -7,6 +7,7 @@ import {
   RegisterPage,
 } from '../features/auth/index.ts';
 import { AdminPortalPage } from '../features/admin/index.ts';
+import { BlockedUsersPage } from '../features/blocks/index.ts';
 import { CallPage, CallsHomePage } from '../features/calls/index.ts';
 import { ContactsPage } from '../features/contacts/index.ts';
 import { EventPage, EventsHomePage } from '../features/events/index.ts';
@@ -298,6 +299,15 @@ export function buildAppRoutes(
       showInNav: true,
       requiresAuth: true,
       render: ({ navigate }) => <NotificationsPage onNavigate={navigate} />,
+    },
+    {
+      id: 'blocked-users',
+      path: '/blocked-users',
+      label: 'Blocked users',
+      section: 'account',
+      showInNav: false,
+      requiresAuth: true,
+      render: ({ navigate }) => <BlockedUsersPage onNavigate={navigate} />,
     },
     ...modules.calls,
     ...modules.events,

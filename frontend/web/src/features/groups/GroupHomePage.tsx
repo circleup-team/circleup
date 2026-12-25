@@ -15,6 +15,7 @@ import {
 import { useAuth } from '../../shared/auth/index.ts';
 import { isFlagOn } from '../../shared/flags/index.ts';
 import { MemberPhotosContext, memberPhotos } from '../../shared/photos/index.ts';
+import { MemberProfileModal, type ProfileSubject } from '../blocks/index.ts';
 import { GroupMap } from '../location/GroupMap.tsx';
 import { CallButton } from '../calls/CallButton.tsx';
 import { GroupExpensesPanel } from '../expenses/GroupExpensesPanel.tsx';
@@ -124,6 +125,7 @@ export function GroupHomePage({
   const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false);
   const [confirmTransferTarget, setConfirmTransferTarget] = useState<string | null>(null);
   const [confirmRemoveTarget, setConfirmRemoveTarget] = useState<string | null>(null);
+  const [selectedMember, setSelectedMember] = useState<GroupMemberDto | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
 
   const isOwner = Boolean(group && user && group.ownerId === user.id);
@@ -399,10 +401,16 @@ export function GroupHomePage({
       key: 'member',
       header: 'Member',
       render: (row) => (
-        <div>
-          {displayMemberName(row, user)}
-          <span className="cu-member-seen">{presenceLabel(presence.get(row.userId))}</span>
-        </div>
+        <button
+          type="button"
+          className="cu-member-row-btn"
+          onClick={() => setSelectedMember(row)}
+        >
+          <div>
+            {displayMemberName(row, user)}
+            <span className="cu-member-seen">{presenceLabel(presence.get(row.userId))}</span>
+          </div>
+        </button>
       ),
     },
     {
@@ -550,12 +558,19 @@ export function GroupHomePage({
               return (
                 <div key={row.userId} className="cu-groups-mobile-card">
                   <div className="cu-groups-mobile-card-head">
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontWeight: 600, color: 'var(--text-h)' }}>
-                        {displayMemberName(row, user)}
+                    <button
+                      type="button"
+                      className="cu-member-row-btn"
+                      style={{ minWidth: 0 }}
+                      onClick={() => setSelectedMember(row)}
+                    >
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: 600, color: 'var(--text-h)' }}>
+                          {displayMemberName(row, user)}
+                        </div>
+                        <span className="cu-member-seen">{presenceLabel(presence.get(row.userId))}</span>
                       </div>
-                      <span className="cu-member-seen">{presenceLabel(presence.get(row.userId))}</span>
-                    </div>
+                    </button>
                     <Badge
                       tone={
                         row.role === 'OWNER'
@@ -844,6 +859,7 @@ export function GroupHomePage({
                 }
               : undefined
           }
+          onSelectMember={setSelectedMember}
         />
       )}
 
@@ -1002,6 +1018,22 @@ export function GroupHomePage({
           </strong>
         </p>
       </Modal>
+
+      <MemberProfileModal
+        member={
+          selectedMember
+            ? ({
+                userId: selectedMember.userId,
+                displayName: displayMemberName(selectedMember, user),
+                role: selectedMember.role,
+                subtitle: presenceLabel(presence.get(selectedMember.userId)),
+                avatarUrl: selectedMember.avatarUrl,
+                online: presence.get(selectedMember.userId)?.online,
+              } satisfies ProfileSubject)
+            : null
+        }
+        onClose={() => setSelectedMember(null)}
+      />
     </div>
   );
   return <MemberPhotosContext value={photos}>{page}</MemberPhotosContext>;

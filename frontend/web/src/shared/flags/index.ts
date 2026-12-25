@@ -17,7 +17,8 @@ export type FeatureFlag =
   | 'FEATURE_FORWARD_MESSAGE'
   | 'FEATURE_EDIT_MESSAGE'
   | 'FEATURE_PIN_MESSAGE'
-  | 'FEATURE_CONTACTS';
+  | 'FEATURE_CONTACTS'
+  | 'FEATURE_USER_BLOCKS';
 
 /** Elements shown disabled as "Coming soon". */
 export type SoonFlag =

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.circleup.common.rules.RuleScope;
 import com.circleup.common.rules.RuleSet;
+import com.circleup.group.blocks.UserBlockService;
 import com.circleup.group.group.CreateGroupRequest;
 import com.circleup.group.group.GroupMemberEntity;
 import com.circleup.group.group.GroupMemberRepository;
@@ -13,6 +14,8 @@ import com.circleup.group.group.GroupRole;
 import com.circleup.group.group.GroupService;
 import com.circleup.group.group.UpdateGroupRequest;
 import com.circleup.group.grpc.GroupGrpcService;
+import com.circleup.proto.group.IsBlockedRequest;
+import com.circleup.proto.group.IsBlockedResponse;
 import com.circleup.proto.group.SharesGroupRequest;
 import com.circleup.proto.group.SharesGroupResponse;
 import io.grpc.stub.StreamObserver;
@@ -79,6 +82,9 @@ class GroupServiceIntegrationTest {
 
     @Autowired
     private GroupGrpcService groupGrpcService;
+
+    @Autowired
+    private UserBlockService userBlockService;
 
     @Autowired
     private AuditLogRepository auditLogRepository;
@@ -190,6 +196,58 @@ class GroupServiceIntegrationTest {
 
         groupService.removeMember(created.id(), memberId, ownerId);
         assertThat(callSharesGroup(ownerId, memberId)).isFalse();
+    }
+
+    @Test
+    void silentBlocksPersistAndSyncThroughGrpcInPostgres() {
+        UUID blocker = UUID.randomUUID();
+        UUID blocked = UUID.randomUUID();
+
+        assertThat(userBlockService.blockUser(blocker, blocked)).isTrue();
+        assertThat(userBlockService.blockUser(blocker, blocked)).isFalse();
+        assertThat(userBlockService.isBlockedBy(blocker, blocked)).isTrue();
+        assertThat(userBlockService.isBlockedBy(blocked, blocker)).isFalse();
+        assertThat(userBlockService.listBlockedUsers(blocker))
+                .extracting(item -> item.userId())
+                .containsExactly(blocked);
+        assertThat(userBlockService.listBlockedUsers(blocked)).isEmpty();
+
+        IsBlockedResponse grpcBlocked = callIsBlocked(blocker, blocked);
+        assertThat(grpcBlocked.getBlocked()).isTrue();
+        assertThat(grpcBlocked.getBlockedByA()).isTrue();
+        assertThat(grpcBlocked.getBlockedByB()).isFalse();
+
+        userBlockService.unblockUser(blocker, blocked);
+        assertThat(userBlockService.isBlockedBy(blocker, blocked)).isFalse();
+        assertThat(callIsBlocked(blocker, blocked).getBlocked()).isFalse();
+    }
+
+    private IsBlockedResponse callIsBlocked(UUID userA, UUID userB) {
+        AtomicReference<IsBlockedResponse> responseRef = new AtomicReference<>();
+        AtomicReference<Throwable> errorRef = new AtomicReference<>();
+        groupGrpcService.isBlocked(
+                IsBlockedRequest.newBuilder()
+                        .setUserA(userA.toString())
+                        .setUserB(userB.toString())
+                        .build(),
+                new StreamObserver<>() {
+                    @Override
+                    public void onNext(IsBlockedResponse value) {
+                        responseRef.set(value);
+                    }
+
+                    @Override
+                    public void onError(Throwable t) {
+                        errorRef.set(t);
+                    }
+
+                    @Override
+                    public void onCompleted() {
+                    }
+                }
+        );
+        assertThat(errorRef.get()).isNull();
+        return responseRef.get();
     }
 
     private boolean callSharesGroup(UUID userA, UUID userB) {
