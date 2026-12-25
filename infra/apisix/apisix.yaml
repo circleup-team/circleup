@@ -846,7 +846,7 @@ routes:
   vars:
   - - uri
     - ~~
-    - ^/api/v1/groups/[^/]+/messages(/.*)?$
+    - ^/api/v1/groups/[^/]+/(messages(/.*)?|presence)$
   methods:
   - GET
   - POST

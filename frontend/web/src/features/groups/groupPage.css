@@ -171,6 +171,15 @@
   white-space: nowrap;
 }
 
+.cu-member-seen {
+  display: block;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 400;
+  text-overflow: ellipsis;
+}
+
 .cu-info-members small {
   color: var(--accent-text);
 }
