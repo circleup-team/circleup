@@ -249,6 +249,24 @@ button.cu-settings-choice:hover:not(:disabled) {
   white-space: nowrap;
 }
 
+.cu-settings-sessions li > .cu-icon {
+  flex-shrink: 0;
+  color: var(--text);
+}
+
+.cu-settings-session-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cu-settings-session-name small {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.84rem;
+  color: var(--text);
+}
+
 /* ---------- Appearance ---------- */
 
 .cu-settings-segmented {

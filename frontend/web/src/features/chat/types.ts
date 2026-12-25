@@ -137,6 +137,8 @@ export interface MemberPresenceDto {
   online: boolean;
   /** null if they were not seen in the last 90 days */
   lastSeenAt: string | null;
+  /** They show it to nobody; the other fields then say nothing. */
+  hidden?: boolean;
 }
 
 /** One 1:1 personal conversation from {@code /api/v1/chats/direct}. */

@@ -25,6 +25,10 @@ public class RefreshTokenEntity {
     @Column(name = "user_id", nullable = false)
     private UUID userId;
 
+    /** The sign-in this token continues; kept through every rotation. */
+    @Column(name = "session_id")
+    private UUID sessionId;
+
     @Column(name = "token_hash", nullable = false, length = 128, unique = true)
     private String tokenHash;
 
@@ -58,6 +62,14 @@ public class RefreshTokenEntity {
 
     public void setUserId(UUID userId) {
         this.userId = userId;
+    }
+
+    public UUID getSessionId() {
+        return sessionId;
+    }
+
+    public void setSessionId(UUID sessionId) {
+        this.sessionId = sessionId;
     }
 
     public String getTokenHash() {

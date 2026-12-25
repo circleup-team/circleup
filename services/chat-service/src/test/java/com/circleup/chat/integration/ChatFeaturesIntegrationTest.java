@@ -26,8 +26,12 @@ import com.circleup.chat.messages.MessageType;
 import com.circleup.chat.messages.PinDuration;
 import com.circleup.chat.messages.ReactionDto;
 import com.circleup.chat.messages.SendResult;
+import com.circleup.chat.presence.ChatPrivacyController;
+import com.circleup.chat.presence.ChatPrivacyController.Audience;
+import com.circleup.chat.presence.ChatPrivacyController.ChatPrivacy;
 import com.circleup.chat.presence.OnlineUsers;
 import com.circleup.chat.presence.OnlineUsers.UserPresence;
+import com.circleup.chat.presence.PresenceController;
 import com.circleup.chat.reactions.ReactionService;
 import com.circleup.chat.reads.ChatReadService;
 import com.circleup.chat.reads.ChatReadsResponse.MemberRead;
@@ -108,6 +112,10 @@ class ChatFeaturesIntegrationTest {
     @Autowired
     private OnlineUsers onlineUsers;
     @Autowired
+    private PresenceController presenceController;
+    @Autowired
+    private ChatPrivacyController privacyController;
+    @Autowired
     private ChatWebSocketHandler socketHandler;
     @Autowired
     private ObjectMapper json;
@@ -121,6 +129,7 @@ class ChatFeaturesIntegrationTest {
     @BeforeEach
     void reset() {
         jdbc.update("DELETE FROM chat_reads");
+        jdbc.update("DELETE FROM last_seen_hidden");
         jdbc.update("DELETE FROM messages");
         redis.execute((RedisCallback<Void>) connection -> {
             connection.serverCommands().flushDb();
@@ -259,12 +268,37 @@ class ChatFeaturesIntegrationTest {
         phone.close();
         List<UserPresence> before = onlineUsers.of(List.of(RAVI.userId(), MEERA.userId()));
         assertThat(before.getFirst().online()).isTrue();
-        assertThat(before.getLast()).isEqualTo(new UserPresence(MEERA.userId(), false, null));
+        assertThat(before.getLast()).isEqualTo(new UserPresence(MEERA.userId(), false, null, false));
 
         laptop.close();
         UserPresence after = onlineUsers.of(List.of(RAVI.userId())).getFirst();
         assertThat(after.online()).isFalse();
         assertThat(after.lastSeenAt()).isCloseTo(Instant.now(), within(10, ChronoUnit.SECONDS));
+    }
+
+    @Test
+    void whoeverHidesLastSeenIsHiddenFromTheOthersButNotFromThemselves() throws Exception {
+        connect(RAVI.userId());
+        connect(ASHA.userId());
+        assertThat(privacyController.get(RAVI).lastSeen()).isEqualTo(Audience.EVERYONE);
+        assertThat(presenceOf(RAVI, ASHA).online()).isTrue();
+
+        privacyController.put(RAVI, new ChatPrivacy(Audience.NOBODY));
+        privacyController.put(RAVI, new ChatPrivacy(Audience.NOBODY));
+
+        assertThat(privacyController.get(RAVI).lastSeen()).isEqualTo(Audience.NOBODY);
+        assertThat(presenceOf(RAVI, ASHA)).isEqualTo(new UserPresence(RAVI.userId(), false, null, true));
+        assertThat(presenceOf(RAVI, RAVI).online()).isTrue();
+        assertThat(presenceOf(RAVI, RAVI).hidden()).isFalse();
+        assertThat(presenceOf(ASHA, RAVI).online()).isTrue();
+
+        privacyController.put(RAVI, new ChatPrivacy(Audience.EVERYONE));
+        assertThat(presenceOf(RAVI, ASHA).online()).isTrue();
+    }
+
+    private UserPresence presenceOf(CurrentUser member, CurrentUser asking) {
+        return presenceController.presence(asking, GROUP).members().stream()
+                .filter(entry -> entry.userId().equals(member.userId())).findFirst().orElseThrow();
     }
 
     @Test

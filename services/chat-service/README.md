@@ -24,7 +24,9 @@ Service asks Group Service (`IsMember`, gRPC 9087) on every request.
 | `POST /api/v1/groups/{groupId}/messages/{messageId}/pin` | `{"duration":"24h"}`, `"7d"` or `"always"` pins the message (group owner and admins). Without a body the pin stays; any other value: 400. Pinning again starts the time anew. The message then has `pinnedAt`, `pinnedBy` and `pinnedUntil` (null: stays). |
 | `DELETE /api/v1/groups/{groupId}/messages/{messageId}/pin` | Unpins it (group owner and admins). |
 | `GET /api/v1/groups/{groupId}/pinned` | The messages pinned now, newest pin first. A pin whose time is over is not in it. |
-| `GET /api/v1/groups/{groupId}/presence` | `{"groupId","members":[{"userId","online","lastSeenAt"}]}` for every current member. Members only, so people who share no group cannot see it of each other. 404 with `FEATURE_PRESENCE` off. |
+| `GET /api/v1/groups/{groupId}/presence` | `{"groupId","members":[{"userId","online","lastSeenAt","hidden"}]}` for every current member. Someone who shows their last seen to nobody has `hidden: true`, `online: false` and no `lastSeenAt`, except in their own answer. Members only, so people who share no group cannot see it of each other. 404 with `FEATURE_PRESENCE` off. |
+| `GET /api/v1/chat/privacy` | `{"lastSeen":"EVERYONE"}` or `"NOBODY"`: who sees the caller online and their last seen. 404 with `FEATURE_LAST_SEEN_PRIVACY` off; what people chose still counts then. |
+| `PUT /api/v1/chat/privacy` | The same body sets it; anything else: 400. |
 | `GET /api/v1/chat/rules/effective` | The chat rules that apply to the caller. |
 | `GET /api/v1/admin/chat/rules` | Admins: every rule row. |
 | `PUT /api/v1/admin/chat/rules/{scope}/{scopeId}` | Admins: replace the rules of `GLOBAL/GLOBAL`, `REGION/{region}` or `ORG/{orgId}`. Each change is written to `audit_log`. |
@@ -140,6 +142,7 @@ count, messages are allowed rather than blocked.
 counts), `rules` and `audit_log`. `V2` adds `messages.reply_to_id`,
 `V3` the table `message_reactions`, `V4` polls, `V5` edit, forward and pin,
 `V6` `messages.reference_id`, the card types and `conversations`.
+`V10` adds `last_seen_hidden`, one row for each user who hides their last seen.
 `V9` adds `messages.pinned_until`; pins made before it stay. A job looks every 15 s
 (`circleup.chat.pins.expiry-interval`) for pins whose time is over, takes them off and sends
 `MESSAGE_UNPINNED` to the open chats.

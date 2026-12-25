@@ -23,7 +23,9 @@ export type FeatureFlag =
   | 'FEATURE_CONTACTS'
   | 'FEATURE_USER_BLOCKS'
   | 'FEATURE_DIRECT_CALLS'
-  | 'FEATURE_DIRECT_CHAT';
+  | 'FEATURE_DIRECT_CHAT'
+  | 'FEATURE_ACTIVE_SESSIONS'
+  | 'FEATURE_LAST_SEEN_PRIVACY';
 
 /** Elements shown disabled as "Coming soon". */
 export type SoonFlag = 'SOON_VOICE_MESSAGES';

@@ -97,7 +97,7 @@ public class OnlineUsers {
             String online = values == null ? null : values.get(i);
             String lastSeen = values == null ? null : values.get(userIds.size() + i);
             result.add(new UserPresence(userIds.get(i), online != null,
-                    lastSeen == null ? null : Instant.ofEpochMilli(Long.parseLong(lastSeen))));
+                    lastSeen == null ? null : Instant.ofEpochMilli(Long.parseLong(lastSeen)), false));
         }
         return result;
     }
@@ -110,7 +110,14 @@ public class OnlineUsers {
         return "chat:last-seen:" + userId;
     }
 
-    /** @param lastSeenAt null if they have not been seen in the last 90 days */
-    public record UserPresence(UUID userId, boolean online, Instant lastSeenAt) {
+    /**
+     * @param lastSeenAt null if they have not been seen in the last 90 days
+     * @param hidden     they show it to nobody: {@code online} and {@code lastSeenAt} then say nothing
+     */
+    public record UserPresence(UUID userId, boolean online, Instant lastSeenAt, boolean hidden) {
+
+        static UserPresence hidden(UUID userId) {
+            return new UserPresence(userId, false, null, true);
+        }
     }
 }

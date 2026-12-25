@@ -33,3 +33,11 @@ Chat Service.
 - `FEATURE_USER_BLOCKS=true`: Added silent `user_blocks` table (`V4__user_blocks.sql`), `GroupService.IsBlocked(user_a, user_b)` gRPC, `/api/v1/blocks` REST endpoints, Member Profile modal with Block/Unblock, and Settings → Blocked users list.
 - `FEATURE_DIRECT_CALLS=true`: Added `DIRECT` scope in Call Service (`V5__direct_calls.sql`, `POST /api/v1/calls/direct`, `GET /api/v1/calls/direct/{targetUserId}/active`, R-CALL-5 `directCallsEnabled`), 2-participant LiveKit rooms, single-callee ringing, history tracking, Member Profile / Members / Contacts launch actions, and Admin Call Rules editor support.
 - `FEATURE_DIRECT_CHAT=true`: Added 1:1 personal direct conversations (`V8__direct_chats.sql`, `/api/v1/chats/direct`, `GetRules.direct_messages_enabled`, `PostDirectCallSystemMessage`), mutual silent block enforcement on sends/edits/pins/reactions/forwards/typing/presence/notifications while keeping history readable with a neutral composer notice, Admin Chat Rules `R-CHAT-4`, unified Groups + Direct Chats sidebar with unread badges and New Chat picker, `/chats/:conversationId` Direct Chat view with Voice/Video call header actions, and entry points in Member Profile, Members, and Contacts.
+
+## Privacy and sessions
+- `FEATURE_ACTIVE_SESSIONS=true`: Settings → Privacy and Security lists where you are signed in. Auth Service keeps one
+  `user_sessions` row per sign-in (`V3__user_sessions.sql`) with the browser's name and no IP address.
+  `GET /api/v1/users/me/sessions` lists them, `DELETE /api/v1/users/me/sessions/{id}` signs one out and
+  `DELETE /api/v1/users/me/sessions` all the others. The refresh token is revoked and the access token refused at once.
+- `FEATURE_LAST_SEEN_PRIVACY=true`: last seen for everyone who shares a group with you, or nobody
+  (`/api/v1/chat/privacy`, see the Chat Service README).

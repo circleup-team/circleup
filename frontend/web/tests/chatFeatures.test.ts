@@ -144,6 +144,7 @@ test('presence reads as online or when someone was last seen', () => {
     presenceLabel({ userId: 'ravi', online: false, lastSeenAt: new Date(...at).toISOString() }, now);
   assert.equal(presenceLabel({ userId: 'ravi', online: true, lastSeenAt: null }, now), 'online');
   assert.equal(presenceLabel(undefined, now), null);
+  assert.equal(presenceLabel({ userId: 'ravi', online: false, lastSeenAt: null, hidden: true }, now), 'last seen hidden');
   assert.equal(seen(2026, 11, 25, 12, 0), 'last seen just now');
   assert.equal(seen(2026, 11, 25, 11, 59), 'last seen 1 minute ago');
   assert.equal(seen(2026, 11, 25, 9, 5), 'last seen at 09:05');

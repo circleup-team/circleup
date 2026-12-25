@@ -61,6 +61,7 @@ public class AuthService {
     private final TokenService tokenService;
     private final JwtDecoder jwtDecoder;
     private final AuthRedisSecurityStore redisSecurityStore;
+    private final UserSessionService userSessions;
     private final Clock clock;
 
     public AuthService(
@@ -71,6 +72,7 @@ public class AuthService {
             TokenService tokenService,
             JwtDecoder jwtDecoder,
             AuthRedisSecurityStore redisSecurityStore,
+            UserSessionService userSessions,
             Clock clock
     ) {
         this.userRepository = Objects.requireNonNull(userRepository, "userRepository must not be null");
@@ -82,6 +84,7 @@ public class AuthService {
         this.jwtDecoder = Objects.requireNonNull(jwtDecoder, "jwtDecoder must not be null");
         this.redisSecurityStore = Objects.requireNonNull(
                 redisSecurityStore, "redisSecurityStore must not be null");
+        this.userSessions = Objects.requireNonNull(userSessions, "userSessions must not be null");
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
     }
 
@@ -90,7 +93,7 @@ public class AuthService {
      * and {@code R-AUTH-2} rules and hashing the password with BCrypt.
      */
     @Transactional
-    public AuthResponse register(RegisterRequest request) {
+    public AuthResponse register(RegisterRequest request, String userAgent) {
         Objects.requireNonNull(request, "request must not be null");
 
         String name = request.name().trim();
@@ -123,7 +126,12 @@ public class AuthService {
         user.setUpdatedAt(now);
 
         UserEntity savedUser = userRepository.saveAndFlush(user);
-        return issueTokenPair(savedUser, now);
+        return issueTokenPair(savedUser, userSessions.start(savedUser.getId(), userAgent, now), now);
+    }
+
+    @Transactional
+    public AuthResponse register(RegisterRequest request) {
+        return register(request, null);
     }
 
     /**
@@ -131,7 +139,7 @@ public class AuthService {
      * and rejects {@code BLOCKED} accounts with 403.
      */
     @Transactional
-    public AuthResponse login(LoginRequest request) {
+    public AuthResponse login(LoginRequest request, String userAgent) {
         Objects.requireNonNull(request, "request must not be null");
 
         String email = normalizeEmail(request.email());
@@ -160,7 +168,13 @@ public class AuthService {
             throw new AccountBlockedException(CODE_ACCOUNT_BLOCKED, "Account is blocked");
         }
 
-        return issueTokenPair(user, Instant.now(clock));
+        Instant now = Instant.now(clock);
+        return issueTokenPair(user, userSessions.start(user.getId(), userAgent, now), now);
+    }
+
+    @Transactional
+    public AuthResponse login(LoginRequest request) {
+        return login(request, null);
     }
 
     /**
@@ -198,7 +212,13 @@ public class AuthService {
             );
         }
 
-        return issueTokenPair(user, now);
+        UUID sessionId = existing.getSessionId();
+        if (sessionId == null) {
+            sessionId = userSessions.start(user.getId(), null, now); // Signed in before sessions were kept.
+        } else {
+            userSessions.markUsed(sessionId, now);
+        }
+        return issueTokenPair(user, sessionId, now);
     }
 
     /**
@@ -246,7 +266,7 @@ public class AuthService {
 
     /**
      * Verifies an access JWT for APISIX forward-auth: validates RS256 signature and expiry,
-     * checks Redis {@code auth:blacklist:{jti}}, enforces live non-{@code BLOCKED} user status,
+     * checks Redis {@code auth:blacklist:{jti}} and {@code auth:session-ended:{sid}}, enforces live non-{@code BLOCKED} user status,
      * and returns verified {@code X-User-*} identity fields.
      */
     @Transactional(readOnly = true)
@@ -271,7 +291,8 @@ public class AuthService {
         if (jti == null || jti.isBlank()) {
             throw new AuthUnauthorizedException(CODE_INVALID_TOKEN, "Token missing jti claim");
         }
-        if (redisSecurityStore.isAccessTokenBlacklisted(jti)) {
+        if (redisSecurityStore.isAccessTokenBlacklisted(jti)
+                || redisSecurityStore.isSessionEnded(decoded.getClaimAsString(TokenService.CLAIM_SESSION))) {
             throw new AuthUnauthorizedException(CODE_TOKEN_REVOKED, "Access token has been revoked");
         }
 
@@ -307,18 +328,19 @@ public class AuthService {
         return tokenService.getPublicKey();
     }
 
-    private AuthResponse issueTokenPair(UserEntity user, Instant now) {
+    private AuthResponse issueTokenPair(UserEntity user, UUID sessionId, Instant now) {
         String rawRefreshToken = tokenService.generateRefreshToken();
         String refreshTokenHash = tokenService.hashRefreshToken(rawRefreshToken);
 
         RefreshTokenEntity refreshEntity = new RefreshTokenEntity();
         refreshEntity.setUserId(user.getId());
+        refreshEntity.setSessionId(sessionId);
         refreshEntity.setTokenHash(refreshTokenHash);
         refreshEntity.setCreatedAt(now);
         refreshEntity.setExpiresAt(now.plus(tokenService.getRefreshTokenTtl()));
         refreshTokenRepository.saveAndFlush(refreshEntity);
 
-        String accessToken = tokenService.issueAccessToken(user, now);
+        String accessToken = tokenService.issueAccessToken(user, now, sessionId);
         return new AuthResponse(
                 accessToken,
                 rawRefreshToken,
@@ -344,7 +366,7 @@ public class AuthService {
         return extractQueryToken(forwardedUri);
     }
 
-    private static String extractBearerToken(String authorizationHeader) {
+    static String extractBearerToken(String authorizationHeader) {
         if (authorizationHeader == null || authorizationHeader.isBlank()) {
             return null;
         }
