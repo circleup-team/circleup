@@ -2,6 +2,7 @@ package com.circleup.payment;
 
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -25,6 +26,10 @@ class PaymentRecovery {
 
     @Scheduled(initialDelayString = "${PAYMENT_CHECK_MS:60000}", fixedDelayString = "${PAYMENT_CHECK_MS:60000}")
     void check() {
+        db.update("""
+                UPDATE payments SET status='EXPIRED', updated_at=now()
+                WHERE status='CREATED' AND created_at < ?
+                """, Timestamp.from(Instant.now().minus(24, ChronoUnit.HOURS)));
         var due = db.query("""
                 SELECT id,payer_id,receipt_number,amount_cents,razorpay_order_id,razorpay_payment_id
                 FROM payments WHERE next_check_at<=now() AND updated_at<=? AND
