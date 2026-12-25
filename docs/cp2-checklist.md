@@ -111,7 +111,6 @@ Fixes (same code in both services, under `src/security/` and `src/grpc/groupClie
 
 | Issue | Owner |
 |---|---|
-| Group Service accepts an `ORG` rule with `maxGroupSize` below the inherited `minGroupSize` (for example `maxGroupSize = 1` while `minGroupSize` is 2). After that, every invite accept in that org fails with `400` "minGroupSize (2) must be <= maxGroupSize (1)". The `PUT` should check the merged effective rules. | Person A |
 | Accepting an invite trusts `userAccountCreatedAt` from the request body for the minimum account age rule. Group Service could ask Auth Service instead (`AuthService.GetUser` over gRPC, which has no caller yet). | Person A, Person C |
 | Expense Service does not check that `paidBy` and the `participants` of an expense are members of the group (Group Service `GetMemberIds`). | Person B |
 | `ExpenseService` gRPC `HasUnsettledBalances`, `GetGroupBalanceSummary` and `CancelGroupExpenses` still return `UNIMPLEMENTED`. Nothing calls them yet, so deleting a group leaves its expenses. | Person B |
