@@ -96,6 +96,7 @@ export function GroupHomePage({
   const [members, setMembers] = useState<GroupMemberDto[]>([]);
   const [invites, setInvites] = useState<InviteDto[]>([]);
   const [invitesError, setInvitesError] = useState<string | null>(null);
+  const [pollModalOpen, setPollModalOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<GroupTabId>(initialTab);
   // Both group routes keep this page mounted, so follow the route when it changes ("Open chat").
   const [routeTab, setRouteTab] = useState<GroupTabId>(initialTab);
@@ -526,7 +527,9 @@ export function GroupHomePage({
       : []),
     // Paying a member back is under "Settle up" in Expenses.
     { id: 'payment', label: 'Payment', icon: 'card', onSelect: () => openTab('expenses') },
-    ...(isFlagOn('SOON_POLLS') ? [{ id: 'poll', label: 'Poll or checklist', icon: 'poll' as const, soon: true }] : []),
+    ...(isFlagOn('FEATURE_POLLS')
+      ? [{ id: 'poll', label: 'Poll or checklist', icon: 'poll' as const, onSelect: () => setPollModalOpen(true) }]
+      : []),
   ];
 
   const membersPanel = (
@@ -800,6 +803,9 @@ export function GroupHomePage({
             attachItems={attachItems}
             searchOpen={searchOpen}
             onCloseSearch={() => setSearchOpen(false)}
+            createPollOpen={pollModalOpen}
+            onCloseCreatePoll={() => setPollModalOpen(false)}
+            canPin={canManageInvites}
           />
         ) : (
           <div className="cu-page-scroll">

@@ -7,6 +7,7 @@ import { Icon, PopupMenu, type IconName, type MenuItem } from '../ui/index.ts';
 import type { NavItem } from './AppLayout.tsx';
 
 const NAV_ICONS: Record<string, IconName> = {
+  contacts: 'user',
   'invites-entry': 'link',
   notifications: 'bell',
   calls: 'phone',
@@ -29,7 +30,12 @@ export function MainMenu({ navItems, unreadNotifications, onNavigate, onNewGroup
   const { dark } = useTheme();
 
   const pages: MenuItem[] = navItems
-    .filter((item) => NAV_ICONS[item.id] && (!item.requiresAdmin || isAdmin))
+    .filter(
+      (item) =>
+        NAV_ICONS[item.id] &&
+        (item.id !== 'contacts' || isFlagOn('FEATURE_CONTACTS')) &&
+        (!item.requiresAdmin || isAdmin),
+    )
     .map((item) => ({
       id: item.id,
       label: item.id === 'admin' ? 'Admin portal' : item.label,
@@ -44,9 +50,6 @@ export function MainMenu({ navItems, unreadNotifications, onNavigate, onNewGroup
   const items: MenuItem[] = [
     { id: 'profile', label: 'My profile', icon: 'user', onSelect: () => onNavigate('/account') },
     { id: 'new-group', label: 'New group', icon: 'users', onSelect: onNewGroup, divider: true },
-    ...(isFlagOn('SOON_CONTACTS')
-      ? [{ id: 'contacts', label: 'Contacts', icon: 'user' as const, soon: true }]
-      : []),
     ...pages,
     { id: 'settings', label: 'Settings', icon: 'settings', onSelect: onOpenSettings, divider: true },
     {
