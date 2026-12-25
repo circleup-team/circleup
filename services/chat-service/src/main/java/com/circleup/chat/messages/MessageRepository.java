@@ -42,8 +42,9 @@ public interface MessageRepository extends JpaRepository<MessageEntity, UUID> {
     @Query("""
             select m from MessageEntity m
             where m.groupId = :groupId
-              and m.type = com.circleup.chat.messages.MessageType.TEXT
+              and m.type <> com.circleup.chat.messages.MessageType.SYSTEM
               and m.deletedAt is null
+              and m.body is not null
               and lower(m.body) like :pattern escape '!'
               and (m.createdAt < :createdAt or (m.createdAt = :createdAt and m.id < :id))
             order by m.createdAt desc, m.id desc""")

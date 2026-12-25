@@ -72,6 +72,10 @@ public class MessageService {
     private boolean reactions = true;
     @Value("${FEATURE_CHAT_SEARCH:true}")
     private boolean searchOn = true;
+    @Value("${FEATURE_CHAT_PHOTOS:true}")
+    private boolean photosOn = true;
+    @Value("${FEATURE_CHAT_FILES:true}")
+    private boolean filesOn = true;
     @Value("${FEATURE_EDIT_MESSAGE:true}")
     private boolean editEnabled = true;
     @Value("${FEATURE_PIN_MESSAGE:true}")
@@ -179,6 +183,111 @@ public class MessageService {
                 }
             }
             throw ex;
+        }
+        markOwnMessageRead(stored);
+        events.publish(ChatEvent.message(stored));
+        notifier.messageSent(stored);
+        return new SendResult(stored, true);
+    }
+
+    /**
+     * Stores a {@code PHOTO} or {@code FILE} message pointing at an attachment already uploaded to
+     * Media Service, with an optional caption.
+     */
+    public SendResult sendAttachment(
+            CurrentUser sender,
+            UUID groupId,
+            String rawCaption,
+            UUID clientMessageId,
+            UUID replyToId,
+            AttachmentRequest attachment
+    ) {
+        if (attachment == null || attachment.attachmentId() == null) {
+            throw new ChatException(Reason.BAD_REQUEST, "attachmentId is required");
+        }
+        String rawKind = attachment.kind() == null ? "" : attachment.kind().strip().toUpperCase(Locale.ROOT);
+        MessageType type;
+        if ("IMAGE".equals(rawKind) || "PHOTO".equals(rawKind)) {
+            if (!photosOn) {
+                throw new ChatException(Reason.NOT_FOUND, "Chat photos are turned off");
+            }
+            type = MessageType.PHOTO;
+        } else if ("FILE".equals(rawKind)) {
+            if (!filesOn) {
+                throw new ChatException(Reason.NOT_FOUND, "Chat files are turned off");
+            }
+            type = MessageType.FILE;
+        } else {
+            throw new ChatException(Reason.BAD_REQUEST, "attachment.kind must be IMAGE, PHOTO, or FILE");
+        }
+
+        String fileName = attachment.fileName() == null ? "" : attachment.fileName().strip();
+        if (fileName.isEmpty() || fileName.length() > 255) {
+            throw new ChatException(Reason.BAD_REQUEST, "attachment.fileName must be 1 to 255 characters");
+        }
+        String contentType = attachment.contentType() == null ? "" : attachment.contentType().strip();
+        if (contentType.isEmpty() || contentType.length() > 128) {
+            throw new ChatException(Reason.BAD_REQUEST, "attachment.contentType is required");
+        }
+        long sizeBytes = attachment.sizeBytes() == null ? 0L : attachment.sizeBytes();
+        if (sizeBytes <= 0L) {
+            throw new ChatException(Reason.BAD_REQUEST, "attachment.sizeBytes must be positive");
+        }
+
+        String caption = rawCaption == null ? "" : rawCaption.strip();
+        String storedBody = caption.isEmpty() ? null : caption;
+
+        membership.requireMember(groupId, sender.userId());
+        EffectiveChatRules rules = ruleService.getEffectiveRules(sender.orgId(), sender.region());
+        if (!rules.chatEnabled()) {
+            throw new ChatException(Reason.FORBIDDEN, "Chat is turned off");
+        }
+        if (storedBody != null && storedBody.codePointCount(0, storedBody.length()) > rules.maxMessageLength()) {
+            throw new ChatException(Reason.BAD_REQUEST,
+                    "Caption must be at most " + rules.maxMessageLength() + " characters");
+        }
+
+        if (clientMessageId != null) {
+            Optional<MessageEntity> stored = findRetry(groupId, sender.userId(), clientMessageId);
+            if (stored.isPresent()) {
+                return new SendResult(toDtos(List.of(stored.get()), sender.userId()).getFirst(), false);
+            }
+        }
+        Optional<SendResult> existingRef = findCard(sender.userId(), groupId, type, attachment.attachmentId());
+        if (existingRef.isPresent()) {
+            return existingRef.get();
+        }
+        MessageEntity answered = replyToId == null ? null : findAnswered(groupId, replyToId);
+        if (!rateLimiter.tryAcquire(groupId, sender.userId(), rules.maxMessagesPerMinute())) {
+            throw new ChatException(Reason.TOO_MANY_REQUESTS,
+                    "You can send " + rules.maxMessagesPerMinute() + " messages a minute; wait a moment");
+        }
+
+        MessageEntity message = MessageEntity.attachment(
+                groupId,
+                sender.userId(),
+                type,
+                storedBody,
+                clientMessageId,
+                replyToId,
+                attachment.attachmentId(),
+                fileName,
+                contentType,
+                sizeBytes,
+                now()
+        );
+        MessageDto stored;
+        try {
+            stored = MessageDto.from(messageRepository.saveAndFlush(message),
+                    answered == null ? null : QuotedMessage.from(answered), null, null);
+        } catch (DataIntegrityViolationException ex) {
+            if (clientMessageId != null) {
+                Optional<MessageEntity> first = findRetry(groupId, sender.userId(), clientMessageId);
+                if (first.isPresent()) {
+                    return new SendResult(toDtos(List.of(first.get()), sender.userId()).getFirst(), false);
+                }
+            }
+            return findCard(sender.userId(), groupId, type, attachment.attachmentId()).orElseThrow(() -> ex);
         }
         markOwnMessageRead(stored);
         events.publish(ChatEvent.message(stored));

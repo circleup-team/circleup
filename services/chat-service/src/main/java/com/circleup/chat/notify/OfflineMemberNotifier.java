@@ -108,7 +108,7 @@ public class OfflineMemberNotifier {
             data.put("groupId", groupId.toString());
             data.put("messageId", message.messageId().toString());
             int notified = groupService.notifyGroup(groupId, NOTIFICATION_TYPE, "New message in " + groupName,
-                    preview(message.body()), exclude, data);
+                    preview(message), exclude, data);
             log.debug("Message {} notified {} members of group {}", message.messageId(), notified, groupId);
         } catch (GroupServiceException ex) {
             log.warn("Could not notify the members of group {} about message {}", groupId, message.messageId(), ex);
@@ -150,6 +150,18 @@ public class OfflineMemberNotifier {
             log.warn("Could not check chat notification quiet period; notifying", ex);
             return true;
         }
+    }
+
+    static String preview(MessageDto message) {
+        if (message.body() != null && !message.body().isBlank()) {
+            return preview(message.body());
+        }
+        if (message.attachment() != null) {
+            return "IMAGE".equals(message.attachment().kind())
+                    ? "Sent a photo"
+                    : "Sent a file: " + message.attachment().fileName();
+        }
+        return "New message";
     }
 
     static String preview(String body) {

@@ -1,6 +1,8 @@
 import type { ApiErrorPayload } from '../../shared/auth/index.ts';
 import {
   ChatApiError,
+  type ChatAttachmentDto,
+  type ChatAttachmentKind,
   type ChatHistoryDto,
   type ChatMessageDto,
   type ChatReadsDto,
@@ -42,7 +44,15 @@ export interface ChatClient {
   /** Newest page when {@code before} is absent; limit 1 to 100 (Chat Service default 50). */
   listMessages(groupId: string, options?: { before?: string | null; limit?: number }): Promise<ChatHistoryDto>;
   /** A retry with the same {@code clientMessageId} returns the stored message instead of a second one. */
-  sendMessage(groupId: string, body: string, clientMessageId?: string, replyToId?: string): Promise<ChatMessageDto>;
+  sendMessage(
+    groupId: string,
+    body: string,
+    clientMessageId?: string,
+    replyToId?: string,
+    attachment?: Pick<ChatAttachmentDto, 'attachmentId' | 'kind' | 'fileName' | 'contentType' | 'sizeBytes'>,
+  ): Promise<ChatMessageDto>;
+  /** Uploads a photo or file for a group chat to Media Service. */
+  uploadAttachment(groupId: string, file: File, kind: ChatAttachmentKind): Promise<ChatAttachmentDto>;
   /** Sends your edit for one of your own text messages. */
   editMessage(groupId: string, messageId: string, body: string): Promise<ChatMessageDto>;
   /** Pins a message in a group (owner/admin only). */
@@ -100,12 +110,30 @@ export function createChatClient(authorizedFetch: AuthorizedFetch, apiBaseUrl: s
       );
     },
 
-    async sendMessage(groupId, body, clientMessageId, replyToId) {
+    async sendMessage(groupId, body, clientMessageId, replyToId, attachment) {
       const response = await authorizedFetch(messagesUrl(groupId), {
         method: 'POST',
-        body: JSON.stringify({ body, ...(clientMessageId && { clientMessageId }), ...(replyToId && { replyToId }) }),
+        body: JSON.stringify({
+          body: body || null,
+          ...(clientMessageId && { clientMessageId }),
+          ...(replyToId && { replyToId }),
+          ...(attachment && { attachment }),
+        }),
       });
       return parseJsonOrThrow<ChatMessageDto>(response, 'Unable to send the message.');
+    },
+
+    async uploadAttachment(groupId, file, kind) {
+      const url = `${root}/groups/${encodeURIComponent(groupId)}/chat-attachments?kind=${encodeURIComponent(kind)}`;
+      const response = await authorizedFetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': file.type || 'application/octet-stream',
+          'X-File-Name': encodeURIComponent(file.name || (kind === 'IMAGE' ? 'photo.jpg' : 'file')),
+        },
+        body: file,
+      });
+      return parseJsonOrThrow<ChatAttachmentDto>(response, 'Unable to upload the attachment.');
     },
 
     async editMessage(groupId, messageId, body) {

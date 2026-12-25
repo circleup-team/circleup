@@ -37,7 +37,15 @@ export const config = {
     port: parsePositiveInt(process.env.GROUP_GRPC_PORT, 9087),
     deadlineMs: parsePositiveInt(process.env.GROUP_GRPC_DEADLINE_MS, 3000),
   },
+  // config/feature-flags.env; on when unset.
+  expenseCardsEnabled: process.env.FEATURE_EXPENSE_CARDS !== 'false',
+  chatService: {
+    host: process.env.CHAT_GRPC_HOST || 'chat-service',
+    port: parsePositiveInt(process.env.CHAT_GRPC_PORT, 9088),
+    deadlineMs: parsePositiveInt(process.env.CHAT_GRPC_DEADLINE_MS, 3000),
+  },
   migrationsDir: path.join(serviceRoot, 'migrations'),
   protoPath: path.resolve(serviceRoot, '../../proto/src/main/proto/expense.proto'),
   groupProtoPath: path.resolve(serviceRoot, '../../proto/src/main/proto/group.proto'),
+  chatProtoPath: path.resolve(serviceRoot, '../../proto/src/main/proto/chat.proto'),
 };

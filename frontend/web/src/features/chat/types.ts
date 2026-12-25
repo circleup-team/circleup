@@ -9,6 +9,19 @@ export const CHAT_MESSAGE_TYPES = [
 ] as const;
 export type ChatMessageType = (typeof CHAT_MESSAGE_TYPES)[number];
 
+export type ChatAttachmentKind = 'IMAGE' | 'FILE';
+
+/** Uploaded photo or file metadata stored on a chat message. */
+export interface ChatAttachmentDto {
+  attachmentId: string;
+  kind: ChatAttachmentKind;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  url: string;
+  thumbnailUrl?: string | null;
+}
+
 export interface PollOptionDto {
   id: string;
   label: string;
@@ -39,7 +52,7 @@ export interface ChatMessageDto {
   /** null for a SYSTEM message */
   senderId: string | null;
   type: ChatMessageType;
-  /** null once the message is deleted; the preview of a card */
+  /** null once the message is deleted (or for an attachment without a caption); the preview of a card */
   body: string | null;
   createdAt: string;
   deleted: boolean;
@@ -61,6 +74,8 @@ export interface ChatMessageDto {
   pinnedAt?: string | null;
   /** User ID who pinned this message. */
   pinnedBy?: string | null;
+  /** Uploaded photo or file metadata; absent on text/system/card-only or deleted messages. */
+  attachment?: ChatAttachmentDto | null;
 }
 
 /** One emoji on a message and who chose it. */

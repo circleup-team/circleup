@@ -23,7 +23,7 @@ import {
 import { useAuth } from '../../shared/auth/index.ts';
 import { isFlagOn } from '../../shared/flags/index.ts';
 import { UserAvatar } from '../../shared/photos/index.ts';
-import { MessageContent, SystemMessage } from './cards/index.ts';
+import { MessageContent, SystemMessage, type CardHost } from './cards/index.ts';
 import { createChatClient } from './chatClient.ts';
 import { toMessageRows } from './chatDisplay.ts';
 import {
@@ -38,9 +38,11 @@ import {
   characterCount,
   checkDraft,
   DEFAULT_CHAT_RULES,
+  formatFileSize,
   isReadByAll,
   latestPinnedMessage,
   mergeMessages,
+  messagePreviewText,
   newestMessageId,
   ownReaction,
   quoteFor,
@@ -55,6 +57,7 @@ import { EmojiPicker } from './EmojiPicker.tsx';
 import { ForwardMessageModal } from './ForwardMessageModal.tsx';
 import {
   ChatApiError,
+  type ChatAttachmentKind,
   type ChatMessageDto,
   type ChatSocketStatus,
   type CreatePollRequest,
@@ -67,6 +70,13 @@ import './chat.css';
 export interface ChatMember {
   userId: string;
   displayName?: string | null;
+}
+
+/** A file selected from disk waiting to be uploaded and sent. */
+export interface StagedAttachment {
+  file: File;
+  kind: ChatAttachmentKind;
+  previewUrl: string | null;
 }
 
 export interface ChatViewProps {
@@ -110,8 +120,14 @@ export interface ChatViewProps {
   onReact?: (message: ChatMessageDto, emoji: string | null) => void;
   /** Records or toggles a vote on a poll option. */
   onVotePoll?: (message: ChatMessageDto, optionId: string) => void;
+  /** Lets cards load their live data. */
+  cardHost?: CardHost;
   /** The quote of a reply was clicked. */
   onOpenQuote?: (messageId: string) => void;
+  /** File or photo staged above the composer before sending. */
+  stagedAttachment?: StagedAttachment | null;
+  onClearStagedAttachment?: () => void;
+  onPickAttachment?: (kind: ChatAttachmentKind) => void;
   /** Newest pinned message shown in the banner under the chat header. */
   pinnedMessage?: ChatMessageDto | null;
   /** Whether the viewer can pin or unpin messages (owner/admin). */
@@ -176,7 +192,11 @@ export function ChatView({
   onReply,
   onReact,
   onVotePoll,
+  cardHost,
   onOpenQuote,
+  stagedAttachment = null,
+  onClearStagedAttachment,
+  onPickAttachment,
   pinnedMessage = null,
   canPin = false,
   editingMessage = null,
@@ -200,6 +220,7 @@ export function ChatView({
   const effectiveReact = canWrite ? onReact : undefined;
   const effectiveVotePoll = conversationKind === 'DIRECT' || !canWrite ? undefined : onVotePoll;
   const check = checkDraft(draft, rules.maxMessageLength);
+  const canSend = stagedAttachment ? (check.ok || check.error === null) : check.ok;
   const length = characterCount(draft.trim());
   const nearLimit = length > rules.maxMessageLength * 0.9;
 
@@ -236,8 +257,8 @@ export function ChatView({
   function messageMenuItems(message: ChatMessageDto): MenuItem[] {
     const items: MenuItem[] = [];
     if (effectiveReply) items.push({ id: 'reply', label: 'Reply', icon: 'reply', onSelect: () => effectiveReply(message) });
-    // The body of a card is only its preview.
-    if (!message.referenceId) {
+    // The body of a card is only its preview; attachments may have no caption.
+    if (!message.referenceId && message.body) {
       items.push({
         id: 'copy',
         label: 'Copy text',
@@ -269,7 +290,7 @@ export function ChatView({
     // Enter sends, Shift+Enter starts a new line; not while an IME is composing.
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
-      if (check.ok && !sending) onSend();
+      if (canSend && !sending) onSend();
     }
     if (event.key === 'Escape') {
       if (editingMessage) onEdit?.(null);
@@ -335,6 +356,7 @@ export function ChatView({
             own={own}
             read={read}
             chatEnabled={canWrite}
+            host={cardHost}
             onVotePoll={effectiveVotePoll}
           />
           {!message.deleted && message.reactions && message.reactions.length > 0 && (
@@ -522,7 +544,7 @@ export function ChatView({
           className="cu-chat-composer"
           onSubmit={(event) => {
             event.preventDefault();
-            if (check.ok && !sending) onSend();
+            if (canSend && !sending) onSend();
           }}
         >
           <span
@@ -537,6 +559,32 @@ export function ChatView({
                 ? `${length} / ${rules.maxMessageLength}`
                 : 'Enter to send, Shift+Enter for a new line'}
           </span>
+          {stagedAttachment && (
+            <div className="cu-chat-staged">
+              {stagedAttachment.previewUrl ? (
+                <img src={stagedAttachment.previewUrl} alt="" className="cu-chat-staged-thumb" />
+              ) : (
+                <span className="cu-chat-staged-icon" aria-hidden="true">
+                  <Icon name={stagedAttachment.kind === 'IMAGE' ? 'image' : 'file'} size={22} />
+                </span>
+              )}
+              <div className="cu-chat-staged-text">
+                <strong>{stagedAttachment.file.name}</strong>
+                <span>
+                  {stagedAttachment.kind === 'IMAGE' ? 'Photo' : 'File'} · {formatFileSize(stagedAttachment.file.size)}
+                </span>
+              </div>
+              <button
+                type="button"
+                className="cu-icon-btn"
+                aria-label="Remove attachment"
+                disabled={sending}
+                onClick={() => onClearStagedAttachment?.()}
+              >
+                <Icon name="close" size={20} />
+              </button>
+            </div>
+          )}
           {editingMessage ? (
             <div className="cu-chat-reply cu-chat-editing-banner">
               <Icon name="edit" size={20} />
@@ -581,7 +629,7 @@ export function ChatView({
                 id="cu-chat-draft"
                 className="cu-chat-input"
                 rows={1}
-                placeholder="Message"
+                placeholder={stagedAttachment ? 'Add a caption…' : 'Message'}
                 value={draft}
                 aria-invalid={!check.ok && check.error !== null}
                 aria-describedby="cu-chat-count"
@@ -604,19 +652,27 @@ export function ChatView({
                 <PopupMenu
                   label="Attach"
                   className="cu-chat-attach-menu"
-                  items={attachItems}
+                  items={attachItems.map((item) => {
+                    if (item.id === 'chat-photo' && onPickAttachment && !item.onSelect) {
+                      return { ...item, onSelect: () => onPickAttachment('IMAGE') };
+                    }
+                    if (item.id === 'file' && onPickAttachment && !item.onSelect) {
+                      return { ...item, onSelect: () => onPickAttachment('FILE') };
+                    }
+                    return item;
+                  })}
                   onClose={() => setMenu(null)}
                 />
               )}
               {menu === 'emoji' && <EmojiPicker onPick={insertEmoji} onClose={() => setMenu(null)} />}
             </div>
-            {draft.trim() || editingMessage || !isFlagOn('SOON_VOICE_MESSAGES') ? (
+            {draft.trim() || stagedAttachment || editingMessage || !isFlagOn('SOON_VOICE_MESSAGES') ? (
               <button
                 type="submit"
                 className="cu-chat-send"
                 aria-label={editingMessage ? 'Save edit' : 'Send message'}
                 aria-busy={sending}
-                disabled={!check.ok || sending}
+                disabled={!canSend || sending}
               >
                 <Icon name={editingMessage ? 'check' : 'send'} size={26} />
               </button>
@@ -659,6 +715,8 @@ export interface GroupChatPanelProps {
   emptyDescription?: string;
   /** Notified when the backend refuses a write with 403 (e.g. a peer just blocked or DMs toggled off). */
   onWriteForbidden?: () => void;
+  /** Opens "Settle up" in Expenses at what the user owes this member (the expense card). */
+  onSettleUp?: (payeeId: string) => void;
 }
 
 const PAGE_SIZE = 50;
@@ -691,6 +749,7 @@ export function GroupChatPanel({
   readOnlyReason = null,
   emptyDescription,
   onWriteForbidden,
+  onSettleUp,
 }: GroupChatPanelProps) {
   const { authorizedFetch, apiBaseUrl, user } = useAuth();
   const getSocketUrl = useChatSocketUrl();
@@ -715,9 +774,44 @@ export function GroupChatPanel({
   const [pinnedList, setPinnedList] = useState<ChatMessageDto[]>([]);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
+  const [staged, setStaged] = useState<StagedAttachment | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<ChatMessageDto | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
+
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const clearStaged = useCallback(() => {
+    setStaged((prev) => {
+      if (prev?.previewUrl) URL.revokeObjectURL(prev.previewUrl);
+      return null;
+    });
+  }, []);
+
+  useEffect(() => () => {
+    clearStaged();
+  }, [clearStaged]);
+
+  const handleFileChosen = useCallback(
+    (kind: ChatAttachmentKind, file: File | undefined) => {
+      if (!file) return;
+      if (file.size === 0) {
+        setSendError('The selected file is empty.');
+        return;
+      }
+      setSendError(null);
+      setStaged((prev) => {
+        if (prev?.previewUrl) URL.revokeObjectURL(prev.previewUrl);
+        return {
+          file,
+          kind,
+          previewUrl: kind === 'IMAGE' ? URL.createObjectURL(file) : null,
+        };
+      });
+    },
+    [],
+  );
 
   const [reads, setReads] = useState<ReadPositions>(NO_READS);
   const [typingIds, setTypingIds] = useState<readonly string[]>([]);
@@ -764,6 +858,12 @@ export function GroupChatPanel({
     }
     return names;
   }, [members]);
+  const cardHost: CardHost = {
+    currentUserId,
+    memberName: (senderId) => senderLabel({ senderId }, namesById, currentUserId),
+    authorizedFetch,
+    onSettleUp,
+  };
 
   useEffect(() => {
     onTypingChangeRef.current?.(typingIds.map((id) => namesById.get(id) ?? 'Someone'));
@@ -992,8 +1092,9 @@ export function GroupChatPanel({
 
   async function send() {
     const check = checkDraft(draft, rules.maxMessageLength);
-    if (!check.ok || sending) return;
+    if (sending) return;
     if (editingMessage) {
+      if (!check.ok) return;
       setSending(true);
       setSendError(null);
       try {
@@ -1015,6 +1116,37 @@ export function GroupChatPanel({
       }
       return;
     }
+    if (staged) {
+      if (!check.ok && check.error !== null) return;
+      const caption = check.ok ? check.body : '';
+      setSending(true);
+      setSendError(null);
+      try {
+        const uploaded = await client.uploadAttachment(groupId, staged.file, staged.kind);
+        const sent = await client.sendMessage(groupId, caption, crypto.randomUUID(), replyingTo?.messageId, {
+          attachmentId: uploaded.attachmentId,
+          kind: uploaded.kind,
+          fileName: uploaded.fileName,
+          contentType: uploaded.contentType,
+          sizeBytes: uploaded.sizeBytes,
+        });
+        stickToBottomRef.current = true;
+        setMessages((previous) => mergeMessages(previous, [sent]));
+        setDraft('');
+        setReplyingTo(null);
+        clearStaged();
+      } catch (err) {
+        setSendError(err instanceof Error ? err.message : 'Unable to send the attachment.');
+        if (err instanceof ChatApiError && err.status === 403) {
+          await refreshRules();
+          onWriteForbidden?.();
+        }
+      } finally {
+        setSending(false);
+      }
+      return;
+    }
+    if (!check.ok) return;
     // A retry of the same text after a failure reuses its ID, so it is never stored twice.
     const pending =
       pendingSendRef.current?.body === check.body && pendingSendRef.current.replyToId === replyingTo?.messageId
@@ -1160,8 +1292,35 @@ export function GroupChatPanel({
           }}
         />
       )}
+      <input
+        ref={photoInputRef}
+        type="file"
+        accept="image/jpeg,image/png,image/webp,image/gif"
+        className="cu-sr-only"
+        aria-label="Choose a photo to send in chat"
+        onChange={(event) => {
+          handleFileChosen('IMAGE', event.target.files?.[0]);
+          event.target.value = '';
+        }}
+      />
+      <input
+        ref={fileInputRef}
+        type="file"
+        className="cu-sr-only"
+        aria-label="Choose a file to send in chat"
+        onChange={(event) => {
+          handleFileChosen('FILE', event.target.files?.[0]);
+          event.target.value = '';
+        }}
+      />
       <ChatView
         logRef={logRef}
+        stagedAttachment={staged}
+        onClearStagedAttachment={clearStaged}
+        onPickAttachment={(kind) => {
+          if (kind === 'IMAGE') photoInputRef.current?.click();
+          else fileInputRef.current?.click();
+        }}
         onLogScroll={(event) => {
           const log = event.currentTarget;
           const fromBottom = log.scrollHeight - log.scrollTop - log.clientHeight;
@@ -1199,6 +1358,7 @@ export function GroupChatPanel({
             ? (message, optionId) => void votePoll(message, optionId)
             : undefined
         }
+        cardHost={cardHost}
         onOpenQuote={jumpToMessage}
         conversationKind={conversationKind}
         readOnlyReason={readOnlyReason}
@@ -1255,7 +1415,7 @@ export function GroupChatPanel({
           </>
         }
       >
-        <p className="cu-chat-confirm-body">{confirmDelete?.body}</p>
+        <p className="cu-chat-confirm-body">{confirmDelete ? messagePreviewText(confirmDelete) : ''}</p>
       </Modal>
       {conversationKind !== 'DIRECT' && (
         <CreatePollModal

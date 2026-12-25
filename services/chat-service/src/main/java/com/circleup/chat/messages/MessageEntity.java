@@ -45,6 +45,18 @@ public class MessageEntity {
     @Column(name = "reference_id", updatable = false)
     private UUID referenceId;
 
+    @Column(name = "attachment_id")
+    private UUID attachmentId;
+
+    @Column(name = "attachment_file_name", length = 255)
+    private String attachmentFileName;
+
+    @Column(name = "attachment_content_type", length = 128)
+    private String attachmentContentType;
+
+    @Column(name = "attachment_size_bytes")
+    private Long attachmentSizeBytes;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -110,6 +122,33 @@ public class MessageEntity {
         return message;
     }
 
+    /**
+     * A member's message carrying an uploaded photo or file (and optional caption).
+     * Sets {@code referenceId} to {@code attachmentId} to satisfy {@code chk_messages_reference}.
+     */
+    public static MessageEntity attachment(
+            UUID groupId,
+            UUID senderId,
+            MessageType type,
+            String caption,
+            UUID clientMessageId,
+            UUID replyToId,
+            UUID attachmentId,
+            String fileName,
+            String contentType,
+            long sizeBytes,
+            Instant now
+    ) {
+        MessageEntity message = new MessageEntity(groupId, senderId, type, caption, clientMessageId, now);
+        message.replyToId = replyToId;
+        message.referenceId = attachmentId;
+        message.attachmentId = attachmentId;
+        message.attachmentFileName = fileName;
+        message.attachmentContentType = contentType;
+        message.attachmentSizeBytes = sizeBytes;
+        return message;
+    }
+
     /** A message from CircleUp itself, such as "Video call started". It has no sender. */
     public static MessageEntity system(UUID groupId, String body, Instant now) {
         return new MessageEntity(groupId, null, MessageType.SYSTEM, body, null, now);
@@ -171,11 +210,15 @@ public class MessageEntity {
     }
 
     /**
-     * Clears the text and records who deleted it and when. The row stays, so the history keeps its
-     * place and apps can show "message deleted".
+     * Clears the text and attachment metadata and records who deleted it and when.
+     * The row (and {@code referenceId}) stays so the history keeps its place and constraints hold.
      */
     public void markDeleted(UUID deletedBy, Instant now) {
         this.body = null;
+        this.attachmentId = null;
+        this.attachmentFileName = null;
+        this.attachmentContentType = null;
+        this.attachmentSizeBytes = null;
         this.deletedAt = now;
         this.deletedBy = deletedBy;
         this.pinnedAt = null;
@@ -198,7 +241,7 @@ public class MessageEntity {
         return type;
     }
 
-    /** Null once the message is deleted. */
+    /** Null once the message is deleted (or for an attachment without a caption). */
     public String getBody() {
         return body;
     }
@@ -215,6 +258,22 @@ public class MessageEntity {
     /** What a card is about, in the service that owns it; null for other messages. */
     public UUID getReferenceId() {
         return referenceId;
+    }
+
+    public UUID getAttachmentId() {
+        return attachmentId;
+    }
+
+    public String getAttachmentFileName() {
+        return attachmentFileName;
+    }
+
+    public String getAttachmentContentType() {
+        return attachmentContentType;
+    }
+
+    public Long getAttachmentSizeBytes() {
+        return attachmentSizeBytes;
     }
 
     public Instant getCreatedAt() {

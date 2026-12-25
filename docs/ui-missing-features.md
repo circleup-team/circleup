@@ -18,7 +18,10 @@ for a `FEATURE_` flag. Sizes: S is up to 2 days, M is 3 to 5 days, L is more tha
 | Pin | Message menu | Chat Service: a `pinned_messages` table, pin and unpin endpoints for owners and admins, and a WebSocket event. The web app also needs a pinned bar under the chat header. | `SOON_PIN_MESSAGE` | M |
 | Contacts | Main menu | Auth Service: a `contacts` table and endpoints to add, list and remove. Adding by email or phone must not reveal whether an account exists. Group Service: inviting a contact directly. | `SOON_CONTACTS` | L |
 
-Payments, expenses, events and shared locations are not announced in the chat yet, but the base for it is there: the
+Expenses are announced in the chat (`FEATURE_EXPENSE_CARDS`): the card shows the total, how it was split, your share and
+what you owe in total, with a button to "Settle up". An expense made while the chat is down gets no card.
+
+Payments, events and shared locations are not announced in the chat yet, but the base for it is there: the
 Chat Service stores card messages (`PHOTO`, `VOICE`, `FILE`, `EXPENSE`, `EVENT`, `LOCATION`, `PAYMENT`) that the owning
 service posts with the gRPC method `PostCardMessage`, and the web app draws each with its own file in
 `frontend/web/src/features/chat/cards/`. Until a card is built, that file shows an icon and the message's preview text.
