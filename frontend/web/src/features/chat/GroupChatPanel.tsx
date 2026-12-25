@@ -24,9 +24,10 @@ import {
 import { useAuth } from '../../shared/auth/index.ts';
 import { isFlagOn } from '../../shared/flags/index.ts';
 import { createChatClient } from './chatClient.ts';
-import { findInMessages, toMessageRows } from './chatDisplay.ts';
+import { toMessageRows } from './chatDisplay.ts';
 import {
   advanceRead,
+  applyReaction,
   canDeleteMessage,
   characterCount,
   checkDraft,
@@ -35,10 +36,13 @@ import {
   isReadByAll,
   mergeMessages,
   newestMessageId,
+  ownReaction,
   quoteFor,
+  REACTION_EMOJI,
   senderLabel,
   type ReadPositions,
 } from './chatLogic.ts';
+import { ChatSearch } from './ChatSearch.tsx';
 import { ChatSocket } from './chatSocket.ts';
 import { EmojiPicker } from './EmojiPicker.tsx';
 import { ChatApiError, type ChatMessageDto, type ChatSocketStatus, type EffectiveChatRulesDto } from './types.ts';
@@ -88,6 +92,8 @@ export interface ChatViewProps {
   replyingTo?: ChatMessageDto | null;
   /** Offers Reply; called with null to stop answering. */
   onReply?: (message: ChatMessageDto | null) => void;
+  /** Offers reactions; null takes your emoji off. */
+  onReact?: (message: ChatMessageDto, emoji: string | null) => void;
   /** The quote of a reply was clicked. */
   onOpenQuote?: (messageId: string) => void;
 }
@@ -137,6 +143,7 @@ export function ChatView({
   readPositions = NO_READS,
   replyingTo = null,
   onReply,
+  onReact,
   onOpenQuote,
 }: ChatViewProps) {
   const [menu, setMenu] = useState<'attach' | 'emoji' | null>(null);
@@ -168,11 +175,11 @@ export function ChatView({
   }
 
   function openMessageMenu(message: ChatMessageDto, x: number, y: number) {
-    // Kept inside the window: the menu is at most 230 wide and 260 high.
+    // Kept inside the window: the menu is at most 290 wide and 330 high.
     setMessageMenu({
       message,
-      x: Math.max(8, Math.min(x, window.innerWidth - 238)),
-      y: Math.max(8, Math.min(y, window.innerHeight - 268)),
+      x: Math.max(8, Math.min(x, window.innerWidth - 298)),
+      y: Math.max(8, Math.min(y, window.innerHeight - 338)),
     });
   }
 
@@ -269,6 +276,28 @@ export function ChatView({
               )}
             </span>
           </p>
+          {!message.deleted && message.reactions && message.reactions.length > 0 && (
+            <div className="cu-chat-reactions">
+              {message.reactions.map(({ emoji, userIds }) => {
+                const mine = Boolean(currentUserId) && userIds.includes(currentUserId!);
+                const who = userIds.map((senderId) => senderLabel({ senderId }, namesById, currentUserId)).join(', ');
+                return (
+                  <button
+                    key={emoji}
+                    type="button"
+                    className={mine ? 'cu-chat-reaction cu-chat-reaction-mine' : 'cu-chat-reaction'}
+                    aria-pressed={mine}
+                    aria-label={`${emoji} ${who}`}
+                    title={who}
+                    disabled={!onReact}
+                    onClick={() => onReact?.(message, mine ? null : emoji)}
+                  >
+                    {emoji} {userIds.length}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
         {!message.deleted && (
           <span className="cu-chat-msg-actions">
@@ -362,6 +391,29 @@ export function ChatView({
           className="cu-chat-msg-menu"
           style={{ left: messageMenu.x, top: messageMenu.y }}
           items={messageMenuItems(messageMenu.message)}
+          header={
+            onReact && (
+              <div className="cu-chat-react-row">
+                {REACTION_EMOJI.map((emoji) => {
+                  const mine = ownReaction(messageMenu.message, currentUserId) === emoji;
+                  return (
+                    <button
+                      key={emoji}
+                      type="button"
+                      aria-label={`React with ${emoji}`}
+                      aria-pressed={mine}
+                      onClick={() => {
+                        setMessageMenu(null);
+                        onReact(messageMenu.message, mine ? null : emoji);
+                      }}
+                    >
+                      {emoji}
+                    </button>
+                  );
+                })}
+              </div>
+            )
+          }
           onClose={() => setMessageMenu(null)}
         />
       )}
@@ -475,54 +527,6 @@ export function ChatView({
         </p>
       )}
     </section>
-  );
-}
-
-interface ChatSearchProps {
-  messages: readonly ChatMessageDto[];
-  namesById: ReadonlyMap<string, string>;
-  currentUserId: string | null;
-  onPick: (messageId: string) => void;
-  onClose: () => void;
-}
-
-/** Search in the messages loaded so far; a result jumps to its message. */
-function ChatSearch({ messages, namesById, currentUserId, onPick, onClose }: ChatSearchProps) {
-  const [query, setQuery] = useState('');
-  const results = findInMessages(messages, query);
-  return (
-    <div className="cu-chat-search" role="search">
-      <div className="cu-chat-search-row">
-        <Icon name="search" size={18} />
-        <input
-          type="search"
-          autoFocus
-          aria-label="Search messages"
-          placeholder="Search messages"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Escape') onClose();
-            if (event.key === 'Enter' && results[0]) onPick(results[0].messageId);
-          }}
-        />
-        <button type="button" className="cu-icon-btn" aria-label="Close search" onClick={onClose}>
-          <Icon name="close" />
-        </button>
-      </div>
-      {query.trim() && (
-        <div className="cu-chat-search-results">
-          {results.length === 0 && <p>No loaded messages match.</p>}
-          {results.map((message) => (
-            <button key={message.messageId} type="button" onClick={() => onPick(message.messageId)}>
-              <strong>{senderLabel(message, namesById, currentUserId)}</strong>
-              <time dateTime={message.createdAt}>{formatMessageTime(message.createdAt)}</time>
-              <span>{message.body}</span>
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
   );
 }
 
@@ -738,6 +742,7 @@ export function GroupChatPanel({
         typingTimers.set(userId, setTimeout(() => stopTyping(userId), TYPING_SHOWN_MS));
         setTypingIds((ids) => (ids.includes(userId) ? ids : [...ids, userId]));
       },
+      onReaction: (event) => setMessages((previous) => applyReaction(previous, event)),
       onStatus: setStatus,
       onServerError: (message) => setLoadError(message),
       onResubscribed: () => setReloadNonce((n) => n + 1),
@@ -868,6 +873,21 @@ export function GroupChatPanel({
     }
   }
 
+  async function react(message: ChatMessageDto, emoji: string | null) {
+    if (!currentUserId) return;
+    const before = ownReaction(message, currentUserId);
+    const show = (shown: string | null) =>
+      setMessages((previous) => applyReaction(previous, { messageId: message.messageId, userId: currentUserId, emoji: shown }));
+    // Shown at once, and put back if Chat Service refuses.
+    show(emoji);
+    try {
+      await client.react(groupId, message.messageId, emoji);
+    } catch (err) {
+      show(before);
+      setSendError(err instanceof Error ? err.message : 'Unable to react to the message.');
+    }
+  }
+
   async function deleteConfirmed() {
     const target = confirmDelete;
     if (!target) return;
@@ -889,6 +909,9 @@ export function GroupChatPanel({
       {searchOpen && (
         <ChatSearch
           messages={messages}
+          search={
+            isFlagOn('FEATURE_CHAT_SEARCH') ? (query, before) => client.searchMessages(groupId, query, before) : undefined
+          }
           namesById={namesById}
           currentUserId={currentUserId}
           onPick={jumpToMessage}
@@ -913,6 +936,11 @@ export function GroupChatPanel({
         readPositions={reads}
         replyingTo={replyingTo}
         onReply={isFlagOn('FEATURE_MESSAGE_REPLIES') ? setReplyingTo : undefined}
+        onReact={
+          isFlagOn('FEATURE_MESSAGE_REACTIONS') && rules.chatEnabled
+            ? (message, emoji) => void react(message, emoji)
+            : undefined
+        }
         onOpenQuote={jumpToMessage}
         messages={messages}
         namesById={namesById}

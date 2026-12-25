@@ -1,5 +1,5 @@
 import { chatReconnectDelayMs, parseChatFrame } from './chatLogic.ts';
-import type { ChatEventFrame, ChatReadFrame, ChatSocketStatus, ChatTypingFrame } from './types.ts';
+import type { ChatEventFrame, ChatReactionFrame, ChatReadFrame, ChatSocketStatus, ChatTypingFrame } from './types.ts';
 
 /** The parts of a browser WebSocket that {@link ChatSocket} uses, so tests can pass a fake. */
 export interface ChatWebSocketLike {
@@ -29,6 +29,8 @@ export interface ChatSocketOptions {
   onRead?: (event: ChatReadFrame) => void;
   /** Another member is writing. */
   onTyping?: (event: ChatTypingFrame) => void;
+  /** Someone set or removed their emoji on a message. */
+  onReaction?: (event: ChatReactionFrame) => void;
   onStatus?: (status: ChatSocketStatus) => void;
   /** An ERROR frame, e.g. "You are not a member of this group". */
   onServerError?: (message: string) => void;
@@ -160,6 +162,8 @@ export class ChatSocket {
         this.options.onRead?.(frame);
       } else if (frame.type === 'TYPING' && frame.groupId === this.options.groupId) {
         this.options.onTyping?.(frame);
+      } else if (frame.type === 'REACTION' && frame.groupId === this.options.groupId) {
+        this.options.onReaction?.(frame);
       } else if (frame.type === 'ERROR') {
         this.options.onServerError?.(frame.message);
       }

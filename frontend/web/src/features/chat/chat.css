@@ -369,6 +369,62 @@
   margin: 6px auto;
 }
 
+/* Reactions: chips under the text, and the row at the top of the message menu. */
+.cu-chat-reactions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 5px;
+}
+
+.cu-chat-reaction {
+  padding: 3px 9px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent-bg);
+  color: inherit;
+  font: inherit;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.cu-chat-reaction:disabled {
+  cursor: default;
+}
+
+.cu-chat-reaction-mine {
+  background: var(--button);
+  color: var(--on-button);
+}
+
+.cu-chat-react-row {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 4px;
+  padding: 4px 6px 6px;
+  border-bottom: 1px solid var(--border);
+}
+
+.cu-chat-react-row button {
+  width: 32px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  font-size: 1.25rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.cu-chat-react-row button:hover,
+.cu-chat-react-row button:focus-visible,
+.cu-chat-react-row button[aria-pressed='true'] {
+  outline: 0;
+  background: var(--accent-bg);
+}
+
 /* Composer */
 .cu-chat-composer {
   width: 100%;
@@ -552,6 +608,11 @@
   font: inherit;
 }
 
+/* The row has its own close button. */
+.cu-chat-search-row input::-webkit-search-cancel-button {
+  display: none;
+}
+
 .cu-chat-search-results {
   position: absolute;
   top: 100%;
@@ -569,7 +630,12 @@
   text-align: center;
 }
 
-.cu-chat-search-results button {
+.cu-chat-search-more {
+  display: flex;
+  justify-content: center;
+}
+
+.cu-chat-search-results > button {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 2px 10px;
@@ -585,8 +651,8 @@
   cursor: pointer;
 }
 
-.cu-chat-search-results button:hover,
-.cu-chat-search-results button:focus-visible {
+.cu-chat-search-results > button:hover,
+.cu-chat-search-results > button:focus-visible {
   outline: 0;
   background: var(--row-hover);
 }

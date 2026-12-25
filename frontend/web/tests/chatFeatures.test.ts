@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createChatClient } from '../src/features/chat/chatClient.ts';
-import { advanceRead, isReadByAll, parseChatFrame, quoteFor, typingLabel, type ReadPositions } from '../src/features/chat/chatLogic.ts';
+import {
+  advanceRead,
+  applyReaction,
+  isReadByAll,
+  ownReaction,
+  parseChatFrame,
+  quoteFor,
+  typingLabel,
+  type ReadPositions,
+} from '../src/features/chat/chatLogic.ts';
 import { ChatSocket, type ChatWebSocketLike } from '../src/features/chat/chatSocket.ts';
 import { membersLabel, presenceLabel } from '../src/features/chat/presence.ts';
 import type { ChatMessageDto, ChatReadFrame } from '../src/features/chat/types.ts';
@@ -168,4 +177,44 @@ test('a quote follows the loaded message, which may have been deleted since', ()
   assert.equal(quoteFor(reply, [message({ deleted: true, body: null })])?.deleted, true);
   assert.equal(quoteFor(message(), []), null);
   assert.equal(quoteFor({ ...reply, deleted: true }, []), null);
+});
+
+// ---- Reactions -----
+
+test('a member has one emoji on a message; the live echo of the same one changes nothing', () => {
+  let messages = applyReaction([message()], { messageId: 'm1', userId: 'ravi', emoji: '👍' });
+  messages = applyReaction(messages, { messageId: 'm1', userId: 'meena', emoji: '👍' });
+  const echoed = applyReaction(messages, { messageId: 'm1', userId: 'ravi', emoji: '👍' });
+  assert.deepEqual(echoed[0]!.reactions, [{ emoji: '👍', userIds: ['ravi', 'meena'] }]);
+  messages = applyReaction(messages, { messageId: 'm1', userId: 'ravi', emoji: '🎉' });
+  assert.deepEqual(messages[0]!.reactions, [{ emoji: '👍', userIds: ['meena'] }, { emoji: '🎉', userIds: ['ravi'] }]);
+  assert.equal(ownReaction(messages[0]!, 'ravi'), '🎉');
+  messages = applyReaction(messages, { messageId: 'm1', userId: 'ravi' });
+  assert.deepEqual(messages[0]!.reactions, [{ emoji: '👍', userIds: ['meena'] }]);
+  assert.equal(ownReaction(messages[0]!, 'ravi'), null);
+});
+
+test('reactions are set with PUT and removed with DELETE, and REACTION frames are parsed', async () => {
+  const { client, requests } = clientAnswering({});
+  await client.react(GROUP, 'm1', '🔥');
+  await client.react(GROUP, 'm1', null);
+  const url = `https://gw/api/v1/groups/${GROUP}/messages/m1/reaction`;
+  assert.deepEqual(requests, [
+    { url, method: 'PUT', body: { emoji: '🔥' } },
+    { url, method: 'DELETE', body: undefined },
+  ]);
+  const frame = { type: 'REACTION', groupId: GROUP, messageId: 'm1', userId: 'ravi' };
+  assert.deepEqual(parseChatFrame(frame), { ...frame, emoji: undefined });
+  assert.equal(parseChatFrame({ ...frame, messageId: 5 }), null);
+});
+
+// ---- Search -----
+
+test('search asks for the text as typed, and for older matches with before', async () => {
+  const { client, requests } = clientAnswering({ items: [], hasMore: false, nextBefore: null });
+  await client.searchMessages(GROUP, '50% off & more');
+  await client.searchMessages(GROUP, 'ferry', 'm9');
+  const url = `https://gw/api/v1/groups/${GROUP}/messages/search`;
+  assert.equal(requests[0]!.url, `${url}?q=50%25+off+%26+more&limit=30`);
+  assert.equal(requests[1]!.url, `${url}?q=ferry&limit=30&before=m9`);
 });

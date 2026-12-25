@@ -89,6 +89,16 @@ export function parseChatFrame(raw: unknown): ChatServerFrame | null {
       return typeof frame.groupId === 'string' && typeof frame.userId === 'string'
         ? { type: 'TYPING', groupId: frame.groupId, userId: frame.userId }
         : null;
+    case 'REACTION':
+      return typeof frame.groupId === 'string' && typeof frame.messageId === 'string' && typeof frame.userId === 'string'
+        ? {
+            type: 'REACTION',
+            groupId: frame.groupId,
+            messageId: frame.messageId,
+            userId: frame.userId,
+            emoji: typeof frame.emoji === 'string' ? frame.emoji : undefined,
+          }
+        : null;
     case 'SUBSCRIBED':
     case 'UNSUBSCRIBED':
       return typeof frame.groupId === 'string' ? { type: frame.type, groupId: frame.groupId } : null;
@@ -203,6 +213,37 @@ export function quoteFor(reply: ChatMessageDto, messages: readonly ChatMessageDt
   if (!reply.replyTo || reply.deleted) return null;
   const { messageId } = reply.replyTo;
   return messages.find((message) => message.messageId === messageId) ?? reply.replyTo;
+}
+
+/** The emoji Chat Service accepts as reactions. */
+export const REACTION_EMOJI = ['👍', '❤️', '😂', '😮', '😢', '🙏', '🔥', '🎉'] as const;
+
+/** Puts {@code userId}'s emoji on a message, in place of the one they had; null takes it off. */
+export function applyReaction(
+  messages: readonly ChatMessageDto[],
+  { messageId, userId, emoji }: { messageId: string; userId: string; emoji?: string | null },
+): ChatMessageDto[] {
+  return messages.map((message) => {
+    if (message.messageId !== messageId || message.deleted) return message;
+    const before = message.reactions ?? [];
+    // Already so (the live echo of your own tap): keep the order.
+    if (emoji && before.some((reaction) => reaction.emoji === emoji && reaction.userIds.includes(userId))) return message;
+    const reactions = before
+      .map((reaction) => ({ ...reaction, userIds: reaction.userIds.filter((id) => id !== userId) }))
+      .filter((reaction) => reaction.userIds.length > 0 || reaction.emoji === emoji);
+    if (emoji) {
+      const same = reactions.find((reaction) => reaction.emoji === emoji);
+      if (same) same.userIds.push(userId);
+      else reactions.push({ emoji, userIds: [userId] });
+    }
+    return { ...message, reactions };
+  });
+}
+
+/** The emoji this user has on the message. */
+export function ownReaction(message: ChatMessageDto, userId: string | null | undefined): string | null {
+  if (!userId) return null;
+  return message.reactions?.find((reaction) => reaction.userIds.includes(userId))?.emoji ?? null;
 }
 
 /** The newest message loaded: what marking the chat read points at. */

@@ -19,9 +19,12 @@ import com.circleup.chat.exception.ChatException;
 import com.circleup.chat.grpc.client.GroupServiceClient;
 import com.circleup.chat.live.ChatWebSocketHandler;
 import com.circleup.chat.messages.MessageDto;
+import com.circleup.chat.messages.MessageSearchResponse;
 import com.circleup.chat.messages.MessageService;
+import com.circleup.chat.messages.ReactionDto;
 import com.circleup.chat.presence.OnlineUsers;
 import com.circleup.chat.presence.OnlineUsers.UserPresence;
+import com.circleup.chat.reactions.ReactionService;
 import com.circleup.chat.reads.ChatReadService;
 import com.circleup.chat.reads.ChatReadsResponse.MemberRead;
 import com.circleup.common.security.CurrentUser;
@@ -95,6 +98,8 @@ class ChatFeaturesIntegrationTest {
     private MessageService messageService;
     @Autowired
     private ChatReadService readService;
+    @Autowired
+    private ReactionService reactionService;
     @Autowired
     private OnlineUsers onlineUsers;
     @Autowired
@@ -239,6 +244,98 @@ class ChatFeaturesIntegrationTest {
             ChatException refused = catchThrowableOfType(ChatException.class,
                     () -> messageService.send(RAVI, GROUP, "re", null, target.messageId()));
             assertThat(refused.getReason()).isEqualTo(ChatException.Reason.BAD_REQUEST);
+        }
+    }
+
+    @Test
+    void aMemberHasOneReactionPerMessageAndEveryChangeGoesLiveOnce() throws Exception {
+        MessageDto message = messageService.send(ASHA, GROUP, "We got the villa!", null).message();
+        FakeSocket asha = open(ASHA);
+
+        reactionService.react(RAVI, GROUP, message.messageId(), "👍");
+        reactionService.react(RAVI, GROUP, message.messageId(), "👍");
+        reactionService.react(MEERA, GROUP, message.messageId(), "🎉");
+        reactionService.react(RAVI, GROUP, message.messageId(), "🎉");
+
+        assertThat(reactionsOf(message)).containsExactly(
+                new ReactionDto("🎉", List.of(MEERA.userId(), RAVI.userId())));
+        reactionService.remove(MEERA, GROUP, message.messageId());
+        reactionService.remove(MEERA, GROUP, message.messageId());
+        assertThat(reactionsOf(message)).containsExactly(new ReactionDto("🎉", List.of(RAVI.userId())));
+
+        await().atMost(WAIT).until(() -> asha.ofType("REACTION").size() == 4);
+        JsonNode removed = asha.ofType("REACTION").getLast();
+        assertThat(removed.path("messageId").asString()).isEqualTo(message.messageId().toString());
+        assertThat(removed.path("userId").asString()).isEqualTo(MEERA.userId().toString());
+        assertThat(removed.has("emoji")).isFalse();
+        // Not a message: nothing new to read.
+        assertThat(readService.unread(ASHA.userId(), GROUP).unreadCount()).isZero();
+    }
+
+    @Test
+    void reactionsAreRefusedForOutsidersOtherEmojiAndMessagesThatCannotHaveThem() {
+        MessageDto message = messageService.send(ASHA, GROUP, "hi", null).message();
+        MessageDto system = messageService.postSystemMessage(GROUP, "Video call started");
+        CurrentUser outsider = new CurrentUser(OUTSIDER, "USER", "IN-KL");
+
+        assertThat(reasonOf(() -> reactionService.react(outsider, GROUP, message.messageId(), "👍")))
+                .isEqualTo(ChatException.Reason.FORBIDDEN);
+        assertThat(reasonOf(() -> reactionService.react(RAVI, GROUP, message.messageId(), "rude words")))
+                .isEqualTo(ChatException.Reason.BAD_REQUEST);
+        assertThat(reasonOf(() -> reactionService.react(RAVI, GROUP, message.messageId(), null)))
+                .isEqualTo(ChatException.Reason.BAD_REQUEST);
+        assertThat(reasonOf(() -> reactionService.react(RAVI, GROUP, system.messageId(), "👍")))
+                .isEqualTo(ChatException.Reason.NOT_FOUND);
+
+        reactionService.react(RAVI, GROUP, message.messageId(), "👍");
+        messageService.delete(ASHA.userId(), GROUP, message.messageId());
+        assertThat(messageService.history(RAVI.userId(), GROUP, null, null).items())
+                .allSatisfy(item -> assertThat(item.reactions()).isNull());
+    }
+
+    private List<ReactionDto> reactionsOf(MessageDto message) {
+        return messageService.history(ASHA.userId(), GROUP, null, null).items().stream()
+                .filter(item -> item.messageId().equals(message.messageId()))
+                .findFirst().orElseThrow().reactions();
+    }
+
+    private static ChatException.Reason reasonOf(Runnable call) {
+        return catchThrowableOfType(ChatException.class, call::run).getReason();
+    }
+
+    @Test
+    void searchFindsTextInTheWholeHistoryPageByPage() {
+        UUID otherGroup = UUID.randomUUID();
+        when(groupServiceClient.isMember(otherGroup, ASHA.userId())).thenReturn(true);
+        messageService.send(ASHA, otherGroup, "ferry elsewhere", null);
+        MessageDto first = messageService.send(ASHA, GROUP, "The FERRY leaves at 6", null).message();
+        MessageDto second = messageService.send(RAVI, GROUP, "ferry tickets are 50% off", null).message();
+        messageService.send(RAVI, GROUP, "ticket no 500", null);
+        MessageDto gone = messageService.send(ASHA, GROUP, "ferry cancelled", null).message();
+        messageService.delete(ASHA.userId(), GROUP, gone.messageId());
+        messageService.postSystemMessage(GROUP, "ferry call started");
+
+        MessageSearchResponse newest = messageService.search(MEERA.userId(), GROUP, " Ferry ", null, 1);
+        assertThat(newest.items()).extracting(MessageDto::messageId).containsExactly(second.messageId());
+        assertThat(newest.hasMore()).isTrue();
+        MessageSearchResponse older = messageService.search(MEERA.userId(), GROUP, "ferry", newest.nextBefore(), 1);
+        assertThat(older.items()).extracting(MessageDto::messageId).containsExactly(first.messageId());
+        assertThat(older.hasMore()).isFalse();
+        assertThat(older.nextBefore()).isNull();
+
+        // % and _ are text to find, not wildcards.
+        assertThat(messageService.search(MEERA.userId(), GROUP, "50%", null, null).items())
+                .extracting(MessageDto::messageId).containsExactly(second.messageId());
+        assertThat(messageService.search(MEERA.userId(), GROUP, "f_rry", null, null).items()).isEmpty();
+    }
+
+    @Test
+    void searchIsForMembersAndNeedsAUsableQuery() {
+        assertThat(reasonOf(() -> messageService.search(OUTSIDER, GROUP, "ferry", null, null)))
+                .isEqualTo(ChatException.Reason.FORBIDDEN);
+        for (String query : new String[]{null, "  ", "x".repeat(101)}) {
+            assertThat(reasonOf(() -> messageService.search(ASHA.userId(), GROUP, query, null, null)))
+                    .isEqualTo(ChatException.Reason.BAD_REQUEST);
         }
     }
 
