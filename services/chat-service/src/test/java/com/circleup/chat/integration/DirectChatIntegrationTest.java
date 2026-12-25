@@ -14,6 +14,7 @@ import com.circleup.chat.grpc.client.GroupServiceClient;
 import com.circleup.chat.messages.MessageDto;
 import com.circleup.chat.messages.MessageService;
 import com.circleup.chat.messages.MessageType;
+import com.circleup.chat.messages.PinDuration;
 import com.circleup.chat.polls.CreatePollRequest;
 import com.circleup.chat.polls.PollService;
 import com.circleup.chat.reactions.ReactionService;
@@ -156,7 +157,7 @@ class DirectChatIntegrationTest {
         assertThat(edited.editedAt()).isNotNull();
 
         // Both participants can pin/unpin in a DM; outsiders get 403.
-        MessageDto pinned = messageService.pin(RAVI, convId, first.messageId());
+        MessageDto pinned = messageService.pin(RAVI, convId, first.messageId(), PinDuration.ALWAYS);
         assertThat(pinned.pinnedAt()).isNotNull();
         assertThat(messageService.pinned(ASHA_ID, convId)).hasSize(1);
         messageService.unpin(RAVI, convId, first.messageId());
@@ -210,7 +211,7 @@ class DirectChatIntegrationTest {
         assertThat(catchThrowableOfType(ChatException.class,
                 () -> messageService.edit(ASHA, convId, m.messageId(), "nope")).getReason()).isEqualTo(Reason.FORBIDDEN);
         assertThat(catchThrowableOfType(ChatException.class,
-                () -> messageService.pin(ASHA, convId, m.messageId())).getReason()).isEqualTo(Reason.FORBIDDEN);
+                () -> messageService.pin(ASHA, convId, m.messageId(), PinDuration.ALWAYS)).getReason()).isEqualTo(Reason.FORBIDDEN);
         assertThat(catchThrowableOfType(ChatException.class,
                 () -> reactionService.react(RAVI, convId, m.messageId(), "👍")).getReason()).isEqualTo(Reason.FORBIDDEN);
         assertThat(catchThrowableOfType(ChatException.class,
