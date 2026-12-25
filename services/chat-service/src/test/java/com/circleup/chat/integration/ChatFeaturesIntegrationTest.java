@@ -150,6 +150,27 @@ class ChatFeaturesIntegrationTest {
         assertThat(asha.ofType("READ").getLast().path("userId").asString()).isEqualTo(MEERA.userId().toString());
     }
 
+    @Test
+    void typingReachesTheOthersWithTheChatOpenAndNotTheWriterOrAnOutsider() throws Exception {
+        FakeSocket asha = open(ASHA);
+        FakeSocket ravi = open(RAVI);
+        FakeSocket outsider = connect(OUTSIDER);
+        String typing = "{\"type\":\"TYPING\",\"groupId\":\"" + GROUP + "\"}";
+
+        outsider.send(typing);
+        ravi.send(typing);
+        ravi.send(typing);
+
+        await().atMost(WAIT).until(() -> !asha.ofType("TYPING").isEmpty());
+        // A message sent afterwards arrives after any TYPING still on its way.
+        messageService.send(RAVI, GROUP, "done", null);
+        await().atMost(WAIT).until(() -> !asha.ofType("MESSAGE").isEmpty() && !ravi.ofType("MESSAGE").isEmpty());
+        assertThat(asha.ofType("TYPING")).singleElement().satisfies(event ->
+                assertThat(event.path("userId").asString()).isEqualTo(RAVI.userId().toString()));
+        assertThat(ravi.ofType("TYPING")).isEmpty();
+        assertThat(outsider.frames).isEmpty();
+    }
+
     /** A member's socket with the group's chat open. */
     private FakeSocket open(CurrentUser member) throws Exception {
         FakeSocket socket = connect(member.userId());

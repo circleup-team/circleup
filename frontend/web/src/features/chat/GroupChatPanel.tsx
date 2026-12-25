@@ -493,12 +493,17 @@ export interface GroupChatPanelProps {
   onUnreadChange?: (count: number) => void;
   /** Called with the newest message whenever it changes, for the group list. */
   onLastMessage?: (message: ChatMessageDto) => void;
+  /** Called with the names of the members who are writing now. */
+  onTypingChange?: (names: string[]) => void;
   attachItems?: readonly MenuItem[];
   searchOpen?: boolean;
   onCloseSearch?: () => void;
 }
 
 const PAGE_SIZE = 50;
+
+/** Someone counts as writing for this long after their last TYPING event (sent every 3 s). */
+const TYPING_SHOWN_MS = 5_000;
 
 /** Unsent text per user and group, so opening Expenses or another group does not lose it. */
 const drafts = new Map<string, string>();
@@ -512,6 +517,7 @@ export function GroupChatPanel({
   members,
   onUnreadChange,
   onLastMessage,
+  onTypingChange,
   attachItems,
   searchOpen = false,
   onCloseSearch,
@@ -539,6 +545,7 @@ export function GroupChatPanel({
   const [reloadNonce, setReloadNonce] = useState(0);
 
   const [reads, setReads] = useState<ReadPositions>(NO_READS);
+  const [typingIds, setTypingIds] = useState<readonly string[]>([]);
 
   const logRef = useRef<HTMLDivElement | null>(null);
   const stickToBottomRef = useRef(true);
@@ -548,12 +555,15 @@ export function GroupChatPanel({
   const sessionRef = useRef(session);
   const onUnreadChangeRef = useRef(onUnreadChange);
   const onLastMessageRef = useRef(onLastMessage);
+  const onTypingChangeRef = useRef(onTypingChange);
+  const socketRef = useRef<ChatSocket | null>(null);
 
   useEffect(() => {
     sessionRef.current = session;
     onUnreadChangeRef.current = onUnreadChange;
     onLastMessageRef.current = onLastMessage;
-  }, [session, onUnreadChange, onLastMessage]);
+    onTypingChangeRef.current = onTypingChange;
+  }, [session, onUnreadChange, onLastMessage, onTypingChange]);
 
   const setDraft = useCallback(
     (text: string) => {
@@ -578,6 +588,10 @@ export function GroupChatPanel({
     }
     return names;
   }, [members]);
+
+  useEffect(() => {
+    onTypingChangeRef.current?.(typingIds.map((id) => namesById.get(id) ?? 'Someone'));
+  }, [typingIds, namesById]);
 
   const markRead = useCallback(
     (list: readonly ChatMessageDto[]) => {
@@ -657,6 +671,12 @@ export function GroupChatPanel({
 
   // Live messages while the tab is open.
   useEffect(() => {
+    const typingTimers = new Map<string, ReturnType<typeof setTimeout>>();
+    const stopTyping = (userId: string) => {
+      clearTimeout(typingTimers.get(userId));
+      typingTimers.delete(userId);
+      setTypingIds((ids) => (ids.includes(userId) ? ids.filter((id) => id !== userId) : ids));
+    };
     const socket = new ChatSocket({
       groupId,
       getUrl: async () => {
@@ -670,16 +690,28 @@ export function GroupChatPanel({
         // Whoever writes has read what came before.
         if (type === 'MESSAGE' && message.senderId) {
           const { senderId, createdAt } = message;
+          stopTyping(senderId);
           setReads((previous) => advanceRead(previous, senderId, createdAt));
         }
       },
       onRead: ({ userId, lastReadAt }) => setReads((previous) => advanceRead(previous, userId, lastReadAt)),
+      onTyping: ({ userId }) => {
+        clearTimeout(typingTimers.get(userId));
+        typingTimers.set(userId, setTimeout(() => stopTyping(userId), TYPING_SHOWN_MS));
+        setTypingIds((ids) => (ids.includes(userId) ? ids : [...ids, userId]));
+      },
       onStatus: setStatus,
       onServerError: (message) => setLoadError(message),
       onResubscribed: () => setReloadNonce((n) => n + 1),
     });
+    socketRef.current = socket;
     socket.start();
-    return () => socket.stop();
+    return () => {
+      socketRef.current = null;
+      socket.stop();
+      typingTimers.forEach((timer) => clearTimeout(timer));
+      setTypingIds([]);
+    };
   }, [groupId, apiBaseUrl, refreshSession]);
 
   // Keep the view at the newest message unless the user scrolled up to read; mark it read.
@@ -815,7 +847,10 @@ export function GroupChatPanel({
         sendError={sendError}
         deletingId={deletingId}
         onLoadOlder={() => void loadOlder()}
-        onDraftChange={setDraft}
+        onDraftChange={(text) => {
+          setDraft(text);
+          if (text.trim() && isFlagOn('FEATURE_TYPING_INDICATOR')) socketRef.current?.typing();
+        }}
         onSend={() => void send()}
         onDelete={setConfirmDelete}
         onDismissSendError={() => setSendError(null)}

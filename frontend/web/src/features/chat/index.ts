@@ -15,6 +15,7 @@ export {
   newestMessageId,
   parseChatFrame,
   senderLabel,
+  typingLabel,
 } from './chatLogic.ts';
 export { ChatSocket } from './chatSocket.ts';
 export type { ChatSocketOptions, ChatSocketTimers, ChatWebSocketLike } from './chatSocket.ts';

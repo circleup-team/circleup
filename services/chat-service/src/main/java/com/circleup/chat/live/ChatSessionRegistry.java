@@ -6,6 +6,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -80,14 +81,21 @@ public class ChatSessionRegistry {
         removeFromGroup(groupId, connection);
     }
 
-    /** Sends the event to every connection on this instance that follows its group. */
+    /**
+     * Sends the event to every connection on this instance that follows its group. The member who is
+     * typing does not hear about it.
+     */
     public void deliver(ChatEvent event) {
         Set<Connection> followers = byGroup.get(event.groupId());
         if (followers == null || followers.isEmpty()) {
             return;
         }
         String payload = json.writeValueAsString(event);
+        boolean typing = ChatEvent.TYPING.equals(event.type());
         for (Connection connection : List.copyOf(followers)) {
+            if (typing && connection.userId.equals(event.userId())) {
+                continue;
+            }
             sendText(connection, payload);
         }
     }
@@ -136,6 +144,7 @@ public class ChatSessionRegistry {
         private final UUID userId;
         private final String connectionId;
         private final Set<UUID> groups = ConcurrentHashMap.newKeySet();
+        private final AtomicLong lastTypingAt = new AtomicLong();
 
         Connection(WebSocketSession session, UUID userId, String connectionId) {
             this.session = session;
@@ -154,6 +163,16 @@ public class ChatSessionRegistry {
 
         public Set<UUID> groups() {
             return Set.copyOf(groups);
+        }
+
+        public boolean follows(UUID groupId) {
+            return groups.contains(groupId);
+        }
+
+        /** @return false if this connection already said it was typing within {@code gapMillis} */
+        boolean mayType(long nowMillis, long gapMillis) {
+            long last = lastTypingAt.get();
+            return nowMillis - last >= gapMillis && lastTypingAt.compareAndSet(last, nowMillis);
         }
 
         public boolean isOpen() {

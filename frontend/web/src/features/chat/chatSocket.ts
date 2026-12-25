@@ -1,5 +1,5 @@
 import { chatReconnectDelayMs, parseChatFrame } from './chatLogic.ts';
-import type { ChatEventFrame, ChatReadFrame, ChatSocketStatus } from './types.ts';
+import type { ChatEventFrame, ChatReadFrame, ChatSocketStatus, ChatTypingFrame } from './types.ts';
 
 /** The parts of a browser WebSocket that {@link ChatSocket} uses, so tests can pass a fake. */
 export interface ChatWebSocketLike {
@@ -26,6 +26,8 @@ export interface ChatSocketOptions {
   onEvent: (event: ChatEventFrame) => void;
   /** A member has read further. */
   onRead?: (event: ChatReadFrame) => void;
+  /** Another member is writing. */
+  onTyping?: (event: ChatTypingFrame) => void;
   onStatus?: (status: ChatSocketStatus) => void;
   /** An ERROR frame, e.g. "You are not a member of this group". */
   onServerError?: (message: string) => void;
@@ -38,6 +40,9 @@ export interface ChatSocketOptions {
 }
 
 const OPEN = 1;
+
+/** While someone writes, the others hear it this often. */
+export const TYPING_INTERVAL_MS = 3_000;
 
 /**
  * Follows one group's chat on {@code /ws/chat}: subscribes when the socket opens, pings every 25 s,
@@ -54,6 +59,7 @@ export class ChatSocket {
   private attempt = 0;
   private subscribedOnce = false;
   private stopped = true;
+  private lastTypingAt = 0;
 
   constructor(options: ChatSocketOptions) {
     this.options = options;
@@ -69,6 +75,13 @@ export class ChatSocket {
     if (!this.stopped) return;
     this.stopped = false;
     void this.connect();
+  }
+
+  /** Tells the others that you are writing; call it on every key, it sends at most one in 3 s. */
+  typing(now: number = Date.now()): void {
+    if (this.socket?.readyState !== OPEN || now - this.lastTypingAt < TYPING_INTERVAL_MS) return;
+    this.lastTypingAt = now;
+    this.socket.send(JSON.stringify({ type: 'TYPING', groupId: this.options.groupId }));
   }
 
   stop(): void {
@@ -139,6 +152,8 @@ export class ChatSocket {
         this.options.onEvent(frame);
       } else if (frame.type === 'READ' && frame.groupId === this.options.groupId) {
         this.options.onRead?.(frame);
+      } else if (frame.type === 'TYPING' && frame.groupId === this.options.groupId) {
+        this.options.onTyping?.(frame);
       } else if (frame.type === 'ERROR') {
         this.options.onServerError?.(frame.message);
       }
