@@ -13,6 +13,7 @@ import {
   type EffectiveChatRulesDto,
   type GroupPresenceDto,
   type PollDto,
+  type PinDuration,
 } from './types.ts';
 
 export type AuthorizedFetch = (pathOrUrl: string, init?: RequestInit) => Promise<Response>;
@@ -55,8 +56,8 @@ export interface ChatClient {
   uploadAttachment(groupId: string, file: File, kind: ChatAttachmentKind): Promise<ChatAttachmentDto>;
   /** Sends your edit for one of your own text messages. */
   editMessage(groupId: string, messageId: string, body: string): Promise<ChatMessageDto>;
-  /** Pins a message in a group (owner/admin only). */
-  pinMessage(groupId: string, messageId: string): Promise<ChatMessageDto>;
+  /** Pins a message in a group (owner/admin only); pinning again starts the time anew. */
+  pinMessage(groupId: string, messageId: string, duration: PinDuration): Promise<ChatMessageDto>;
   /** Unpins a message in a group (owner/admin only). */
   unpinMessage(groupId: string, messageId: string): Promise<ChatMessageDto>;
   /** Currently pinned messages of a group, newest pinned first. */
@@ -144,9 +145,10 @@ export function createChatClient(authorizedFetch: AuthorizedFetch, apiBaseUrl: s
       return parseJsonOrThrow<ChatMessageDto>(response, 'Unable to edit the message.');
     },
 
-    async pinMessage(groupId, messageId) {
+    async pinMessage(groupId, messageId, duration) {
       const response = await authorizedFetch(messagesUrl(groupId, `/${encodeURIComponent(messageId)}/pin`), {
         method: 'POST',
+        body: JSON.stringify({ duration }),
       });
       return parseJsonOrThrow<ChatMessageDto>(response, 'Unable to pin the message.');
     },

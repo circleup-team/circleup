@@ -2,6 +2,7 @@ import {
   Fragment,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -42,7 +43,9 @@ import {
   checkDraft,
   DEFAULT_CHAT_RULES,
   formatFileSize,
+  isPinned,
   isReadByAll,
+  keepOwnVotes,
   latestPinnedMessage,
   mergeMessages,
   messagePreviewText,
@@ -51,6 +54,7 @@ import {
   quoteFor,
   REACTION_EMOJI,
   senderLabel,
+  typingNames,
   type ReadPositions,
 } from './chatLogic.ts';
 import { ChatSearch } from './ChatSearch.tsx';
@@ -58,6 +62,7 @@ import { ChatSocket } from './chatSocket.ts';
 import { CreatePollModal } from './CreatePollModal.tsx';
 import { EmojiPicker } from './EmojiPicker.tsx';
 import { ForwardMessageModal } from './ForwardMessageModal.tsx';
+import { PinDurationModal, PinnedListModal } from './PinModals.tsx';
 import {
   ChatApiError,
   type ChatAttachmentKind,
@@ -65,6 +70,7 @@ import {
   type ChatSocketStatus,
   type CreatePollRequest,
   type EffectiveChatRulesDto,
+  type PinDuration,
 } from './types.ts';
 import { useChatSocketUrl } from './useChatSocketUrl.ts';
 import './chat.css';
@@ -151,6 +157,15 @@ export interface ChatViewProps {
   readOnlyReason?: string | null;
   /** Empty-state description override. */
   emptyDescription?: string;
+  /** Opens the list of everything that is pinned. */
+  onShowPinnedList?: () => void;
+  /** The members who are writing now, shown as a bubble after the newest message. */
+  typing?: readonly ChatTyper[];
+}
+
+export interface ChatTyper {
+  userId: string;
+  name: string;
 }
 
 const NO_READS: ReadPositions = new Map();
@@ -210,6 +225,8 @@ export function ChatView({
   conversationKind = 'GROUP',
   readOnlyReason = null,
   emptyDescription,
+  onShowPinnedList,
+  typing = [],
 }: ChatViewProps) {
   const [menu, setMenu] = useState<'attach' | 'emoji' | null>(null);
   const [messageMenu, setMessageMenu] = useState<{ message: ChatMessageDto; x: number; y: number } | null>(null);
@@ -275,7 +292,7 @@ export function ChatView({
     if (effectivePin && canPinMessage(message, canPin)) {
       items.push({
         id: 'pin',
-        label: message.pinnedAt ? 'Unpin' : 'Pin',
+        label: isPinned(message) ? 'Unpin' : 'Pin',
         icon: 'bookmark',
         onSelect: () => effectivePin(message),
       });
@@ -434,9 +451,19 @@ export function ChatView({
             <Icon name="bookmark" size={16} />
             <span className="cu-chat-pinned-text">
               <strong>Pinned message</strong>
-              <span>{pinnedMessage.body ?? ''}</span>
+              <span>{messagePreviewText(pinnedMessage)}</span>
             </span>
           </button>
+          {onShowPinnedList && (
+            <button
+              type="button"
+              className="cu-icon-btn cu-chat-pinned-unpin"
+              aria-label="Show all pinned messages"
+              onClick={onShowPinnedList}
+            >
+              <Icon name="list" size={18} />
+            </button>
+          )}
           {canPin && effectivePin && (
             <button
               type="button"
@@ -495,6 +522,23 @@ export function ChatView({
             </Fragment>
           ))}
         </ol>
+
+        {/* The header says the same in words, for screen readers too. */}
+        {typing.length > 0 && (
+          <div className="cu-chat-typing" aria-hidden="true">
+            <UserAvatar id={typing[0].userId} name={typing[0].name} size={34} />
+            <span className="cu-chat-typing-bubble">
+              <span className={`cu-chat-typing-name cu-name-${colourIndex(typing[0].userId)}`}>
+                {typingNames(typing.map(({ name }) => name))}
+              </span>
+              <span className="cu-chat-typing-dots">
+                <i />
+                <i />
+                <i />
+              </span>
+            </span>
+          </div>
+        )}
       </div>
 
       {scrolledUp && (
@@ -776,6 +820,9 @@ export function GroupChatPanel({
   const [editingMessage, setEditingMessage] = useState<ChatMessageDto | null>(null);
   const [forwardTarget, setForwardTarget] = useState<ChatMessageDto | null>(null);
   const [pinnedList, setPinnedList] = useState<ChatMessageDto[]>([]);
+  const [pinTarget, setPinTarget] = useState<ChatMessageDto | null>(null);
+  const [pinnedListOpen, setPinnedListOpen] = useState(false);
+  const [pinClock, setPinClock] = useState(() => Date.now());
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [staged, setStaged] = useState<StagedAttachment | null>(null);
@@ -970,7 +1017,7 @@ export function GroupChatPanel({
       groupId,
       getUrl: getSocketUrl,
       onEvent: ({ type, message }) => {
-        setMessages((previous) => mergeMessages(previous, [message]));
+        setMessages((previous) => mergeMessages(previous, [keepOwnVotes(previous, message)]));
         if (type === 'MESSAGE_PINNED') {
           setPinnedList((previous) => {
             const without = previous.filter((item) => item.messageId !== message.messageId);
@@ -1027,11 +1074,23 @@ export function GroupChatPanel({
     if (!loading) markRead(messages);
   }, [messages, loading, markRead]);
 
-  // The bar above the composer takes room from the list.
+  // The list also changes height on its own: cards and photos load late, the composer grows, the
+  // typing bubble comes and goes. Someone reading older messages is not moved.
   useEffect(() => {
     const log = logRef.current;
+    const list = log?.querySelector('.cu-chat-list');
+    if (!log || !list || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      if (stickToBottomRef.current) log.scrollTop = log.scrollHeight;
+    });
+    observer.observe(log);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, []);
+  useLayoutEffect(() => {
+    const log = logRef.current;
     if (log && stickToBottomRef.current) log.scrollTop = log.scrollHeight;
-  }, [replyingTo]);
+  }, [typingIds]);
 
   useEffect(() => {
     const onVisible = () => {
@@ -1273,11 +1332,12 @@ export function GroupChatPanel({
     setDraft(target.body ?? '');
   }
 
-  async function togglePin(target: ChatMessageDto) {
+  /** Without a duration: unpins. */
+  async function changePin(target: ChatMessageDto, duration: PinDuration | null) {
     try {
-      const updated = target.pinnedAt
-        ? await client.unpinMessage(groupId, target.messageId)
-        : await client.pinMessage(groupId, target.messageId);
+      const updated = duration
+        ? await client.pinMessage(groupId, target.messageId, duration)
+        : await client.unpinMessage(groupId, target.messageId);
       setMessages((previous) => mergeMessages(previous, [updated]));
       setPinnedList((previous) => {
         if (updated.pinnedAt) {
@@ -1294,7 +1354,19 @@ export function GroupChatPanel({
     await client.forwardMessage(groupId, target.messageId, targetGroupId);
   }
 
-  const activePinned = pinnedList[0] ?? latestPinnedMessage(messages);
+  const pinnedNow = pinnedList.filter((message) => isPinned(message, pinClock));
+  const activePinned = pinnedNow[0] ?? latestPinnedMessage(messages, pinClock);
+
+  // Looks again when the next pin ends, at most an hour later (long timers are not reliable).
+  useEffect(() => {
+    const ends = pinnedList
+      .filter((message) => message.pinnedUntil && isPinned(message, pinClock))
+      .map((message) => Date.parse(message.pinnedUntil!));
+    if (ends.length === 0) return;
+    const wait = Math.min(Math.max(Math.min(...ends) - Date.now(), 0) + 50, 3_600_000);
+    const timer = setTimeout(() => setPinClock(Date.now()), wait);
+    return () => clearTimeout(timer);
+  }, [pinnedList, pinClock]);
 
   async function deleteConfirmed() {
     const target = confirmDelete;
@@ -1388,7 +1460,23 @@ export function GroupChatPanel({
         }
         editingMessage={editingMessage}
         onEdit={isFlagOn('FEATURE_EDIT_MESSAGE') ? startEdit : undefined}
-        onPinToggle={isFlagOn('FEATURE_PIN_MESSAGE') ? (target) => void togglePin(target) : undefined}
+        onPinToggle={
+          isFlagOn('FEATURE_PIN_MESSAGE')
+            ? (target) => {
+                if (isPinned(target)) void changePin(target, null);
+                else setPinTarget(target);
+              }
+            : undefined
+        }
+        onShowPinnedList={() => {
+          setPinClock(Date.now());
+          setPinnedListOpen(true);
+        }}
+        typing={
+          isFlagOn('FEATURE_TYPING_INDICATOR')
+            ? typingIds.map((userId) => ({ userId, name: namesById.get(userId) ?? 'Someone' }))
+            : undefined
+        }
         onForward={isFlagOn('FEATURE_FORWARD_MESSAGE') ? setForwardTarget : undefined}
         pinnedMessage={activePinned}
         canPin={canPin}
@@ -1462,6 +1550,25 @@ export function GroupChatPanel({
       >
         <p className="cu-chat-confirm-body">{confirmDelete ? messagePreviewText(confirmDelete) : ''}</p>
       </Modal>
+      <PinDurationModal
+        key={pinTarget?.messageId ?? 'none'}
+        message={pinTarget}
+        onClose={() => setPinTarget(null)}
+        onPin={async (target, duration) => {
+          await changePin(target, duration);
+          setPinTarget(null);
+        }}
+      />
+      <PinnedListModal
+        open={pinnedListOpen}
+        messages={pinnedNow}
+        senderName={(senderId) => senderLabel({ senderId }, namesById, currentUserId)}
+        canPin={canPin}
+        now={pinClock}
+        onClose={() => setPinnedListOpen(false)}
+        onOpen={jumpToMessage}
+        onUnpin={(target) => void changePin(target, null)}
+      />
       {conversationKind !== 'DIRECT' && (
         <CreatePollModal
           open={createPollOpen}

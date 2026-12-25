@@ -23,6 +23,7 @@ import com.circleup.chat.messages.MessageDto;
 import com.circleup.chat.messages.MessageSearchResponse;
 import com.circleup.chat.messages.MessageService;
 import com.circleup.chat.messages.MessageType;
+import com.circleup.chat.messages.PinDuration;
 import com.circleup.chat.messages.ReactionDto;
 import com.circleup.chat.messages.SendResult;
 import com.circleup.chat.presence.OnlineUsers;
@@ -359,6 +360,32 @@ class ChatFeaturesIntegrationTest {
         return messageService.history(ASHA.userId(), GROUP, null, null).items().stream()
                 .filter(item -> item.messageId().equals(message.messageId()))
                 .findFirst().orElseThrow().reactions();
+    }
+
+    @Test
+    void aPinEndsByItselfOnceAndOneForAlwaysStays() throws Exception {
+        when(groupServiceClient.memberRole(GROUP, ASHA.userId())).thenReturn(Optional.of("OWNER"));
+        MessageDto stays = messageService.send(ASHA, GROUP, "House rules", null).message();
+        MessageDto ends = messageService.send(ASHA, GROUP, "Bus at 6:30", null).message();
+        messageService.pin(ASHA, GROUP, stays.messageId(), PinDuration.ALWAYS);
+        MessageDto pinned = messageService.pin(ASHA, GROUP, ends.messageId(), PinDuration.DAY);
+        assertThat(pinned.pinnedUntil()).isEqualTo(pinned.pinnedAt().plus(1, ChronoUnit.DAYS));
+        assertThat(messageService.expirePins()).isZero();
+        FakeSocket ravi = open(RAVI);
+
+        jdbc.update("UPDATE messages SET pinned_until = now() - interval '1 second' WHERE id = ?", ends.messageId());
+        // Over is over, also before the job has run.
+        assertThat(messageService.pinned(RAVI.userId(), GROUP))
+                .extracting(MessageDto::messageId).containsExactly(stays.messageId());
+        assertThat(messageService.expirePins()).isEqualTo(1);
+        assertThat(messageService.expirePins()).isZero();
+
+        await().atMost(WAIT).until(() -> !ravi.ofType("MESSAGE_UNPINNED").isEmpty());
+        assertThat(ravi.ofType("MESSAGE_UNPINNED")).singleElement().satisfies(event -> {
+            assertThat(event.path("message").path("messageId").asString()).isEqualTo(ends.messageId().toString());
+            assertThat(event.path("message").has("pinnedAt")).isFalse();
+        });
+        assertThat(messageService.pinned(RAVI.userId(), GROUP)).hasSize(1);
     }
 
     private static ChatException.Reason reasonOf(Runnable call) {

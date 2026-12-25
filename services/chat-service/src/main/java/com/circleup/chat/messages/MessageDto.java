@@ -20,6 +20,7 @@ import java.util.UUID;
  * @param forwardedFromMessageId original message ID if forwarded; null otherwise
  * @param pinnedAt               when a moderator pinned this message; null if unpinned
  * @param pinnedBy               user ID who pinned this message; null if unpinned
+ * @param pinnedUntil            when the pin ends by itself; null when it does not
  * @param referenceId            what a card is about, in the service that owns it; null otherwise
  * @param attachment             uploaded photo or file metadata; null on text/system/card-only or deleted messages
  */
@@ -40,7 +41,8 @@ public record MessageDto(
         @JsonInclude(JsonInclude.Include.NON_NULL) Instant pinnedAt,
         @JsonInclude(JsonInclude.Include.NON_NULL) UUID pinnedBy,
         @JsonInclude(JsonInclude.Include.NON_NULL) UUID referenceId,
-        @JsonInclude(JsonInclude.Include.NON_NULL) AttachmentDto attachment
+        @JsonInclude(JsonInclude.Include.NON_NULL) AttachmentDto attachment,
+        @JsonInclude(JsonInclude.Include.NON_NULL) Instant pinnedUntil
 ) {
 
     /** A message that answers no other and has no reactions, poll, or attachment. */
@@ -54,7 +56,7 @@ public record MessageDto(
             boolean deleted
     ) {
         this(messageId, groupId, senderId, type, body, createdAt, deleted,
-                null, null, null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, null, null);
     }
 
     public MessageDto(
@@ -69,7 +71,7 @@ public record MessageDto(
             List<ReactionDto> reactions
     ) {
         this(messageId, groupId, senderId, type, body, createdAt, deleted,
-                replyTo, reactions, null, null, null, null, null, null, null, null);
+                replyTo, reactions, null, null, null, null, null, null, null, null, null);
     }
 
     public MessageDto(
@@ -85,7 +87,7 @@ public record MessageDto(
             PollDto poll
     ) {
         this(messageId, groupId, senderId, type, body, createdAt, deleted,
-                replyTo, reactions, poll, null, null, null, null, null, null, null);
+                replyTo, reactions, poll, null, null, null, null, null, null, null, null);
     }
 
     /** Backwards-compatible constructor without attachment metadata. */
@@ -109,7 +111,7 @@ public record MessageDto(
     ) {
         this(messageId, groupId, senderId, type, body, createdAt, deleted,
                 replyTo, reactions, poll, editedAt, forwardedFromGroupId,
-                forwardedFromMessageId, pinnedAt, pinnedBy, referenceId, null);
+                forwardedFromMessageId, pinnedAt, pinnedBy, referenceId, null, null);
     }
 
     public static MessageDto from(MessageEntity entity) {
@@ -144,7 +146,8 @@ public record MessageDto(
                 deleted ? null : entity.getPinnedAt(),
                 deleted ? null : entity.getPinnedBy(),
                 deleted ? null : entity.getReferenceId(),
-                deleted ? null : AttachmentDto.from(entity)
+                deleted ? null : AttachmentDto.from(entity),
+                deleted ? null : entity.getPinnedUntil()
         );
     }
 }

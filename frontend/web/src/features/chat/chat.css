@@ -72,6 +72,9 @@
   display: flex;
   flex-direction: column;
   background: transparent;
+  /* Cards measure themselves against the chat (cqi), not the window: the chat can be a narrow pane. */
+  container-type: inline-size;
+  --card-room: calc(100cqi - 124px);
 }
 
 .cu-chat-log > * {
@@ -375,6 +378,68 @@
   width: calc(100% - 32px);
   max-width: 760px;
   margin: 6px auto;
+}
+
+/* Someone is writing: three dots where their message will be. */
+.cu-chat-typing {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding-top: 6px;
+  animation: cu-fade-in 160ms ease-out;
+}
+
+.cu-chat-typing-bubble {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  max-width: min(70%, 320px);
+  padding: 6px 14px 10px 12px;
+  border-radius: 14px 14px 14px 4px;
+  background: var(--bubble-in);
+}
+
+.cu-chat-typing-name {
+  overflow: hidden;
+  font-size: 0.86rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cu-chat-typing-dots {
+  display: flex;
+  gap: 5px;
+}
+
+.cu-chat-typing-dots i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text);
+  animation: cu-typing-dot 1.2s ease-in-out infinite;
+}
+
+.cu-chat-typing-dots i:nth-child(2) {
+  animation-delay: 0.16s;
+}
+
+.cu-chat-typing-dots i:nth-child(3) {
+  animation-delay: 0.32s;
+}
+
+@keyframes cu-typing-dot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.4;
+    transform: none;
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-4px);
+  }
 }
 
 /* Reactions: chips under the text, and the row at the top of the message menu. */
@@ -743,7 +808,7 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  min-width: min(290px, 70vw);
+  min-width: min(290px, var(--card-room));
   margin-top: 2px;
 }
 
@@ -1022,6 +1087,90 @@
   height: 32px;
 }
 
+/* How long a pin lasts, and the list of pins */
+.cu-pin-durations {
+  display: flex;
+  flex-direction: column;
+}
+
+.cu-pin-duration {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 46px;
+  padding: 0 8px;
+  border-radius: 8px;
+  color: var(--text-h);
+  cursor: pointer;
+}
+
+.cu-pin-duration:hover {
+  background: var(--row-hover);
+}
+
+.cu-pin-duration input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.cu-pinned-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cu-pinned-list li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cu-pinned-list-open {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 0;
+  border-left: 3px solid var(--accent);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-h);
+  font: inherit;
+  font-size: 0.9rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cu-pinned-list-open:hover,
+.cu-pinned-list-open:focus-visible {
+  outline: 0;
+  background: var(--row-hover);
+}
+
+.cu-pinned-list-open strong {
+  color: var(--accent-text);
+  font-size: 0.82rem;
+}
+
+.cu-pinned-list-open span {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.cu-pinned-list-open small {
+  color: var(--text);
+}
+
 /* Edited / Forwarded message labels */
 .cu-chat-edited {
   font-size: 0.71rem;
@@ -1162,7 +1311,7 @@
   margin-bottom: 4px;
   border-radius: 10px;
   overflow: hidden;
-  max-width: min(320px, 70vw);
+  max-width: min(320px, var(--card-room));
 }
 
 .cu-chat-photo-btn {
@@ -1217,8 +1366,9 @@
   align-items: center;
   gap: 10px;
   width: 100%;
-  min-width: 220px;
-  max-width: min(320px, 72vw);
+  min-width: min(220px, var(--card-room));
+  max-width: min(320px, var(--card-room));
+  box-sizing: border-box;
   padding: 10px 12px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 10px;
@@ -1325,7 +1475,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 10px;
-  min-width: min(220px, 60vw);
+  min-width: min(220px, var(--card-room));
 }
 
 .cu-chat-card-icon {
@@ -1356,7 +1506,7 @@
 }
 
 .cu-chat-expense {
-  width: min(290px, 66vw);
+  width: min(290px, var(--card-room));
 }
 
 .cu-chat-expense-total {
@@ -1376,7 +1526,9 @@
 }
 
 .cu-chat-expense-settle {
-  flex: 1 0 100%;
+  flex: 1 1 100%;
+  min-width: 0;
+  white-space: normal;
   margin-top: 4px;
 }
 

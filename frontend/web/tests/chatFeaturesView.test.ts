@@ -394,7 +394,7 @@ test('ForwardMessageModal lists other groups and parses MESSAGE_EDITED / PINNED 
   };
   const client = createChatClient(fakeFetch, 'https://localhost:9443/api/v1');
   await client.editMessage(GROUP, 'm-11', 'Updated');
-  await client.pinMessage(GROUP, 'm-11');
+  await client.pinMessage(GROUP, 'm-11', '7d');
   await client.unpinMessage(GROUP, 'm-11');
   await client.forwardMessage(GROUP, 'm-11', '33333333-3333-4333-8333-333333333333');
   await client.listPinned(GROUP);

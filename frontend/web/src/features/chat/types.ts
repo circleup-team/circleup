@@ -45,6 +45,9 @@ export interface CreatePollRequest {
   clientMessageId?: string;
 }
 
+/** How long a pin lasts, as Chat Service takes it. */
+export type PinDuration = '24h' | '7d' | 'always';
+
 /** A message as Chat Service returns it. */
 export interface ChatMessageDto {
   messageId: string;
@@ -74,6 +77,8 @@ export interface ChatMessageDto {
   pinnedAt?: string | null;
   /** User ID who pinned this message. */
   pinnedBy?: string | null;
+  /** When the pin ends by itself; not there for a pin that stays. */
+  pinnedUntil?: string | null;
   /** Uploaded photo or file metadata; absent on text/system/card-only or deleted messages. */
   attachment?: ChatAttachmentDto | null;
 }

@@ -78,14 +78,19 @@ public class MessageController {
         return messageService.edit(user, groupId, messageId, request.body());
     }
 
-    /** 200 with the pinned message. Only group owners and admins can pin. */
+    /**
+     * 200 with the pinned message. Only group owners and admins can pin. {@code duration} is
+     * {@code 24h}, {@code 7d} or {@code always}; without a body the pin stays.
+     */
     @PostMapping("/messages/{messageId}/pin")
     public MessageDto pin(
             @AuthenticationPrincipal CurrentUser user,
             @PathVariable UUID groupId,
-            @PathVariable UUID messageId
+            @PathVariable UUID messageId,
+            @RequestBody(required = false) PinMessageRequest request
     ) {
-        return messageService.pin(user, groupId, messageId);
+        return messageService.pin(user, groupId, messageId,
+                PinDuration.of(request == null ? null : request.duration()));
     }
 
     /** 200 with the unpinned message. Only group owners and admins can unpin. */
@@ -130,6 +135,9 @@ public class MessageController {
     }
 
     public record EditMessageRequest(String body) {
+    }
+
+    public record PinMessageRequest(String duration) {
     }
 
     public record ForwardMessageRequest(UUID targetGroupId) {

@@ -81,6 +81,9 @@ public class MessageEntity {
     @Column(name = "pinned_by")
     private UUID pinnedBy;
 
+    @Column(name = "pinned_until")
+    private Instant pinnedUntil;
+
     protected MessageEntity() {
         // For JPA.
     }
@@ -199,14 +202,17 @@ public class MessageEntity {
         this.editedAt = now;
     }
 
-    public void pin(UUID actorId, Instant now) {
+    /** @param until when the pin ends by itself; null for never */
+    public void pin(UUID actorId, Instant now, Instant until) {
         this.pinnedAt = now;
         this.pinnedBy = actorId;
+        this.pinnedUntil = until;
     }
 
     public void unpin() {
         this.pinnedAt = null;
         this.pinnedBy = null;
+        this.pinnedUntil = null;
     }
 
     /**
@@ -221,8 +227,7 @@ public class MessageEntity {
         this.attachmentSizeBytes = null;
         this.deletedAt = now;
         this.deletedBy = deletedBy;
-        this.pinnedAt = null;
-        this.pinnedBy = null;
+        unpin();
     }
 
     public UUID getId() {
@@ -306,6 +311,11 @@ public class MessageEntity {
 
     public UUID getPinnedBy() {
         return pinnedBy;
+    }
+
+    /** When the pin ends by itself; null for never. */
+    public Instant getPinnedUntil() {
+        return pinnedUntil;
     }
 
     public boolean isDeleted() {

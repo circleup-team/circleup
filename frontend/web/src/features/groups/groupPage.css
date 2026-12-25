@@ -50,6 +50,19 @@
   white-space: nowrap;
 }
 
+.cu-group-header {
+  position: relative;
+}
+
+.cu-group-header-menu {
+  top: calc(100% - 4px);
+  right: 8px;
+}
+
+.cu-group-title .cu-avatar {
+  flex: none;
+}
+
 .cu-group-header .cu-call-button-group {
   flex: none;
   flex-wrap: nowrap;
@@ -237,8 +250,4 @@
     gap: 0;
   }
 
-  /* "Join call" says enough on a narrow header. */
-  .cu-group-header .cu-call-button-group .cu-badge {
-    display: none;
-  }
 }

@@ -214,13 +214,45 @@ export function canPinMessage(message: ChatMessageDto, canPin: boolean): boolean
   return canPin && !message.deleted && message.type !== 'SYSTEM';
 }
 
+/** Whether a message is pinned now: a pin with an end is over at that moment, also before the server says so. */
+export function isPinned(message: Pick<ChatMessageDto, 'pinnedAt' | 'pinnedUntil' | 'deleted'>, now: number = Date.now()): boolean {
+  if (message.deleted || !message.pinnedAt) return false;
+  return !message.pinnedUntil || Date.parse(message.pinnedUntil) > now;
+}
+
+/** "Unpins in 6 days", or that it stays. */
+export function pinExpiryText(pinnedUntil: string | null | undefined, now: number = Date.now()): string {
+  if (!pinnedUntil) return 'Stays until someone unpins it';
+  const minutes = Math.max(1, Math.round((Date.parse(pinnedUntil) - now) / 60_000));
+  const [count, unit] =
+    minutes < 60 ? [minutes, 'minute'] : minutes < 48 * 60 ? [Math.round(minutes / 60), 'hour'] : [Math.round(minutes / 1440), 'day'];
+  return `Unpins in ${count} ${unit}${count === 1 ? '' : 's'}`;
+}
+
+/**
+ * A live message carries the poll as the member who caused the event sees it, so the viewer's own
+ * ticks are kept.
+ */
+export function keepOwnVotes(messages: readonly ChatMessageDto[], incoming: ChatMessageDto): ChatMessageDto {
+  if (!incoming.poll) return incoming;
+  const shown = messages.find(({ messageId }) => messageId === incoming.messageId)?.poll;
+  const mine = new Set(shown?.options.filter(({ votedByMe }) => votedByMe).map(({ id }) => id));
+  return {
+    ...incoming,
+    poll: { ...incoming.poll, options: incoming.poll.options.map((option) => ({ ...option, votedByMe: mine.has(option.id) })) },
+  };
+}
+
 /** Newest currently pinned active message, or null when none is pinned. */
-export function latestPinnedMessage(messages: readonly ChatMessageDto[]): ChatMessageDto | null {
+export function latestPinnedMessage(
+  messages: readonly ChatMessageDto[],
+  now: number = Date.now(),
+): ChatMessageDto | null {
   let latest: ChatMessageDto | null = null;
   let latestTs = -Infinity;
   for (const message of messages) {
-    if (message.deleted || !message.pinnedAt) continue;
-    const ts = Date.parse(message.pinnedAt);
+    if (!isPinned(message, now)) continue;
+    const ts = Date.parse(message.pinnedAt!);
     const score = Number.isFinite(ts) ? ts : 0;
     if (!latest || score > latestTs || (score === latestTs && message.messageId > latest.messageId)) {
       latest = message;
@@ -295,6 +327,13 @@ export function typingLabel(names: readonly string[]): string | null {
   if (first.length === 1) return `${first[0]} is typing…`;
   if (first.length === 2) return `${first[0]} and ${first[1]} are typing…`;
   return `${first.length} people are typing…`;
+}
+
+/** The names above the typing dots; the dots say the rest. */
+export function typingNames(names: readonly string[]): string {
+  if (names.length === 1) return names[0];
+  if (names.length === 2) return names.map((name) => name.trim().split(/\s+/)[0]).join(' and ');
+  return `${names.length} people`;
 }
 
 /**

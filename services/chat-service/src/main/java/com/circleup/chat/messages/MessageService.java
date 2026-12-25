@@ -52,6 +52,8 @@ public class MessageService {
     public static final int MAX_CARD_PREVIEW_LENGTH = 300;
 
     public static final int MAX_SEARCH_LENGTH = 100;
+    /** Pins ended in one run of {@link PinExpiryJob}. */
+    static final int MAX_EXPIRED_PINS = 200;
     /** Later than any message: where a search without {@code before} starts. */
     private static final Instant END_OF_TIME = Instant.parse("9999-01-01T00:00:00Z");
     private static final Logger log = LoggerFactory.getLogger(MessageService.class);
@@ -359,9 +361,10 @@ public class MessageService {
     }
 
     /**
-     * Pins an active message in a group chat (owner/admin only) and broadcasts {@code MESSAGE_PINNED}.
+     * Pins an active message in a group chat (owner/admin only) for {@code duration} and broadcasts
+     * {@code MESSAGE_PINNED}. Pinning it again starts the time anew.
      */
-    public MessageDto pin(CurrentUser actor, UUID groupId, UUID messageId) {
+    public MessageDto pin(CurrentUser actor, UUID groupId, UUID messageId, PinDuration duration) {
         if (!pinEnabled) {
             throw new ChatException(Reason.NOT_FOUND, "Message pinning is switched off");
         }
@@ -379,7 +382,8 @@ public class MessageService {
         if (message.getType() == MessageType.SYSTEM) {
             throw new ChatException(Reason.BAD_REQUEST, "System messages cannot be pinned");
         }
-        message.pin(actor.userId(), now());
+        Instant pinnedAt = now();
+        message.pin(actor.userId(), pinnedAt, duration.endsAt(pinnedAt));
         MessageDto pinned = toDtos(List.of(messageRepository.saveAndFlush(message)), actor.userId()).getFirst();
         events.publish(ChatEvent.messagePinned(pinned, actor.userId()));
         return pinned;
@@ -417,7 +421,29 @@ public class MessageService {
             throw new ChatException(Reason.NOT_FOUND, "Message pinning is switched off");
         }
         membership.requireMember(groupId, userId);
-        return toDtos(messageRepository.findPinned(groupId), userId);
+        return toDtos(messageRepository.findPinned(groupId, now()), userId);
+    }
+
+    /**
+     * Ends the pins whose time is over and broadcasts {@code MESSAGE_UNPINNED} for each, without an
+     * acting member. A pin that fails is tried again on the next run.
+     */
+    public int expirePins() {
+        Instant now = now();
+        int ended = 0;
+        for (UUID messageId : messageRepository.findExpiredPins(now, PageRequest.of(0, MAX_EXPIRED_PINS))) {
+            try {
+                if (messageRepository.endPin(messageId, now) == 0) {
+                    continue;
+                }
+                ended++;
+                messageRepository.findById(messageId).ifPresent(message -> events.publish(ChatEvent.messageUnpinned(
+                        message.getGroupId(), messageId, null, toDtos(List.of(message), null).getFirst())));
+            } catch (RuntimeException ex) {
+                log.warn("Could not end the pin of message {}", messageId, ex);
+            }
+        }
+        return ended;
     }
 
     /**

@@ -21,6 +21,9 @@ Service asks Group Service (`IsMember`, gRPC 9087) on every request.
 | `GET /api/v1/groups/{groupId}/messages/reads` | `{"groupId","members":[{"userId","lastReadAt"}]}`: how far every other current member has read (`createdAt` of the newest message they read, null if none). For the read ticks; 404 with `FEATURE_READ_TICKS` off. |
 | `PUT /api/v1/groups/{groupId}/messages/{messageId}/reaction` | `{"emoji":"👍"}` puts your emoji on a message, in place of the one you had. One of 👍 ❤️ 😂 😮 😢 🙏 🔥 🎉. 204; 404 for a deleted or SYSTEM message, or with `FEATURE_MESSAGE_REACTIONS` off; 403 when chat is off for you (R-CHAT-1). |
 | `DELETE /api/v1/groups/{groupId}/messages/{messageId}/reaction` | Takes your emoji off. 204, also when there was none. |
+| `POST /api/v1/groups/{groupId}/messages/{messageId}/pin` | `{"duration":"24h"}`, `"7d"` or `"always"` pins the message (group owner and admins). Without a body the pin stays; any other value: 400. Pinning again starts the time anew. The message then has `pinnedAt`, `pinnedBy` and `pinnedUntil` (null: stays). |
+| `DELETE /api/v1/groups/{groupId}/messages/{messageId}/pin` | Unpins it (group owner and admins). |
+| `GET /api/v1/groups/{groupId}/pinned` | The messages pinned now, newest pin first. A pin whose time is over is not in it. |
 | `GET /api/v1/groups/{groupId}/presence` | `{"groupId","members":[{"userId","online","lastSeenAt"}]}` for every current member. Members only, so people who share no group cannot see it of each other. 404 with `FEATURE_PRESENCE` off. |
 | `GET /api/v1/chat/rules/effective` | The chat rules that apply to the caller. |
 | `GET /api/v1/admin/chat/rules` | Admins: every rule row. |
@@ -137,6 +140,9 @@ count, messages are allowed rather than blocked.
 counts), `rules` and `audit_log`. `V2` adds `messages.reply_to_id`,
 `V3` the table `message_reactions`, `V4` polls, `V5` edit, forward and pin,
 `V6` `messages.reference_id`, the card types and `conversations`.
+`V9` adds `messages.pinned_until`; pins made before it stay. A job looks every 15 s
+(`circleup.chat.pins.expiry-interval`) for pins whose time is over, takes them off and sends
+`MESSAGE_UNPINNED` to the open chats.
 
 ## Local setup
 

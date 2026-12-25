@@ -17,9 +17,9 @@ import { isFlagOn } from '../../shared/flags/index.ts';
 import { MemberPhotosContext, memberPhotos } from '../../shared/photos/index.ts';
 import { MemberProfileModal, type ProfileSubject } from '../blocks/index.ts';
 import { GroupMap } from '../location/GroupMap.tsx';
-import { CallButton } from '../calls/CallButton.tsx';
 import { DirectCallButtons } from '../calls/DirectCallButtons.tsx';
 import { DirectChatButton } from '../chat/DirectChatButton.tsx';
+import { useGroupCall } from '../calls/useGroupCall.ts';
 import { GroupExpensesPanel } from '../expenses/GroupExpensesPanel.tsx';
 import { GroupPaymentsPanel } from '../payments/GroupPaymentsPanel.tsx';
 import { GroupEventsPanel } from '../events/GroupEventsPanel.tsx';
@@ -111,6 +111,7 @@ export function GroupHomePage({
   const [infoOpen, setInfoOpen] = useState(initialTab === 'overview');
   const [searchOpen, setSearchOpen] = useState(false);
   const presence = useGroupPresence(groupId);
+  const groupCall = useGroupCall(groupId);
   const [typingNames, setTypingNames] = useState<string[]>([]);
   // Set when the paperclip asked for a new expense or event: the section opens its form.
   const [openForm, setOpenForm] = useState(false);
@@ -812,7 +813,7 @@ export function GroupHomePage({
             onBack={onBackToGroups}
             onToggleInfo={() => setInfoOpen((open) => !open)}
             onSearch={() => setSearchOpen((open) => !open)}
-            calls={<CallButton groupId={group.id} />}
+            call={groupCall}
           />
         ) : (
           <SectionHeader
