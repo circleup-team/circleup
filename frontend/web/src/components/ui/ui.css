@@ -766,6 +766,24 @@
   user-select: none;
 }
 
+.cu-avatar-online {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.cu-avatar-online::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 26%;
+  height: 26%;
+  border: 2px solid var(--panel);
+  border-radius: 50%;
+  background: var(--success);
+}
+
 .cu-avatar img {
   width: 100%;
   height: 100%;

@@ -1,8 +1,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createChatClient } from '../src/features/chat/chatClient.ts';
-import { advanceRead, isReadByAll, parseChatFrame, type ReadPositions } from '../src/features/chat/chatLogic.ts';
+import {
+  advanceRead,
+  applyReaction,
+  isReadByAll,
+  ownReaction,
+  parseChatFrame,
+  quoteFor,
+  typingLabel,
+  type ReadPositions,
+} from '../src/features/chat/chatLogic.ts';
 import { ChatSocket, type ChatWebSocketLike } from '../src/features/chat/chatSocket.ts';
+import { membersLabel, presenceLabel } from '../src/features/chat/presence.ts';
 import type { ChatMessageDto, ChatReadFrame } from '../src/features/chat/types.ts';
 
 const GROUP = '22222222-2222-4222-8222-222222222222';
@@ -80,4 +90,131 @@ test('the client loads the read positions and READ frames reach the open chat', 
   socket.stop();
   assert.deepEqual(reads, [frame]);
   assert.equal(parseChatFrame({ type: 'READ', groupId: GROUP }), null);
+});
+
+// ---- Typing -----
+
+test('typing is sent at most every 3 seconds, only on an open socket, and others are heard', async () => {
+  const fake = new FakeWebSocket();
+  const heard: string[] = [];
+  const socket = new ChatSocket({
+    groupId: GROUP, getUrl: async () => 'wss://gw', createSocket: () => fake, onEvent: () => undefined,
+    onTyping: (event) => heard.push(event.userId),
+  });
+  socket.typing(10_000);
+  socket.start();
+  await settle();
+  for (const now of [10_000, 11_000, 12_999, 13_000]) socket.typing(now);
+  assert.deepEqual(fake.sent, [{ type: 'TYPING', groupId: GROUP }, { type: 'TYPING', groupId: GROUP }]);
+  fake.receive({ type: 'TYPING', groupId: GROUP, userId: 'ravi' });
+  fake.receive({ type: 'TYPING', groupId: 'other', userId: 'meena' });
+  assert.deepEqual(heard, ['ravi']);
+  socket.stop();
+});
+
+test('the header says who is typing by first name', () => {
+  assert.equal(typingLabel([]), null);
+  assert.equal(typingLabel(['Ravi Kumar']), 'Ravi is typing…');
+  assert.equal(typingLabel(['Ravi Kumar', 'Meena Joseph']), 'Ravi and Meena are typing…');
+  assert.equal(typingLabel(['a', 'b', 'c']), '3 people are typing…');
+});
+
+// ---- Online and last seen -----
+
+test('a socket without a group follows no chat, is live after the first PONG and pings on', async () => {
+  const fake = new FakeWebSocket();
+  const statuses: string[] = [];
+  const socket = new ChatSocket({
+    getUrl: async () => 'wss://gw', createSocket: () => fake, onStatus: (status) => statuses.push(status),
+  });
+  socket.start();
+  await settle();
+  fake.onopen?.({});
+  assert.deepEqual(fake.sent, [{ type: 'PING' }]);
+  fake.receive({ type: 'PONG' });
+  assert.equal(statuses.at(-1), 'live');
+  socket.typing(10_000);
+  socket.stop();
+  assert.equal(fake.sent.length, 1, 'no TYPING and no UNSUBSCRIBE without a group');
+});
+
+test('presence reads as online or when someone was last seen', () => {
+  const now = new Date(2026, 11, 25, 12, 0);
+  const seen = (...at: [number, number, number, number, number]) =>
+    presenceLabel({ userId: 'ravi', online: false, lastSeenAt: new Date(...at).toISOString() }, now);
+  assert.equal(presenceLabel({ userId: 'ravi', online: true, lastSeenAt: null }, now), 'online');
+  assert.equal(presenceLabel(undefined, now), null);
+  assert.equal(seen(2026, 11, 25, 12, 0), 'last seen just now');
+  assert.equal(seen(2026, 11, 25, 11, 59), 'last seen 1 minute ago');
+  assert.equal(seen(2026, 11, 25, 9, 5), 'last seen at 09:05');
+  assert.equal(seen(2026, 11, 24, 23, 30), 'last seen yesterday at 23:30');
+  assert.equal(seen(2026, 11, 3, 8, 0), 'last seen 3 Dec');
+  assert.equal(seen(2025, 11, 3, 8, 0), 'last seen 3 Dec 2025');
+});
+
+test('the header counts who is online once it is more than you, from the presence endpoint', async () => {
+  const { client, requests } = clientAnswering({ groupId: GROUP, members: [] });
+  await client.getPresence(GROUP);
+  assert.equal(requests[0]!.url, `https://gw/api/v1/groups/${GROUP}/presence`);
+  const member = (userId: string, online: boolean) => [userId, { userId, online, lastSeenAt: null }] as const;
+  assert.equal(membersLabel(3, new Map()), '3 members');
+  assert.equal(membersLabel(3, new Map([member('me', true), member('ravi', false)])), '3 members');
+  assert.equal(membersLabel(3, new Map([member('me', true), member('ravi', true)])), '3 members, 2 online');
+});
+
+// ---- Replies -----
+
+test('a reply is sent with the ID of the message it answers', async () => {
+  const { client, requests } = clientAnswering(message());
+  await client.sendMessage(GROUP, 'yes', 'c-1', 'm1');
+  assert.deepEqual(requests[0]!.body, { body: 'yes', clientMessageId: 'c-1', replyToId: 'm1' });
+});
+
+test('a quote follows the loaded message, which may have been deleted since', () => {
+  const quoted = { messageId: 'm1', senderId: 'asha', body: 'hi', deleted: false };
+  const reply = message({ messageId: 'm2', replyTo: quoted });
+  assert.equal(quoteFor(reply, []), quoted);
+  assert.equal(quoteFor(reply, [message({ deleted: true, body: null })])?.deleted, true);
+  assert.equal(quoteFor(message(), []), null);
+  assert.equal(quoteFor({ ...reply, deleted: true }, []), null);
+});
+
+// ---- Reactions -----
+
+test('a member has one emoji on a message; the live echo of the same one changes nothing', () => {
+  let messages = applyReaction([message()], { messageId: 'm1', userId: 'ravi', emoji: '👍' });
+  messages = applyReaction(messages, { messageId: 'm1', userId: 'meena', emoji: '👍' });
+  const echoed = applyReaction(messages, { messageId: 'm1', userId: 'ravi', emoji: '👍' });
+  assert.deepEqual(echoed[0]!.reactions, [{ emoji: '👍', userIds: ['ravi', 'meena'] }]);
+  messages = applyReaction(messages, { messageId: 'm1', userId: 'ravi', emoji: '🎉' });
+  assert.deepEqual(messages[0]!.reactions, [{ emoji: '👍', userIds: ['meena'] }, { emoji: '🎉', userIds: ['ravi'] }]);
+  assert.equal(ownReaction(messages[0]!, 'ravi'), '🎉');
+  messages = applyReaction(messages, { messageId: 'm1', userId: 'ravi' });
+  assert.deepEqual(messages[0]!.reactions, [{ emoji: '👍', userIds: ['meena'] }]);
+  assert.equal(ownReaction(messages[0]!, 'ravi'), null);
+});
+
+test('reactions are set with PUT and removed with DELETE, and REACTION frames are parsed', async () => {
+  const { client, requests } = clientAnswering({});
+  await client.react(GROUP, 'm1', '🔥');
+  await client.react(GROUP, 'm1', null);
+  const url = `https://gw/api/v1/groups/${GROUP}/messages/m1/reaction`;
+  assert.deepEqual(requests, [
+    { url, method: 'PUT', body: { emoji: '🔥' } },
+    { url, method: 'DELETE', body: undefined },
+  ]);
+  const frame = { type: 'REACTION', groupId: GROUP, messageId: 'm1', userId: 'ravi' };
+  assert.deepEqual(parseChatFrame(frame), { ...frame, emoji: undefined });
+  assert.equal(parseChatFrame({ ...frame, messageId: 5 }), null);
+});
+
+// ---- Search -----
+
+test('search asks for the text as typed, and for older matches with before', async () => {
+  const { client, requests } = clientAnswering({ items: [], hasMore: false, nextBefore: null });
+  await client.searchMessages(GROUP, '50% off & more');
+  await client.searchMessages(GROUP, 'ferry', 'm9');
+  const url = `https://gw/api/v1/groups/${GROUP}/messages/search`;
+  assert.equal(requests[0]!.url, `${url}?q=50%25+off+%26+more&limit=30`);
+  assert.equal(requests[1]!.url, `${url}?q=ferry&limit=30&before=m9`);
 });

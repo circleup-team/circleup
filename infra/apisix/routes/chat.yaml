@@ -2,7 +2,9 @@
 # Compose: infra/compose/chat.compose.yml. After editing, run build-apisix-yaml.py and validate_apisix.py.
 #   chat-group-scoped    POST /api/v1/groups/{groupId}/messages, GET .../messages?before=&limit=,
 #                        DELETE .../messages/{messageId}, GET .../messages/unread, PUT .../messages/read,
-#                        GET .../messages/reads (read ticks)
+#                        GET .../messages/reads (read ticks),
+#                        PUT and DELETE .../messages/{messageId}/reaction, GET .../messages/search?q=,
+#                        GET /api/v1/groups/{groupId}/presence (online and last seen)
 #   chat-websocket       /ws/chat?token=<access token> (live messages, D-20)
 #   chat-protected-user  GET /api/v1/chat/rules/effective
 #   chat-admin           GET /api/v1/admin/chat/rules, PUT /api/v1/admin/chat/rules/{scope}/{scopeId}
@@ -20,7 +22,7 @@ routes:
     name: chat-group-scoped
     uri: /api/v1/groups/*
     vars:
-      - ["uri", "~~", "^/api/v1/groups/[^/]+/messages(/.*)?$"]
+      - ["uri", "~~", "^/api/v1/groups/[^/]+/(messages(/.*)?|presence)$"]
     methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"]
     priority: 100
     upstream_id: chat-service-upstream

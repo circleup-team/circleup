@@ -3,10 +3,13 @@ package com.circleup.chat.live;
 import com.circleup.chat.exception.ChatException;
 import com.circleup.chat.live.ChatSessionRegistry.Connection;
 import com.circleup.chat.membership.MembershipGuard;
+import com.circleup.chat.presence.OnlineUsers;
 import java.io.IOException;
+import java.time.Clock;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
@@ -21,31 +24,48 @@ import tools.jackson.databind.ObjectMapper;
  * messages as they happen.
  *
  * <p>The app sends {@code {"type":"SUBSCRIBE","groupId":"..."}} for each chat it shows (members
- * only), {@code UNSUBSCRIBE} when it stops, and {@code PING} now and then to keep the connection
+ * only), {@code UNSUBSCRIBE} when it stops, {@code TYPING} every few seconds while the member
+ * writes in a chat they follow (not answered or stored; FEATURE_TYPING_INDICATOR), and {@code PING} now and then to keep the connection
  * open through the gateway. The server answers {@code SUBSCRIBED}, {@code UNSUBSCRIBED},
  * {@code PONG} or {@code ERROR} (with {@code message}), and sends a {@link ChatEvent}
- * ({@code MESSAGE} or {@code DELETED}) for each change in a followed chat.
+ * for each change in a followed chat. A user counts as online while they have a connection, whether
+ * or not it follows a chat.
  */
 @Component
 public class ChatWebSocketHandler extends TextWebSocketHandler {
 
     public static final String USER_ID_ATTRIBUTE = "circleup.chat.userId";
 
+    /** TYPING frames of one connection closer together than this are dropped. */
+    static final long TYPING_GAP_MILLIS = 1000;
+
     private final ChatSessionRegistry sessions;
     private final ChatPresence presence;
     private final MembershipGuard membership;
     private final ObjectMapper json;
+    private final ChatEventPublisher events;
+    private final Clock clock;
+    private final OnlineUsers onlineUsers;
+    private final boolean typingIndicator;
 
     public ChatWebSocketHandler(
             ChatSessionRegistry sessions,
             ChatPresence presence,
             MembershipGuard membership,
-            ObjectMapper json
+            ObjectMapper json,
+            ChatEventPublisher events,
+            Clock clock,
+            OnlineUsers onlineUsers,
+            @Value("${FEATURE_TYPING_INDICATOR:true}") boolean typingIndicator
     ) {
         this.sessions = sessions;
         this.presence = presence;
         this.membership = membership;
         this.json = json;
+        this.events = events;
+        this.clock = clock;
+        this.onlineUsers = onlineUsers;
+        this.typingIndicator = typingIndicator;
     }
 
     @Override
@@ -55,6 +75,7 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
             return;
         }
         sessions.open(session, userId);
+        onlineUsers.seen(userId);
     }
 
     @Override
@@ -77,6 +98,7 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
         switch (type) {
             case "SUBSCRIBE" -> subscribe(connection, groupId);
             case "UNSUBSCRIBE" -> unsubscribe(connection, groupId);
+            case "TYPING" -> typing(connection, groupId);
             case "PING" -> sessions.send(connection, Map.of("type", "PONG"));
             default -> sessions.send(connection, error(groupId, "Unknown type: " + type));
         }
@@ -125,10 +147,21 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
         sessions.send(connection, Map.of("type", "UNSUBSCRIBED", "groupId", groupId));
     }
 
+    /** Only for a chat this connection follows, so membership was checked when it subscribed. */
+    private void typing(Connection connection, UUID groupId) {
+        if (typingIndicator && groupId != null && connection.follows(groupId)
+                && connection.mayType(clock.millis(), TYPING_GAP_MILLIS)) {
+            events.publish(ChatEvent.typing(groupId, connection.userId()));
+        }
+    }
+
     private void closed(WebSocketSession session) {
         Connection connection = sessions.get(session);
         for (UUID groupId : sessions.close(session)) {
             presence.leave(groupId, connection.userId(), connection.connectionId());
+        }
+        if (connection != null && !sessions.isConnected(connection.userId())) {
+            onlineUsers.gone(connection.userId());
         }
     }
 

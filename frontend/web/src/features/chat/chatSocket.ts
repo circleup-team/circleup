@@ -1,5 +1,5 @@
 import { chatReconnectDelayMs, parseChatFrame } from './chatLogic.ts';
-import type { ChatEventFrame, ChatReadFrame, ChatSocketStatus } from './types.ts';
+import type { ChatEventFrame, ChatReactionFrame, ChatReadFrame, ChatSocketStatus, ChatTypingFrame } from './types.ts';
 
 /** The parts of a browser WebSocket that {@link ChatSocket} uses, so tests can pass a fake. */
 export interface ChatWebSocketLike {
@@ -20,12 +20,17 @@ export interface ChatSocketTimers {
 }
 
 export interface ChatSocketOptions {
-  groupId: string;
+  /** Without a group the socket follows no chat; being connected shows the user as online. */
+  groupId?: string;
   /** The {@code /ws/chat} URL with a fresh token, or null when signed out. */
   getUrl: () => Promise<string | null>;
-  onEvent: (event: ChatEventFrame) => void;
+  onEvent?: (event: ChatEventFrame) => void;
   /** A member has read further. */
   onRead?: (event: ChatReadFrame) => void;
+  /** Another member is writing. */
+  onTyping?: (event: ChatTypingFrame) => void;
+  /** Someone set or removed their emoji on a message. */
+  onReaction?: (event: ChatReactionFrame) => void;
   onStatus?: (status: ChatSocketStatus) => void;
   /** An ERROR frame, e.g. "You are not a member of this group". */
   onServerError?: (message: string) => void;
@@ -39,8 +44,11 @@ export interface ChatSocketOptions {
 
 const OPEN = 1;
 
+/** While someone writes, the others hear it this often. */
+export const TYPING_INTERVAL_MS = 3_000;
+
 /**
- * Follows one group's chat on {@code /ws/chat}: subscribes when the socket opens, pings every 25 s,
+ * Follows one group's chat (or none) on {@code /ws/chat}: subscribes when the socket opens, pings every 25 s,
  * and reconnects with backoff (1 s, 2 s ... 30 s) when it drops. While it is subscribed, Chat
  * Service counts the member as having the chat open, so they get the messages live instead of a
  * notification.
@@ -54,6 +62,7 @@ export class ChatSocket {
   private attempt = 0;
   private subscribedOnce = false;
   private stopped = true;
+  private lastTypingAt = 0;
 
   constructor(options: ChatSocketOptions) {
     this.options = options;
@@ -71,6 +80,13 @@ export class ChatSocket {
     void this.connect();
   }
 
+  /** Tells the others that you are writing; call it on every key, it sends at most one in 3 s. */
+  typing(now: number = Date.now()): void {
+    if (!this.options.groupId || this.socket?.readyState !== OPEN || now - this.lastTypingAt < TYPING_INTERVAL_MS) return;
+    this.lastTypingAt = now;
+    this.socket.send(JSON.stringify({ type: 'TYPING', groupId: this.options.groupId }));
+  }
+
   stop(): void {
     this.stopped = true;
     this.clearTimers();
@@ -79,7 +95,7 @@ export class ChatSocket {
     if (socket) {
       socket.onopen = socket.onmessage = socket.onerror = socket.onclose = null;
       try {
-        if (socket.readyState === OPEN) {
+        if (socket.readyState === OPEN && this.options.groupId) {
           socket.send(JSON.stringify({ type: 'UNSUBSCRIBE', groupId: this.options.groupId }));
         }
         socket.close(1000, 'left the chat');
@@ -118,7 +134,9 @@ export class ChatSocket {
 
     socket.onopen = () => {
       if (this.socket !== socket) return;
-      socket.send(JSON.stringify({ type: 'SUBSCRIBE', groupId: this.options.groupId }));
+      // With no chat to follow, the PONG says the connection is up.
+      const { groupId } = this.options;
+      socket.send(JSON.stringify(groupId ? { type: 'SUBSCRIBE', groupId } : { type: 'PING' }));
       this.pingTimer = this.timers.setInterval(() => {
         if (this.socket === socket && socket.readyState === OPEN) {
           socket.send(JSON.stringify({ type: 'PING' }));
@@ -135,10 +153,17 @@ export class ChatSocket {
         this.options.onStatus?.('live');
         if (this.subscribedOnce) this.options.onResubscribed?.();
         this.subscribedOnce = true;
+      } else if (frame.type === 'PONG' && !this.options.groupId) {
+        this.attempt = 0;
+        this.options.onStatus?.('live');
       } else if ((frame.type === 'MESSAGE' || frame.type === 'DELETED') && frame.groupId === this.options.groupId) {
-        this.options.onEvent(frame);
+        this.options.onEvent?.(frame);
       } else if (frame.type === 'READ' && frame.groupId === this.options.groupId) {
         this.options.onRead?.(frame);
+      } else if (frame.type === 'TYPING' && frame.groupId === this.options.groupId) {
+        this.options.onTyping?.(frame);
+      } else if (frame.type === 'REACTION' && frame.groupId === this.options.groupId) {
+        this.options.onReaction?.(frame);
       } else if (frame.type === 'ERROR') {
         this.options.onServerError?.(frame.message);
       }
