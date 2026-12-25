@@ -51,6 +51,8 @@ export const config = {
   },
   // config/feature-flags.env; on when unset.
   profilePhotoEnabled: process.env.FEATURE_PROFILE_PHOTO !== 'false',
+  chatPhotosEnabled: process.env.FEATURE_CHAT_PHOTOS !== 'false',
+  chatFilesEnabled: process.env.FEATURE_CHAT_FILES !== 'false',
   // C-01 certificates: HTTPS for APISIX, mTLS gRPC server and Group Service client.
   certsDir: process.env.CIRCLEUP_CERTS_DIR || '',
   // Only for running on a laptop without certificates: plain HTTP, plaintext gRPC, X-User-*

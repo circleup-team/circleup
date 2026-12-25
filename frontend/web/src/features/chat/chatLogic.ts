@@ -75,7 +75,7 @@ export function parseChatFrame(raw: unknown): ChatServerFrame | null {
         !message ||
         typeof message.messageId !== 'string' ||
         typeof message.createdAt !== 'string' ||
-        (message.type !== 'TEXT' && message.type !== 'SYSTEM')
+        (message.type !== 'TEXT' && message.type !== 'SYSTEM' && message.type !== 'IMAGE' && message.type !== 'FILE')
       ) {
         return null;
       }
@@ -143,9 +143,28 @@ export function formatUnreadBadge(count: number): string | undefined {
   return count > 99 ? '99+' : String(Math.floor(count));
 }
 
-/** Only the sender may delete, and only a TEXT message that is not deleted yet. */
+/** Only the sender may delete, and only a member message (text, image, or file) that is not deleted yet. */
 export function canDeleteMessage(message: ChatMessageDto, currentUserId: string | null | undefined): boolean {
-  return Boolean(currentUserId) && message.type === 'TEXT' && !message.deleted && message.senderId === currentUserId;
+  return Boolean(currentUserId) && message.type !== 'SYSTEM' && !message.deleted && message.senderId === currentUserId;
+}
+
+/** Human-readable file size, e.g. "245 KB" or "2.4 MB". */
+export function formatFileSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return '';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/** Short label for a message when shown as a preview or reply quote. */
+export function messagePreviewText(message: Pick<ChatMessageDto, 'type' | 'body' | 'deleted' | 'attachment'>): string {
+  if (message.deleted) return 'Message deleted';
+  if (message.body?.trim()) return message.body;
+  if (message.type === 'IMAGE' || message.attachment?.kind === 'IMAGE') return 'Photo';
+  if (message.type === 'FILE' || message.attachment?.kind === 'FILE') {
+    return message.attachment?.fileName ? `File: ${message.attachment.fileName}` : 'File';
+  }
+  return '';
 }
 
 /**

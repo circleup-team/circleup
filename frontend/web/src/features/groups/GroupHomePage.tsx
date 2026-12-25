@@ -517,8 +517,8 @@ export function GroupHomePage({
 
   const attachItems: MenuItem[] = [
     { id: 'photo', label: 'Photo to album', icon: 'image', onSelect: onOpenPhotos },
-    ...(isFlagOn('SOON_CHAT_PHOTOS') ? [{ id: 'chat-photo', label: 'Photo in chat', icon: 'image' as const, soon: true }] : []),
-    ...(isFlagOn('SOON_CHAT_FILES') ? [{ id: 'file', label: 'File', icon: 'file' as const, soon: true }] : []),
+    ...(isFlagOn('FEATURE_CHAT_PHOTOS') ? [{ id: 'chat-photo', label: 'Photo in chat', icon: 'image' as const }] : []),
+    ...(isFlagOn('FEATURE_CHAT_FILES') ? [{ id: 'file', label: 'File', icon: 'file' as const }] : []),
     { id: 'location', label: 'Location', icon: 'pin', onSelect: () => openTab('map') },
     { id: 'expense', label: 'Expense', icon: 'receipt', onSelect: () => openTab('expenses', true) },
     ...(onOpenEvent

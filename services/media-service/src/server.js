@@ -1,6 +1,7 @@
 import { createAlbumsService } from './albums/albumsService.js';
 import { createApp } from './app.js';
 import { createAvatarsService } from './avatars/avatarsService.js';
+import { createChatAttachmentsService } from './chatAttachments/chatAttachmentsService.js';
 import { config } from './config.js';
 import { createPool } from './db.js';
 import { createMediaGrpcServer, startGrpcServer } from './grpc/mediaGrpcServer.js';
@@ -58,12 +59,23 @@ async function main() {
   const avatarsService = config.profilePhotoEnabled
     ? createAvatarsService({ pool, rulesService, storage })
     : null;
+  const chatAttachmentsService =
+    config.chatPhotosEnabled || config.chatFilesEnabled
+      ? createChatAttachmentsService({
+          pool,
+          rulesService,
+          storage,
+          photosEnabled: config.chatPhotosEnabled,
+          filesEnabled: config.chatFilesEnabled,
+        })
+      : null;
 
   const app = createApp({
     rulesService,
     albumsService,
     photosService,
     avatarsService,
+    chatAttachmentsService,
     gatewayTrust: security.gatewayTrust,
     groupAccess: security.groupAccess,
   });

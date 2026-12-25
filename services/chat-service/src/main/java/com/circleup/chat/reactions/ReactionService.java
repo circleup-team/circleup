@@ -83,7 +83,7 @@ public class ReactionService {
             throw new ChatException(Reason.FORBIDDEN, "Chat is turned off");
         }
         messages.findByIdAndGroupId(messageId, groupId)
-                .filter(message -> message.getType() == MessageType.TEXT)
+                .filter(message -> message.getType() != MessageType.SYSTEM)
                 .filter(message -> !message.isDeleted())
                 .map(MessageEntity::getId)
                 .orElseThrow(() -> new ChatException(Reason.NOT_FOUND, "There is no such message in this group"));

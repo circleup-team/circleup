@@ -42,6 +42,18 @@ public class MessageEntity {
     @Column(name = "reply_to_id", updatable = false)
     private UUID replyToId;
 
+    @Column(name = "attachment_id")
+    private UUID attachmentId;
+
+    @Column(name = "attachment_file_name", length = 255)
+    private String attachmentFileName;
+
+    @Column(name = "attachment_content_type", length = 128)
+    private String attachmentContentType;
+
+    @Column(name = "attachment_size_bytes")
+    private Long attachmentSizeBytes;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -92,6 +104,29 @@ public class MessageEntity {
         return message;
     }
 
+    /** A member's message carrying an uploaded photo or file (and optional caption). */
+    public static MessageEntity attachment(
+            UUID groupId,
+            UUID senderId,
+            MessageType type,
+            String caption,
+            UUID clientMessageId,
+            UUID replyToId,
+            UUID attachmentId,
+            String fileName,
+            String contentType,
+            long sizeBytes,
+            Instant now
+    ) {
+        MessageEntity message = new MessageEntity(groupId, senderId, type, caption, clientMessageId, now);
+        message.replyToId = replyToId;
+        message.attachmentId = attachmentId;
+        message.attachmentFileName = fileName;
+        message.attachmentContentType = contentType;
+        message.attachmentSizeBytes = sizeBytes;
+        return message;
+    }
+
     /** A message from CircleUp itself, such as "Video call started". It has no sender. */
     public static MessageEntity system(UUID groupId, String body, Instant now) {
         return new MessageEntity(groupId, null, MessageType.SYSTEM, body, null, now);
@@ -103,6 +138,10 @@ public class MessageEntity {
      */
     public void markDeleted(UUID deletedBy, Instant now) {
         this.body = null;
+        this.attachmentId = null;
+        this.attachmentFileName = null;
+        this.attachmentContentType = null;
+        this.attachmentSizeBytes = null;
         this.deletedAt = now;
         this.deletedBy = deletedBy;
     }
@@ -135,6 +174,22 @@ public class MessageEntity {
     /** The message this one answers; null for most. */
     public UUID getReplyToId() {
         return replyToId;
+    }
+
+    public UUID getAttachmentId() {
+        return attachmentId;
+    }
+
+    public String getAttachmentFileName() {
+        return attachmentFileName;
+    }
+
+    public String getAttachmentContentType() {
+        return attachmentContentType;
+    }
+
+    public Long getAttachmentSizeBytes() {
+        return attachmentSizeBytes;
     }
 
     public Instant getCreatedAt() {

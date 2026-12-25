@@ -1,7 +1,20 @@
 import type { ApiErrorPayload } from '../../shared/auth/index.ts';
 
-/** TEXT from a member, SYSTEM from CircleUp itself (e.g. "Video call started"). */
-export type ChatMessageType = 'TEXT' | 'SYSTEM';
+/** TEXT from a member, SYSTEM from CircleUp itself, or IMAGE/FILE with an attachment. */
+export type ChatMessageType = 'TEXT' | 'SYSTEM' | 'IMAGE' | 'FILE';
+
+export type ChatAttachmentKind = 'IMAGE' | 'FILE';
+
+/** Uploaded photo or file metadata stored on a chat message. */
+export interface ChatAttachmentDto {
+  attachmentId: string;
+  kind: ChatAttachmentKind;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  url: string;
+  thumbnailUrl?: string | null;
+}
 
 /** A message as Chat Service returns it. */
 export interface ChatMessageDto {
@@ -10,7 +23,7 @@ export interface ChatMessageDto {
   /** null for a SYSTEM message */
   senderId: string | null;
   type: ChatMessageType;
-  /** null once the message is deleted */
+  /** null once the message is deleted (or for an attachment without a caption) */
   body: string | null;
   createdAt: string;
   deleted: boolean;
@@ -18,6 +31,8 @@ export interface ChatMessageDto {
   replyTo?: QuotedMessageDto;
   /** Absent when there are none. */
   reactions?: ReactionDto[];
+  /** Absent on text/system or deleted messages. */
+  attachment?: ChatAttachmentDto | null;
 }
 
 /** One emoji on a message and who chose it. */

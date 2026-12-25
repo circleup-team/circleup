@@ -12,13 +12,13 @@ export type FeatureFlag =
   | 'FEATURE_CHAT_SEARCH'
   | 'FEATURE_GROUP_MUTE_ARCHIVE'
   | 'FEATURE_CALL_HISTORY'
-  | 'FEATURE_PROFILE_PHOTO';
+  | 'FEATURE_PROFILE_PHOTO'
+  | 'FEATURE_CHAT_PHOTOS'
+  | 'FEATURE_CHAT_FILES';
 
 /** Elements shown disabled as "Coming soon". */
 export type SoonFlag =
-  | 'SOON_CHAT_PHOTOS'
   | 'SOON_VOICE_MESSAGES'
-  | 'SOON_CHAT_FILES'
   | 'SOON_POLLS'
   | 'SOON_FORWARD_MESSAGE'
   | 'SOON_EDIT_MESSAGE'

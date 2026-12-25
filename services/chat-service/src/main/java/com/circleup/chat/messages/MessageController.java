@@ -34,9 +34,12 @@ public class MessageController {
             @PathVariable UUID groupId,
             @RequestBody SendMessageRequest request
     ) {
-        SendResult result = request.replyToId() == null
-                ? messageService.send(user, groupId, request.body(), request.clientMessageId())
-                : messageService.send(user, groupId, request.body(), request.clientMessageId(), request.replyToId());
+        SendResult result = request.attachment() != null
+                ? messageService.sendAttachment(
+                        user, groupId, request.body(), request.clientMessageId(), request.replyToId(), request.attachment())
+                : request.replyToId() == null
+                        ? messageService.send(user, groupId, request.body(), request.clientMessageId())
+                        : messageService.send(user, groupId, request.body(), request.clientMessageId(), request.replyToId());
         return ResponseEntity.status(result.created() ? HttpStatus.CREATED : HttpStatus.OK).body(result.message());
     }
 

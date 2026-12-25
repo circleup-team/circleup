@@ -30,8 +30,8 @@ export function formatDayLabel(iso: string, now: Date = new Date()): string {
 export function toMessageRows(messages: readonly ChatMessageDto[], now: Date = new Date()): MessageRow[] {
   const joins = (a: ChatMessageDto | undefined, b: ChatMessageDto | undefined) =>
     Boolean(a && b) &&
-    a!.type === 'TEXT' &&
-    b!.type === 'TEXT' &&
+    a!.type !== 'SYSTEM' &&
+    b!.type !== 'SYSTEM' &&
     a!.senderId === b!.senderId &&
     dayKey(new Date(a!.createdAt)) === dayKey(new Date(b!.createdAt));
 
@@ -52,6 +52,12 @@ export function findInMessages(messages: readonly ChatMessageDto[], query: strin
   const wanted = query.trim().toLocaleLowerCase();
   if (!wanted) return [];
   return messages
-    .filter((message) => message.type === 'TEXT' && !message.deleted && message.body?.toLocaleLowerCase().includes(wanted))
+    .filter(
+      (message) =>
+        message.type !== 'SYSTEM' &&
+        !message.deleted &&
+        (message.body?.toLocaleLowerCase().includes(wanted) ||
+          message.attachment?.fileName?.toLocaleLowerCase().includes(wanted)),
+    )
     .reverse();
 }
