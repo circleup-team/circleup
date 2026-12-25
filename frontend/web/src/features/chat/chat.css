@@ -13,22 +13,6 @@
   background-color: var(--chat-bg);
 }
 
-.cu-chat::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  z-index: 0;
-  background-color: var(--chat-doodle-tint, rgba(148, 163, 184, 1));
-  opacity: var(--chat-doodle-opacity, 0.085);
-  -webkit-mask-image: url('/assets/chat-doodle-pattern.svg');
-  mask-image: url('/assets/chat-doodle-pattern.svg');
-  -webkit-mask-repeat: repeat;
-  mask-repeat: repeat;
-  -webkit-mask-size: 320px 320px;
-  mask-size: 320px 320px;
-}
-
 /* The connection and read-only state float over the messages; "Live" is for screen readers only. */
 .cu-chat-head {
   position: absolute;

@@ -6,7 +6,7 @@
   height: 100vh;
   height: 100dvh;
   overflow: hidden;
-  background: var(--chat-bg);
+  background: var(--page-bg);
   color: var(--text);
 }
 
@@ -118,6 +118,13 @@
   justify-content: center;
   gap: 16px;
   padding: 20px;
+  position: relative;
+  background: var(--chat-bg);
+}
+
+.cu-no-page > * {
+  position: relative;
+  z-index: 1;
 }
 
 .cu-no-page-pill {

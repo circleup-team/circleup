@@ -68,7 +68,7 @@
   min-width: 0;
   min-height: 0;
   border-left: 1px solid var(--border);
-  background: var(--chat-bg);
+  background: var(--page-bg);
   animation: cu-info-slide-in 200ms var(--ease-drawer, cubic-bezier(0.2, 0.8, 0.2, 1));
 }
 
