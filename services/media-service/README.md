@@ -4,7 +4,7 @@ CircleUp Media Service — Tasks **B-04** (V1 schema + rules `R-MED-1` to `R-MED
 
 ## Tech Stack
 - **Express 5** (HTTP REST on port `8083`)
-- **PostgreSQL** (`pg` + versioned SQL runner `src/migrate.js` for `migrations/V1__init.sql`, `migrations/V2__add_thumbnail_key.sql`)
+- **PostgreSQL** (`pg` + versioned SQL runner `src/migrate.js` for `migrations/V1__init.sql`, `migrations/V2__add_thumbnail_key.sql`, `migrations/V3__user_avatars.sql`)
 - **Redis** (`redis` cache for `circleup:media:rules:...` and `circleup:media:album:<albumId>`)
 - **MinIO** (`minio` S3-compatible client targeting bucket `circleup-media`)
 - **gRPC** (`@grpc/grpc-js` + `@grpc/proto-loader` loading `proto/src/main/proto/media.proto` on port `9083`)
@@ -29,6 +29,11 @@ CircleUp Media Service — Tasks **B-04** (V1 schema + rules `R-MED-1` to `R-MED
 | `DELETE` | `/api/v1/photos/:photoId` | Uploader or `ADMIN` | Deletes photo row, removes MinIO original + thumbnail objects, invalidates album cache |
 | `DELETE` | `/api/v1/admin/photos/:photoId` | Admin (`X-User-Role: ADMIN`) | Admin removes a photo, writes `audit_log`, removes MinIO objects, invalidates album cache |
 | `GET` | `/api/v1/groups/:groupId/storage` | Authenticated (`X-User-Id`) | Returns `albumCount`, `itemCount`, and `totalBytes` for a group |
+| `PUT` | `/api/v1/avatars/me` | Authenticated (`X-User-Id`) | Body is the photo. Checks `R-MED-1` and `R-MED-2` (never more than 20 MB), stores a 320 px square JPEG without metadata, returns its `path` |
+| `GET` | `/api/v1/avatars/:userId/:avatarId` | Authenticated (`X-User-Id`) | The profile photo itself |
+| `DELETE` | `/api/v1/avatars/me` | Authenticated (`X-User-Id`) | Removes the caller's photo |
+
+The three avatar routes answer `404` with `FEATURE_PROFILE_PHOTO=false` (`config/feature-flags.env`).
 
 **gRPC RPCs implemented:** `GetRules`, `GetAlbum`, `ListGroupAlbums`, `GetGroupStorageUsage`, `DeleteGroupMedia`.
 

@@ -20,6 +20,9 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+    # FEATURE_* switches, shared with the web app.
+    env_file:
+      - ../../config/feature-flags.env
     environment:
       SPRING_APPLICATION_NAME: group-service
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-local}

@@ -278,3 +278,6 @@
 }
 .cu-account-header { text-align: center; }
 .cu-account-header .cu-avatar { margin-bottom: 12px; }
+.cu-profile-photo { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-bottom: 12px; }
+.cu-profile-photo .cu-auth-button { width: auto; }
+.cu-profile-photo .cu-auth-banner { flex-basis: 100%; margin: 0; }

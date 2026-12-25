@@ -20,6 +20,9 @@ services:
         condition: service_healthy
       minio:
         condition: service_started
+    # FEATURE_* switches, shared with the web app.
+    env_file:
+      - ../../config/feature-flags.env
     environment:
       PORT: 8083
       GRPC_PORT: 9083
