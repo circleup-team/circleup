@@ -693,7 +693,7 @@ async function run() {
     sql('payment_db', `
       INSERT INTO payments(id, group_id, payer_id, payee_id, amount_cents, idempotency_key,
         receipt_number, razorpay_order_id, status, updated_at, next_check_at)
-      VALUES ('${staleId}', '${g()}', '${users.b.id}', '${users.a.id}', 10000,
+      VALUES ('${staleId}', '${g()}', '${users.c.id}', '${users.a.id}', 10000, -- B and A may have an open order
         '${crypto.randomUUID()}', '${staleReceipt}', 'order_stale${runTag}', 'CREATED',
         now() - interval '5 minutes', now() - interval '1 minute')
     `);
