@@ -30,6 +30,7 @@ import { GroupInfoPanel } from './GroupInfoPanel.tsx';
 import { emitGroupListEvent } from './groupListEvents.ts';
 import { createGroupsClient } from './groupsClient.ts';
 import { tabAfterRouteChange, type GroupTabId } from './groupTabs.ts';
+import { useGroupSettings } from './useGroupSettings.ts';
 import { InviteSheetModal } from './InviteSheetModal.tsx';
 import type { GroupDto, GroupMemberDto, InviteDto } from './types.ts';
 import { buildInviteShareUrl, formatApiErrorMessage, isValidUuid } from './validation.ts';
@@ -88,6 +89,8 @@ export function GroupHomePage({
     () => createGroupsClient(authorizedFetch, apiBaseUrl),
     [authorizedFetch, apiBaseUrl],
   );
+
+  const { settings: groupSettings, change: changeGroupSettings } = useGroupSettings(client);
 
   const [group, setGroup] = useState<GroupDto | null>(null);
   const [members, setMembers] = useState<GroupMemberDto[]>([]);
@@ -824,6 +827,17 @@ export function GroupHomePage({
           onInvite={() => setInviteOpen(true)}
           onLeave={() => setConfirmLeaveOpen(true)}
           onDelete={() => setConfirmDeleteOpen(true)}
+          settings={groupSettings.get(group.id)}
+          onChangeSettings={
+            isFlagOn('FEATURE_GROUP_MUTE_ARCHIVE')
+              ? (change) => {
+                  setActionError(null);
+                  changeGroupSettings(group.id, change).catch((err) =>
+                    setActionError(formatApiErrorMessage(err, 'Could not change this group.')),
+                  );
+                }
+              : undefined
+          }
         />
       )}
 

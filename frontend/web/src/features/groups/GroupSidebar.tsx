@@ -1,15 +1,18 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { MainMenu, SettingsModal, type GroupSort, type NavItem } from '../../components/layout/index.ts';
-import { Avatar, Button, Icon } from '../../components/ui/index.ts';
+import { Avatar, Button, Icon, PopupMenu } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
+import { isFlagOn } from '../../shared/flags/index.ts';
 import { formatUnreadBadge } from '../chat/chatLogic.ts';
 import { useNotifications } from '../notifications/notificationsContext.ts';
 import { GroupFormModal } from './GroupFormModal.tsx';
 import { onGroupListEvent } from './groupListEvents.ts';
 import { activityTime, formatListTime, previewText, sortByActivity } from './groupPreviews.ts';
 import { createGroupsClient } from './groupsClient.ts';
+import { groupSettingsMenu, splitArchived, totalUnread, type GroupSettingsChange } from './groupSettings.ts';
 import type { GroupDto } from './types.ts';
 import { useGroupPreviews } from './useGroupPreviews.ts';
+import { useGroupSettings } from './useGroupSettings.ts';
 import { formatApiErrorMessage } from './validation.ts';
 import './groupSidebar.css';
 
@@ -39,6 +42,8 @@ export function GroupSidebar({ currentPath, navItems, onNavigate, actions }: Gro
   const [reloadNonce, setReloadNonce] = useState(0);
   const [createOpen, setCreateOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  const [rowMenu, setRowMenu] = useState<{ groupId: string; x: number; y: number } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -81,6 +86,71 @@ export function GroupSidebar({ currentPath, navItems, onNavigate, actions }: Gro
   const groupIds = useMemo(() => (groups ?? []).map((group) => group.id), [groups]);
   const previews = useGroupPreviews(groupIds, newestNotification);
   const rows = sort === 'recent' ? sortByActivity(groups ?? [], previews) : (groups ?? []);
+  const { settings, change: changeSettings } = useGroupSettings(client);
+  const { listed, archived } = splitArchived(rows, settings);
+  const searching = Boolean(search.trim());
+  // Unarchiving the last one leads back to the list.
+  const inArchive = archiveOpen && !searching && archived.length > 0;
+  const shown = searching ? rows : inArchive ? archived : listed;
+  const archivedUnread = formatUnreadBadge(totalUnread(archived, previews));
+
+  function changeGroup(groupId: string, change: GroupSettingsChange) {
+    setError(null);
+    changeSettings(groupId, change).catch((err) => setError(formatApiErrorMessage(err, 'Could not change this group.')));
+  }
+
+  function renderRow(group: GroupDto) {
+    const preview = previews[group.id];
+    const active = group.id === activeId;
+    const badge = formatUnreadBadge(preview?.unread ?? 0);
+    const muted = settings.get(group.id)?.muted ?? false;
+    return (
+      <li key={group.id}>
+        <button
+          type="button"
+          className={['cu-side-row', active ? 'cu-side-row-active' : ''].filter(Boolean).join(' ')}
+          aria-current={active ? 'page' : undefined}
+          onClick={() => onNavigate(`/groups/${encodeURIComponent(group.id)}/chat`)}
+          onContextMenu={(event) => {
+            if (!isFlagOn('FEATURE_GROUP_MUTE_ARCHIVE')) return;
+            event.preventDefault();
+            // The menu key opens it on the row; a mouse or a long press where it is.
+            const box = event.currentTarget.getBoundingClientRect();
+            setRowMenu({
+              groupId: group.id,
+              x: Math.max(8, Math.min(event.clientX || box.left + 40, window.innerWidth - 208)),
+              y: Math.max(8, Math.min(event.clientY || box.top + 30, window.innerHeight - 108)),
+            });
+          }}
+        >
+          <Avatar id={group.id} name={group.name} size={50} />
+          <span className="cu-side-row-text">
+            <span className="cu-side-row-line">
+              <span className="cu-side-row-name">
+                {group.name}
+                {muted && (
+                  <>
+                    <Icon name="bellOff" size={15} />
+                    <span className="cu-sr-only"> muted</span>
+                  </>
+                )}
+              </span>
+              <time dateTime={activityTime(group, preview)}>{formatListTime(activityTime(group, preview))}</time>
+            </span>
+            <span className="cu-side-row-line">
+              <span className="cu-side-row-last">{previewText(preview, user?.id)}</span>
+              {badge && (
+                <span className={muted ? 'cu-count cu-count-muted' : 'cu-count'}>
+                  {badge}
+                  <span className="cu-sr-only"> unread</span>
+                </span>
+              )}
+            </span>
+          </span>
+        </button>
+      </li>
+    );
+  }
 
   return (
     <>
@@ -141,39 +211,37 @@ export function GroupSidebar({ currentPath, navItems, onNavigate, actions }: Gro
             )}
           </div>
         )}
+        {inArchive && (
+          <button type="button" className="cu-side-row cu-side-back" onClick={() => setArchiveOpen(false)}>
+            <Icon name="back" />
+            <span className="cu-side-row-name">Archived</span>
+          </button>
+        )}
         <ul>
-          {rows.map((group) => {
-            const preview = previews[group.id];
-            const active = group.id === activeId;
-            const badge = formatUnreadBadge(preview?.unread ?? 0);
-            return (
-              <li key={group.id}>
-                <button
-                  type="button"
-                  className={['cu-side-row', active ? 'cu-side-row-active' : ''].filter(Boolean).join(' ')}
-                  aria-current={active ? 'page' : undefined}
-                  onClick={() => onNavigate(`/groups/${encodeURIComponent(group.id)}/chat`)}
-                >
-                  <Avatar id={group.id} name={group.name} size={50} />
-                  <span className="cu-side-row-text">
-                    <span className="cu-side-row-line">
-                      <span className="cu-side-row-name">{group.name}</span>
-                      <time dateTime={activityTime(group, preview)}>{formatListTime(activityTime(group, preview))}</time>
-                    </span>
-                    <span className="cu-side-row-line">
-                      <span className="cu-side-row-last">{previewText(preview, user?.id)}</span>
-                      {badge && (
-                        <span className="cu-count">
-                          {badge}
-                          <span className="cu-sr-only"> unread</span>
-                        </span>
-                      )}
-                    </span>
+          {!searching && !inArchive && archived.length > 0 && (
+            <li>
+              <button type="button" className="cu-side-row" onClick={() => setArchiveOpen(true)}>
+                <span className="cu-side-archive-icon">
+                  <Icon name="archive" size={24} />
+                </span>
+                <span className="cu-side-row-text">
+                  <span className="cu-side-row-line">
+                    <span className="cu-side-row-name">Archived</span>
                   </span>
-                </button>
-              </li>
-            );
-          })}
+                  <span className="cu-side-row-line">
+                    <span className="cu-side-row-last">{archived.map((group) => group.name).join(', ')}</span>
+                    {archivedUnread && (
+                      <span className="cu-count cu-count-muted">
+                        {archivedUnread}
+                        <span className="cu-sr-only"> unread</span>
+                      </span>
+                    )}
+                  </span>
+                </span>
+              </button>
+            </li>
+          )}
+          {shown.map(renderRow)}
         </ul>
         {hasMore && (
           <div className="cu-side-note">
@@ -183,6 +251,16 @@ export function GroupSidebar({ currentPath, navItems, onNavigate, actions }: Gro
           </div>
         )}
       </nav>
+
+      {rowMenu && (
+        <PopupMenu
+          label="Group"
+          className="cu-side-row-menu"
+          style={{ left: rowMenu.x, top: rowMenu.y }}
+          items={groupSettingsMenu(settings.get(rowMenu.groupId), (change) => changeGroup(rowMenu.groupId, change))}
+          onClose={() => setRowMenu(null)}
+        />
+      )}
 
       <GroupFormModal
         open={createOpen}

@@ -18,6 +18,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -32,6 +33,8 @@ public class NotificationService {
 
     static final int MAX_TITLE_LENGTH = 255;
     static final int MAX_TYPE_LENGTH = 64;
+    /** What Chat Service sends for a new message: the one type a muted group keeps quiet. */
+    static final String CHAT_MESSAGE_TYPE = "CHAT_MESSAGE";
 
     private final NotificationRepository notificationRepository;
     private final GroupRepository groupRepository;
@@ -39,6 +42,9 @@ public class NotificationService {
     private final GroupMemberCache groupMemberCache;
     private final NotificationEventPublisher eventPublisher;
     private final Clock clock;
+    // Not a constructor argument, so that code built without Spring gets every feature.
+    @Value("${FEATURE_GROUP_MUTE_ARCHIVE:true}")
+    private boolean muteEnabled = true;
 
     @Autowired
     public NotificationService(
@@ -96,7 +102,8 @@ public class NotificationService {
 
     /**
      * Persists group-scoped notifications for all members of {@code groupId} except
-     * {@code excludeUserIds}, and publishes them to Redis Pub/Sub.
+     * {@code excludeUserIds}, and publishes them to Redis Pub/Sub. Members who muted the group get
+     * none about new chat messages.
      */
     @Transactional
     public List<NotificationResponse> notifyGroup(
@@ -119,9 +126,14 @@ public class NotificationService {
         }
 
         Set<UUID> excluded = excludeUserIds == null ? Set.of() : new HashSet<>(excludeUserIds);
+        if (muteEnabled && CHAT_MESSAGE_TYPE.equals(validType)) {
+            excluded = new HashSet<>(excluded);
+            excluded.addAll(groupMemberRepository.findUserIdsWhoMuted(groupId));
+        }
+        Set<UUID> skipped = excluded;
         List<UUID> memberIds = resolveGroupMemberIds(groupId);
         List<UUID> targetUserIds = memberIds.stream()
-                .filter(id -> !excluded.contains(id))
+                .filter(id -> !skipped.contains(id))
                 .toList();
 
         if (targetUserIds.isEmpty()) {

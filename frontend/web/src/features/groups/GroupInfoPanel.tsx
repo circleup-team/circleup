@@ -1,9 +1,10 @@
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { Avatar, Badge, Icon, type IconName } from '../../components/ui/index.ts';
 import { membersLabel, presenceLabel, type GroupPresence } from '../chat/presence.ts';
 import { UserAvatar } from '../../shared/photos/index.ts';
+import { groupSettingsMenu, type GroupSettingsChange } from './groupSettings.ts';
 import type { GroupTabId } from './groupTabs.ts';
-import type { GroupDto, GroupMemberDto } from './types.ts';
+import type { GroupDto, GroupMemberDto, GroupSettingsDto } from './types.ts';
 
 export interface GroupInfoPanelProps {
   group: GroupDto;
@@ -22,6 +23,9 @@ export interface GroupInfoPanelProps {
   onInvite: () => void;
   onLeave: () => void;
   onDelete: () => void;
+  settings?: GroupSettingsDto;
+  /** Offers Mute and Archive. */
+  onChangeSettings?: (change: GroupSettingsChange) => void;
 }
 
 const ROLE_LABELS = { OWNER: 'Owner', ADMIN: 'Admin', MEMBER: '' } as const;
@@ -43,6 +47,8 @@ export function GroupInfoPanel({
   onInvite,
   onLeave,
   onDelete,
+  settings,
+  onChangeSettings,
 }: GroupInfoPanelProps) {
   const owner = members.find((member) => member.role === 'OWNER' || member.userId === group.ownerId);
 
@@ -124,6 +130,10 @@ export function GroupInfoPanel({
         </section>
 
         <section>
+          {onChangeSettings &&
+            groupSettingsMenu(settings, onChangeSettings).map((item) => (
+              <Fragment key={item.id}>{row(item.icon, item.label, () => item.onSelect?.())}</Fragment>
+            ))}
           {row('leave', 'Leave group', onLeave, undefined, true)}
           {isOwner && row('trash', 'Delete group', onDelete, undefined, true)}
         </section>
