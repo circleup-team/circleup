@@ -258,6 +258,8 @@ def main() -> int:
         ("DELETE", "/api/v1/groups/abc/messages/m-1", "chat-group-scoped", "chat-service-upstream"),
         ("GET", "/api/v1/groups/abc/messages/unread", "chat-group-scoped", "chat-service-upstream"),
         ("PUT", "/api/v1/groups/abc/messages/read", "chat-group-scoped", "chat-service-upstream"),
+        ("GET", "/api/v1/groups/abc/messages/reads", "chat-group-scoped", "chat-service-upstream"),
+        ("GET", "/api/v1/groups/abc/presence", "chat-group-scoped", "chat-service-upstream"),
         ("GET", "/ws/chat", "chat-websocket", "chat-service-upstream"),
         ("GET", "/api/v1/groups/abc", "group-protected-user", "group-service-upstream"),
         ("GET", "/api/v1/groups/abc/members", "group-protected-user", "group-service-upstream"),

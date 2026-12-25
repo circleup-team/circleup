@@ -6,6 +6,7 @@ import {
   type ChatReadsDto,
   type ChatUnreadDto,
   type EffectiveChatRulesDto,
+  type GroupPresenceDto,
 } from './types.ts';
 
 export type AuthorizedFetch = (pathOrUrl: string, init?: RequestInit) => Promise<Response>;
@@ -37,13 +38,15 @@ export interface ChatClient {
   /** Newest page when {@code before} is absent; limit 1 to 100 (Chat Service default 50). */
   listMessages(groupId: string, options?: { before?: string | null; limit?: number }): Promise<ChatHistoryDto>;
   /** A retry with the same {@code clientMessageId} returns the stored message instead of a second one. */
-  sendMessage(groupId: string, body: string, clientMessageId?: string): Promise<ChatMessageDto>;
+  sendMessage(groupId: string, body: string, clientMessageId?: string, replyToId?: string): Promise<ChatMessageDto>;
   /** Only your own message; returns it without its text. */
   deleteMessage(groupId: string, messageId: string): Promise<ChatMessageDto>;
   getUnread(groupId: string): Promise<ChatUnreadDto>;
   markRead(groupId: string, messageId: string): Promise<ChatUnreadDto>;
   /** How far the other members have read, for the read ticks. */
   getReads(groupId: string): Promise<ChatReadsDto>;
+  /** Who is online in a group, and when the others were last seen. */
+  getPresence(groupId: string): Promise<GroupPresenceDto>;
   getEffectiveRules(): Promise<EffectiveChatRulesDto>;
 }
 
@@ -65,10 +68,10 @@ export function createChatClient(authorizedFetch: AuthorizedFetch, apiBaseUrl: s
       );
     },
 
-    async sendMessage(groupId, body, clientMessageId) {
+    async sendMessage(groupId, body, clientMessageId, replyToId) {
       const response = await authorizedFetch(messagesUrl(groupId), {
         method: 'POST',
-        body: JSON.stringify(clientMessageId ? { body, clientMessageId } : { body }),
+        body: JSON.stringify({ body, ...(clientMessageId && { clientMessageId }), ...(replyToId && { replyToId }) }),
       });
       return parseJsonOrThrow<ChatMessageDto>(response, 'Unable to send the message.');
     },
@@ -99,6 +102,13 @@ export function createChatClient(authorizedFetch: AuthorizedFetch, apiBaseUrl: s
       return parseJsonOrThrow<ChatReadsDto>(
         await authorizedFetch(messagesUrl(groupId, '/reads')),
         'Unable to load who has read the chat.',
+      );
+    },
+
+    async getPresence(groupId) {
+      return parseJsonOrThrow<GroupPresenceDto>(
+        await authorizedFetch(`${root}/groups/${encodeURIComponent(groupId)}/presence`),
+        'Unable to load who is online.',
       );
     },
 

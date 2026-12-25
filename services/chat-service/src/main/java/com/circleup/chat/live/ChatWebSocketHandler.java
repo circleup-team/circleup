@@ -3,6 +3,7 @@ package com.circleup.chat.live;
 import com.circleup.chat.exception.ChatException;
 import com.circleup.chat.live.ChatSessionRegistry.Connection;
 import com.circleup.chat.membership.MembershipGuard;
+import com.circleup.chat.presence.OnlineUsers;
 import java.io.IOException;
 import java.time.Clock;
 import java.util.LinkedHashMap;
@@ -27,7 +28,8 @@ import tools.jackson.databind.ObjectMapper;
  * writes in a chat they follow (not answered or stored; FEATURE_TYPING_INDICATOR), and {@code PING} now and then to keep the connection
  * open through the gateway. The server answers {@code SUBSCRIBED}, {@code UNSUBSCRIBED},
  * {@code PONG} or {@code ERROR} (with {@code message}), and sends a {@link ChatEvent}
- * for each change in a followed chat.
+ * for each change in a followed chat. A user counts as online while they have a connection, whether
+ * or not it follows a chat.
  */
 @Component
 public class ChatWebSocketHandler extends TextWebSocketHandler {
@@ -43,6 +45,7 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
     private final ObjectMapper json;
     private final ChatEventPublisher events;
     private final Clock clock;
+    private final OnlineUsers onlineUsers;
     private final boolean typingIndicator;
 
     public ChatWebSocketHandler(
@@ -52,6 +55,7 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
             ObjectMapper json,
             ChatEventPublisher events,
             Clock clock,
+            OnlineUsers onlineUsers,
             @Value("${FEATURE_TYPING_INDICATOR:true}") boolean typingIndicator
     ) {
         this.sessions = sessions;
@@ -60,6 +64,7 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
         this.json = json;
         this.events = events;
         this.clock = clock;
+        this.onlineUsers = onlineUsers;
         this.typingIndicator = typingIndicator;
     }
 
@@ -70,6 +75,7 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
             return;
         }
         sessions.open(session, userId);
+        onlineUsers.seen(userId);
     }
 
     @Override
@@ -153,6 +159,9 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
         Connection connection = sessions.get(session);
         for (UUID groupId : sessions.close(session)) {
             presence.leave(groupId, connection.userId(), connection.connectionId());
+        }
+        if (connection != null && !sessions.isConnected(connection.userId())) {
+            onlineUsers.gone(connection.userId());
         }
     }
 

@@ -5,6 +5,7 @@ import { matchRoute, NAV_ITEMS } from './app/routes.tsx';
 import { AppLayout } from './components/layout/index.ts';
 import { ToastProvider } from './components/ui/index.ts';
 import { CallsProvider } from './features/calls/index.ts';
+import { OnlineConnection } from './features/chat/index.ts';
 import { EventNotices } from './features/events/index.ts';
 import { GroupSidebar } from './features/groups/index.ts';
 import { NotificationBell, NotificationsProvider } from './features/notifications/index.ts';
@@ -36,6 +37,7 @@ function WebShell() {
         >
           <AppRouteView currentPath={currentPath} onNavigate={navigate} />
         </AppLayout>
+        <OnlineConnection />
         <EventNotices onNavigate={navigate} />
       </CallsProvider>
     </NotificationsProvider>

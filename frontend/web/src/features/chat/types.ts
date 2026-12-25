@@ -14,6 +14,16 @@ export interface ChatMessageDto {
   body: string | null;
   createdAt: string;
   deleted: boolean;
+  /** The message this one answers; absent when it answers none. */
+  replyTo?: QuotedMessageDto;
+}
+
+/** The start of a message that a reply answers. */
+export interface QuotedMessageDto {
+  messageId: string;
+  senderId: string | null;
+  body: string | null;
+  deleted: boolean;
 }
 
 /** {@code GET /api/v1/groups/{groupId}/messages}: oldest first. */
@@ -35,6 +45,19 @@ export interface ChatUnreadDto {
 export interface ChatReadsDto {
   groupId: string;
   members: { userId: string; lastReadAt: string | null }[];
+}
+
+/** {@code GET /api/v1/groups/{groupId}/presence}: every current member. */
+export interface GroupPresenceDto {
+  groupId: string;
+  members: MemberPresenceDto[];
+}
+
+export interface MemberPresenceDto {
+  userId: string;
+  online: boolean;
+  /** null if they were not seen in the last 90 days */
+  lastSeenAt: string | null;
 }
 
 /** {@code GET /api/v1/chat/rules/effective}: R-CHAT-1 to R-CHAT-3 for the signed-in user. */

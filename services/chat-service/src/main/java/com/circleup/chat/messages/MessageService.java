@@ -16,10 +16,14 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -47,6 +51,9 @@ public class MessageService {
     private final ChatEventPublisher events;
     private final OfflineMemberNotifier notifier;
     private final Clock clock;
+    // Not constructor arguments, so that code built without Spring gets every feature.
+    @Value("${FEATURE_MESSAGE_REPLIES:true}")
+    private boolean replies = true;
 
     public MessageService(
             MessageRepository messageRepository,
@@ -79,6 +86,17 @@ public class MessageService {
      *                       Group Service cannot answer
      */
     public SendResult send(CurrentUser sender, UUID groupId, String rawBody, UUID clientMessageId) {
+        return send(sender, groupId, rawBody, clientMessageId, null);
+    }
+
+    /**
+     * As {@link #send(CurrentUser, UUID, String, UUID)}, answering the message {@code replyToId}
+     * unless it is null.
+     *
+     * @throws ChatException also BAD_REQUEST when {@code replyToId} is not a member's message of this
+     *                       group, is deleted, or replies are switched off
+     */
+    public SendResult send(CurrentUser sender, UUID groupId, String rawBody, UUID clientMessageId, UUID replyToId) {
         String body = rawBody == null ? "" : rawBody.strip();
         if (body.isEmpty()) {
             throw new ChatException(Reason.BAD_REQUEST, "Message must not be empty");
@@ -97,24 +115,26 @@ public class MessageService {
         if (clientMessageId != null) {
             Optional<MessageEntity> stored = findRetry(groupId, sender.userId(), clientMessageId);
             if (stored.isPresent()) {
-                return new SendResult(MessageDto.from(stored.get()), false);
+                return new SendResult(toDtos(List.of(stored.get())).getFirst(), false);
             }
         }
+        MessageEntity answered = replyToId == null ? null : findAnswered(groupId, replyToId);
         if (!rateLimiter.tryAcquire(groupId, sender.userId(), rules.maxMessagesPerMinute())) {
             throw new ChatException(Reason.TOO_MANY_REQUESTS,
                     "You can send " + rules.maxMessagesPerMinute() + " messages a minute; wait a moment");
         }
 
-        MessageEntity message = MessageEntity.text(groupId, sender.userId(), body, clientMessageId, now());
+        MessageEntity message = MessageEntity.reply(groupId, sender.userId(), body, clientMessageId, replyToId, now());
         MessageDto stored;
         try {
-            stored = MessageDto.from(messageRepository.saveAndFlush(message));
+            stored = MessageDto.from(messageRepository.saveAndFlush(message),
+                    answered == null ? null : QuotedMessage.from(answered));
         } catch (DataIntegrityViolationException ex) {
             // A retry with the same clientMessageId got in first.
             if (clientMessageId != null) {
                 Optional<MessageEntity> first = findRetry(groupId, sender.userId(), clientMessageId);
                 if (first.isPresent()) {
-                    return new SendResult(MessageDto.from(first.get()), false);
+                    return new SendResult(toDtos(List.of(first.get())).getFirst(), false);
                 }
             }
             throw ex;
@@ -197,12 +217,37 @@ public class MessageService {
         }
 
         boolean hasMore = newestFirst.size() > size;
-        List<MessageDto> items = new ArrayList<>(newestFirst.subList(0, Math.min(size, newestFirst.size())).stream()
-                .map(MessageDto::from)
-                .toList());
+        List<MessageDto> items = toDtos(newestFirst.subList(0, Math.min(size, newestFirst.size())));
         Collections.reverse(items);
         UUID nextBefore = hasMore ? items.getFirst().messageId() : null;
         return new MessageHistoryResponse(List.copyOf(items), hasMore, nextBefore);
+    }
+
+    private MessageEntity findAnswered(UUID groupId, UUID replyToId) {
+        if (!replies) {
+            throw new ChatException(Reason.BAD_REQUEST, "Replies are switched off");
+        }
+        return messageRepository.findByIdAndGroupId(replyToId, groupId)
+                .filter(message -> message.getType() == MessageType.TEXT && !message.isDeleted())
+                .orElseThrow(() -> new ChatException(Reason.BAD_REQUEST, "The message you reply to is no longer there"));
+    }
+
+    /** With the messages they answer, as those are now. In the same order, in a list that can change. */
+    private List<MessageDto> toDtos(List<MessageEntity> messages) {
+        Set<UUID> answeredIds = messages.stream()
+                .filter(message -> replies && !message.isDeleted() && message.getReplyToId() != null)
+                .map(MessageEntity::getReplyToId)
+                .collect(Collectors.toSet());
+        Map<UUID, QuotedMessage> answered = answeredIds.isEmpty()
+                ? Map.of()
+                : messageRepository.findAllById(answeredIds).stream()
+                        .collect(Collectors.toMap(MessageEntity::getId, QuotedMessage::from));
+        List<MessageDto> items = new ArrayList<>(messages.size());
+        for (MessageEntity message : messages) {
+            UUID replyToId = message.getReplyToId();
+            items.add(MessageDto.from(message, replyToId == null ? null : answered.get(replyToId)));
+        }
+        return items;
     }
 
     private Optional<MessageEntity> findRetry(UUID groupId, UUID senderId, UUID clientMessageId) {

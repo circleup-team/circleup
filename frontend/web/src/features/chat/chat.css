@@ -206,6 +206,64 @@
 :root[data-theme='light'] .cu-name-5 { color: #1f63ad; }
 :root[data-theme='light'] .cu-name-6 { color: #a83465; }
 
+/* What a reply answers; the colour is the sender's (cu-name-*). */
+.cu-chat-quote,
+.cu-chat-reply-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 0.86rem;
+  line-height: 1.35;
+  text-align: left;
+}
+
+.cu-chat-quote {
+  width: 100%;
+  margin: 2px 0 5px;
+  padding: 3px 8px;
+  border: 0;
+  border-left: 3px solid currentColor;
+  border-radius: 5px;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.cu-chat-quote span,
+.cu-chat-quote strong,
+.cu-chat-reply-text span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cu-chat-quote span {
+  color: var(--text-h);
+}
+
+.cu-chat-msg-own .cu-chat-quote,
+.cu-chat-msg-own .cu-chat-quote span {
+  color: var(--bubble-out-text);
+}
+
+.cu-chat-reply {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+  padding: 6px 8px 6px 14px;
+  border-radius: 14px;
+  background: var(--panel);
+}
+
+.cu-chat-reply-text {
+  flex: 1;
+}
+
+.cu-chat-reply-text span {
+  color: var(--text-h);
+}
+
 .cu-chat-msg-body {
   margin: 0;
   font-size: 0.97rem;

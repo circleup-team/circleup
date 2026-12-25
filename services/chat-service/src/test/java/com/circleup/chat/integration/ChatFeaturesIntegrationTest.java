@@ -2,10 +2,17 @@ package com.circleup.chat.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.assertj.core.api.Assertions.within;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.timeout;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.circleup.chat.exception.ChatException;
@@ -13,10 +20,14 @@ import com.circleup.chat.grpc.client.GroupServiceClient;
 import com.circleup.chat.live.ChatWebSocketHandler;
 import com.circleup.chat.messages.MessageDto;
 import com.circleup.chat.messages.MessageService;
+import com.circleup.chat.presence.OnlineUsers;
+import com.circleup.chat.presence.OnlineUsers.UserPresence;
 import com.circleup.chat.reads.ChatReadService;
 import com.circleup.chat.reads.ChatReadsResponse.MemberRead;
 import com.circleup.common.security.CurrentUser;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -84,6 +95,8 @@ class ChatFeaturesIntegrationTest {
     private MessageService messageService;
     @Autowired
     private ChatReadService readService;
+    @Autowired
+    private OnlineUsers onlineUsers;
     @Autowired
     private ChatWebSocketHandler socketHandler;
     @Autowired
@@ -169,6 +182,64 @@ class ChatFeaturesIntegrationTest {
                 assertThat(event.path("userId").asString()).isEqualTo(RAVI.userId().toString()));
         assertThat(ravi.ofType("TYPING")).isEmpty();
         assertThat(outsider.frames).isEmpty();
+    }
+
+    @Test
+    void aUserIsOnlineWhileAnyConnectionIsOpenAndLastSeenAfterwards() throws Exception {
+        FakeSocket phone = connect(RAVI.userId());
+        FakeSocket laptop = connect(RAVI.userId());
+        phone.close();
+        List<UserPresence> before = onlineUsers.of(List.of(RAVI.userId(), MEERA.userId()));
+        assertThat(before.getFirst().online()).isTrue();
+        assertThat(before.getLast()).isEqualTo(new UserPresence(MEERA.userId(), false, null));
+
+        laptop.close();
+        UserPresence after = onlineUsers.of(List.of(RAVI.userId())).getFirst();
+        assertThat(after.online()).isFalse();
+        assertThat(after.lastSeenAt()).isCloseTo(Instant.now(), within(10, ChronoUnit.SECONDS));
+    }
+
+    @Test
+    void beingOnlineWithoutTheChatOpenStillGetsYouNotified() throws Exception {
+        connect(RAVI.userId());
+        messageService.send(ASHA, GROUP, "anyone?", null);
+        verify(groupServiceClient, timeout(WAIT.toMillis())).notifyGroup(eq(GROUP), anyString(), anyString(),
+                eq("anyone?"), argThat(excluded -> !excluded.contains(RAVI.userId())), anyMap());
+    }
+
+    @Test
+    void aReplyQuotesTheMessageLiveAndInTheHistoryAsItIsNow() throws Exception {
+        MessageDto question = messageService.send(ASHA, GROUP, "Who drives? " + "x".repeat(300), null).message();
+        FakeSocket asha = open(ASHA);
+
+        MessageDto answer = messageService.send(RAVI, GROUP, "Me", null, question.messageId()).message();
+
+        assertThat(answer.replyTo().senderId()).isEqualTo(ASHA.userId());
+        assertThat(answer.replyTo().body()).startsWith("Who drives?").hasSize(200);
+        await().atMost(WAIT).until(() -> !asha.ofType("MESSAGE").isEmpty());
+        assertThat(asha.ofType("MESSAGE").getLast().path("message").path("replyTo").path("messageId").asString())
+                .isEqualTo(question.messageId().toString());
+
+        messageService.delete(ASHA.userId(), GROUP, question.messageId());
+        MessageDto later = messageService.history(RAVI.userId(), GROUP, null, 1).items().getFirst();
+        assertThat(later.replyTo().deleted()).isTrue();
+        assertThat(later.replyTo().body()).isNull();
+    }
+
+    @Test
+    void onlyAMembersMessageOfThisGroupThatIsStillThereCanBeAnswered() {
+        UUID otherGroup = UUID.randomUUID();
+        when(groupServiceClient.isMember(otherGroup, ASHA.userId())).thenReturn(true);
+        MessageDto elsewhere = messageService.send(ASHA, otherGroup, "secret", null).message();
+        MessageDto system = messageService.postSystemMessage(GROUP, "Video call started");
+        MessageDto gone = messageService.send(ASHA, GROUP, "oops", null).message();
+        messageService.delete(ASHA.userId(), GROUP, gone.messageId());
+
+        for (MessageDto target : List.of(elsewhere, system, gone)) {
+            ChatException refused = catchThrowableOfType(ChatException.class,
+                    () -> messageService.send(RAVI, GROUP, "re", null, target.messageId()));
+            assertThat(refused.getReason()).isEqualTo(ChatException.Reason.BAD_REQUEST);
+        }
     }
 
     /** A member's socket with the group's chat open. */
