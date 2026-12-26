@@ -32,9 +32,15 @@ describe('expense-service REST API (rupee split engine)', () => {
       async connect() {
         return {
           async query(sql, params) {
+            if (sql.includes('SELECT group_id FROM expenses')) {
+              return { rows: [{ group_id: GROUP_ID }] };
+            }
             if (sql.includes('FOR UPDATE')) return { rows: [fakeExpenseRow] };
             if (sql.includes('UPDATE expenses SET title')) {
               return { rows: [{ ...fakeExpenseRow, title: params[1], amount_cents: params[3] }] };
+            }
+            if (sql.includes("UPDATE expenses SET status = 'CANCELLED'")) {
+              return { rows: [{ ...fakeExpenseRow, status: 'CANCELLED' }] };
             }
             if (sql.includes('INSERT INTO expenses')) {
               return { rows: [{ ...fakeExpenseRow, amount_cents: String(params[4]) }] };
@@ -50,6 +56,15 @@ describe('expense-service REST API (rupee split engine)', () => {
                     settled: params[3],
                     settled_at: params[4],
                   },
+                ],
+              };
+            }
+            if (sql.includes('FROM expense_splits')) {
+              return {
+                rows: [
+                  { id: '1', expense_id: EXPENSE_ID, user_id: U1, share_cents: '3334', settled: true, settled_at: new Date() },
+                  { id: '2', expense_id: EXPENSE_ID, user_id: U2, share_cents: '3333', settled: false, settled_at: null },
+                  { id: '3', expense_id: EXPENSE_ID, user_id: U3, share_cents: '3333', settled: false, settled_at: null },
                 ],
               };
             }

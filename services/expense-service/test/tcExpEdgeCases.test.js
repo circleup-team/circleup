@@ -132,18 +132,33 @@ describe('TC-EXP-02 to TC-EXP-06 edge cases', () => {
     );
   });
 
-  it('TC-EXP-06: cancelExpense allows ADMIN and returns 404 when missing', async () => {
-    const missingPool = { async query() { return { rows: [] }; } };
-    const missingSvc = createExpensesService({ pool: missingPool, rulesService: {} });
+  it('TC-EXP-06: cancelExpense allows ADMIN, blocks double-cancel, normalizes UUID case, and returns 404 when missing', async () => {
+    const makePool = (handler) => ({
+      async connect() {
+        return {
+          async query(sql, params) {
+            if (['BEGIN', 'COMMIT', 'ROLLBACK'].includes(sql)) return { rows: [] };
+            if (sql.includes('pg_advisory_xact_lock')) return { rows: [] };
+            return handler(sql, params);
+          },
+          release() {},
+        };
+      },
+    });
+
+    const missingSvc = createExpensesService({ pool: makePool(() => ({ rows: [] })), rulesService: {} });
     await assert.rejects(
       () => missingSvc.cancelExpense(EXPENSE_ID, { userId: U1, role: 'ADMIN' }),
       (err) => err.status === 404
     );
 
-    const adminPool = {
-      async query(sql) {
+    const adminSvc = createExpensesService({
+      pool: makePool((sql) => {
+        if (sql.startsWith('SELECT group_id')) {
+          return { rows: [{ group_id: '11111111-1111-1111-1111-111111111111' }] };
+        }
         if (sql.startsWith('SELECT id, paid_by')) {
-          return { rows: [{ id: EXPENSE_ID, paid_by: U1 }] };
+          return { rows: [{ id: EXPENSE_ID, paid_by: U1.toUpperCase(), group_id: '11111111-1111-1111-1111-111111111111', status: 'OPEN' }] };
         }
         if (sql.startsWith('UPDATE expenses')) {
           return {
@@ -162,11 +177,80 @@ describe('TC-EXP-02 to TC-EXP-06 edge cases', () => {
           };
         }
         return { rows: [] };
-      },
-    };
-    const adminSvc = createExpensesService({ pool: adminPool, rulesService: {} });
+      }),
+      rulesService: {},
+    });
     const cancelled = await adminSvc.cancelExpense(EXPENSE_ID, { userId: U2, role: 'ADMIN' });
     assert.equal(cancelled.status, 'CANCELLED');
     assert.equal(cancelled.amount, 100);
+
+    const payerCancelled = await adminSvc.cancelExpense(EXPENSE_ID, { userId: U1, role: 'USER' });
+    assert.equal(payerCancelled.status, 'CANCELLED');
+
+    const alreadyCancelledSvc = createExpensesService({
+      pool: makePool((sql) => {
+        if (sql.startsWith('SELECT group_id')) {
+          return { rows: [{ group_id: '11111111-1111-1111-1111-111111111111' }] };
+        }
+        if (sql.startsWith('SELECT id, paid_by')) {
+          return { rows: [{ id: EXPENSE_ID, paid_by: U1, group_id: '11111111-1111-1111-1111-111111111111', status: 'CANCELLED' }] };
+        }
+        return { rows: [] };
+      }),
+      rulesService: {},
+    });
+    await assert.rejects(
+      () => alreadyCancelledSvc.cancelExpense(EXPENSE_ID, { userId: U1, role: 'USER' }),
+      (err) => err.status === 409
+    );
+  });
+
+  it('rejects mixing currencies within the same group on expense creation', async () => {
+    const queries = [];
+    const pool = {
+      async connect() {
+        return {
+          async query(sql) {
+            if (['BEGIN', 'COMMIT', 'ROLLBACK'].includes(sql)) queries.push(sql);
+            if (sql.includes('SELECT DISTINCT TRIM(UPPER(currency))')) {
+              return { rows: [{ currency: 'INR' }] };
+            }
+            return { rows: [] };
+          },
+          release() {},
+        };
+      },
+    };
+    const svc = createExpensesService({
+      pool,
+      rulesService: {
+        async getEffectiveRules() {
+          return { expensesEnabled: true, maxExpenseAmountCents: 100000, maxParticipantsPerExpense: 10 };
+        },
+      },
+    });
+    await assert.rejects(
+      () => svc.createExpense({
+        groupId: '11111111-1111-1111-1111-111111111111',
+        actor: { userId: U1, role: 'USER', orgId: 'org-a', region: 'IN' },
+        payload: {
+          title: 'Hotel', amount: 50, currency: 'USD', paidBy: U1,
+          splitType: 'EQUAL', participants: [{ userId: U1 }],
+        },
+      }),
+      (err) => err.status === 409 && /INR/.test(err.message)
+    );
+    assert.ok(queries.includes('ROLLBACK'));
+  });
+
+  it('treats duplicate participant IDs case-insensitively', () => {
+    assert.throws(
+      () => computeSplits({
+        amount: 50,
+        splitType: 'EQUAL',
+        participants: [{ userId: U1 }, { userId: U1.toUpperCase() }],
+      }),
+      (err) => err.status === 400 && /Duplicate/.test(err.message)
+    );
   });
 });

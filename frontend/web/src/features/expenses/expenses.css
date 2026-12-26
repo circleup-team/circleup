@@ -1,90 +1,919 @@
-/* Expenses and balances as rows, like the group info panel. */
-.cu-expenses h3,
-.cu-expenses h4 {
-  margin: 0 0 10px;
+/* GPay-style Expenses panel matching gpay_share_settlement_preview.html. */
+.cu-expenses {
+  container-type: inline-size;
+  container-name: expenses;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.cu-exp-loading {
+  margin: 0;
+  padding: 20px 0;
+  color: var(--text);
+  font-size: 0.94rem;
+}
+
+/* Header bar */
+.cu-exp-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.cu-exp-topbar-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cu-exp-topbar-title h3 {
+  margin: 0;
   color: var(--text-h);
-  font-size: 1.05rem;
+  font-size: 1.15rem;
+  font-weight: 650;
+}
+
+.cu-exp-topbar-sub {
+  margin: 0;
+  color: var(--text);
+  font-size: 0.8rem;
+}
+
+.cu-exp-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Top live member balance cards (like the preview) */
+.cu-exp-balance-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 10px;
+}
+
+.cu-exp-balance-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 13px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--panel);
+  min-width: 0;
+}
+
+.cu-exp-balance-who {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.cu-exp-balance-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.cu-exp-balance-name {
+  color: var(--text-h);
+  font-size: 0.88rem;
   font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.cu-expenses h4 {
-  margin-top: 18px;
-  font-size: 0.95rem;
+.cu-exp-balance-status {
+  color: var(--text);
+  font-size: 0.74rem;
 }
 
-.cu-expenses ul {
-  margin: 10px 0 0;
+.cu-exp-balance-val {
+  color: var(--text);
+  font-size: 0.9rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.cu-exp-val-pos {
+  color: var(--success-text);
+}
+
+.cu-exp-val-neg {
+  color: var(--danger-text);
+}
+
+.cu-exp-val-warn {
+  color: var(--warning-text);
+}
+
+/* Compact spend strip */
+.cu-exp-stats-strip {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 9px 13px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--search-bg);
+  color: var(--text);
+  font-size: 0.8rem;
+}
+
+.cu-exp-stats-strip strong {
+  color: var(--text-h);
+  font-weight: 650;
+}
+
+/* Main 2-column GPay workspace (left: cards + feed, right: sticky share sheet) */
+.cu-exp-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.cu-exp-side-desktop {
+  display: none;
+}
+
+@container expenses (min-width: 780px) {
+  .cu-exp-workspace-split {
+    grid-template-columns: minmax(0, 1.48fr) minmax(290px, 1fr);
+  }
+
+  .cu-exp-side-desktop {
+    display: block;
+    position: sticky;
+    top: 12px;
+  }
+}
+
+.cu-exp-main-col {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+/* GPay-style Expense Card */
+.cu-exp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.cu-expenses li {
-  padding: 11px 4px;
-  border-bottom: 1px solid var(--border);
-  color: var(--text-h);
-  overflow-wrap: anywhere;
+.cu-exp-card {
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--panel);
+  overflow: hidden;
+  transition: border-color 140ms ease;
 }
 
-.cu-expenses li:last-child {
+.cu-exp-card:hover {
+  border-color: var(--accent-border);
+}
+
+.cu-exp-card-cancelled {
+  opacity: 0.7;
+}
+
+.cu-exp-card-head {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 18px;
+  border-bottom: 1px solid var(--border);
+}
+
+.cu-exp-card-cancelled .cu-exp-card-head {
   border-bottom: 0;
 }
 
-.cu-expenses li ul {
-  margin: 8px 0 0 18px;
+.cu-exp-card-head-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
 }
 
-.cu-expenses li li {
-  padding: 5px 0;
-  border: 0;
+.cu-exp-card-identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.cu-exp-rupee-box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--search-bg);
+  color: var(--accent-text);
+  font-size: 1.05rem;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.cu-exp-card-cancelled .cu-exp-rupee-box {
   color: var(--text);
 }
 
-.cu-expenses summary {
-  cursor: pointer;
+.cu-exp-card-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 
-.cu-expenses fieldset {
-  margin: 0;
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-}
-
-.cu-expenses label {
+.cu-exp-title {
   color: var(--text-h);
+  font-size: 1rem;
+  font-weight: 650;
+  overflow-wrap: anywhere;
 }
 
-.cu-expenses select {
-  min-height: 40px;
-  padding: 8px 12px;
-  border: 1px solid var(--border);
+.cu-exp-card-cancelled .cu-exp-title {
+  text-decoration: line-through;
+}
+
+.cu-exp-meta {
+  color: var(--text);
+  font-size: 0.78rem;
+  overflow-wrap: anywhere;
+}
+
+.cu-exp-meta strong {
+  color: var(--text-h);
+  font-weight: 500;
+}
+
+.cu-exp-amount-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.cu-exp-total {
+  color: var(--text-h);
+  font-size: 1.12rem;
+  font-weight: 700;
+}
+
+.cu-exp-status-text {
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+/* GPay-style progress bar inside header */
+.cu-exp-progress-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cu-exp-progress-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--text);
+  font-size: 0.75rem;
+}
+
+.cu-exp-progress-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--search-bg);
+  overflow: hidden;
+}
+
+.cu-exp-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--success);
+  transition: width 280ms ease;
+}
+
+.cu-exp-card-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cu-exp-notes-inline {
+  margin: 0;
+  padding: 8px 11px;
   border-radius: 10px;
   background: var(--search-bg);
   color: var(--text-h);
-  font: inherit;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
-.cu-expenses input[type='checkbox'] {
+.cu-exp-link-btn {
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--accent-text);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cu-exp-link-btn:hover {
+  background: var(--accent-bg);
+}
+
+/* Divide-y GPay share rows */
+.cu-exp-splits {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cu-exp-share-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 13px 18px;
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+  transition: background-color 140ms ease;
+}
+
+.cu-exp-share-row:last-child {
+  border-bottom: 0;
+}
+
+.cu-exp-share-row-active {
+  background: var(--accent-bg);
+}
+
+.cu-exp-share-info {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+  flex: 1;
+}
+
+.cu-exp-share-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cu-exp-share-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  color: var(--text-h);
+  font-size: 0.9rem;
+}
+
+.cu-exp-share-detail {
+  color: var(--text);
+  font-size: 0.76rem;
+  overflow-wrap: anywhere;
+}
+
+.cu-exp-share-right {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+.cu-exp-share-amount {
+  color: var(--text-h);
+  font-size: 0.9rem;
+  font-weight: 700;
+  margin-right: 4px;
+}
+
+.cu-exp-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 18px;
+  border-top: 1px solid var(--border);
+  background: var(--search-bg);
+  flex-wrap: wrap;
+}
+
+/* Surface cards for Activity Feed, Transfers, and Side Sheet */
+.cu-exp-panel-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--panel);
+}
+
+.cu-exp-panel-card-highlight {
+  border-color: var(--accent-border);
+  box-shadow: 0 0 0 2px var(--accent-bg);
+}
+
+.cu-exp-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cu-exp-panel-head h4 {
+  margin: 0;
+  color: var(--text-h);
+  font-size: 0.94rem;
+  font-weight: 650;
+}
+
+.cu-exp-panel-sub {
+  margin: 0;
+  color: var(--text);
+  font-size: 0.76rem;
+}
+
+/* Activity Feed (Chat preview style) */
+.cu-exp-activity {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cu-exp-activity-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--search-bg);
+  color: var(--text-h);
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+
+.cu-exp-activity-dot {
+  width: 8px;
+  height: 8px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: var(--text);
+  flex-shrink: 0;
+}
+
+.cu-exp-activity-dot-success {
+  background: var(--success);
+}
+
+.cu-exp-activity-dot-danger {
+  background: var(--danger);
+}
+
+.cu-exp-activity-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cu-exp-activity-time {
+  color: var(--text);
+  font-size: 0.74rem;
+  white-space: nowrap;
+}
+
+/* Suggested transfers */
+.cu-exp-debts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cu-exp-debt-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--search-bg);
+  flex-wrap: wrap;
+}
+
+.cu-exp-debt-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  color: var(--text-h);
+  font-size: 0.88rem;
+  overflow-wrap: anywhere;
+}
+
+.cu-exp-debt-amount {
+  color: var(--text-h);
+  font-size: 0.96rem;
+  font-weight: 700;
+}
+
+.cu-exp-debt-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+/* Bottom explainer cards (matching preview footer) */
+.cu-exp-guide-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.cu-exp-guide-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 13px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+}
+
+.cu-exp-guide-card strong {
+  color: var(--text-h);
+  font-size: 0.8rem;
+}
+
+.cu-exp-guide-card p {
+  margin: 0;
+  color: var(--text);
+  font-size: 0.76rem;
+  line-height: 1.45;
+}
+
+.cu-exp-muted {
+  margin: 0;
+  color: var(--text);
+  font-size: 0.84rem;
+}
+
+/* Forms (Add/Edit + Share Payment Sheet) */
+.cu-exp-form {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.cu-exp-form-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+}
+
+.cu-exp-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.cu-exp-label {
+  color: var(--text-h);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.cu-exp-select,
+.cu-exp-textarea {
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--search-bg);
+  color: var(--text-h);
+  font: inherit;
+  font-size: 0.88rem;
+  box-sizing: border-box;
+}
+
+.cu-exp-textarea {
+  min-height: 70px;
+  resize: vertical;
+  line-height: 1.4;
+}
+
+.cu-exp-select:focus,
+.cu-exp-textarea:focus {
+  outline: none;
+  border-color: var(--accent-border);
+  box-shadow: 0 0 0 2px var(--accent-bg);
+}
+
+.cu-exp-select:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.cu-exp-hint {
+  color: var(--text);
+  font-size: 0.76rem;
+  line-height: 1.35;
+}
+
+/* Segmented pills */
+.cu-exp-segmented {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--search-bg);
+}
+
+.cu-exp-segmented-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.cu-exp-segment {
+  min-height: 34px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.cu-exp-segment:hover {
+  color: var(--text-h);
+}
+
+.cu-exp-segment[aria-pressed='true'] {
+  background: var(--panel);
+  color: var(--text-h);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
+}
+
+/* Chips */
+.cu-exp-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.cu-exp-chip {
+  min-height: 29px;
+  padding: 4px 11px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--search-bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.76rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.cu-exp-chip:hover {
+  border-color: var(--accent-border);
+  color: var(--text-h);
+}
+
+.cu-exp-chip-active {
+  border-color: var(--accent-border);
+  background: var(--accent-bg);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+/* Impact preview box */
+.cu-exp-impact {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 11px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--search-bg);
+  color: var(--text-h);
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.cu-exp-impact-title {
+  color: var(--text);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+/* Participant picker & live split preview in ExpenseForm */
+.cu-exp-fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.cu-exp-fieldset-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cu-exp-quick-links {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cu-exp-participant {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  flex-wrap: wrap;
+}
+
+.cu-exp-participant-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  flex: 1;
+  color: var(--text-h);
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.cu-exp-participant-check input[type='checkbox'] {
   width: 18px;
   height: 18px;
   accent-color: var(--accent);
-  vertical-align: middle;
+  flex-shrink: 0;
+}
+
+.cu-exp-share-input {
+  width: 126px;
+  min-width: 0;
+}
+
+.cu-exp-share-input .cu-field-label {
+  display: none;
+}
+
+.cu-exp-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--search-bg);
+}
+
+.cu-exp-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cu-exp-preview-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cu-exp-preview-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--text-h);
+  font-size: 0.84rem;
+}
+
+.cu-exp-preview-error {
+  margin: 0;
+  color: var(--danger-text);
+  font-size: 0.78rem;
+}
+
+.cu-exp-modal-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cu-exp-submit-full {
+  width: 100%;
 }
 
 @media (max-width: 640px) {
-  .cu-expenses {
-    min-width: 0;
+  .cu-exp-form-row,
+  .cu-exp-guide-grid {
     grid-template-columns: minmax(0, 1fr);
-    overflow-wrap: anywhere;
   }
-  .cu-expenses fieldset { min-width: 0; padding: .6rem; }
-  .cu-expenses :is(select, input:not([type=checkbox])) {
+
+  .cu-exp-card-head-top {
+    flex-wrap: wrap;
+  }
+
+  .cu-exp-amount-col {
+    align-items: flex-start;
+    text-align: left;
+    margin-left: 52px;
+  }
+
+  .cu-exp-segmented,
+  .cu-exp-segmented-2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cu-exp-share-input {
     width: 100%;
-    min-width: 0;
-    font-size: 1rem;
   }
-  .cu-expenses :is(button, select, summary, label) { min-height: 44px; }
-  .cu-expenses label { display: grid; align-items: center; }
-  .cu-expenses label:has(input[type=checkbox]) { display: flex; gap: .5rem; }
-  .cu-expenses button { width: 100%; }
+
+  .cu-exp-share-right,
+  .cu-exp-debt-actions,
+  .cu-exp-modal-actions {
+    width: 100%;
+  }
+
+  .cu-exp-share-right > button,
+  .cu-exp-debt-actions > button,
+  .cu-exp-modal-actions > button {
+    flex: 1;
+  }
 }
