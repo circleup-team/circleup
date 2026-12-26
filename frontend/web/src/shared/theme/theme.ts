@@ -174,16 +174,17 @@ export function resolveWallpaperPattern(
   const baseColor = dark ? '#0a0c10' : '#f2f4f7';
   const preset = WALLPAPER_PRESETS.find((item) => item.id === pref.id);
   if (!preset) {
-    const start = dark ? '#7391bd' : '#64748b';
-    const end = dark ? '#8b7bc4' : '#475569';
+    // The default wallpaper is drawn by theme.css and takes the colours of the accent.
+    const start = pref.color ? 'var(--chat-doodle-tint)' : dark ? '#94a3b8' : '#64748b';
+    const end = pref.color ? 'var(--chat-doodle-tint-end)' : dark ? '#64748b' : '#94a3b8';
     return {
-      baseColor,
+      baseColor: 'var(--chat-bg)',
       maskUrl: '/assets/chat-doodle-pattern.svg',
       maskSize: '640px 640px',
       strokeStart: start,
       strokeEnd: end,
-      strokeGradient: `linear-gradient(135deg, ${start}, ${end})`,
-      opacity: pref.pattern ? (dark ? 0.3 : 0.11) : 0,
+      strokeGradient: `linear-gradient(40deg, ${end}, color-mix(in srgb, ${end} var(--chat-doodle-middle), transparent) 50%, ${start})`,
+      opacity: pref.pattern ? (dark ? 0.52 : 0.24) : 0,
       blurPx: pref.blurred && pref.pattern ? 3 : 0,
     };
   }
@@ -258,6 +259,13 @@ function apply() {
         root.style.setProperty('--chat-doodle-gradient', resolved.strokeGradient);
         root.style.setProperty('--chat-doodle-tint', resolved.strokeStart);
         root.style.setProperty('--chat-doodle-tint-end', resolved.strokeEnd);
+      }
+
+      // The other wallpapers are made for their own plain background.
+      if (wallpaper.id === 'doodle-classic') {
+        root.style.removeProperty('--chat-bg');
+      } else {
+        root.style.setProperty('--chat-bg', resolved.baseColor);
       }
 
       root.style.setProperty('--chat-wallpaper-blur', `${resolved.blurPx}px`);

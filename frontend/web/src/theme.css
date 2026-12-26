@@ -2,7 +2,7 @@
 :root {
   --panel: #17212b;
   --page-bg: #0e1621;
-  --chat-bg: #0a0c10;
+  --chat-bg: #000000;
   --bubble-in: #182533;
   --bubble-out: #2b5278;
   --bubble-out-text: #ffffff;
@@ -46,7 +46,7 @@
   --chat-doodle-tint: #7391bd;
   --chat-doodle-tint-end: #8b7bc4;
   --chat-doodle-middle: 55%;
-  --chat-doodle-opacity: 0.30;
+  --chat-doodle-opacity: 0.52;
   --chat-wallpaper-blur: 0px;
   --chat-wallpaper-mask: url('/assets/chat-doodle-pattern.svg');
   --chat-wallpaper-size: 640px 640px;
@@ -69,7 +69,7 @@
   --accent-text: var(--link);
   --accent-bg: rgba(124, 92, 255, 0.18);
   --accent-border: rgba(124, 92, 255, 0.52);
-  --chat-bg: #0a0c10;
+  --chat-bg: #000000;
   --chat-doodle-tint: #8f7be0;
   --chat-doodle-tint-end: #c077c9;
 }
@@ -85,7 +85,7 @@
   --accent-text: var(--link);
   --accent-bg: rgba(16, 185, 129, 0.17);
   --accent-border: rgba(16, 185, 129, 0.5);
-  --chat-bg: #0a0c10;
+  --chat-bg: #000000;
   --chat-doodle-tint: #4fae93;
   --chat-doodle-tint-end: #8fae5c;
 }
@@ -101,7 +101,7 @@
   --accent-text: var(--link);
   --accent-bg: rgba(240, 101, 72, 0.18);
   --accent-border: rgba(240, 101, 72, 0.52);
-  --chat-bg: #0a0c10;
+  --chat-bg: #000000;
   --chat-doodle-tint: #d08467;
   --chat-doodle-tint-end: #b56a93;
 }
@@ -288,7 +288,7 @@
 :root[data-theme='light'] {
   --panel: #ffffff;
   --page-bg: #f2f4f7;
-  --chat-bg: #f2f4f7;
+  --chat-bg: #dce6ee;
   --bubble-in: #ffffff;
   --bubble-out: #d3e8fd;
   --bubble-out-text: #000000;
@@ -317,15 +317,16 @@
   --settings-row-bg: #ffffff;
   --accent-primary: var(--accent);
 
-  --chat-doodle-tint: #64748b;
-  --chat-doodle-tint-end: #475569;
-  --chat-doodle-middle: 60%;
-  --chat-doodle-opacity: 0.11;
+  --chat-doodle-tint: #3f78b5;
+  --chat-doodle-tint-end: #7d5fc0;
+  --chat-doodle-middle: 75%;
+  --chat-doodle-opacity: 0.24;
 
   color-scheme: light;
 }
 
 /* Our own doodle wallpaper: behind a chat, and where a chat will open. */
+.cu-explore-page::before,
 .cu-no-page::before,
 .cu-group-main-chat::before {
   content: '';
@@ -333,14 +334,14 @@
   inset: 0;
   pointer-events: none;
   z-index: 0;
-  /* Subtle diagonal stroke gradient masked strictly through thin vector doodles. */
+  /* Brightest at the top right and the bottom left, dim in between. A chosen wallpaper brings its own gradient. */
   background: var(
     --chat-doodle-gradient,
     linear-gradient(
-      135deg,
-      var(--chat-doodle-tint),
-      color-mix(in srgb, var(--chat-doodle-tint-end) var(--chat-doodle-middle), var(--chat-doodle-tint)) 50%,
-      var(--chat-doodle-tint-end)
+      40deg,
+      var(--chat-doodle-tint-end),
+      color-mix(in srgb, var(--chat-doodle-tint-end) var(--chat-doodle-middle), transparent) 50%,
+      var(--chat-doodle-tint)
     )
   );
   opacity: var(--chat-doodle-opacity);
