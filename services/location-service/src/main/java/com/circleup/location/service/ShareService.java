@@ -69,6 +69,8 @@ public class ShareService {
             throw ex;
         }
         cache.register(row.getId(), row.getExpiresAt());
+        events.publishEvent(new LocationShared(row.getId(), group, user.userId(), user.orgId(), user.region(),
+                ShareType.LIVE, minutes, null));
         return Share.of(row);
     }
 
@@ -79,6 +81,8 @@ public class ShareService {
         rules.requireEnabled(user.orgId(), user.region());
         var row = shares.save(new LocationShareEntity(user.userId(), group, ShareType.PIN, clock.instant(), null));
         pins.save(new PinEntity(row, lat, lng, label));
+        events.publishEvent(new LocationShared(row.getId(), group, user.userId(), user.orgId(), user.region(),
+                ShareType.PIN, null, label));
         return Share.of(row);
     }
 

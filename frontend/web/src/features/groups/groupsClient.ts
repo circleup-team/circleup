@@ -226,6 +226,7 @@ export function createGroupsClient(
           body: JSON.stringify({
             channel: request.channel,
             ...(request.contact?.trim() ? { contact: request.contact.trim() } : {}),
+            ...(request.inviteeUserId ? { inviteeUserId: request.inviteeUserId } : {}),
             ...(request.expiresInHours !== undefined ? { expiresInHours: request.expiresInHours } : {}),
           }),
         },

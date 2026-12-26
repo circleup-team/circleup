@@ -64,6 +64,7 @@ export interface UpdateGroupRequest {
 export interface CreateInviteRequest {
   channel: InviteChannel;
   contact?: string;
+  inviteeUserId?: string;
   expiresInHours?: number;
 }
 

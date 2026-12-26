@@ -5,8 +5,14 @@ export interface CardHost {
   currentUserId: string | null;
   memberName: (userId: string) => string;
   authorizedFetch: (path: string, init?: RequestInit) => Promise<Response>;
+  /** Base URL of the CircleUp gateway, for live WebSocket subscriptions inside cards. */
+  apiBaseUrl?: string;
+  /** Current access token, for live WebSocket subscriptions inside cards. */
+  accessToken?: string | null;
   /** Opens "Settle up" in Expenses at what the user owes this member. */
   onSettleUp?: (payeeId: string) => void;
+  /** Opens the group's Map tab (the location card). */
+  onOpenLocation?: () => void;
 }
 
 /** What every message component gets. Load anything else in the card itself. */

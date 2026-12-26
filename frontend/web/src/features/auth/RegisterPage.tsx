@@ -49,8 +49,11 @@ export function RegisterPage({ onSuccess, onNavigateLogin }: RegisterPageProps) 
 
   function finishGoogle(session: AuthSession) {
     const destination = takeDestination();
-    if (router && destination) router.navigate(destination, { replace: true });
-    else onSuccess?.(session);
+    if (router && destination && destination.startsWith('/invites/')) {
+      router.navigate(destination, { replace: true });
+    } else {
+      onSuccess?.(session);
+    }
   }
 
   async function handleGoogleCredential(credential: string) {
@@ -100,8 +103,11 @@ export function RegisterPage({ onSuccess, onNavigateLogin }: RegisterPageProps) 
     try {
       const session = await register(request);
       const destination = takeDestination();
-      if (router && destination) router.navigate(destination, { replace: true });
-      else onSuccess?.(session);
+      if (router && destination && destination.startsWith('/invites/')) {
+        router.navigate(destination, { replace: true });
+      } else {
+        onSuccess?.(session);
+      }
     } catch (err) {
       const presented = presentAuthError(err, 'Registration could not be completed. Please review your details.');
       setSubmitError(presented.summary);

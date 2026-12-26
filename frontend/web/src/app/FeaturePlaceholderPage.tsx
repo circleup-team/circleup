@@ -14,6 +14,8 @@ export function HomePage({ onNavigate }: HomePageProps) {
   if (isAuthenticated) {
     return (
       <GroupsListPage
+        autoOpenNewest
+        onNavigate={onNavigate}
         onOpenGroup={(groupId) => onNavigate(`/groups/${encodeURIComponent(groupId)}/chat`)}
         onOpenInvites={() => onNavigate('/invites')}
       />

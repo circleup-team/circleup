@@ -50,17 +50,17 @@ function Workspace({ groupId, groupName, userId }: Props & { userId: string }) {
   }, [session]);
   useLocationSocket(session, groupId, !!rules);
   return <section className="cu-location" aria-label="Group location">
-    <header><h2>{groupName} map</h2>
-      {rules && <span className={connected ? 'online' : ''}>{connected ? 'Live updates' : 'Snapshot · positions may be stale'}</span>}
-      <Button variant="secondary" size="sm" disabled={busy} onClick={session.refresh}>Refresh map</Button>
+    <header><h2>Location</h2>
+      {rules && <span className={connected ? 'online' : ''}>{live ? "I'm sharing" : connected ? 'Live updates' : groupName}</span>}
+      <Button variant="secondary" size="sm" disabled={busy} onClick={session.refresh}>Refresh</Button>
     </header>
     {error && <p role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
-    {!rules && !error && <Spinner label="Loading map..." />}
+    {!rules && !error && <Spinner label="Loading location..." />}
     {rules && <>
-      <ShareSheet key={rules.maxLiveShareDurationMinutes} group={groupName} session={session} live={live} max={rules.maxLiveShareDurationMinutes}
+      <ShareSheet key={rules.maxLiveShareDurationMinutes} session={session} live={live} max={rules.maxLiveShareDurationMinutes}
         busy={busy} tracking={tracking} />
-      <PinButton markers={markers} busy={busy} session={session} />
+      <MapPreview markers={markers} userId={userId} />
       <Locations markers={markers} user={userId} busy={busy} remove={session.remove} />
     </>}
   </section>;
@@ -76,59 +76,54 @@ function Countdown({ end }: { end: string }) {
   return <strong role="timer" aria-label="Sharing time remaining">{Math.floor(seconds / 60)}m {seconds % 60}s left</strong>;
 }
 
-function ShareSheet({ group, session, live, max, busy, tracking }: {
-  group: string; session: Session; live?: Share; max: number; busy: boolean; tracking: boolean;
+function ShareSheet({ session, live, max, busy, tracking }: {
+  session: Session; live?: Share; max: number; busy: boolean; tracking: boolean;
 }) {
-  const [choice, choose] = useState(max >= 15 ? '15' : 'custom');
-  const [minutes, change] = useState('');
-  const duration = Number(choice === 'custom' ? minutes : choice);
+  const [choice, choose] = useState(max >= 15 ? '15' : String(max));
+  const duration = Number(choice);
   const start = () => {
     let geo: Geolocation | undefined;
     try { geo = navigator.geolocation; } catch { /* blocked by the browser */ }
     void session.start(duration, geo, window.isSecureContext);
   };
+  const sendCurrent = () => {
+    let geo: Geolocation | undefined;
+    try { geo = navigator.geolocation; } catch { /* blocked by the browser */ }
+    if (!geo || !window.isSecureContext) {
+      void session.start(duration, geo, window.isSecureContext);
+      return;
+    }
+    geo.getCurrentPosition(({ coords }) => {
+      void session.pin({ lat: coords.latitude, lng: coords.longitude }, '');
+    }, () => {
+      void session.start(duration, undefined, true);
+    }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 });
+  };
   return <div className="cu-map-share">
-    <p>Members of <b>{group}</b> can see your location until you stop or time runs out.
-      Leaving or hiding this map pauses device updates. Your last position may remain visible.</p>
-    {live ? <div className="cu-map-session">
-      <span>{tracking ? 'Sharing live' : 'Share active · device paused'}</span>
-      <Countdown end={live.expiresAt!} />
-      {!tracking && <Button disabled={busy} onClick={start}>Resume updates</Button>}
-      <Button variant="danger" onClick={() => void session.stop()}>Stop sharing</Button>
+    {live ? <div className="cu-loc-sharing-banner" role="status">
+      <span className="cu-loc-sharing-dot" aria-hidden="true" />
+      <div className="cu-loc-sharing-text">
+        <strong>Location</strong>
+        <span>{tracking ? "I'm sharing" : 'Share active · paused'} · <Countdown end={live.expiresAt!} /></span>
+      </div>
+      {!tracking && <Button size="sm" disabled={busy} onClick={start}>Resume</Button>}
+      <Button size="sm" variant="danger" disabled={busy} onClick={() => void session.stop()}>Stop</Button>
     </div> : <form onSubmit={e => { e.preventDefault(); start(); }}>
-      <label>Share for
+      <label>Live duration
         <select value={choice} onChange={e => choose(e.target.value)}>
           {[15, 60, 480].filter(n => n <= max).map(n =>
             <option key={n} value={n}>{n === 15 ? '15 minutes' : n === 60 ? '1 hour' : '8 hours'}</option>)}
-          <option value="custom">Custom</option>
         </select>
       </label>
-      {choice === 'custom' && <label>Minutes (1–{max})
-        <input type="number" inputMode="numeric" min="1" max={max} required value={minutes} onChange={e => change(e.target.value)} />
-      </label>}
-      <Button type="submit" disabled={busy}>Start sharing</Button>
+      <Button type="button" variant="secondary" disabled={busy} onClick={sendCurrent}>Send Current Location</Button>
+      <Button type="submit" disabled={busy}>Share Live Location</Button>
     </form>}
   </div>;
 }
 
-function PinButton({ markers, busy, session }: { markers: Marker[]; busy: boolean; session: Session }) {
-  const [point, setPoint] = useState<Point>();
-  const [version, bump] = useState(0);
-  const select = useCallback((p: Point) => { setPoint(p); bump(n => n + 1); }, []);
-  return <>
-    <MapCanvas markers={markers} select={select} />
-    <p>Click the map or enter coordinates to place a pin. OpenStreetMap receives tile requests for the area in view.</p>
-    <form className="cu-pin-form" autoComplete="off" key={version} onSubmit={event => {
-      event.preventDefault();
-      const data = new FormData(event.currentTarget);
-      void session.pin({ lat: Number(data.get('lat')), lng: Number(data.get('lng')) }, String(data.get('label')));
-    }}>
-      <label>Latitude<input name="lat" type="number" step="any" required min="-90" max="90" defaultValue={point?.lat.toFixed(6)} /></label>
-      <label>Longitude<input name="lng" type="number" step="any" required min="-180" max="180" defaultValue={point?.lng.toFixed(6)} /></label>
-      <label>Label (optional)<input name="label" maxLength={255} /></label>
-      <Button type="submit" variant="secondary" disabled={busy}>Add pin</Button>
-    </form>
-  </>;
+function MapPreview({ markers, userId }: { markers: Marker[]; userId: string }) {
+  const select = useCallback((_p: Point) => undefined, []);
+  return <MapCanvas markers={markers} select={select} currentUserId={userId} />;
 }
 
 export function Locations({ markers, user, busy, remove }: {
@@ -137,8 +132,7 @@ export function Locations({ markers, user, busy, remove }: {
   if (!markers.length) return <p>No live positions or pins in this group yet.</p>;
   return <ul>{markers.map(m => <li key={m.shareId}>
     <strong>{m.type === 'LIVE' ? 'Live' : 'Pin'}</strong>
-    <span>{m.name} · {m.type === 'LIVE' ? 'Until ' + new Date(m.expiresAt!).toLocaleTimeString() : m.label || 'Unlabelled pin'}</span>
-    <span className="cu-map-coordinates">{m.lat.toFixed(5)}, {m.lng.toFixed(5)}</span>
+    <span>{m.name} · {m.type === 'LIVE' ? 'Until ' + new Date(m.expiresAt!).toLocaleTimeString() : m.label || 'Shared location'}</span>
     {m.type === 'PIN' && m.userId === user &&
       <Button size="sm" variant="danger" disabled={busy} onClick={() => remove(m.shareId)}>Delete pin</Button>}
   </li>)}</ul>;
