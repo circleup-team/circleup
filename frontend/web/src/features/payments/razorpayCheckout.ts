@@ -75,6 +75,7 @@ export function loadRazorpayCheckout(): Promise<RazorpayConstructor> {
 export function openRazorpayCheckout(
   Razorpay: RazorpayConstructor,
   order: PaymentOrder,
+  description: string,
   onVerify: (response: Omit<PaymentVerification, 'paymentId'>) => void,
   onFailure: (message: string) => void,
   onDismiss: () => void,
@@ -84,7 +85,7 @@ export function openRazorpayCheckout(
     amount: order.amountPaise,
     currency: order.currency,
     name: 'CircleUp',
-    description: 'Settle group balance',
+    description,
     order_id: order.orderId,
     handler: onVerify,
     modal: { ondismiss: onDismiss },

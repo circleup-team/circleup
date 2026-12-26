@@ -1200,6 +1200,15 @@ button.cu-split-row:hover,
   padding: 0 8px 8px 62px;
 }
 
+.cu-split-pay small {
+  flex: 1 1 100%;
+  text-align: right;
+}
+
+.cu-split-detail ul[inert] {
+  opacity: 0.55;
+}
+
 .cu-split-pay input {
   flex: 1 1 100%;
   min-width: 0;

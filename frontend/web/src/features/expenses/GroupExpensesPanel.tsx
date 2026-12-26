@@ -13,11 +13,9 @@ import {
 } from '../payments/onlinePayments.ts';
 import {
   createPaymentsClient,
-  type PaymentReceipt,
   type PaymentRuleValues,
-  type PaymentVerification,
 } from '../payments/paymentsClient.ts';
-import { loadRazorpayCheckout, openRazorpayCheckout } from '../payments/razorpayCheckout.ts';
+import { OnlineCheckoutStatus, useOnlineCheckout } from '../payments/OnlineCheckout.tsx';
 import {
   buildExpenseActivityFeed,
   canManageExpense,
@@ -55,15 +53,6 @@ interface Props {
   /** Scrolls to what the user owes this member (an expense card in the chat). */
   settleWith?: string | null;
 }
-
-type PaymentFlow = {
-  debt: Debt;
-  idempotencyKey: string;
-  phase: 'starting' | 'checkout' | 'verifying' | 'order-failed' | 'verification-failed' | 'failure' | 'success';
-  message?: string;
-  verification?: PaymentVerification;
-  receipt?: PaymentReceipt;
-};
 
 interface SharePaymentState {
   mode: 'direct' | 'behalf';
@@ -547,7 +536,6 @@ function Expenses({
   const [actionError, setActionError] = useState('');
   const [paymentRule, setPaymentRule] = useState<PaymentRuleValues | null>(null);
   const [paymentRuleError, setPaymentRuleError] = useState('');
-  const [paymentFlow, setPaymentFlow] = useState<PaymentFlow | null>(null);
   const [requestingDebt, setRequestingDebt] = useState<string | null>(null);
   const [requestMessage, setRequestMessage] = useState('');
   const [reload, setReload] = useState(0);
@@ -676,57 +664,7 @@ function Expenses({
     );
   }
 
-  async function beginCheckout(debt: Debt, idempotencyKey = crypto.randomUUID()) {
-    setPaymentFlow({ debt, idempotencyKey, phase: 'starting' });
-    try {
-      const order = await payments.createOrder({ groupId, payeeId: debt.toUserId }, idempotencyKey);
-      if (order.status !== 'CREATED') {
-        throw new Error('This order is not open for checkout. Retry verification if you already completed payment.');
-      }
-      const Razorpay = await loadRazorpayCheckout();
-      setPaymentFlow({ debt, idempotencyKey, phase: 'checkout' });
-      openRazorpayCheckout(
-        Razorpay,
-        order,
-        (response) => {
-          const verification: PaymentVerification = { paymentId: order.paymentId, ...response };
-          void verifyPayment(debt, idempotencyKey, verification);
-        },
-        (message) =>
-          setPaymentFlow((current) => (current ? { ...current, phase: 'failure', message } : current)),
-        () =>
-          setPaymentFlow((current) =>
-            current?.phase === 'checkout'
-              ? { ...current, phase: 'failure', message: 'Checkout was closed before payment completed.' }
-              : current,
-          ),
-      );
-    } catch (error) {
-      setPaymentFlow({
-        debt,
-        idempotencyKey,
-        phase: 'order-failed',
-        message: error instanceof Error ? error.message : 'Unable to start checkout.',
-      });
-    }
-  }
-
-  async function verifyPayment(debt: Debt, idempotencyKey: string, verification: PaymentVerification) {
-    setPaymentFlow({ debt, idempotencyKey, phase: 'verifying', verification });
-    try {
-      const receipt = await payments.verifyPayment(verification);
-      setPaymentFlow({ debt, idempotencyKey, phase: 'success', verification, receipt });
-      refresh();
-    } catch (error) {
-      setPaymentFlow({
-        debt,
-        idempotencyKey,
-        phase: 'verification-failed',
-        verification,
-        message: error instanceof Error ? error.message : 'Payment verification is pending.',
-      });
-    }
-  }
+  const checkout = useOnlineCheckout(payments, groupId, refresh);
 
   async function requestPayment(debt: Debt) {
     const debtKey = debt.fromUserId + ':' + debt.toUserId;
@@ -826,7 +764,7 @@ function Expenses({
                       size="sm"
                       variant="secondary"
                       disabled={!online.allowed}
-                      onClick={() => void beginCheckout(debt)}
+                      onClick={() => void checkout.begin({ payeeId: debt.toUserId, amount: debt.amount })}
                     >
                       {!online.allowed ? online.reason ?? OVER_PAYMENT_LIMIT : 'Pay with Razorpay'}
                     </Button>
@@ -918,73 +856,22 @@ function Expenses({
 
   const razorpayModal = onlinePaymentsEnabled ? (
     <Modal
-      open={Boolean(paymentFlow)}
+      open={Boolean(checkout.flow)}
       title="Pay with Razorpay"
-      subtitle={paymentFlow ? `${formatMoney(paymentFlow.debt.amount, currency)} to ${name(paymentFlow.debt.toUserId)}` : undefined}
+      subtitle={checkout.flow ? `${formatMoney(checkout.flow.target.amount, currency)} to ${name(checkout.flow.target.payeeId)}` : undefined}
       onClose={() => {
-        if (paymentFlow && !['starting', 'checkout', 'verifying'].includes(paymentFlow.phase)) {
-          setPaymentFlow(null);
-        }
+        if (!checkout.busy) checkout.close();
       }}
       closeOnBackdrop={false}
       closeOnEscape={false}
     >
-      {paymentFlow?.phase === 'starting' && <p role="status">Preparing secure checkout…</p>}
-      {paymentFlow?.phase === 'checkout' && <p role="status">Complete your payment in the Razorpay checkout window.</p>}
-      {paymentFlow?.phase === 'verifying' && <p role="status">Payment received by checkout. Verifying and recording it…</p>}
-      {paymentFlow?.phase === 'order-failed' && (
-        <div className="cu-groups-stack">
-          <Alert tone="danger" title="Could not start checkout">{paymentFlow.message}</Alert>
-          <p>Retrying uses the same request key to avoid creating a duplicate order.</p>
-          <Button onClick={() => void beginCheckout(paymentFlow.debt, paymentFlow.idempotencyKey as ReturnType<typeof crypto.randomUUID>)}>
-            Retry checkout
-          </Button>
-        </div>
-      )}
-      {paymentFlow?.phase === 'verification-failed' && (
-        <div className="cu-groups-stack">
-          <Alert tone="warning" title="Payment verification pending">{paymentFlow.message}</Alert>
-          <p>Do not pay again. Retry verification for this checkout.</p>
-          {paymentFlow.verification && (
-            <Button
-              onClick={() =>
-                void verifyPayment(paymentFlow.debt, paymentFlow.idempotencyKey, paymentFlow.verification!)
-              }
-            >
-              Retry verification
-            </Button>
-          )}
-        </div>
-      )}
-      {paymentFlow?.phase === 'failure' && (
-        <div className="cu-groups-stack">
-          <Alert tone="danger" title="Payment not completed">{paymentFlow.message}</Alert>
-          <p>You can close this message and try checkout again.</p>
-        </div>
-      )}
-      {paymentFlow?.phase === 'success' && (
-        <Alert tone="success" title="Payment successful">
-          Receipt {paymentFlow.receipt?.receiptNumber} · {paymentFlow.receipt?.status}
-        </Alert>
-      )}
-      {paymentFlow && ['failure', 'success'].includes(paymentFlow.phase) && (
-        <div className="cu-groups-actions">
-          {paymentFlow.phase === 'failure' && (
-            <Button variant="secondary" onClick={() => void beginCheckout(paymentFlow.debt)}>
-              Try again
-            </Button>
-          )}
-          <Button
-            onClick={() => {
-              const paid = paymentFlow.phase === 'success';
-              setPaymentFlow(null);
-              if (paid) onClose?.();
-            }}
-          >
-            Done
-          </Button>
-        </div>
-      )}
+      <OnlineCheckoutStatus
+        checkout={checkout}
+        onDone={(paid) => {
+          checkout.close();
+          if (paid) onClose?.();
+        }}
+      />
     </Modal>
   ) : null;
 
@@ -993,7 +880,7 @@ function Expenses({
     return (
       <>
         <Modal
-          open={!modalOpen && !paymentFlow}
+          open={!modalOpen && !checkout.flow}
           title="Payment"
           subtitle="Settle what is owed in this chat."
           onClose={onClose}

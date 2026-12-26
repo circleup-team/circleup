@@ -1707,6 +1707,7 @@ export function GroupChatPanel({
           expense={openExpense}
           memberName={cardHost.memberName}
           isAdmin={isGroupOwnerOrAdmin(members, currentUserId, user?.role)}
+          paymentRule={paymentRule}
           onChanged={() => {
             refreshCards('EXPENSE');
             refreshCards('PAYMENT');

@@ -3,6 +3,9 @@ import { Alert, Button, Icon, Modal } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
 import { isFlagOn } from '../../shared/flags/index.ts';
 import { UserAvatar } from '../../shared/photos/index.ts';
+import { onlinePayment, type PaymentRuleState } from '../payments/onlinePayments.ts';
+import { OnlineCheckoutStatus, useOnlineCheckout } from '../payments/OnlineCheckout.tsx';
+import { createPaymentsClient } from '../payments/paymentsClient.ts';
 import {
   expenseShares,
   formatExpenseDate,
@@ -21,14 +24,18 @@ export interface ExpenseDetailModalProps {
   memberName: (userId: string) => string;
   /** Owners and admins of the group may mark anyone's share as paid. */
   isAdmin: boolean;
+  /** Whether the user can pay online. */
+  paymentRule?: PaymentRuleState;
   onChanged: () => void;
   onClose: () => void;
 }
 
 /** One split request: how much is in, who has paid, marking shares as paid and reminding the others. */
-export function ExpenseDetailModal({ groupId, expense, memberName, isAdmin, onChanged, onClose }: ExpenseDetailModalProps) {
-  const { authorizedFetch, user } = useAuth();
+export function ExpenseDetailModal({ groupId, expense, memberName, isAdmin, paymentRule = null, onChanged, onClose }: ExpenseDetailModalProps) {
+  const { authorizedFetch, apiBaseUrl, user } = useAuth();
   const client = useMemo(() => createExpensesClient(authorizedFetch, groupId), [authorizedFetch, groupId]);
+  const payments = useMemo(() => createPaymentsClient(authorizedFetch, apiBaseUrl), [authorizedFetch, apiBaseUrl]);
+  const checkout = useOnlineCheckout(payments, groupId, onChanged);
   const [open, setOpen] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState<'pay' | 'remind' | null>(null);
@@ -88,7 +95,16 @@ export function ExpenseDetailModal({ groupId, expense, memberName, isAdmin, onCh
   }
 
   return (
-    <Modal open title={expense.title} subtitle={`Paid by ${isPayer ? 'you' : memberName(expense.paidBy)}${date ? ` · ${date}` : ''}`} onClose={onClose}>
+    <Modal
+      open
+      title={expense.title}
+      subtitle={`Paid by ${isPayer ? 'you' : memberName(expense.paidBy)}${date ? ` · ${date}` : ''}`}
+      closeOnBackdrop={!checkout.flow}
+      closeOnEscape={!checkout.flow}
+      onClose={() => {
+        if (!checkout.busy) onClose();
+      }}
+    >
       <div className="cu-split-detail">
         <p className="cu-split-total">
           Total: {formatMoney(expense.amount, expense.currency)}
@@ -133,11 +149,22 @@ export function ExpenseDetailModal({ groupId, expense, memberName, isAdmin, onCh
             Reminder sent to {reminded} {reminded === 1 ? 'person' : 'people'}.
           </Alert>
         )}
-        <ul>
+        <OnlineCheckoutStatus
+          checkout={checkout}
+          onDone={() => {
+            checkout.close();
+            setOpen(null);
+          }}
+        />
+        <ul inert={Boolean(checkout.flow)}>
           {shares.map((share) => {
             const { split, done } = share;
             const { userId } = split;
             const mayPay = !cancelled && !done && (isPayer || isAdmin || userId === me);
+            const online =
+              mayPay && userId === me && isFlagOn('FEATURE_SHARE_PAYMENTS')
+                ? onlinePayment(paymentRule, unitsToAmount(share.remainingUnits), expense.currency)
+                : null;
             const row = (
               <>
                 <span className="cu-split-face">
@@ -158,7 +185,7 @@ export function ExpenseDetailModal({ groupId, expense, memberName, isAdmin, onCh
                     type="button"
                     className="cu-split-row"
                     aria-expanded={open === userId}
-                    title="Mark as paid"
+                    title={online?.allowed ? 'Pay or mark as paid' : 'Mark as paid'}
                     onClick={() => {
                       setOpen(open === userId ? null : userId);
                       setNote('');
@@ -169,7 +196,7 @@ export function ExpenseDetailModal({ groupId, expense, memberName, isAdmin, onCh
                 ) : (
                   <div className="cu-split-row">{row}</div>
                 )}
-                {mayPay && open === userId && (
+                {mayPay && open === userId && !checkout.flow && (
                   <form
                     className="cu-split-pay"
                     onSubmit={(event) => {
@@ -188,9 +215,36 @@ export function ExpenseDetailModal({ groupId, expense, memberName, isAdmin, onCh
                     <Button type="button" size="sm" variant="ghost" disabled={busy !== null} onClick={() => setOpen(null)}>
                       Cancel
                     </Button>
-                    <Button type="submit" size="sm" loading={busy === 'pay'} disabled={busy !== null}>
+                    <Button
+                      type="submit"
+                      size="sm"
+                      variant={online?.allowed ? 'secondary' : 'primary'}
+                      loading={busy === 'pay'}
+                      disabled={busy !== null}
+                    >
                       {share.partial ? `Mark ${money(share.remainingUnits)} as paid` : 'Mark as paid'}
                     </Button>
+                    {online?.allowed && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={busy !== null}
+                        onClick={() =>
+                          void checkout.begin({
+                            payeeId: expense.paidBy,
+                            amount: unitsToAmount(share.remainingUnits),
+                            expenseId: expense.id,
+                          })
+                        }
+                      >
+                        Pay {money(share.remainingUnits)}
+                      </Button>
+                    )}
+                    {online && (
+                      <small>
+                        {online.allowed ? 'Pay online with UPI, card or bank, or mark it as paid if you already paid in cash.' : online.reason}
+                      </small>
+                    )}
                   </form>
                 )}
               </li>
