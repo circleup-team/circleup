@@ -24,6 +24,10 @@ export function NotificationsPage({ onNavigate }: NotificationsPageProps) {
     loading,
     error,
     socketStatus,
+    total,
+    hasMore,
+    loadingMore,
+    loadMore,
     refresh,
     markAsRead,
     markAllAsRead,
@@ -35,6 +39,14 @@ export function NotificationsPage({ onNavigate }: NotificationsPageProps) {
 
   const visibleItems =
     filter === 'unread' ? notifications.filter((item) => !item.read) : notifications;
+
+  async function handleLoadMore() {
+    try {
+      await loadMore();
+    } catch {
+      showToast({ tone: 'danger', title: 'Action failed', message: 'Could not load older notifications.' });
+    }
+  }
 
   async function handleMarkRead(item: NotificationDto) {
     setBusyId(item.id);
@@ -103,7 +115,7 @@ export function NotificationsPage({ onNavigate }: NotificationsPageProps) {
               size="sm"
               onClick={() => setFilter('all')}
             >
-              All ({notifications.length})
+              All ({Math.max(total, notifications.length)})
             </Button>
             <Button
               variant={filter === 'unread' ? 'primary' : 'secondary'}
@@ -208,6 +220,12 @@ export function NotificationsPage({ onNavigate }: NotificationsPageProps) {
             );
           })}
         </div>
+      )}
+
+      {filter === 'all' && hasMore && (
+        <Button variant="secondary" loading={loadingMore} onClick={() => void handleLoadMore()}>
+          Show older notifications
+        </Button>
       )}
     </div>
   );
