@@ -26,6 +26,8 @@ export function current(item: Pick<Share, 'type' | 'expiresAt'>, now = Date.now(
   return item.type === 'PIN' || (item.type === 'LIVE' && Date.parse(item.expiresAt ?? '') > now);
 }
 
+const UNAVAILABLE = 'Location service is unavailable. Try again later.';
+
 export class MapError extends Error {
   status: number;
   constructor(status: number) {
@@ -37,7 +39,9 @@ export class MapError extends Error {
       409: 'You already have a live share in this chat.',
       410: 'This sharing session ended.',
       422: 'Location rules have changed. Check the allowed duration or try again.',
-      503: 'Location service is unavailable. Try again later.',
+      502: UNAVAILABLE,
+      503: UNAVAILABLE,
+      504: UNAVAILABLE,
     };
     super(messages[status] ?? 'Could not complete the location request.');
     this.status = status;
