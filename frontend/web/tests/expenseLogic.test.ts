@@ -4,12 +4,15 @@ import {
   buildExpenseActivityFeed,
   canManageExpense,
   computeDraftSplitPreview,
+  expenseShares,
   formatExpenseDate,
   formatMoney,
   formatSettlementActivity,
   getExpenseProgress,
   initialSharesForEdit,
   isGroupOwnerOrAdmin,
+  progressOf,
+  restOfSplit,
   splitPaymentDetail,
   summarizeExpenses,
   validatePartialSettlement,
@@ -301,4 +304,40 @@ test('buildExpenseActivityFeed merges expenses and share payments newest first',
   assert.match(feed[0].text, /You covered .*400\.00 of Ravi’s share to Priya/);
   assert.equal(feed[1].tone, 'neutral');
   assert.match(feed[1].text, /Priya added Dinner .*1,200\.00 .*400\.00 each/);
+});
+
+test('the last person without a part takes what is left', () => {
+  assert.deepEqual(restOfSplit('1000', 'PERCENT', [ME, RAVI], { [ME]: '59' }), { userId: RAVI, value: '41' });
+  assert.deepEqual(restOfSplit('100', 'AMOUNT', [ME, RAVI, PRIYA], { [ME]: '33.', [PRIYA]: '33.35' }), { userId: RAVI, value: '33.65' });
+  assert.equal(restOfSplit('100', 'AMOUNT', [ME, RAVI, PRIYA], { [ME]: '50' }), null);
+  assert.equal(restOfSplit('100', 'AMOUNT', [ME, RAVI], { [ME]: '120' }), null);
+  assert.equal(restOfSplit('100', 'AMOUNT', [ME, RAVI], {}), null);
+  assert.equal(restOfSplit('100', 'EQUAL', [ME, RAVI], { [ME]: '1' }), null);
+});
+
+test('SHARES splits by weight, gives leftover paise to the biggest remainders, and is kept for editing', () => {
+  const preview = computeDraftSplitPreview('100', 'SHARES', [ME, RAVI, PRIYA], { [RAVI]: '3', [PRIYA]: '2' });
+  assert.equal(preview.isValid, true);
+  assert.deepEqual(preview.sharesByUser, { [ME]: 16.67, [RAVI]: 50, [PRIYA]: 33.33 });
+  assert.equal(computeDraftSplitPreview('100', 'SHARES', [ME], { [ME]: '0' }).isValid, false);
+  assert.deepEqual(
+    initialSharesForEdit({
+      id: 'e', title: 'Cab', paidBy: ME, amount: 90, currency: 'INR', splitType: 'SHARES', status: 'OPEN',
+      splits: [{ userId: ME, share: 30, shares: 1 }, { userId: RAVI, share: 60, shares: 2 }],
+    } as never),
+    { [ME]: '1', [RAVI]: '2' },
+  );
+});
+
+test('the progress of an expense follows what is still open, also when a payment named no expense', () => {
+  const cab = {
+    id: 'cab', title: 'Cab', paidBy: ME, amount: 90, currency: 'INR', splitType: 'EQUAL', status: 'OPEN',
+    splits: [
+      { userId: ME, share: 30, paidAmount: 30, remainingAmount: 0 },
+      { userId: RAVI, share: 30, outstanding: 20, paidAmount: 10, remainingAmount: 20 },
+      { userId: PRIYA, share: 30, outstanding: 0, paidAmount: 0, remainingAmount: 30 },
+    ],
+  } as never;
+  const { paidUnits, remainingUnits, paidCount, percent } = progressOf(expenseShares(cab));
+  assert.deepEqual([paidUnits, remainingUnits, paidCount, percent], [7000, 2000, 2, 77]);
 });

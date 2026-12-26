@@ -69,6 +69,25 @@ export function createGroupClient({ host, port, protoPath, deadlineMs, tls }) {
       });
     },
 
+    /**
+     * Puts a notification in the list of each of these users.
+     *
+     * @returns {Promise<number>} how many of them got it
+     * @throws {GroupServiceUnavailableError} when Group Service cannot answer
+     */
+    notifyUsers({ userIds, title, message, type, data }) {
+      return new Promise((resolve, reject) => {
+        client.NotifyUsers(
+          { user_ids: userIds, title, message, notification_type: type, data },
+          { deadline: new Date(Date.now() + deadlineMs) },
+          (err, response) => {
+            if (err) reject(new GroupServiceUnavailableError('NotifyUsers', err));
+            else resolve(response?.success ? response.notified_count : 0);
+          }
+        );
+      });
+    },
+
     close() {
       client.close();
     },

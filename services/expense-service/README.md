@@ -20,10 +20,11 @@ Internally, `splitEngine.js` converts to exact integer hundredths to avoid JavaS
 | `GET` | `/api/v1/expense/rules/effective` | Authenticated (`X-User-Id`) | Returns effective rules (`ORG > REGION > GLOBAL`) |
 | `GET` | `/api/v1/admin/expense/rules` | Admin (`X-User-Role: ADMIN`) | Lists all `rules` rows |
 | `PUT` | `/api/v1/admin/expense/rules/:scope/:scopeId` | Admin (`X-User-Role: ADMIN`) | Creates/replaces a rule row, writes `audit_log`, invalidates Redis cache |
-| `POST` | `/api/v1/expenses/preview-split` | Authenticated (`X-User-Id`) | Previews `EQUAL` / `AMOUNT` / `PERCENT` rupee splits without saving |
+| `POST` | `/api/v1/expenses/preview-split` | Authenticated (`X-User-Id`) | Previews `EQUAL` / `AMOUNT` / `PERCENT` / `SHARES` rupee splits without saving |
 | `POST` | `/api/v1/groups/:groupId/expenses` | Authenticated (`X-User-Id`) | Creates expense + splits (enforces `R-EXP-1` to `R-EXP-3`) |
 | `GET` | `/api/v1/groups/:groupId/expenses` | Authenticated (`X-User-Id`) | Lists group expenses with rupee splits |
 | `GET` | `/api/v1/expenses/:expenseId` | Authenticated (`X-User-Id`) | Gets one expense with rupee splits |
+| `POST` | `/api/v1/expenses/:expenseId/remind` | Payer | Notifies everyone who has not paid their share; once an hour per expense (`FEATURE_SPLIT_REQUESTS`) |
 | `DELETE` | `/api/v1/expenses/:expenseId` | Payer or `ADMIN` | Marks expense `CANCELLED` |
 | `GET` | `/api/v1/groups/:groupId/balances` | Authenticated (`X-User-Id`) | Returns net balances and simplified debt transfers in rupees (cached in Redis) |
 

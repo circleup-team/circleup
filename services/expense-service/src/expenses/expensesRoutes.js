@@ -92,6 +92,13 @@ export function createExpensesRouter(expensesService, groupAccess = noGroupAcces
     res.json(await expensesService.updateExpense({ expenseId, groupId: expense.groupId, actor, payload }));
   });
 
+  router.post('/api/v1/expenses/:expenseId/remind', requireUser, async (req, res) => {
+    const expenseId = validateUuid(req.params.expenseId, 'expenseId');
+    const expense = await expensesService.getExpense(expenseId);
+    await groupAccess.requireMember(expense.groupId, req.currentUser);
+    res.json(await expensesService.remindUnpaid({ expense, actor: req.currentUser }));
+  });
+
   router.delete('/api/v1/expenses/:expenseId', requireUser, async (req, res) => {
     const expenseId = validateUuid(req.params.expenseId, 'expenseId');
     // Platform admins may cancel expenses of groups they are not in.

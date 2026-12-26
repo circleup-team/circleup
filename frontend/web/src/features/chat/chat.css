@@ -2006,6 +2006,94 @@ div.cu-chat-location-map-btn {
   overflow-wrap: anywhere;
 }
 
+.cu-chat-expense-progress {
+  flex: 1 0 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  font-size: 0.86rem;
+}
+
+.cu-chat-expense-faces {
+  display: flex;
+  align-items: center;
+}
+
+.cu-chat-expense-faces > span {
+  display: flex;
+}
+
+.cu-chat-expense-faces > span + span {
+  margin-left: 4px;
+}
+
+.cu-chat-expense-unpaid {
+  opacity: 0.4;
+}
+
+.cu-chat-expense-faces > .cu-chat-expense-more {
+  margin-left: 6px;
+}
+
+.cu-chat-expense-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  white-space: nowrap;
+}
+
+.cu-chat-expense-bar > span {
+  flex: 1;
+  height: 5px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: color-mix(in srgb, currentColor 22%, transparent);
+}
+
+.cu-chat-expense-bar > span > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: currentColor;
+}
+
+.cu-chat-expense-count {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cu-chat-expense-all {
+  font-weight: 600;
+}
+
+.cu-chat-expense-open {
+  flex: 1 0 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 36px;
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  border-top: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cu-chat-expense-open .cu-icon {
+  transform: rotate(-90deg);
+}
+
+.cu-chat-expense-open:focus-visible {
+  outline: 2px solid currentColor;
+}
+
 .cu-chat-expense-settle {
   flex: 1 1 100%;
   min-width: 0;

@@ -1,5 +1,5 @@
 import { HttpError } from '../middleware/auth.js';
-import { VALID_SPLIT_TYPES } from './splitEngine.js';
+import { SPLIT_TYPE_ERROR, VALID_SPLIT_TYPES } from './splitEngine.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CURRENCY_RE = /^[A-Z]{3}$/;
@@ -31,7 +31,7 @@ export function validateSplitPreviewBody(body) {
   }
   const splitType = String(body.splitType || '').trim().toUpperCase();
   if (!VALID_SPLIT_TYPES.includes(splitType)) {
-    throw new HttpError(400, 'Bad Request', 'splitType must be EQUAL, AMOUNT, or PERCENT');
+    throw new HttpError(400, 'Bad Request', SPLIT_TYPE_ERROR);
   }
   const currency = body.currency ? String(body.currency).trim().toUpperCase() : 'INR';
   if (!CURRENCY_RE.test(currency)) {
