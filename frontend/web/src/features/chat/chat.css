@@ -2404,7 +2404,7 @@ button.cu-chat-call-again {
 }
 
 .cu-profile .cu-info-sections {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 .cu-profile .cu-info-sections button {

@@ -54,6 +54,8 @@ export interface GroupHomePageProps {
   onTabChange?: (tab: GroupTabId) => void;
   /** Opens the group's shared chat photos. */
   onOpenPhotos: () => void;
+  /** Opens the group's shared chat videos. */
+  onOpenVideos: () => void;
   /** Opens the group's photo albums. */
   onOpenAlbums: () => void;
 }
@@ -89,6 +91,7 @@ export function GroupHomePage({
   tab: activeTab = 'overview',
   onTabChange,
   onOpenPhotos,
+  onOpenVideos,
   onOpenAlbums,
 }: GroupHomePageProps) {
   const { authorizedFetch, apiBaseUrl, user } = useAuth();
@@ -672,6 +675,7 @@ export function GroupHomePage({
           }}
           onOpenSection={(tab) => openTab(tab)}
           onOpenPhotos={onOpenPhotos}
+          onOpenVideos={onOpenVideos}
           onOpenAlbums={onOpenAlbums}
           onEdit={() => setEditOpen(true)}
           onInvite={() => setInviteOpen(true)}

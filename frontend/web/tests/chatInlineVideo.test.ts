@@ -114,3 +114,36 @@ test('non-video files and images retain existing rendering', async () => {
   assert.match(photoHtml, /cu-chat-photo/);
   assert.doesNotMatch(photoHtml, /cu-chat-video-frame/);
 });
+
+test('filterVideoMessages keeps only MP4 and WebM FILE messages', async () => {
+  const { filterVideoMessages } = await vite.ssrLoadModule('/src/features/media/GroupVideosPage.tsx');
+  const mk = (id: string, kind: string, contentType: string, fileName: string) => ({
+    messageId: id,
+    groupId: 'grp-1',
+    senderId: 'usr-1',
+    type: kind === 'IMAGE' ? 'PHOTO' : 'FILE',
+    body: '',
+    createdAt: '2026-12-27T01:00:00Z',
+    deleted: false,
+    attachment: {
+      attachmentId: `att-${id}`,
+      groupId: 'grp-1',
+      uploadedBy: 'usr-1',
+      kind,
+      fileName,
+      contentType,
+      sizeBytes: 1024,
+      url: `/api/v1/chat-attachments/att-${id}`,
+      thumbnailUrl: null,
+      createdAt: '2026-12-27T01:00:00Z',
+    },
+  });
+
+  const filtered = filterVideoMessages([
+    mk('1', 'FILE', 'video/mp4', 'trip.mp4'),
+    mk('2', 'FILE', 'application/pdf', 'notes.pdf'),
+    mk('3', 'FILE', 'application/octet-stream', 'clip.webm'),
+    mk('4', 'IMAGE', 'image/jpeg', 'pic.jpg'),
+  ]);
+  assert.deepEqual(filtered.map((m: { messageId: string }) => m.messageId), ['1', '3']);
+});

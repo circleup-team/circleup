@@ -180,9 +180,9 @@ test('the profile of a personal chat has equal tiles, the groups in common and w
   );
   const sections = (page: string) =>
     [...(/class="cu-info-sections".*?<\/nav>/s.exec(page)?.[0] ?? '').matchAll(/<span>(.*?)<\/span>/g)].map((found) => found[1]);
-  assert.deepEqual(sections(html), ['Photos', 'Albums', 'Expenses', 'Payments', 'Events', 'Map']);
+  assert.deepEqual(sections(html), ['Photos', 'Videos', 'Albums', 'Expenses', 'Payments', 'Events', 'Map']);
   const blocked = profile({ chat: { conversationId: CONV, peerUserId: RAVI, createdAt: '', canSend: false, muted: false } });
-  assert.deepEqual(sections(blocked), ['Photos', 'Albums', 'Expenses', 'Payments', 'Events'], 'no map after a block');
+  assert.deepEqual(sections(blocked), ['Photos', 'Videos', 'Albums', 'Expenses', 'Payments', 'Events'], 'no map after a block');
   assert.match(html, /Goa Trip and 2 more/);
   assert.match(html, /Media.*Files.*Links/s);
   assert.match(profile({ chat: { conversationId: CONV, peerUserId: RAVI, createdAt: '', canSend: true, muted: true } }), /Unmute/);
