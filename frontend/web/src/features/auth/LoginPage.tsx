@@ -128,7 +128,7 @@ export function LoginPage({ onSuccess, onNavigateRegister, onForgotPassword, not
     return (
       <main className="cu-auth-page">
         <section className="cu-auth-card">
-          <h1 className="cu-auth-title">{isAdmin ? 'CircleUp administration' : 'Administrator access required'}</h1>
+          <h1 className="cu-auth-title">{isAdmin ? `${BRAND_NAME} administration` : 'Administrator access required'}</h1>
           {isAdmin ? (
             <button className="cu-auth-button cu-auth-button-primary" onClick={() => router?.navigate('/admin')}>
               Open administration

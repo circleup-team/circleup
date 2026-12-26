@@ -1,4 +1,5 @@
 import { AuthApiError, type LoginRequest, type RegisterRequest } from './types.ts';
+import { BRAND_NAME } from '../brand.ts';
 
 export type RegisterFieldName =
   | 'name'
@@ -174,7 +175,7 @@ export function presentAuthError(error: unknown, fallback = 'Authentication requ
 
   if (error.isNetworkError) {
     return {
-      summary: 'Cannot reach the CircleUp API gateway. Check your connection or HTTPS certificate trust and try again.',
+      summary: `Cannot reach the ${BRAND_NAME} API gateway. Check your connection or HTTPS certificate trust and try again.`,
       fieldErrors,
       shouldClearSession: false,
     };

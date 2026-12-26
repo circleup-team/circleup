@@ -52,7 +52,7 @@ test('sign in: Google first, then email, password, eye toggle and the forgot lin
   assert.ok(order.every((at) => at > 0), String(order));
   assert.deepEqual(order, [...order].sort((a, b) => a - b));
   assert.match(html, /type="password"[^>]*name="password"|name="password"[^>]*type="password"/);
-  assert.match(html, /CircleUp/);
+  assert.match(html, /CYou/);
 });
 
 test('the admin sign in has no Google button, forgot link or sign up', async () => {

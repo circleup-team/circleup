@@ -38,7 +38,7 @@ export function AppRouteView({ currentPath, onNavigate }: AppRouteViewProps) {
             <EmptyState
               icon={<BrandLogo size={56} />}
               title={`Sign in to view ${route.label}`}
-              description="This section requires an active CircleUp session."
+              description={`This section requires an active ${BRAND_NAME} session.`}
               action={
                 <Button variant="primary" size="sm" onClick={() => onNavigate(route.requiresAdmin ? '/admin/login' : '/login')}>
                   Sign in

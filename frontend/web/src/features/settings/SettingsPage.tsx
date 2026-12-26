@@ -13,6 +13,7 @@ import { SettingsRow } from './SettingsRow.tsx';
 import { SETTINGS_SECTIONS, type SettingsSectionId } from './settingsSections.ts';
 import { StorageSettings } from './StorageSettings.tsx';
 import './settings.css';
+import { BRAND_NAME } from '../../shared/brand.ts';
 
 declare const __APP_VERSION__: string | undefined;
 const APP_VERSION = typeof __APP_VERSION__ === 'undefined' ? 'development' : __APP_VERSION__;
@@ -137,7 +138,7 @@ function LanguageSettings() {
 function HelpSettings() {
   return (
     <section className="cu-settings-group cu-settings-about">
-      <h2>CircleUp</h2>
+      <h2>{BRAND_NAME}</h2>
       <p>
         One place for your groups: chat, calls, events, shared expenses{isFlagOn('FEATURE_CHAT_PHOTOS') ? ', photos' : ''} and
         live location.

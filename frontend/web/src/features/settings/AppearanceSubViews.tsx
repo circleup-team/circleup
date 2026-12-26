@@ -24,6 +24,7 @@ import {
   type WallpaperId,
   type WallpaperPreference,
 } from '../../shared/theme/index.ts';
+import { BRAND_NAME } from '../../shared/brand.ts';
 
 export interface AppearanceLivePreviewProps {
   dark: boolean;
@@ -318,7 +319,7 @@ export function ChatWallpaperSubView({
         open={previewDraft !== null}
         onClose={() => setPreviewDraft(null)}
         title={previewPreset?.label ?? 'Wallpaper preview'}
-        subtitle="Preview before applying to all CircleUp chats."
+        subtitle={`Preview before applying to all ${BRAND_NAME} chats.`}
         size="sm"
         footer={
           <>
@@ -409,7 +410,7 @@ export interface NameColorSubViewProps {
 /** Profile & Name color customizer persisted strictly client-side in localStorage. */
 export function NameColorSubView({ dark, nameColor, onBack }: NameColorSubViewProps) {
   const auth = useContext(AuthContext);
-  const displayName = auth?.user?.name?.trim() || 'CircleUp Member';
+  const displayName = auth?.user?.name?.trim() || `${BRAND_NAME} Member`;
   const avatarId = auth?.user?.id || 'preview-member';
 
   const [tab, setTab] = useState<NameColorTab>('profile');

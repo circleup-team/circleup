@@ -24,7 +24,7 @@ public record PasswordResetProperties(
     public PasswordResetProperties {
         frontendUrl = frontendUrl == null || frontendUrl.isBlank()
                 ? "https://localhost:5173" : frontendUrl.trim().replaceAll("/+$", "");
-        mailFrom = mailFrom == null || mailFrom.isBlank() ? "CircleUp <no-reply@circleup.local>" : mailFrom.trim();
+        mailFrom = mailFrom == null || mailFrom.isBlank() ? "CYou <no-reply@circleup.local>" : mailFrom.trim();
         tokenTtl = tokenTtl == null ? Duration.ofMinutes(30) : tokenTtl;
         rateWindow = rateWindow == null ? Duration.ofMinutes(15) : rateWindow;
         maxPerEmail = maxPerEmail == 0 ? 3 : maxPerEmail;

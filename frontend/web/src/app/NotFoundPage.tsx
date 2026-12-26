@@ -1,5 +1,6 @@
 import { Badge, BrandLogo, Button, Card, EmptyState } from '../components/ui/index.ts';
 import './shell.css';
+import { BRAND_NAME } from '../shared/brand.ts';
 
 export interface NotFoundPageProps {
   currentPath: string;
@@ -10,7 +11,7 @@ export function NotFoundPage({ currentPath, onNavigate }: NotFoundPageProps) {
   return (
     <Card
       title="Page not found"
-      subtitle="The requested route does not match any registered CircleUp view."
+      subtitle={`The requested route does not match any registered ${BRAND_NAME} view.`}
       actions={<Badge tone="warning">404</Badge>}
     >
       <EmptyState

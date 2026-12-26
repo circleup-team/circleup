@@ -139,7 +139,7 @@ class PasswordResetIntegrationTest extends com.circleup.auth.grpc.AuthHttpsFixtu
 
         SimpleMailMessage mail = onlyMail();
         assertThat(mail.getTo()).containsExactly(email);
-        assertThat(mail.getSubject()).isEqualTo("Reset your CircleUp password");
+        assertThat(mail.getSubject()).isEqualTo("Reset your CYou password");
         assertThat(mail.getText()).contains("30 minutes").doesNotContain("Google");
         verify(mailSender, after(300).times(1)).send(any(SimpleMailMessage.class));
     }
@@ -269,8 +269,8 @@ class PasswordResetIntegrationTest extends com.circleup.auth.grpc.AuthHttpsFixtu
         forgot(email);
 
         SimpleMailMessage mail = onlyMail();
-        assertThat(mail.getSubject()).isEqualTo("Set a password for CircleUp");
-        assertThat(mail.getText()).contains("You sign in to CircleUp with Google");
+        assertThat(mail.getSubject()).isEqualTo("Set a password for CYou");
+        assertThat(mail.getText()).contains("You sign in to CYou with Google");
         assertThat(resetWith(tokenIn(mail), "NewPass34").statusCode()).isEqualTo(200);
         assertThat(login("NewPass34").statusCode()).isEqualTo(200);
         assertThat(users.findById(userId).orElseThrow().isHasPassword()).isTrue();

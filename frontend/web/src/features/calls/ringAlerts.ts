@@ -1,5 +1,6 @@
 import { callPath } from './callSignals.ts';
 import type { IncomingCall } from './types.ts';
+import { BRAND_NAME } from '../../shared/brand.ts';
 
 /**
  * Ring alerts outside the page (D-14): a system notification while CircleUp is in the background,
@@ -118,9 +119,9 @@ export function buildMissedNotification(
 /** A notification to check alerts work on this device (the /calls page's "Send a test alert"). */
 export function buildTestNotification(): RingNotification {
   return {
-    title: 'CircleUp call alerts are on',
+    title: `${BRAND_NAME} call alerts are on`,
     options: {
-      body: 'Incoming group calls will show like this when CircleUp is in the background.',
+      body: `Incoming group calls will show like this when ${BRAND_NAME} is in the background.`,
       tag: 'circleup-test-alert',
       icon: '/favicon.svg',
       badge: '/favicon.svg',
@@ -179,13 +180,13 @@ export function parseOpenPathMessage(data: unknown): string | null {
 export function describeRingAlertPermission(permission: RingAlertPermission): string {
   switch (permission) {
     case 'granted':
-      return 'On. Incoming calls show as a system notification when CircleUp is in the background.';
+      return `On. Incoming calls show as a system notification when ${BRAND_NAME} is in the background.`;
     case 'denied':
       return 'Blocked. Allow notifications for this site in your browser settings, then reload.';
     case 'unsupported':
-      return 'This browser cannot show notifications for this page. On iPhone, add CircleUp to the Home Screen first. Notifications also need HTTPS.';
+      return `This browser cannot show notifications for this page. On iPhone, add ${BRAND_NAME} to the Home Screen first. Notifications also need HTTPS.`;
     default:
-      return 'Off. Turn them on to hear about calls while CircleUp is in the background.';
+      return `Off. Turn them on to hear about calls while ${BRAND_NAME} is in the background.`;
   }
 }
 

@@ -56,7 +56,7 @@ public class PasswordResetMailer {
         SimpleMailMessage message = new SimpleMailMessage();
         message.setFrom(properties.mailFrom());
         message.setTo(email);
-        message.setSubject(hasPassword ? "Reset your CircleUp password" : "Set a password for CircleUp");
+        message.setSubject(hasPassword ? "Reset your CYou password" : "Set a password for CYou");
         message.setText(body(name, hasPassword, link));
         try {
             sender.send(message);
@@ -70,9 +70,9 @@ public class PasswordResetMailer {
     private String body(String name, boolean hasPassword, String link) {
         String intro = hasPassword
                 ? """
-                  We got a request to reset your CircleUp password. Open this link to choose a new one:"""
+                  We got a request to reset your CYou password. Open this link to choose a new one:"""
                 : """
-                  We got a request to reset your CircleUp password. You sign in to CircleUp with Google, \
+                  We got a request to reset your CYou password. You sign in to CYou with Google, \
                   so your account has no password yet. You can keep using "Continue with Google".
 
                   If you also want to sign in with your email, set a password here:""";
@@ -87,7 +87,7 @@ public class PasswordResetMailer {
 
                 If you didn't ask for this, you can ignore this email. Nothing has changed.
 
-                CircleUp
+                CYou
                 """.formatted(name, intro, link, properties.tokenTtl().toMinutes());
     }
 }

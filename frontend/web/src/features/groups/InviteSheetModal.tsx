@@ -11,6 +11,7 @@ import {
   type InviteFormField,
 } from './validation.ts';
 import './groups.css';
+import { BRAND_NAME } from '../../shared/brand.ts';
 
 export interface InviteSheetModalProps {
   open: boolean;
@@ -137,7 +138,7 @@ function InviteSheetModalBody({
             </Alert>
             {isThisComputerOnly(window.location.hostname) && (
               <Alert tone="warning" title="This link opens on this computer only">
-                You opened CircleUp at {window.location.hostname}. To invite someone on another device, open CircleUp
+                You opened {BRAND_NAME} at {window.location.hostname}. To invite someone on another device, open {BRAND_NAME}{' '}
                 at its network or public address and create the invite there.
               </Alert>
             )}

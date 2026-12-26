@@ -1,4 +1,5 @@
 import type { CreateGroupRequest, CreateInviteRequest } from './types.ts';
+import { BRAND_NAME } from '../../shared/brand.ts';
 
 export type GroupFormField = 'name' | 'description';
 export type InviteFormField = 'channel' | 'contact' | 'expiresInHours';
@@ -84,7 +85,7 @@ export function isThisComputerOnly(hostname: string): boolean {
 export function inviteReadyText(channel: 'LINK' | 'EMAIL' | 'PHONE'): string {
   return channel === 'LINK'
     ? 'Anyone with this link can join, until it expires or you revoke it.'
-    : `If they use CircleUp with this ${channel === 'EMAIL' ? 'email' : 'number'}, they get a notification now. ` +
+    : `If they use ${BRAND_NAME} with this ${channel === 'EMAIL' ? 'email' : 'number'}, they get a notification now. ` +
         'We do not send emails or text messages, so otherwise send them the link yourself. It works for one person.';
 }
 

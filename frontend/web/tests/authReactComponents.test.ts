@@ -66,7 +66,7 @@ test('renders LoginPage and RegisterPage with all required DTO fields and access
       React.createElement(LoginPage, { notice: 'Session expired notice' }),
     ),
   );
-  assert.match(loginHtml, /Sign in to CircleUp/);
+  assert.match(loginHtml, /Sign in to CYou/);
   assert.match(loginHtml, /name="email"/);
   assert.match(loginHtml, /name="password"/);
   assert.match(loginHtml, /Create an account/);
@@ -79,7 +79,7 @@ test('renders LoginPage and RegisterPage with all required DTO fields and access
       React.createElement(RegisterPage),
     ),
   );
-  assert.match(registerHtml, /Create your CircleUp account/);
+  assert.match(registerHtml, /Create your CYou account/);
   for (const fieldName of ['name', 'email', 'phone', 'dateOfBirth', 'password']) {
     assert.ok(registerHtml.includes(`name="${fieldName}"`), `Expected field ${fieldName}`);
   }
