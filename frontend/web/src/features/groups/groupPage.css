@@ -155,6 +155,8 @@
 }
 
 .cu-info-scroll {
+  /* Holds the hidden labels inside; without it they make the whole page scroll. */
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
