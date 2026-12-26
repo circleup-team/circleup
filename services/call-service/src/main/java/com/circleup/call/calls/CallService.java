@@ -145,7 +145,7 @@ public class CallService {
         EffectiveCallRules rules = ruleService.getEffectiveRules(command.orgId(), command.region());
         if (!rules.callsEnabled()) {
             throw new CallException(Reason.FORBIDDEN, MSG_CALLS_DISABLED);
-        }
+        
         if (command.type() == CallType.VIDEO && !rules.videoAllowed()) {
             throw new CallException(Reason.FORBIDDEN, MSG_VIDEO_NOT_ALLOWED);
         }

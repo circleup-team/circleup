@@ -95,12 +95,19 @@ public class ShareService {
                 .map(Share::of).toList();
     }
 
+    /** Ends a share of the user. A pin can also be deleted by the owner and the admins of its group. */
     @Transactional
     public void stop(CurrentUser user, UUID id, ShareType type) {
         var row = shares.findByIdAndUserIdAndType(id, user.userId(), type)
+                .or(() -> type == ShareType.PIN ? pinToModerate(user, id) : Optional.empty())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         if (!row.isActive()) return;
         end(row);
+    }
+
+    private Optional<LocationShareEntity> pinToModerate(CurrentUser user, UUID id) {
+        return shares.findByIdAndType(id, ShareType.PIN)
+                .filter(row -> groups.isAdmin(row.getGroupId(), user.userId()));
     }
 
     /**

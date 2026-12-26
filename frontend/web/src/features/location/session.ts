@@ -179,7 +179,7 @@ export function mapSession(group: string, user: string, api: LocationApi) {
       });
     },
     remove(id: string) {
-      if (!state.markers.some(m => m.type === 'PIN' && m.shareId === id && m.userId === user)) return;
+      if (!state.markers.some(m => m.type === 'PIN' && m.shareId === id)) return;
       return act(async valid => {
         await api.remove(id);
         if (valid()) set({ notice: 'Pin deleted.', markers: state.markers.filter(m => m.shareId !== id) });

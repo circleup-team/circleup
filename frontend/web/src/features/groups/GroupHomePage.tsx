@@ -568,7 +568,7 @@ export function GroupHomePage({
       case 'payments':
         return <GroupPaymentsPanel groupId={open.id} members={effectiveMembers} currentUserId={user?.id} />;
       case 'map':
-        return open.id === groupId ? <GroupMap groupId={open.id} groupName={open.name} /> : null;
+        return open.id === groupId ? <GroupMap groupId={open.id} groupName={open.name} canDeletePins={canManageInvites} /> : null;
       case 'invites':
         return invitesPanel;
       default:

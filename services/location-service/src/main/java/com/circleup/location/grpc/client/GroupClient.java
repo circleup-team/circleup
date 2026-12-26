@@ -4,6 +4,7 @@ import com.circleup.common.grpc.MtlsChannelFactory;
 import com.circleup.proto.group.GetMemberIdsRequest;
 import com.circleup.proto.group.GroupServiceGrpc;
 import com.circleup.proto.group.IsMemberRequest;
+import com.circleup.proto.group.IsMemberResponse;
 import io.grpc.StatusRuntimeException;
 import java.nio.file.Path;
 import java.util.Set;
@@ -42,10 +43,19 @@ public class GroupClient implements AutoCloseable {
     }
 
     public boolean isMember(UUID group, UUID user) {
-        boolean member = callWithRetry(() -> stub.withDeadlineAfter(5, TimeUnit.SECONDS)
+        return membership(group, user).getIsMember() || directPeople(group).contains(user.toString());
+    }
+
+    /** Whether the user is the owner or an admin of the group; a direct chat has neither. */
+    public boolean isAdmin(UUID group, UUID user) {
+        var membership = membership(group, user);
+        return membership.getIsMember() && Set.of("OWNER", "ADMIN").contains(membership.getRole());
+    }
+
+    private IsMemberResponse membership(UUID group, UUID user) {
+        return callWithRetry(() -> stub.withDeadlineAfter(5, TimeUnit.SECONDS)
                 .isMember(IsMemberRequest.newBuilder()
-                        .setGroupId(group.toString()).setUserId(user.toString()).build()).getIsMember());
-        return member || directPeople(group).contains(user.toString());
+                        .setGroupId(group.toString()).setUserId(user.toString()).build()));
     }
 
     public Set<String> memberIds(UUID group) {

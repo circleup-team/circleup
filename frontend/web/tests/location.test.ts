@@ -50,13 +50,13 @@ async function setup() {
   return { ...device(), api, session, calls, data };
 }
 
-test('map canvas, empty state, named live position and creator-only pin action render', async () => {
+test('map canvas, empty state, named live position and pin action of the creator and group admins render', async () => {
   const vite = await createServer({ server: { middlewareMode: true }, appType: 'custom', optimizeDeps: { noDiscovery: true } });
   try {
     const { Locations, GroupMap } = await vite.ssrLoadModule('/src/features/location/GroupMap.tsx');
     const { MapCanvas } = await vite.ssrLoadModule('/src/features/location/MapCanvas.tsx');
     assert.equal(typeof GroupMap, 'function');
-    const html = (markers: Marker[]) => renderToStaticMarkup(React.createElement(Locations, { markers, user }));
+    const html = (markers: Marker[], canDeletePins = false) => renderToStaticMarkup(React.createElement(Locations, { markers, user, canDeletePins }));
     assert.match(renderToStaticMarkup(React.createElement(MapCanvas, { markers: [] })), /Interactive group map/);
     assert.match(html([]), /No live positions/);
     assert.match(html([marker()]), /Synthetic/);
@@ -64,6 +64,8 @@ test('map canvas, empty state, named live position and creator-only pin action r
     assert.match(html([pin]), /Delete pin/);
     assert.match(html([pin]), /&lt;img&gt;/);
     assert.doesNotMatch(html([{ ...pin, userId: 'other' }]), /Delete pin/);
+    assert.match(html([{ ...pin, userId: 'other' }], true), /Delete pin/);
+    assert.doesNotMatch(html([{ ...marker(), userId: 'other' }], true), /Delete pin/);
   } finally { await vite.close(); }
 });
 
@@ -217,13 +219,15 @@ test('gateway outage is identified without echoing upstream details', async () =
   assert.doesNotMatch(session.snapshot().error, /private/);
 });
 
-test('pin ownership controls deletion and the backend can still deny it', async () => {
+test('a pin of someone else can be deleted, a live share cannot, and the backend can still deny it', async () => {
   const { session, data, calls, api } = await setup();
+  await session.remove('live');
+  assert.ok(!calls.includes('delete'));
   data.markers = [{ ...marker(), type: 'PIN', userId: 'other' }];
   session.refresh();
   await settle();
   await session.remove('live');
-  assert.ok(!calls.includes('delete'));
+  assert.ok(calls.includes('delete'));
   data.markers = [{ ...marker(), type: 'PIN' }];
   session.refresh();
   await settle();

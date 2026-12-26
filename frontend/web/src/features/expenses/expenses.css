@@ -85,9 +85,9 @@ button.cu-exp-row {
 
 .cu-exp-managed > .cu-icon-btn {
   position: absolute;
-  top: 50%;
-  right: 4px;
-  transform: translateY(-50%);
+  /* Centred without transform: the pressed style of icon buttons replaces it, and the button would jump away. */
+  inset: 0 4px 0 auto;
+  margin-block: auto;
 }
 
 .cu-exp-menu {

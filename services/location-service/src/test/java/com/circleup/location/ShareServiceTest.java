@@ -14,6 +14,7 @@ import java.util.*;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.web.server.ResponseStatusException;
 
 class ShareServiceTest {
     final UUID group = UUID.randomUUID();
@@ -49,6 +50,24 @@ class ShareServiceTest {
             assertThat(row.expiresAt()).isEqualTo(now.plusSeconds(minutes * 60L));
             assertThat(row.groupId()).isEqualTo(next);
         }
+    }
+
+    @Test
+    void groupAdminsDeletePinsOfOthersButNeverStopTheirLiveShares() {
+        UUID owner = UUID.randomUUID();
+        UUID pinId = UUID.randomUUID();
+        UUID liveId = UUID.randomUUID();
+        var pin = new LocationShareEntity(owner, group, ShareType.PIN, now, null);
+        var live = new LocationShareEntity(owner, group, ShareType.LIVE, now, now.plusSeconds(60));
+        when(shares.findByIdAndType(pinId, ShareType.PIN)).thenReturn(Optional.of(pin));
+        assertThatThrownBy(() -> service.stop(user, pinId, ShareType.PIN)).isInstanceOf(ResponseStatusException.class);
+        assertThat(pin.isActive()).isTrue();
+        when(groups.isAdmin(group, user.userId())).thenReturn(true);
+        assertThatThrownBy(() -> service.stop(user, liveId, ShareType.LIVE)).isInstanceOf(ResponseStatusException.class);
+        assertThat(live.isActive()).isTrue();
+        service.stop(user, pinId, ShareType.PIN);
+        assertThat(pin.isActive()).isFalse();
+        verify(events).publishEvent(new ShareEnded(null, group, owner, now));
     }
 
     @Test

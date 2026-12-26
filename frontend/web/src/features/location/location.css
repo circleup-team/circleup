@@ -505,6 +505,7 @@
 .cu-loc-search-inline .cu-loc-search-input {
   width: 100%;
   min-height: 44px;
+  padding: 8px 44px 8px 38px;
   background: var(--search-bg);
   color: var(--text-h);
   border-color: var(--border);
@@ -517,6 +518,10 @@
 }
 
 .cu-loc-search-inline .cu-loc-search-clear {
+  width: 30px;
+  height: 30px;
+  min-height: 0;
+  padding: 0;
   background: rgba(148, 163, 184, 0.2);
   color: var(--text-h);
 }
@@ -528,6 +533,7 @@
 }
 
 .cu-loc-search-inline .cu-loc-search-status {
+  padding: 10px 12px;
   color: var(--text);
 }
 

@@ -361,6 +361,10 @@ class LocationIntegrationTest {
         assertThat(pins.existsById(pin.id())).isTrue();
         lifecycle.stop(user, pin.id(), ShareType.PIN);
         assertThat(pins.existsById(pin.id())).isFalse();
+        var moderated = lifecycle.pin(user, group, 1, 2, null);
+        org.mockito.Mockito.when(groups.isAdmin(group, other.userId())).thenReturn(true);
+        lifecycle.stop(other, moderated.id(), ShareType.PIN);
+        assertThat(pins.existsById(moderated.id())).isFalse();
         var replacement = lifecycle.start(user, group, 60);
         lifecycle.stop(user, replacement.id(), ShareType.LIVE);
         lifecycle.stop(user, replacement.id(), ShareType.LIVE);
