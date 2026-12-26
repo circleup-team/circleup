@@ -24,6 +24,10 @@ public class LiveKitTokenSigner {
     public static final String SOURCE_MICROPHONE = "microphone";
     /** LiveKit's name for the camera in {@code canPublishSources}. */
     public static final String SOURCE_CAMERA = "camera";
+    /** LiveKit's name for a shared screen in {@code canPublishSources}. */
+    public static final String SOURCE_SCREEN = "screen_share";
+    /** LiveKit's name for the sound of a shared screen or tab in {@code canPublishSources}. */
+    public static final String SOURCE_SCREEN_AUDIO = "screen_share_audio";
 
     /** Allowance for clocks that are a little apart. */
     private static final long NOT_BEFORE_LEEWAY_SECONDS = 10;

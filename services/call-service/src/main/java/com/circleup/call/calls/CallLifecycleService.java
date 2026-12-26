@@ -159,6 +159,8 @@ public class CallLifecycleService {
         List<String> sources = new ArrayList<>(List.of(LiveKitTokenSigner.SOURCE_MICROPHONE));
         if (videoPermitted) {
             sources.add(LiveKitTokenSigner.SOURCE_CAMERA);
+            sources.add(LiveKitTokenSigner.SOURCE_SCREEN);
+            sources.add(LiveKitTokenSigner.SOURCE_SCREEN_AUDIO);
         }
         Map<String, String> metadata = new LinkedHashMap<>();
         call.writeContextTo(metadata);
