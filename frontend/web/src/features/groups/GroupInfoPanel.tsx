@@ -31,6 +31,7 @@ export interface GroupInfoPanelProps {
   onSearch: () => void;
   onOpenSection: (tab: GroupTabId) => void;
   onOpenPhotos: () => void;
+  onOpenAlbums: () => void;
   onEdit: () => void;
   onInvite: () => void;
   onLeave: () => void;
@@ -68,6 +69,7 @@ export function GroupInfoPanel({
   onSearch,
   onOpenSection,
   onOpenPhotos,
+  onOpenAlbums,
   onEdit,
   onInvite,
   onLeave,
@@ -213,7 +215,13 @@ export function GroupInfoPanel({
           </div>
           <ProfileSections
             label="Parts of this group"
-            onOpen={(section) => (section === 'photos' ? onOpenPhotos() : onOpenSection(section))}
+            onOpen={(section) =>
+              section === 'photos'
+                ? onOpenPhotos()
+                : section === 'albums'
+                  ? onOpenAlbums()
+                  : onOpenSection(section)
+            }
           />
         </div>
 

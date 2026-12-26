@@ -52,8 +52,10 @@ export interface GroupHomePageProps {
   /** What of the group is open; the route says it. */
   tab?: GroupTabId;
   onTabChange?: (tab: GroupTabId) => void;
-  /** Opens the group's photo albums. */
+  /** Opens the group's shared chat photos. */
   onOpenPhotos: () => void;
+  /** Opens the group's photo albums. */
+  onOpenAlbums: () => void;
 }
 
 const SECTION_TITLES: Record<Exclude<GroupTabId, 'overview' | 'chat' | 'info'>, string> = {
@@ -87,6 +89,7 @@ export function GroupHomePage({
   tab: activeTab = 'overview',
   onTabChange,
   onOpenPhotos,
+  onOpenAlbums,
 }: GroupHomePageProps) {
   const { authorizedFetch, apiBaseUrl, user } = useAuth();
   const { showToast } = useToast();
@@ -675,6 +678,7 @@ export function GroupHomePage({
           }}
           onOpenSection={(tab) => openTab(tab)}
           onOpenPhotos={onOpenPhotos}
+          onOpenAlbums={onOpenAlbums}
           onEdit={() => setEditOpen(true)}
           onInvite={() => setInviteOpen(true)}
           onLeave={() => setConfirmLeaveOpen(true)}
@@ -703,7 +707,7 @@ export function GroupHomePage({
         open={createAlbumOpen}
         groupId={group.id}
         onClose={() => setCreateAlbumOpen(false)}
-        onCreated={() => onOpenPhotos()}
+        onCreated={() => onOpenAlbums()}
       />
 
       <GroupFormModal

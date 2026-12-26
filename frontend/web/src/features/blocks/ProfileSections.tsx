@@ -1,9 +1,10 @@
 import { Icon, type IconName } from '../../components/ui/index.ts';
 
-export type ProfileSection = 'photos' | 'expenses' | 'payments' | 'events' | 'map';
+export type ProfileSection = 'photos' | 'albums' | 'expenses' | 'payments' | 'events' | 'map';
 
 const SECTIONS: readonly [ProfileSection, IconName, string][] = [
   ['photos', 'image', 'Photos'],
+  ['albums', 'archive', 'Albums'],
   ['expenses', 'receipt', 'Expenses'],
   ['payments', 'card', 'Payments'],
   ['events', 'calendar', 'Events'],
