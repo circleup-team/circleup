@@ -6,6 +6,7 @@ import {
   formatMoney,
   initialSharesForEdit,
   parseUnits,
+  restOfSplit,
   unitsToAmount,
   type Expense,
   type ExpenseDraft,
@@ -81,9 +82,10 @@ export function SplitForm({
   }, [members, editing, currentUserId]);
 
   const chosen = people.filter((userId) => !left.has(userId));
-  // Nothing typed is 0, or one share.
+  const rest = restOfSplit(amount, mode, chosen, shares);
+  // Nothing typed is what the others leave, else 0, or one share.
   const values = Object.fromEntries(
-    chosen.map((id) => [id, shares[id]?.replace(/\.$/, '') || (mode === 'SHARES' ? '1' : '0')]),
+    chosen.map((id) => [id, shares[id]?.replace(/\.$/, '') || (mode === 'SHARES' ? '1' : id === rest?.userId ? rest.value : '0')]),
   );
   const preview = computeDraftSplitPreview(amount, mode, chosen, values);
   const amountValid = parseUnits(amount) !== null;
@@ -97,6 +99,12 @@ export function SplitForm({
         : `${mode === 'PERCENT' ? `${remaining}%` : formatMoney(remaining, currency)} ${preview.remainingUnits > 0 ? 'left' : 'too much'}`;
 
   const setShare = (userId: string, value: string) => setShares((previous) => ({ ...previous, [userId]: value }));
+
+  /** Between two people, changing one part changes the other. */
+  const setPart = (userId: string, value: string) => {
+    const other = chosen.length === 2 ? chosen.find((id) => id !== userId) : undefined;
+    setShares((previous) => ({ ...previous, ...(other ? { [other]: '' } : {}), [userId]: value }));
+  };
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -156,12 +164,13 @@ export function SplitForm({
         {mode === 'AMOUNT' && <span aria-hidden="true">{currency === 'INR' ? '₹' : currency}</span>}
         <input
           inputMode="decimal"
-          placeholder="0"
+          className={rest?.userId === userId ? 'cu-split-rest' : undefined}
+          placeholder={rest?.userId === userId ? rest.value : '0'}
           aria-label={`${mode === 'AMOUNT' ? 'Amount' : 'Percentage'} for ${memberName(userId)}`}
           value={shares[userId] ?? ''}
           onChange={(event) => {
             const value = moneyInput(event.target.value);
-            if (value !== null) setShare(userId, value);
+            if (value !== null) setPart(userId, value);
           }}
         />
         {mode === 'PERCENT' && <span aria-hidden="true">%</span>}

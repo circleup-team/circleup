@@ -228,6 +228,27 @@ export interface DraftSplitPreview {
  * Mirrors services/expense-service/src/expenses/splitEngine.js in integer hundredths
  * so users see exact per-person shares and remaining amounts while typing.
  */
+/**
+ * When everyone but one person has an amount or percentage typed in, that person takes what is left.
+ * Null while more people are open, when nothing is typed, or when nothing is left.
+ */
+export function restOfSplit(
+  amountText: string,
+  splitType: SplitMode,
+  participantIds: readonly string[],
+  typed: Readonly<Record<string, string>>,
+): { userId: string; value: string } | null {
+  if (splitType !== 'AMOUNT' && splitType !== 'PERCENT') return null;
+  const open = participantIds.filter((userId) => !typed[userId]);
+  const total = splitType === 'PERCENT' ? 10_000 : parseUnits(amountText);
+  if (open.length !== 1 || participantIds.length < 2 || total === null) return null;
+  let left = total;
+  for (const userId of participantIds) {
+    if (userId !== open[0]) left -= parseUnits(typed[userId].replace(/\.$/, ''), { allowZero: true }) ?? 0;
+  }
+  return left > 0 ? { userId: open[0], value: String(unitsToAmount(left)) } : null;
+}
+
 export function computeDraftSplitPreview(
   amountText: string,
   splitType: SplitMode,
@@ -352,10 +373,11 @@ export function computeDraftSplitPreview(
       return;
     }
     const pct = parseUnits(raw, { allowZero: true });
-    if (pct === null || pct > 10000) {
+    if (pct === null) {
       allValid = false;
       return;
     }
+    if (pct > 10000) allValid = false;
     percentSum += pct;
     const rawUnits = totalUnits * pct;
     parts.push({

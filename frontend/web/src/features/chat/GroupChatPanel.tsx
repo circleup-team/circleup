@@ -120,8 +120,6 @@ export interface ChatViewProps {
   /** The scrolling message list, for keeping it at the newest message. */
   logRef?: Ref<HTMLDivElement>;
   onLogScroll?: (event: UIEvent<HTMLDivElement>) => void;
-  /** Offers Split expense next to the message field. */
-  onSplitExpense?: () => void;
   /** What the paperclip offers; without it there is no paperclip. */
   attachItems?: readonly MenuItem[];
   /** The message a search jumped to. */
@@ -213,7 +211,6 @@ export function ChatView({
   onRetryLoad,
   logRef,
   onLogScroll,
-  onSplitExpense,
   attachItems,
   highlightedId = null,
   scrolledUp = false,
@@ -681,12 +678,6 @@ export function ChatView({
             <VoiceComposer voice={voice} />
           ) : (
             <div className="cu-chat-composer-row">
-              {onSplitExpense && !draft.trim() && !stagedAttachment && !editingMessage && (
-                <button type="button" className="cu-chat-split" aria-label="Split expense" title="Split expense" onClick={onSplitExpense}>
-                  <Icon name="receipt" size={22} />
-                  <span>Split expense</span>
-                </button>
-              )}
               <div className="cu-chat-composer-box">
                 <button
                   type="button"
@@ -801,7 +792,6 @@ export interface GroupChatPanelProps {
   onWriteForbidden?: () => void;
   /** Opens "Settle up" at what the user owes this member (the expense card). */
   onSettleUp?: (payeeId: string) => void;
-  onSplitExpense?: () => void;
   /** Opens the group's Map tab (the location card). */
   onOpenLocation?: () => void;
   /** Increment to silently pull new messages (e.g. right after sharing a location from a modal). */
@@ -843,7 +833,6 @@ export function GroupChatPanel({
   emptyDescription,
   onWriteForbidden,
   onSettleUp,
-  onSplitExpense,
   onOpenLocation,
   refreshSignal = 0,
   onOpenEvent,
@@ -1635,7 +1624,6 @@ export function GroupChatPanel({
             : undefined
         }
         cardHost={cardHost}
-        onSplitExpense={isFlagOn('FEATURE_SPLIT_REQUESTS') ? onSplitExpense : undefined}
         onOpenQuote={jumpToMessage}
         conversationKind={conversationKind}
         readOnlyReason={readOnlyReason}

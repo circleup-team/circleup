@@ -972,7 +972,7 @@
 }
 
 .cu-split-person,
-.cu-split-person > label,
+.cu-split-person > label:not(.cu-split-value),
 .cu-split-row {
   display: flex;
   align-items: center;
@@ -984,7 +984,7 @@
   min-height: 56px;
 }
 
-.cu-split-person > label {
+.cu-split-person > label:not(.cu-split-value) {
   flex: 1;
   cursor: pointer;
 }
@@ -1047,6 +1047,12 @@
   color: var(--text-h);
   font: inherit;
   text-align: right;
+}
+
+/* What the others leave for this person, filled in by itself. */
+.cu-split-value .cu-split-rest::placeholder {
+  color: var(--text-h);
+  opacity: 1;
 }
 
 .cu-split-value input:focus {

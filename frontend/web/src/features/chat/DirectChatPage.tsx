@@ -321,7 +321,6 @@ export function DirectChatPage({
           createPollOpen={pollOpen}
           onCloseCreatePoll={() => setPollOpen(false)}
           onSettleUp={(payeeId) => setForm({ kind: 'payment', settleWith: payeeId })}
-          onSplitExpense={isFlagOn('FEATURE_DIRECT_CARDS') ? () => setForm({ kind: 'expense' }) : undefined}
           onOpenEvent={(eventId) => onNavigate?.(eventPath(eventId))}
           onCall={directCallsAvailable ? (video) => void handleStartCall(video ? 'VIDEO' : 'AUDIO') : undefined}
         />

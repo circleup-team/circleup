@@ -12,6 +12,7 @@ import {
   initialSharesForEdit,
   isGroupOwnerOrAdmin,
   progressOf,
+  restOfSplit,
   splitPaymentDetail,
   summarizeExpenses,
   validatePartialSettlement,
@@ -303,6 +304,15 @@ test('buildExpenseActivityFeed merges expenses and share payments newest first',
   assert.match(feed[0].text, /You covered .*400\.00 of Ravi’s share to Priya/);
   assert.equal(feed[1].tone, 'neutral');
   assert.match(feed[1].text, /Priya added Dinner .*1,200\.00 .*400\.00 each/);
+});
+
+test('the last person without a part takes what is left', () => {
+  assert.deepEqual(restOfSplit('1000', 'PERCENT', [ME, RAVI], { [ME]: '59' }), { userId: RAVI, value: '41' });
+  assert.deepEqual(restOfSplit('100', 'AMOUNT', [ME, RAVI, PRIYA], { [ME]: '33.', [PRIYA]: '33.35' }), { userId: RAVI, value: '33.65' });
+  assert.equal(restOfSplit('100', 'AMOUNT', [ME, RAVI, PRIYA], { [ME]: '50' }), null);
+  assert.equal(restOfSplit('100', 'AMOUNT', [ME, RAVI], { [ME]: '120' }), null);
+  assert.equal(restOfSplit('100', 'AMOUNT', [ME, RAVI], {}), null);
+  assert.equal(restOfSplit('100', 'EQUAL', [ME, RAVI], { [ME]: '1' }), null);
 });
 
 test('SHARES splits by weight, gives leftover paise to the biggest remainders, and is kept for editing', () => {
