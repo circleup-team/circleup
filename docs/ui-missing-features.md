@@ -65,3 +65,10 @@ playback speed, and a virus scan (as for files). The length is what the sender's
 - `FEATURE_EVENT_PLACES=true`: an event's place can be typed, set on a map, or both. Clicking it opens Google Maps with
   directions, to the point on the map if there is one. Events Service keeps the point (`V2__event_places.sql`). There is no
   address search on the map: that would send what people type to an outside service.
+
+## Splitting an amount
+- `FEATURE_SPLIT_REQUESTS=true`: a "Split expense" button beside the message field, "View details" on expense cards in the
+  chat (who has paid, marking a share as paid with a note) and "Send reminder" for whoever paid the bill
+  (`POST /api/v1/expenses/{expenseId}/remind`, once an hour for each expense; members who have not paid get a notification).
+  The form asks for the amount first, then splits it evenly, by amounts, by shares or by percentages. Expense Service:
+  `V6__split_shares_reminders.sql`. Marking a share as paid only records it: no money moves.

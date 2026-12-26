@@ -25,6 +25,8 @@ import { useAuth } from '../../shared/auth/index.ts';
 import { isFlagOn } from '../../shared/flags/index.ts';
 import { UserAvatar } from '../../shared/photos/index.ts';
 import { useChatEvents } from '../events/useChatEvents.ts';
+import { ExpenseDetailModal } from '../expenses/ExpenseDetailModal.tsx';
+import { isGroupOwnerOrAdmin } from '../expenses/expenseLogic.ts';
 import { useGroupExpenses, useGroupPayments } from '../expenses/useGroupExpenses.ts';
 import type { PaymentRuleState } from '../payments/onlinePayments.ts';
 import { createPaymentsClient } from '../payments/paymentsClient.ts';
@@ -84,6 +86,7 @@ import './chat.css';
 export interface ChatMember {
   userId: string;
   displayName?: string | null;
+  role?: 'OWNER' | 'ADMIN' | 'MEMBER';
 }
 
 /** A file selected from disk waiting to be uploaded and sent. */
@@ -117,6 +120,8 @@ export interface ChatViewProps {
   /** The scrolling message list, for keeping it at the newest message. */
   logRef?: Ref<HTMLDivElement>;
   onLogScroll?: (event: UIEvent<HTMLDivElement>) => void;
+  /** Offers Split expense next to the message field. */
+  onSplitExpense?: () => void;
   /** What the paperclip offers; without it there is no paperclip. */
   attachItems?: readonly MenuItem[];
   /** The message a search jumped to. */
@@ -208,6 +213,7 @@ export function ChatView({
   onRetryLoad,
   logRef,
   onLogScroll,
+  onSplitExpense,
   attachItems,
   highlightedId = null,
   scrolledUp = false,
@@ -675,6 +681,12 @@ export function ChatView({
             <VoiceComposer voice={voice} />
           ) : (
             <div className="cu-chat-composer-row">
+              {onSplitExpense && !draft.trim() && !stagedAttachment && !editingMessage && (
+                <button type="button" className="cu-chat-split" aria-label="Split expense" title="Split expense" onClick={onSplitExpense}>
+                  <Icon name="receipt" size={22} />
+                  <span>Split expense</span>
+                </button>
+              )}
               <div className="cu-chat-composer-box">
                 <button
                   type="button"
@@ -789,6 +801,7 @@ export interface GroupChatPanelProps {
   onWriteForbidden?: () => void;
   /** Opens "Settle up" at what the user owes this member (the expense card). */
   onSettleUp?: (payeeId: string) => void;
+  onSplitExpense?: () => void;
   /** Opens the group's Map tab (the location card). */
   onOpenLocation?: () => void;
   /** Increment to silently pull new messages (e.g. right after sharing a location from a modal). */
@@ -830,6 +843,7 @@ export function GroupChatPanel({
   emptyDescription,
   onWriteForbidden,
   onSettleUp,
+  onSplitExpense,
   onOpenLocation,
   refreshSignal = 0,
   onOpenEvent,
@@ -976,6 +990,8 @@ export function GroupChatPanel({
     },
     [refreshExpenses, refreshPayments, refreshEvents],
   );
+  const [openExpenseId, setOpenExpenseId] = useState<string | null>(null);
+  const openExpense = openExpenseId ? expenses?.byId.get(openExpenseId) : undefined;
   const cardHost: CardHost = {
     currentUserId,
     memberName: (senderId) => senderLabel({ senderId }, namesById, currentUserId),
@@ -985,6 +1001,7 @@ export function GroupChatPanel({
     expenses,
     paymentRule,
     onSettleUp,
+    onOpenExpense: isFlagOn('FEATURE_SPLIT_REQUESTS') ? setOpenExpenseId : undefined,
     onOpenLocation,
     events,
     onAnswerEvent: async (eventId, response) => {
@@ -1618,6 +1635,7 @@ export function GroupChatPanel({
             : undefined
         }
         cardHost={cardHost}
+        onSplitExpense={isFlagOn('FEATURE_SPLIT_REQUESTS') ? onSplitExpense : undefined}
         onOpenQuote={jumpToMessage}
         conversationKind={conversationKind}
         readOnlyReason={readOnlyReason}
@@ -1695,6 +1713,20 @@ export function GroupChatPanel({
         onOpen={jumpToMessage}
         onUnpin={(target) => void changePin(target, null)}
       />
+      {openExpense && expenses && (
+        <ExpenseDetailModal
+          groupId={groupId}
+          expense={openExpense}
+          expenses={[...expenses.byId.values()]}
+          memberName={cardHost.memberName}
+          isAdmin={isGroupOwnerOrAdmin(members, currentUserId, user?.role)}
+          onChanged={() => {
+            refreshCards('EXPENSE');
+            refreshCards('PAYMENT');
+          }}
+          onClose={() => setOpenExpenseId(null)}
+        />
+      )}
       <CreatePollModal open={createPollOpen} onClose={() => onCloseCreatePoll?.()} onSubmit={createPoll} />
       <ForwardMessageModal
         message={forwardTarget}

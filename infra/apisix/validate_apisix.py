@@ -239,6 +239,7 @@ def main() -> int:
         ("GET", "/api/v1/groups/abc/balances/simplified", "expense-group-scoped", "expense-service-upstream"),
         ("POST", "/api/v1/groups/abc/settlements", "expense-group-scoped", "expense-service-upstream"),
         ("PUT", "/api/v1/expenses/e1", "expense-protected-user", "expense-service-upstream"),
+        ("POST", "/api/v1/expenses/e1/remind", "expense-protected-user", "expense-service-upstream"),
         ("PUT", "/api/v1/admin/expense/rules/GLOBAL/GLOBAL", "expense-admin", "expense-service-upstream"),
         ("POST", "/api/v1/groups/abc/location/shares", "location-group-scoped", "location-service-upstream"),
         ("GET", "/api/v1/groups/abc/location", "location-group-scoped", "location-service-upstream"),

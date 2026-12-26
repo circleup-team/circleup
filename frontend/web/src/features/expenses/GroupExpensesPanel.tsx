@@ -21,12 +21,10 @@ import { loadRazorpayCheckout, openRazorpayCheckout } from '../payments/razorpay
 import {
   buildExpenseActivityFeed,
   canManageExpense,
-  computeDraftSplitPreview,
   formatExpenseDate,
   formatMoney,
   getExpenseProgress,
   getSplitPaidAndRemaining,
-  initialSharesForEdit,
   isGroupOwnerOrAdmin,
   SPLIT_LABELS,
   splitPaymentDetail,
@@ -34,6 +32,7 @@ import {
   unitsToAmount,
   validateSharePaymentForm,
 } from './expenseLogic.ts';
+import { SplitForm } from './SplitForm.tsx';
 import {
   createExpensesClient,
   type Balances,
@@ -41,7 +40,6 @@ import {
   type Expense,
   type ExpenseDraft,
   type SettlementRecord,
-  type SplitMode,
 } from './expensesClient.ts';
 
 /** Someone an expense can be split with (group member or direct-chat participant). */
@@ -153,293 +151,6 @@ function pickDefaultShareState(
   };
 }
 
-interface ExpenseFormProps {
-  members: readonly ExpenseMember[];
-  currentUserId: string;
-  currency: string;
-  editing?: Expense | null;
-  busy: boolean;
-  onSave: (draft: ExpenseDraft) => void;
-  onCancel: () => void;
-  memberName: (userId: string) => string;
-}
-
-function ExpenseForm({
-  members,
-  currentUserId,
-  currency,
-  editing = null,
-  busy,
-  onSave,
-  onCancel,
-  memberName,
-}: ExpenseFormProps) {
-  const initialMode: SplitMode = editing ? (editing.splitType ?? 'AMOUNT') : 'EQUAL';
-  const [title, setTitle] = useState(editing?.title ?? '');
-  const [amount, setAmount] = useState(editing ? editing.amount.toFixed(2) : '');
-  const [description, setDescription] = useState(editing?.description ?? '');
-  const [paidBy, setPaidBy] = useState(editing?.paidBy ?? (currentUserId || members[0]?.userId || ''));
-  const [mode, setMode] = useState<SplitMode>(initialMode);
-  const [included, setIncluded] = useState<Record<string, boolean>>(() => {
-    const map: Record<string, boolean> = {};
-    if (editing) {
-      const splitSet = new Set(editing.splits.map((s) => s.userId.toLowerCase()));
-      for (const member of members) {
-        map[member.userId] = splitSet.has(member.userId.toLowerCase());
-      }
-      for (const split of editing.splits) {
-        if (!members.some((m) => m.userId.toLowerCase() === split.userId.toLowerCase())) {
-          map[split.userId] = true;
-        }
-      }
-    } else {
-      for (const member of members) {
-        map[member.userId] = true;
-      }
-    }
-    return map;
-  });
-  const [shares, setShares] = useState<Record<string, string>>(() =>
-    editing ? initialSharesForEdit(editing) : {},
-  );
-
-  const allOptions = useMemo(() => {
-    const list: ExpenseMember[] = [...members];
-    if (editing) {
-      for (const split of editing.splits) {
-        if (!list.some((m) => m.userId.toLowerCase() === split.userId.toLowerCase())) {
-          list.push({ userId: split.userId, displayName: memberName(split.userId) });
-        }
-      }
-      if (!list.some((m) => m.userId.toLowerCase() === editing.paidBy.toLowerCase())) {
-        list.push({ userId: editing.paidBy, displayName: memberName(editing.paidBy) });
-      }
-    }
-    return list;
-  }, [members, editing, memberName]);
-
-  const selectedIds = allOptions.filter((member) => included[member.userId]).map((member) => member.userId);
-  const preview = useMemo(
-    () => computeDraftSplitPreview(amount, mode, selectedIds, shares),
-    [amount, mode, selectedIds, shares],
-  );
-
-  const canSubmit = !busy && title.trim().length > 0 && preview.isValid;
-
-  function selectAll(checked: boolean) {
-    const next: Record<string, boolean> = {};
-    for (const member of allOptions) next[member.userId] = checked;
-    setIncluded(next);
-  }
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!canSubmit) return;
-    onSave({
-      title: title.trim(),
-      description: description.trim() || null,
-      paidBy: paidBy || undefined,
-      amount: amount.trim(),
-      currency,
-      splitType: mode,
-      participants: selectedIds.map((userId) => ({
-        userId,
-        ...(mode === 'AMOUNT' ? { amount: shares[userId]?.trim() } : {}),
-        ...(mode === 'PERCENT' ? { percent: shares[userId]?.trim() } : {}),
-      })),
-    });
-  }
-
-  const remainingTone =
-    preview.remainingUnits === 0 && preview.isValid
-      ? 'success'
-      : preview.remainingUnits < 0
-        ? 'danger'
-        : 'warning';
-
-  const remainingLabel =
-    mode === 'AMOUNT' && preview.totalUnits !== null
-      ? preview.remainingUnits === 0 && preview.isValid
-        ? 'Balanced'
-        : preview.remainingUnits > 0
-          ? `${formatMoney(unitsToAmount(preview.remainingUnits), currency)} left to assign`
-          : `${formatMoney(unitsToAmount(Math.abs(preview.remainingUnits)), currency)} over total`
-      : mode === 'PERCENT'
-        ? preview.remainingUnits === 0 && preview.isValid
-          ? '100% allocated'
-          : preview.remainingUnits > 0
-            ? `${unitsToAmount(preview.remainingUnits).toFixed(2)}% remaining`
-            : `${unitsToAmount(Math.abs(preview.remainingUnits)).toFixed(2)}% over 100%`
-        : null;
-
-  return (
-    <form className="cu-exp-form" onSubmit={submit}>
-      <Input
-        label="Title"
-        name="title"
-        placeholder="e.g. Dinner at Spice Hub, cab ride, groceries"
-        required
-        maxLength={160}
-        value={title}
-        onChange={(event) => setTitle(event.target.value)}
-      />
-
-      <div className="cu-exp-form-row">
-        <Input
-          label={`Amount (${currency})`}
-          name="amount"
-          type="number"
-          placeholder="0.00"
-          required
-          min="0.01"
-          step="0.01"
-          value={amount}
-          onChange={(event) => setAmount(event.target.value)}
-        />
-
-        <div className="cu-exp-field">
-          <label className="cu-exp-label" htmlFor="cu-exp-paid-by">Who paid?</label>
-          <select
-            id="cu-exp-paid-by"
-            className="cu-exp-select"
-            value={paidBy}
-            disabled={Boolean(editing)}
-            onChange={(event) => setPaidBy(event.target.value)}
-          >
-            {allOptions.map((member) => (
-              <option key={member.userId} value={member.userId}>
-                {memberName(member.userId)}
-              </option>
-            ))}
-          </select>
-          {editing && <span className="cu-exp-hint">The payer can’t be changed when editing.</span>}
-        </div>
-      </div>
-
-      <div className="cu-exp-field">
-        <label className="cu-exp-label" htmlFor="cu-exp-notes">Notes (optional)</label>
-        <textarea
-          id="cu-exp-notes"
-          className="cu-exp-textarea"
-          placeholder="Add details like bill number, place, or what was ordered"
-          maxLength={2000}
-          value={description}
-          onChange={(event) => setDescription(event.target.value)}
-        />
-      </div>
-
-      <div className="cu-exp-field">
-        <span className="cu-exp-label">Split method</span>
-        <div className="cu-exp-segmented" role="group" aria-label="Split method">
-          {(['EQUAL', 'AMOUNT', 'PERCENT'] as const).map((option) => (
-            <button
-              key={option}
-              type="button"
-              className="cu-exp-segment"
-              aria-pressed={mode === option}
-              onClick={() => {
-                setMode(option);
-                setShares({});
-              }}
-            >
-              {SPLIT_LABELS[option]}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <fieldset className="cu-exp-fieldset">
-        <div className="cu-exp-fieldset-head">
-          <legend className="cu-exp-label">Split with ({selectedIds.length})</legend>
-          <div className="cu-exp-quick-links">
-            <button type="button" className="cu-exp-link-btn" onClick={() => selectAll(true)}>Select all</button>
-            <button type="button" className="cu-exp-link-btn" onClick={() => selectAll(false)}>Clear</button>
-          </div>
-        </div>
-        {allOptions.map((member) => {
-          const { userId } = member;
-          const label = memberName(userId);
-          const isChecked = Boolean(included[userId]);
-          return (
-            <div key={userId} className="cu-exp-participant">
-              <label className="cu-exp-participant-check">
-                <input
-                  type="checkbox"
-                  checked={isChecked}
-                  onChange={(event) => {
-                    const checked = event.target.checked;
-                    setIncluded((previous) => ({ ...previous, [userId]: checked }));
-                  }}
-                />
-                <UserAvatar id={userId} name={label} size={26} />
-                <span>{label}</span>
-              </label>
-              {mode !== 'EQUAL' && isChecked && (
-                <div className="cu-exp-share-input">
-                  <Input
-                    label={label + (mode === 'AMOUNT' ? ` share (${currency})` : ' share (%)')}
-                    aria-label={label + (mode === 'AMOUNT' ? ` share (${currency})` : ' share (%)')}
-                    type="number"
-                    min="0"
-                    max={mode === 'PERCENT' ? '100' : undefined}
-                    step="0.01"
-                    placeholder={mode === 'AMOUNT' ? '0.00' : '0'}
-                    required
-                    value={shares[userId] ?? ''}
-                    onChange={(event) => {
-                      const value = event.target.value;
-                      setShares((previous) => ({ ...previous, [userId]: value }));
-                    }}
-                  />
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </fieldset>
-
-      <div className="cu-exp-preview" aria-live="polite">
-        <div className="cu-exp-preview-head">
-          <span className="cu-exp-label">Live split preview</span>
-          {remainingLabel ? (
-            <Badge tone={remainingTone}>{remainingLabel}</Badge>
-          ) : preview.isValid ? (
-            <Badge tone="success">Balanced</Badge>
-          ) : null}
-        </div>
-        {preview.error && <p className="cu-exp-preview-error">{preview.error}</p>}
-        {selectedIds.length > 0 && preview.totalUnits !== null && (
-          <ul className="cu-exp-preview-list">
-            {selectedIds.map((userId) => {
-              const share = preview.sharesByUser[userId];
-              return (
-                <li key={userId} className="cu-exp-preview-row">
-                  <span>{memberName(userId)}</span>
-                  <strong>{share !== undefined ? formatMoney(share, currency) : '—'}</strong>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-        {preview.leftoverDistributed > 0 && preview.isValid && (
-          <span className="cu-exp-hint">
-            Includes {formatMoney(preview.leftoverDistributed, currency)} rounding adjustment so the split matches the total.
-          </span>
-        )}
-      </div>
-
-      <div className="cu-exp-modal-actions">
-        <Button type="button" variant="secondary" disabled={busy} onClick={onCancel}>
-          Cancel
-        </Button>
-        <Button type="submit" disabled={!canSubmit}>
-          {busy ? 'Saving…' : editing ? 'Save changes' : 'Save expense'}
-        </Button>
-      </div>
-    </form>
-  );
-}
-
 /** The Add expense form; a failed save can be tried again without saving the expense twice. */
 export function AddExpenseModal({
   client,
@@ -481,18 +192,16 @@ export function AddExpenseModal({
   }
 
   return (
-    <Modal open title="Add expense" onClose={() => { if (!busy) onClose(); }}>
-      {error && <Alert tone="danger">{error}</Alert>}
-      <ExpenseForm
-        members={members}
-        currentUserId={user?.id ?? ''}
-        currency={currency}
-        busy={busy}
-        memberName={memberName}
-        onCancel={onClose}
-        onSave={(draft) => void save(draft)}
-      />
-    </Modal>
+    <SplitForm
+      members={members}
+      currentUserId={user?.id ?? ''}
+      currency={currency}
+      busy={busy}
+      error={error}
+      memberName={memberName}
+      onCancel={onClose}
+      onSave={(draft) => void save(draft)}
+    />
   );
 }
 
@@ -1728,21 +1437,19 @@ function Expenses({
         />
       )}
 
-      <Modal open={Boolean(editing)} title="Edit expense" onClose={() => { if (!busy) setEditing(null); }}>
-        {actionError && editing && <Alert tone="danger">{actionError}</Alert>}
-        {editing && (
-          <ExpenseForm
-            members={members}
-            currentUserId={user?.id ?? ''}
-            currency={editing.currency || currency}
-            editing={editing}
-            busy={busy}
-            memberName={name}
-            onCancel={() => setEditing(null)}
-            onSave={(draft) => void save(() => client.update(editing.id, draft), () => setEditing(null))}
-          />
-        )}
-      </Modal>
+      {editing && (
+        <SplitForm
+          members={members}
+          currentUserId={user?.id ?? ''}
+          currency={editing.currency || currency}
+          editing={editing}
+          busy={busy}
+          error={actionError}
+          memberName={name}
+          onCancel={() => setEditing(null)}
+          onSave={(draft) => void save(() => client.update(editing.id, draft), () => setEditing(null))}
+        />
+      )}
 
       <Modal open={Boolean(cancelling)} title="Cancel expense" onClose={() => { if (!busy) setCancelling(null); }}>
         {actionError && cancelling && <Alert tone="danger">{actionError}</Alert>}

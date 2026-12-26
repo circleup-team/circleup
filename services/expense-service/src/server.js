@@ -4,6 +4,7 @@ import { createSettlementsRouter } from './balances/settlementsRoutes.js';
 import { config } from './config.js';
 import { createPool } from './db.js';
 import { createExpenseChatCards, noExpenseCards } from './expenses/expenseChatCards.js';
+import { createExpenseReminders, noReminders } from './expenses/expenseReminders.js';
 import { createExpensesService } from './expenses/expensesService.js';
 import { createExpenseGrpcServer, startGrpcServer } from './grpc/expenseGrpcServer.js';
 import { runMigrations } from './migrate.js';
@@ -37,7 +38,12 @@ async function main() {
         expenses: config.expenseCardsEnabled, payments: config.paymentCardsEnabled,
       })
     : noExpenseCards;
-  const expensesService = createExpensesService({ pool, rulesService, balanceCache, chatCards });
+  const expensesService = createExpensesService({
+    pool, rulesService, balanceCache, chatCards,
+    reminders: config.splitRequestsEnabled && security.groupClient
+      ? createExpenseReminders(security.groupClient)
+      : noReminders,
+  });
   const balancesService = createBalancesService({ pool, balanceCache });
 
   const app = createApp({

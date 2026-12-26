@@ -40,6 +40,7 @@ export const config = {
   // config/feature-flags.env; on when unset.
   expenseCardsEnabled: process.env.FEATURE_EXPENSE_CARDS !== 'false',
   paymentCardsEnabled: process.env.FEATURE_PAYMENT_CARDS !== 'false',
+  splitRequestsEnabled: process.env.FEATURE_SPLIT_REQUESTS !== 'false',
   directCardsEnabled: process.env.FEATURE_DIRECT_CARDS !== 'false',
   chatService: {
     host: process.env.CHAT_GRPC_HOST || 'chat-service',

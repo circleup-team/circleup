@@ -89,6 +89,13 @@ export function createExpensesClient(fetch: AuthorizedFetch, groupId: string) {
       ),
     cancel: (expenseId: string) =>
       request<Expense>('/expenses/' + encodeURIComponent(expenseId), { method: 'DELETE' }, ''),
+    /** Notifies everyone who has not paid their share; the payer only, once an hour. */
+    remind: (expenseId: string) =>
+      request<{ remindedUserIds: string[] }>(
+        '/expenses/' + encodeURIComponent(expenseId) + '/remind',
+        { method: 'POST' },
+        '',
+      ),
     settle: (debt: SettlementDraft, key: string) =>
       request('/settlements', {
         method: 'POST',

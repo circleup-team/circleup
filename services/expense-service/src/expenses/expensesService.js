@@ -1,6 +1,7 @@
 import { computeOutstandingShares } from '../balances/outstandingShares.js';
 import { HttpError } from '../middleware/auth.js';
 import { noExpenseCards } from './expenseChatCards.js';
+import { noReminders } from './expenseReminders.js';
 import { computeSplits, formatRupees, toRupees } from './splitEngine.js';
 
 // Format DB rows with rupee decimals instead of cents.
@@ -47,6 +48,7 @@ function toExpenseJson(row, splitRows = [], { outstanding = null, settlementRows
         id: s.id,
         userId: s.user_id,
         share: toRupees(shareUnits),
+        ...(s.share_count ? { shares: Number(s.share_count) } : {}),
         ...(outstanding ? { outstanding: toRupees(outstanding.get(`${row.id}:${s.user_id}`) ?? 0) } : {}),
         paidAmount: toRupees(paidUnits),
         remainingAmount: toRupees(remainingUnits),
@@ -77,7 +79,7 @@ function checkReplay(row, splitRows, payload, calc) {
   if (!same) throw new HttpError(409, 'Conflict', 'This Idempotency-Key was already used for a different expense');
 }
 
-export function createExpensesService({ pool, rulesService, balanceCache = null, chatCards = noExpenseCards }) {
+export function createExpensesService({ pool, rulesService, balanceCache = null, chatCards = noExpenseCards, reminders = noReminders }) {
   async function saveExpense(groupId, actor, payload, { expenseId = null, key = null } = {}) {
     const rules = await rulesService.getEffectiveRules(actor.orgId, actor.region);
     if (!rules.expensesEnabled) {
@@ -189,10 +191,10 @@ export function createExpensesService({ pool, rulesService, balanceCache = null,
         const participantId = item.userId.toLowerCase();
         const isPayer = participantId === effectivePaidBy;
         const sRes = await client.query(
-          `INSERT INTO expense_splits (expense_id, user_id, share_cents, settled, settled_at)
-           VALUES ($1, $2, $3, $4, $5)
+          `INSERT INTO expense_splits (expense_id, user_id, share_cents, settled, settled_at, share_count)
+           VALUES ($1, $2, $3, $4, $5, $6)
            RETURNING *`,
-          [expense.id, participantId, item.shareUnits, isPayer, isPayer ? new Date() : null]
+          [expense.id, participantId, item.shareUnits, isPayer, isPayer ? new Date() : null, item.shares ?? null]
         );
         splitRows.push(sRes.rows[0]);
       }
@@ -217,6 +219,39 @@ export function createExpensesService({ pool, rulesService, balanceCache = null,
     }
   }
 
+  async function listGroupExpenses(groupId) {
+    const expRes = await pool.query(
+      'SELECT * FROM expenses WHERE group_id = $1 ORDER BY created_at DESC',
+      [groupId]
+    );
+    if (expRes.rows.length === 0) return { items: [], total: 0 };
+
+    const ids = expRes.rows.map((r) => r.id);
+    const splitsRes = await pool.query(
+      'SELECT * FROM expense_splits WHERE expense_id = ANY($1::uuid[]) ORDER BY id ASC',
+      [ids]
+    );
+    const settleRes = await pool.query(
+      `SELECT id, expense_id, from_user_id, to_user_id, on_behalf_of_user_id, amount_cents, note, recorded_by, created_at
+       FROM settlements
+       WHERE expense_id = ANY($1::uuid[])
+       ORDER BY created_at ASC, id ASC`,
+      [ids]
+    );
+    const allSettlementsRes = await pool.query(
+      'SELECT from_user_id, to_user_id, amount_cents FROM settlements WHERE group_id = $1',
+      [groupId]
+    );
+    const outstanding = computeOutstandingShares(expRes.rows, splitsRes.rows, allSettlementsRes.rows);
+
+    const items = expRes.rows.map((row) => {
+      const mySplits = splitsRes.rows.filter((s) => s.expense_id === row.id);
+      const mySettlements = settleRes.rows.filter((st) => st.expense_id === row.id);
+      return toExpenseJson(row, mySplits, { outstanding, settlementRows: mySettlements });
+    });
+    return { items, total: items.length };
+  }
+
   return {
     // Just calculate splits without saving to DB.
     previewSplit({ amount, currency, splitType, participants }) {
@@ -226,7 +261,7 @@ export function createExpensesService({ pool, rulesService, balanceCache = null,
         currency,
         splitType: res.splitType,
         leftoverDistributed: res.leftoverDistributed,
-        splits: res.splits.map((s) => ({ userId: s.userId, share: s.share })),
+        splits: res.splits.map(({ shareUnits: _units, ...split }) => split),
       };
     },
 
@@ -249,38 +284,7 @@ export function createExpensesService({ pool, rulesService, balanceCache = null,
     },
 
     // List all expenses in a group.
-    async listGroupExpenses(groupId) {
-      const expRes = await pool.query(
-        'SELECT * FROM expenses WHERE group_id = $1 ORDER BY created_at DESC',
-        [groupId]
-      );
-      if (expRes.rows.length === 0) return { items: [], total: 0 };
-
-      const ids = expRes.rows.map((r) => r.id);
-      const splitsRes = await pool.query(
-        'SELECT * FROM expense_splits WHERE expense_id = ANY($1::uuid[]) ORDER BY id ASC',
-        [ids]
-      );
-      const settleRes = await pool.query(
-        `SELECT id, expense_id, from_user_id, to_user_id, on_behalf_of_user_id, amount_cents, note, recorded_by, created_at
-         FROM settlements
-         WHERE expense_id = ANY($1::uuid[])
-         ORDER BY created_at ASC, id ASC`,
-        [ids]
-      );
-      const allSettlementsRes = await pool.query(
-        'SELECT from_user_id, to_user_id, amount_cents FROM settlements WHERE group_id = $1',
-        [groupId]
-      );
-      const outstanding = computeOutstandingShares(expRes.rows, splitsRes.rows, allSettlementsRes.rows);
-
-      const items = expRes.rows.map((row) => {
-        const mySplits = splitsRes.rows.filter((s) => s.expense_id === row.id);
-        const mySettlements = settleRes.rows.filter((st) => st.expense_id === row.id);
-        return toExpenseJson(row, mySplits, { outstanding, settlementRows: mySettlements });
-      });
-      return { items, total: items.length };
-    },
+    listGroupExpenses,
 
     // Get one expense and its splits.
     async getExpense(expenseId) {
@@ -300,6 +304,47 @@ export function createExpensesService({ pool, rulesService, balanceCache = null,
         [expenseId]
       );
       return toExpenseJson(expRes.rows[0], splitsRes.rows, { settlementRows: settleRes.rows });
+    },
+
+    /**
+     * Reminds everyone who has not paid their share yet; at most once an hour for an expense.
+     *
+     * @returns {Promise<{ remindedUserIds: string[] }>}
+     */
+    async remindUnpaid({ expense, actor }) {
+      if (!reminders.enabled) throw new HttpError(403, 'Forbidden', 'Reminders are turned off');
+      if (expense.paidBy.toLowerCase() !== actor.userId.toLowerCase()) {
+        throw new HttpError(403, 'Forbidden', 'Only the person who paid can send reminders');
+      }
+      if (expense.status !== 'OPEN') {
+        throw new HttpError(409, 'Conflict', 'This expense is cancelled');
+      }
+      const { items } = await listGroupExpenses(expense.groupId);
+      // Someone even with the whole group owes nothing here, also when they paid without naming this expense.
+      const owing = new Set(items.flatMap((item) =>
+        item.splits.filter((split) => split.outstanding > 0).map((split) => split.userId)));
+      const unpaid = (items.find((item) => item.id === expense.id)?.splits ?? [])
+        .filter((split) => split.remainingAmount > 0 && owing.has(split.userId));
+      if (unpaid.length === 0) throw new HttpError(409, 'Conflict', 'Everyone has already paid');
+
+      const before = await pool.query('SELECT reminded_at FROM expenses WHERE id = $1', [expense.id]);
+      const claimed = await pool.query(
+        `UPDATE expenses SET reminded_at = NOW()
+         WHERE id = $1 AND (reminded_at IS NULL OR reminded_at <= NOW() - INTERVAL '1 hour')
+         RETURNING id`,
+        [expense.id]
+      );
+      if (claimed.rows.length === 0) {
+        throw new HttpError(429, 'Too Many Requests', 'You already sent a reminder in the last hour');
+      }
+      const remindedUserIds = await reminders.send(expense, unpaid);
+      if (remindedUserIds.length === 0) {
+        await pool.query('UPDATE expenses SET reminded_at = $2 WHERE id = $1', [
+          expense.id, before.rows[0]?.reminded_at ?? null,
+        ]);
+        throw new HttpError(503, 'Service Unavailable', 'The reminder could not be sent; try again shortly');
+      }
+      return { remindedUserIds };
     },
 
     // Cancel an expense (only the payer or an ADMIN).

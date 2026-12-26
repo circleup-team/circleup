@@ -1,6 +1,8 @@
 import { HttpError } from '../middleware/auth.js';
 
-export const VALID_SPLIT_TYPES = ['EQUAL', 'AMOUNT', 'PERCENT'];
+export const VALID_SPLIT_TYPES = ['EQUAL', 'AMOUNT', 'PERCENT', 'SHARES'];
+export const SPLIT_TYPE_ERROR = 'splitType must be EQUAL, AMOUNT, PERCENT, or SHARES';
+const MAX_SHARES = 1000;
 
 // Only allow numbers with up to 2 decimals (example: 100, 33.5, 33.34).
 const TWO_DECIMAL_RE = /^\d+(?:\.\d{1,2})?$/;
@@ -53,11 +55,33 @@ function parsePercent(value, index) {
   return units;
 }
 
-// Main function: splits a rupee amount as EQUAL, AMOUNT, or PERCENT.
+// Whole shares only: 1, 2, 3...
+function parseShares(value, index) {
+  const text = typeof value === 'number' || typeof value === 'string' ? String(value).trim() : '';
+  if (!/^\d{1,4}$/.test(text) || Number(text) < 1 || Number(text) > MAX_SHARES) {
+    throw new HttpError(400, 'Bad Request', `participants[${index}].shares must be a whole number from 1 to ${MAX_SHARES}`);
+  }
+  return Number(text);
+}
+
+/** Splits the units by weight; the paise left over go to the biggest remainders first. */
+function splitByWeight(totalUnits, weights) {
+  const total = weights.reduce((sum, weight) => sum + weight, 0);
+  const parts = weights.map((weight, index) => {
+    const raw = totalUnits * weight;
+    return { index, units: Math.floor(raw / total), remainder: raw % total };
+  });
+  const leftover = totalUnits - parts.reduce((sum, part) => sum + part.units, 0);
+  const sorted = [...parts].sort((a, b) => b.remainder - a.remainder || a.index - b.index);
+  for (let i = 0; i < leftover; i += 1) sorted[i].units += 1;
+  return { units: parts.map((part) => part.units), leftover };
+}
+
+// Main function: splits a rupee amount as EQUAL, AMOUNT, PERCENT, or SHARES.
 export function computeSplits({ amount, splitType, participants }) {
   const type = String(splitType || '').trim().toUpperCase();
   if (!VALID_SPLIT_TYPES.includes(type)) {
-    throw new HttpError(400, 'Bad Request', 'splitType must be EQUAL, AMOUNT, or PERCENT');
+    throw new HttpError(400, 'Bad Request', SPLIT_TYPE_ERROR);
   }
   if (!Array.isArray(participants) || participants.length === 0) {
     throw new HttpError(400, 'Bad Request', 'participants cannot be empty');
@@ -110,13 +134,7 @@ export function computeSplits({ amount, splitType, participants }) {
     const parts = participants.map((p, i) => {
       const pct = parsePercent(p.percent, i);
       percentSum += pct;
-      const raw = totalUnits * pct;
-      return {
-        index: i,
-        userId: p.userId.trim(),
-        units: Math.floor(raw / 10000),
-        remainder: raw % 10000,
-      };
+      return pct;
     });
 
     if (percentSum !== 10000) {
@@ -127,16 +145,16 @@ export function computeSplits({ amount, splitType, participants }) {
       );
     }
 
-    const used = parts.reduce((sum, item) => sum + item.units, 0);
-    leftover = totalUnits - used;
+    const split = splitByWeight(totalUnits, parts);
+    leftover = split.leftover;
+    results = participants.map((p, i) => ({ userId: p.userId.trim(), units: split.units[i] }));
+  }
 
-    // Give extra 0.01 rupee to the biggest remainders first.
-    const sorted = [...parts].sort((a, b) => b.remainder - a.remainder || a.index - b.index);
-    for (let i = 0; i < leftover; i += 1) {
-      sorted[i].units += 1;
-    }
-
-    results = parts.map((item) => ({ userId: item.userId, units: item.units }));
+  if (type === 'SHARES') {
+    const weights = participants.map((p, i) => parseShares(p.shares, i));
+    const split = splitByWeight(totalUnits, weights);
+    leftover = split.leftover;
+    results = participants.map((p, i) => ({ userId: p.userId.trim(), units: split.units[i], shares: weights[i] }));
   }
 
   return {
@@ -148,6 +166,7 @@ export function computeSplits({ amount, splitType, participants }) {
       userId: r.userId,
       share: toRupees(r.units),
       shareUnits: r.units,
+      ...(r.shares ? { shares: r.shares } : {}),
     })),
   };
 }

@@ -636,6 +636,7 @@ export function GroupHomePage({
               onCloseCreatePoll={() => setPollModalOpen(false)}
               canPin={canManageInvites}
               onSettleUp={(payeeId) => setForm({ kind: 'payment', settleWith: payeeId })}
+              onSplitExpense={() => setForm({ kind: 'expense' })}
               onOpenEvent={onOpenEvent}
               onOpenLocation={() => setLocationModalOpen(true)}
               refreshSignal={locationRefreshNonce}
