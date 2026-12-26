@@ -28,9 +28,11 @@ test('a retried expense is saved once, and each expense keeps its own payment st
   const [group, asha, ravi, meera] = Array.from({ length: 4 }, () => randomUUID());
   const posted = [];
   const refreshed = [];
+  const payments = [];
   const chatCards = {
     expenseCreated: async (expense) => posted.push(expense.id),
     expensesChanged: async (groupId) => refreshed.push(groupId),
+    paymentRecorded: async (payment) => payments.push(payment.amount),
   };
   const rulesService = {
     getEffectiveRules: async () => ({
@@ -83,4 +85,5 @@ test('a retried expense is saved once, and each expense keeps its own payment st
   assert.equal(left(items.find(({ id }) => id === first.id), ravi), 0);
   assert.equal(left(items.find(({ id }) => id === second.id), ravi), 166.67);
   assert.equal(refreshed.length, 2, 'the cancellation and the payment refreshed the cards');
+  assert.deepEqual(payments.map(Number), [166.67], 'the payment got one card');
 });
