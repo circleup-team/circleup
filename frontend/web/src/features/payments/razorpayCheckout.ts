@@ -84,7 +84,7 @@ export function openRazorpayCheckout(
     key: order.keyId,
     amount: order.amountPaise,
     currency: order.currency,
-    name: 'CircleUp',
+    name: 'CYou',
     description,
     order_id: order.orderId,
     handler: onVerify,
