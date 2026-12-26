@@ -165,6 +165,7 @@ Limits of rolling back, so nobody is surprised:
 | Live chat or the bell shows "Reconnecting" (WebSocket answered 403 by the service) | chat-service and group-service only allow `localhost` as the page origin by default | `deploy/docker-compose.prod.yml` sets `CIRCLEUP_WEBSOCKET_ALLOWED_ORIGIN_PATTERNS` to `https://$PUBLIC_HOST` for both. After a pull: `$C up -d chat-service group-service`. |
 | A new service restarts with `Missing certificates or unrecognized format` | Internal certificates were made before that service existed, so Docker created empty folders where the `.crt`/`.key` files should be | `sudo rmdir` the empty folders under `infra/certs/<service>/`, run `CERT_KEY_PERMS=644 bash infra/certs/generate-certs.sh` (keeps the existing CA), then `$C up -d --force-recreate --no-deps <service>`. Do this before `up -d` whenever a service is new. |
 | Pasted multi-line commands run together in the SSM terminal | The browser terminal merges fast pastes | Paste one command per line. |
+| Grafana login loop or 401 after the basic-auth prompt | The browser re-sends the Caddy basic-auth credentials to Grafana, which treats them as a (failing) Grafana login | Keep `header_up -Authorization` in the `reverse_proxy` block of `deploy/caddy-grafana.caddy`, then restart caddy. |
 
 ## Add the chat database to an existing server (one time)
 
@@ -209,3 +210,44 @@ $C up -d --force-recreate auth-service
 ```
 
 To turn it off again, clear `GOOGLE_CLIENT_ID` in `.env` and repeat step 4.
+
+## Grafana (public, two locks)
+
+Grafana at `https://grafana.beyondbug.xyz` behind **two locks**: Caddy basic auth first, then Grafana's own login. Prometheus stays internal (`127.0.0.1` only). This is a server-only overlay; the main app's Caddy block is unchanged.
+
+1. **DNS:** in Cloudflare add an `A` record `grafana` -> the Elastic IP `3.104.172.73`, **DNS only** (grey cloud, not proxied), so Caddy can get its own Let's Encrypt certificate.
+
+2. **`.env`** on the server (the hash is in **single quotes** because a bcrypt hash contains `$`, which compose would otherwise interpolate):
+
+```bash
+echo "GRAFANA_HOST=grafana.beyondbug.xyz" >> .env
+echo "GRAFANA_BASIC_AUTH_HASH='<hash from the next step>'" >> .env
+```
+
+3. **Make the basic-auth hash** on the server (asks for the password twice, hidden; nothing is stored in the repo):
+
+```bash
+sudo docker run --rm -it caddy:2-alpine caddy hash-password
+```
+
+Paste the printed hash into the `GRAFANA_BASIC_AUTH_HASH='...'` line above.
+
+4. **Bring it up** with the four compose files (validate the Caddy config first):
+
+```bash
+G="$C -f monitoring.compose.yml -f deploy/docker-compose.grafana-public.yml"
+$G exec caddy caddy validate --config /etc/caddy/Caddyfile   # if caddy is already running; otherwise validate after up
+$G up -d
+$G restart caddy
+```
+
+The basic-auth user is `ops`; the password is the one you hashed. After it, Grafana shows its own login.
+
+**Roll back:** drop the 4th `-f` file so the `import` glob matches nothing again, then restart caddy:
+
+```bash
+$C -f monitoring.compose.yml up -d
+$C -f monitoring.compose.yml restart caddy
+```
+
+(The overlay is what mounts `caddy-grafana.caddy` into `/etc/caddy/conf.d/`; without it the import matches no files and Caddy serves only the main site.)

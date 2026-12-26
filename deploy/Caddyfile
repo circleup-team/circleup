@@ -8,6 +8,11 @@
 #   /circleup-media/* -> APISIX gateway, which forwards signed photo URLs to MinIO
 #   /livekit/*  -> LiveKit signalling (WebSocket), prefix removed
 #   everything else -> the built web app (single-page app)
+
+# Extra site blocks (e.g. Grafana), mounted here only on servers that enable them.
+# A glob that matches nothing is fine, so a plain setup keeps working unchanged.
+import /etc/caddy/conf.d/*
+
 {$PUBLIC_HOST} {
 	encode zstd gzip
 
