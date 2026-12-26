@@ -46,7 +46,7 @@ export interface ExpenseSplit {
   share: number;
   /** How many shares they took, when it was split by shares. */
   shares?: number;
-  /** What the member still owes on this expense overall (from group list endpoint). */
+  /** What the member has not paid yet, also counting payments that name no expense (from group list endpoint). */
   outstanding?: number;
   paidAmount?: number;
   remainingAmount?: number;
@@ -511,11 +511,13 @@ export function getSplitPaidAndRemaining(
   const paidUnits =
     isPayer
       ? shareUnits
-      : split.paidAmount !== undefined
-        ? Math.min(shareUnits, Math.round(split.paidAmount * 100))
-        : split.settled
-          ? shareUnits
-          : 0;
+      : split.outstanding !== undefined
+        ? Math.max(0, shareUnits - Math.round(split.outstanding * 100))
+        : split.paidAmount !== undefined
+          ? Math.min(shareUnits, Math.round(split.paidAmount * 100))
+          : split.settled
+            ? shareUnits
+            : 0;
   const remainingUnits = Math.max(0, shareUnits - paidUnits);
   return {
     paidUnits,
@@ -561,20 +563,10 @@ export interface ExpenseShare {
   partial: boolean;
 }
 
-/**
- * Everyone's share of an expense and what is still open on it. Settling up with the group names no
- * expense, so someone who owes nothing on any of the group's expenses has paid this one too.
- */
-export function expenseShares(expense: Expense, expenses: readonly Expense[]): ExpenseShare[] {
-  const owing = new Set<string>();
-  for (const { splits } of expenses) {
-    for (const split of splits) if (split.outstanding) owing.add(split.userId);
-  }
+/** Everyone's share of an expense and what is still open on it. */
+export function expenseShares(expense: Expense): ExpenseShare[] {
   return expense.splits.map((split) => {
-    const { paidUnits, remainingUnits, shareUnits, done, partial } = getSplitPaidAndRemaining(expense, split);
-    if (split.outstanding !== undefined && !owing.has(split.userId)) {
-      return { split, paidUnits: shareUnits, remainingUnits: 0, done: true, partial: false };
-    }
+    const { paidUnits, remainingUnits, done, partial } = getSplitPaidAndRemaining(expense, split);
     return { split, paidUnits, remainingUnits, done, partial };
   });
 }

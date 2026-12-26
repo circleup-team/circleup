@@ -18,8 +18,6 @@ import { createExpensesClient } from './expensesClient.ts';
 export interface ExpenseDetailModalProps {
   groupId: string;
   expense: Expense;
-  /** All expenses of the group: someone who owes nothing on any of them has paid this one too. */
-  expenses: readonly Expense[];
   memberName: (userId: string) => string;
   /** Owners and admins of the group may mark anyone's share as paid. */
   isAdmin: boolean;
@@ -28,7 +26,7 @@ export interface ExpenseDetailModalProps {
 }
 
 /** One split request: how much is in, who has paid, marking shares as paid and reminding the others. */
-export function ExpenseDetailModal({ groupId, expense, expenses, memberName, isAdmin, onChanged, onClose }: ExpenseDetailModalProps) {
+export function ExpenseDetailModal({ groupId, expense, memberName, isAdmin, onChanged, onClose }: ExpenseDetailModalProps) {
   const { authorizedFetch, user } = useAuth();
   const client = useMemo(() => createExpensesClient(authorizedFetch, groupId), [authorizedFetch, groupId]);
   const [open, setOpen] = useState<string | null>(null);
@@ -41,7 +39,7 @@ export function ExpenseDetailModal({ groupId, expense, expenses, memberName, isA
   const me = user?.id;
   const cancelled = expense.status === 'CANCELLED';
   const isPayer = expense.paidBy === me;
-  const shares = expenseShares(expense, expenses);
+  const shares = expenseShares(expense);
   const progress = progressOf(shares);
   const money = (units: number) => formatMoney(unitsToAmount(units), expense.currency);
   const date = formatExpenseDate(expense.createdAt);
@@ -86,7 +84,6 @@ export function ExpenseDetailModal({ groupId, expense, expenses, memberName, isA
   function statusOf(share: ExpenseShare): string {
     if (share.split.userId === expense.paidBy) return 'Paid the bill';
     if (cancelled) return 'Cancelled';
-    if (share.done && !share.split.payments?.length) return 'Settled up';
     return splitPaymentDetail(expense, share.split, (userId) => (userId === me ? 'you' : memberName(userId)));
   }
 

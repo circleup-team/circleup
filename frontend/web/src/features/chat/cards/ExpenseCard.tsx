@@ -41,7 +41,7 @@ export function ExpenseCard(props: MessageCardProps) {
   if (!host || !expense || !isFlagOn('FEATURE_EXPENSE_CARDS')) {
     return <PreviewCard {...props} icon="receipt" label="Expense" />;
   }
-  return <ExpenseCardView {...props} host={host} expense={expense} debts={host.expenses?.debts} all={host.expenses ? [...host.expenses.byId.values()] : undefined} />;
+  return <ExpenseCardView {...props} host={host} expense={expense} debts={host.expenses?.debts} />;
 }
 
 export function ExpenseCardView({
@@ -51,13 +51,10 @@ export function ExpenseCardView({
   host,
   expense,
   debts,
-  all,
 }: MessageCardProps & {
   host: CardHost;
   expense: Expense;
   debts?: readonly Debt[];
-  /** All expenses of the group. */
-  all?: readonly Expense[];
 }) {
   const { currentUserId, memberName, onSettleUp, onOpenExpense, paymentRule = null } = host;
   const cancelled = expense.status === 'CANCELLED';
@@ -68,7 +65,7 @@ export function ExpenseCardView({
   const debt = outstanding && debts ? debtToSettle(debts, currentUserId, expense.paidBy) : null;
   const online = debt && onlinePayment(paymentRule, debt.amount, expense.currency);
   const people = expense.splits.length;
-  const shares = expenseShares(expense, all ?? [expense]);
+  const shares = expenseShares(expense);
   const progress = progressOf(shares);
   const allPaid = progress.remainingUnits === 0;
 
@@ -136,7 +133,7 @@ export function ExpenseCardView({
             {money(debt.amount)} to {memberName(debt.toUserId)} in total
           </span>
         )}
-        {outstanding === 0 && <span>You are settled up</span>}
+        {outstanding === 0 && <span>You have paid your share</span>}
       </div>
       {onOpenExpense && (
         <button type="button" className="cu-chat-expense-open" onClick={() => onOpenExpense(expense.id)}>

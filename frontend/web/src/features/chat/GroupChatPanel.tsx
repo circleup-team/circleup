@@ -1701,11 +1701,10 @@ export function GroupChatPanel({
         onOpen={jumpToMessage}
         onUnpin={(target) => void changePin(target, null)}
       />
-      {openExpense && expenses && (
+      {openExpense && (
         <ExpenseDetailModal
           groupId={groupId}
           expense={openExpense}
-          expenses={[...expenses.byId.values()]}
           memberName={cardHost.memberName}
           isAdmin={isGroupOwnerOrAdmin(members, currentUserId, user?.role)}
           onChanged={() => {

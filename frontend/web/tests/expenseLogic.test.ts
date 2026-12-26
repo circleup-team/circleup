@@ -329,19 +329,15 @@ test('SHARES splits by weight, gives leftover paise to the biggest remainders, a
   );
 });
 
-test('the progress of an expense counts people who settled up with the whole group as paid', () => {
+test('the progress of an expense follows what is still open, also when a payment named no expense', () => {
   const cab = {
     id: 'cab', title: 'Cab', paidBy: ME, amount: 90, currency: 'INR', splitType: 'EQUAL', status: 'OPEN',
     splits: [
-      { userId: ME, share: 30, outstanding: 0, paidAmount: 30, remainingAmount: 0 },
+      { userId: ME, share: 30, paidAmount: 30, remainingAmount: 0 },
       { userId: RAVI, share: 30, outstanding: 20, paidAmount: 10, remainingAmount: 20 },
       { userId: PRIYA, share: 30, outstanding: 0, paidAmount: 0, remainingAmount: 30 },
     ],
   } as never;
-  const { paidUnits, remainingUnits, paidCount, percent } = progressOf(expenseShares(cab, [cab]));
+  const { paidUnits, remainingUnits, paidCount, percent } = progressOf(expenseShares(cab));
   assert.deepEqual([paidUnits, remainingUnits, paidCount, percent], [7000, 2000, 2, 77]);
-
-  // Owing on another expense, Priya has not settled up, so this share is still open.
-  const other = { ...(cab as object), id: 'x', splits: [{ userId: PRIYA, share: 5, outstanding: 5 }] } as never;
-  assert.equal(progressOf(expenseShares(cab, [cab, other])).paidCount, 1);
 });

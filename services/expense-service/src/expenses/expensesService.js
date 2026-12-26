@@ -5,7 +5,7 @@ import { noReminders } from './expenseReminders.js';
 import { computeSplits, formatRupees, toRupees } from './splitEngine.js';
 
 // Format DB rows with rupee decimals instead of cents.
-// Enriches with `outstanding` (from group balances) and per-share `paidAmount` / `payments`.
+// Enriches with `outstanding` (what payments have not covered yet) and per-share `paidAmount` / `payments`.
 function toExpenseJson(row, splitRows = [], { outstanding = null, settlementRows = [] } = {}) {
   const payerId = String(row.paid_by).toLowerCase();
   return {
@@ -239,7 +239,8 @@ export function createExpensesService({ pool, rulesService, balanceCache = null,
       [ids]
     );
     const allSettlementsRes = await pool.query(
-      'SELECT from_user_id, to_user_id, amount_cents FROM settlements WHERE group_id = $1',
+      `SELECT id, expense_id, from_user_id, to_user_id, on_behalf_of_user_id, amount_cents, created_at
+       FROM settlements WHERE group_id = $1`,
       [groupId]
     );
     const outstanding = computeOutstandingShares(expRes.rows, splitsRes.rows, allSettlementsRes.rows);
@@ -320,11 +321,8 @@ export function createExpensesService({ pool, rulesService, balanceCache = null,
         throw new HttpError(409, 'Conflict', 'This expense is cancelled');
       }
       const { items } = await listGroupExpenses(expense.groupId);
-      // Someone even with the whole group owes nothing here, also when they paid without naming this expense.
-      const owing = new Set(items.flatMap((item) =>
-        item.splits.filter((split) => split.outstanding > 0).map((split) => split.userId)));
       const unpaid = (items.find((item) => item.id === expense.id)?.splits ?? [])
-        .filter((split) => split.remainingAmount > 0 && owing.has(split.userId));
+        .filter((split) => split.outstanding > 0);
       if (unpaid.length === 0) throw new HttpError(409, 'Conflict', 'Everyone has already paid');
 
       const before = await pool.query('SELECT reminded_at FROM expenses WHERE id = $1', [expense.id]);

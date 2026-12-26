@@ -10,16 +10,16 @@ export function createExpenseReminders(groupClient, log = console) {
 
     /**
      * @param {{ id: string, groupId: string, title: string, currency: string }} expense
-     * @param {{ userId: string, remainingAmount: number }[]} unpaid
+     * @param {{ userId: string, outstanding: number }[]} unpaid
      * @returns {Promise<string[]>} the users who were notified
      */
     async send(expense, unpaid) {
-      const sent = await Promise.all(unpaid.map(async ({ userId, remainingAmount }) => {
+      const sent = await Promise.all(unpaid.map(async ({ userId, outstanding }) => {
         try {
           const count = await groupClient.notifyUsers({
             userIds: [userId],
             title: 'Payment reminder',
-            message: `${expense.currency} ${formatRupees(Math.round(remainingAmount * 100))} is still to be paid for "${expense.title}".`,
+            message: `${expense.currency} ${formatRupees(Math.round(outstanding * 100))} is still to be paid for "${expense.title}".`,
             type: 'EXPENSE_REMINDER',
             data: { groupId: expense.groupId, expenseId: expense.id },
           });

@@ -85,7 +85,7 @@ test('offers no payment once settled, to the payer, to outsiders of the split, o
   const settled = await render({
     expense: { ...expense, splits: [{ userId: ME, share: 400, outstanding: 0 }, ...expense.splits.slice(1)] },
   });
-  assert.match(settled, /You are settled up/);
+  assert.match(settled, /You have paid your share/);
   const payer = await render({ expense: { ...expense, paidBy: ME } });
   assert.match(payer, /Paid by you/);
   const notIn = await render({ expense: { ...expense, splits: expense.splits.slice(1) } });
@@ -98,7 +98,7 @@ test('offers no payment once settled, to the payer, to outsiders of the split, o
 test('claims nothing about what is not known, and knows no split type for old expenses', async () => {
   const splits = expense.splits.map(({ userId, share }) => ({ userId, share }));
   const html = await render({ debts: undefined, expense: { ...expense, splitType: null, splits } });
-  assert.doesNotMatch(html, /settled up|You owe|<button/);
+  assert.doesNotMatch(html, /have paid|You owe|<button/);
   assert.match(html, /<span>Split · 3 people/);
 });
 
@@ -115,7 +115,7 @@ test('cards show the shared live expenses, and only their preview until those ar
   assert.match(card(null), /Expense: Dinner, INR 1,200\.00/);
   assert.match(card({ byId: new Map([['e-1', expense]]), debts: [] }), /You owe <strong>₹400\.00/);
   const paid = { ...expense, splits: [{ userId: ME, share: 400, outstanding: 0 }, ...expense.splits.slice(1)] };
-  assert.match(card({ byId: new Map([['e-1', paid]]), debts: [] }), /You are settled up/);
+  assert.match(card({ byId: new Map([['e-1', paid]]), debts: [] }), /You have paid your share/);
 });
 
 test('the card shows how much is left, who has paid, and opens the expense', async () => {
