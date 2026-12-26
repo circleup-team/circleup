@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import type * as Leaflet from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { Button, Icon } from '../../components/ui/index.ts';
+import { PlaceSearchBox } from '../location/PlaceSearchBox.tsx';
+import { formatPinLabel } from '../location/placeSearch.ts';
+import '../location/location.css';
 import type { EventPoint } from './eventLogic.ts';
 
 const INDIA: Leaflet.LatLngTuple = [20.5937, 78.9629];
@@ -37,14 +40,17 @@ function findMe(options: PositionOptions): Promise<EventPoint> {
 export interface PlacePickerProps {
   point: EventPoint | null;
   onChange: (point: EventPoint | null) => void;
+  /** Name and address of a place chosen from the search. */
+  onPlaceName?: (name: string) => void;
   onClose: () => void;
 }
 
-/** A map on which a tap sets the point of an event; the pin can be dragged. */
-export function PlacePicker({ point, onChange, onClose }: PlacePickerProps) {
+/** Finds the place of an event: search for it, or tap the map; the pin can be dragged. */
+export function PlacePicker({ point, onChange, onPlaceName, onClose }: PlacePickerProps) {
   const host = useRef<HTMLDivElement>(null);
   const [canvas, setCanvas] = useState<{ L: typeof Leaflet; map: Leaflet.Map } | null>(null);
   const marker = useRef<Leaflet.Marker | null>(null);
+  const [me, setMe] = useState<EventPoint | null>(null);
   const [locating, setLocating] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [firstPoint] = useState(point);
@@ -98,8 +104,10 @@ export function PlacePicker({ point, onChange, onClose }: PlacePickerProps) {
     navigator.permissions
       .query({ name: 'geolocation' })
       .then(({ state }) => (state === 'granted' ? findMe({ timeout: 8_000, maximumAge: 300_000 }) : null))
-      .then((me) => {
-        if (me && !cancelled && !touched.current) canvas.map.setView(me, 13, { animate: false });
+      .then((found) => {
+        if (!found || cancelled) return;
+        setMe(found);
+        if (!touched.current) canvas.map.setView(found, 13, { animate: false });
       })
       .catch(() => undefined);
     return () => {
@@ -131,10 +139,11 @@ export function PlacePicker({ point, onChange, onClose }: PlacePickerProps) {
     setLocating(true);
     setProblem(null);
     try {
-      const me = rounded(await findMe({ enableHighAccuracy: true, timeout: 10_000, maximumAge: 15_000 }));
+      const found = rounded(await findMe({ enableHighAccuracy: true, timeout: 10_000, maximumAge: 15_000 }));
       touched.current = true;
-      onChange(me);
-      canvas?.map.setView(me, 16);
+      setMe(found);
+      onChange(found);
+      canvas?.map.setView(found, 16);
     } catch (error) {
       setProblem((error as Error).message);
     } finally {
@@ -144,9 +153,21 @@ export function PlacePicker({ point, onChange, onClose }: PlacePickerProps) {
 
   return (
     <div className="cu-event-picker">
+      <PlaceSearchBox
+        near={me}
+        variant="inline"
+        onSelect={(place) => {
+          const found = rounded(place);
+          touched.current = true;
+          setProblem(null);
+          onChange(found);
+          onPlaceName?.(formatPinLabel(place));
+          canvas?.map.setView(found, 16);
+        }}
+      />
       <div ref={host} className="cu-event-picker-map" role="region" aria-label="Map: tap to set the place" />
       <p className="cu-event-picker-hint" role="status">
-        {problem ?? (point ? 'Drag the pin or tap again to move it.' : 'Tap the map where the event is.')}
+        {problem ?? (point ? 'Drag the pin or tap again to move it.' : 'Search for the place, or tap the map where the event is.')}
       </p>
       <div className="cu-event-picker-actions">
         <Button type="button" variant="secondary" size="sm" loading={locating} onClick={() => void goToMyLocation()}>
@@ -161,14 +182,14 @@ export function PlacePicker({ point, onChange, onClose }: PlacePickerProps) {
 }
 
 /** Under the typed location: the chosen point, or the button that opens the map. */
-export function PlaceField({ point, onChange }: Pick<PlacePickerProps, 'point' | 'onChange'>) {
+export function PlaceField({ point, onChange, onPlaceName }: Omit<PlacePickerProps, 'onClose'>) {
   const [open, setOpen] = useState(false);
   return (
     <div className="cu-event-place-field">
       <div className="cu-event-place-row">
         <Button type="button" variant="secondary" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>
           <span className="cu-event-place-button">
-            <Icon name="pin" size={16} /> {point ? 'Change on map' : 'Choose on map'}
+            <Icon name="pin" size={16} /> {point ? 'Change on map' : 'Search or choose on map'}
           </span>
         </Button>
         {point && (
@@ -180,7 +201,9 @@ export function PlaceField({ point, onChange }: Pick<PlacePickerProps, 'point' |
           </>
         )}
       </div>
-      {open && <PlacePicker point={point} onChange={onChange} onClose={() => setOpen(false)} />}
+      {open && (
+        <PlacePicker point={point} onChange={onChange} onPlaceName={onPlaceName} onClose={() => setOpen(false)} />
+      )}
     </div>
   );
 }

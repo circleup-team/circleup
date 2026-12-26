@@ -5,15 +5,19 @@ import com.circleup.location.entity.ShareType;
 import com.circleup.location.service.LocationShared;
 import com.circleup.proto.chat.v1.CardType;
 import com.circleup.proto.chat.v1.ChatServiceGrpc;
+import com.circleup.proto.chat.v1.GetDirectParticipantsRequest;
 import com.circleup.proto.chat.v1.PostCardMessageRequest;
 import java.nio.file.Path;
+import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /**
  * Calls Chat Service over mTLS gRPC to post a {@code LOCATION} card whenever a user starts a live
- * share or drops a pin in a group. Preview text never contains coordinates.
+ * share or drops a pin in a group or direct chat, and to learn who is in a direct chat. Preview text
+ * never contains coordinates.
  */
 @Component
 public class ChatClient implements AutoCloseable {
@@ -40,6 +44,18 @@ public class ChatClient implements AutoCloseable {
                 .setSenderRegion(shared.region() == null ? "" : shared.region())
                 .build();
         stub.withDeadlineAfter(5, TimeUnit.SECONDS).postCardMessage(request);
+    }
+
+    /**
+     * The two people of a direct chat; nobody if there is no such chat, or if they may not write to
+     * each other (any more), for example because one blocked the other.
+     *
+     * @throws io.grpc.StatusRuntimeException if Chat Service cannot answer
+     */
+    public Set<String> directPeople(UUID conversation) {
+        var response = stub.withDeadlineAfter(5, TimeUnit.SECONDS).getDirectParticipants(
+                GetDirectParticipantsRequest.newBuilder().setConversationId(conversation.toString()).build());
+        return response.getCanWrite() ? Set.copyOf(response.getUserIdsList()) : Set.of();
     }
 
     public static String previewFor(LocationShared shared) {

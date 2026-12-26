@@ -32,9 +32,9 @@ export class MapError extends Error {
     const messages: Record<number, string> = {
       0: 'Cannot reach the CircleUp gateway. Check your connection and retry.',
       401: 'Sign in again to use the map.',
-      403: 'You no longer have access to this group map.',
+      403: 'You no longer have access to this map.',
       404: 'The map or sharing session is unavailable.',
-      409: 'You already have a live share in this group.',
+      409: 'You already have a live share in this chat.',
       410: 'This sharing session ended.',
       422: 'Location rules have changed. Check the allowed duration or try again.',
       503: 'Location service is unavailable. Try again later.',

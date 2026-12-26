@@ -170,3 +170,20 @@ test('PlaceSearchBox renders accessible combobox markup in both modal and inline
   );
   assert.match(inlineHtml, /cu-loc-search-inline/);
 });
+
+test('the event place picker has the same place search as the Location window', async () => {
+  const { createServer } = await import('vite');
+  const React = (await import('react')).default;
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom', logLevel: 'error' });
+  try {
+    const { PlacePicker, PlaceField } = await vite.ssrLoadModule('/src/features/events/PlacePicker.tsx');
+    const props = { point: null, onChange: () => undefined, onClose: () => undefined };
+    const picker = renderToStaticMarkup(React.createElement(PlacePicker, props));
+    assert.match(picker, /aria-label="Search for a place"/);
+    assert.match(picker, /Use my location/);
+    assert.match(renderToStaticMarkup(React.createElement(PlaceField, props)), /Search or choose on map/);
+  } finally {
+    await vite.close();
+  }
+});
