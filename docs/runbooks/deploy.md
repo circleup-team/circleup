@@ -217,11 +217,10 @@ Grafana at `https://grafana.beyondbug.xyz` behind **two locks**: Caddy basic aut
 
 1. **DNS:** in Cloudflare add an `A` record `grafana` -> the Elastic IP `3.104.172.73`, **DNS only** (grey cloud, not proxied), so Caddy can get its own Let's Encrypt certificate.
 
-2. **`.env`** on the server (the hash is in **single quotes** because a bcrypt hash contains `$`, which compose would otherwise interpolate):
+2. **`.env`** on the server, the host name first:
 
 ```bash
 echo "GRAFANA_HOST=grafana.beyondbug.xyz" >> .env
-echo "GRAFANA_BASIC_AUTH_HASH='<hash from the next step>'" >> .env
 ```
 
 3. **Make the basic-auth hash** on the server (asks for the password twice, hidden; nothing is stored in the repo):
@@ -230,15 +229,19 @@ echo "GRAFANA_BASIC_AUTH_HASH='<hash from the next step>'" >> .env
 sudo docker run --rm -it caddy:2-alpine caddy hash-password
 ```
 
-Paste the printed hash into the `GRAFANA_BASIC_AUTH_HASH='...'` line above.
-
-4. **Bring it up** with the four compose files (validate the Caddy config first):
+Store it with `read`/`printf`, not a double-quoted `echo`: a bcrypt hash contains `$`, which the shell would expand. Keep it single-quoted so compose does not expand it either. Run `read`, paste the hash, press Enter:
 
 ```bash
-G="$C -f monitoring.compose.yml -f deploy/docker-compose.grafana-public.yml"
-$G exec caddy caddy validate --config /etc/caddy/Caddyfile   # if caddy is already running; otherwise validate after up
-$G up -d
-$G restart caddy
+read -r H
+printf "GRAFANA_BASIC_AUTH_HASH='%s'\n" "$H" >> .env
+```
+
+4. **Bring it up** with the four compose files, validating before you touch the running caddy:
+
+```bash
+G="sudo docker compose -f docker-compose.yml -f deploy/docker-compose.prod.yml -f monitoring.compose.yml -f deploy/docker-compose.grafana-public.yml"
+$G run --rm --no-deps caddy caddy validate --config /etc/caddy/Caddyfile   # expect "Valid configuration"
+$G up -d caddy grafana
 ```
 
 The basic-auth user is `ops`; the password is the one you hashed. After it, Grafana shows its own login.
