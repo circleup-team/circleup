@@ -7,11 +7,22 @@ import { createServer } from 'vite';
 import { isFlagOn } from '../src/shared/flags/index.ts';
 import {
   getAccentTheme,
+  getChatWallpaper,
+  getInterfaceScale,
+  getMessageCornerRadius,
+  getMessageFontSize,
+  getNameColor,
   getReducedMotion,
   initTheme,
+  resetChatWallpaper,
   resolveAccent,
   resolveTheme,
   setAccentTheme,
+  setChatWallpaper,
+  setInterfaceScale,
+  setMessageCornerRadius,
+  setMessageFontSize,
+  setNameColor,
   setReducedMotion,
   setThemeMode,
 } from '../src/shared/theme/theme.ts';
@@ -28,13 +39,18 @@ test('accent theme resolves known accents and defaults to ocean', () => {
   assert.equal(resolveAccent('violet'), 'violet');
   assert.equal(resolveAccent('emerald'), 'emerald');
   assert.equal(resolveAccent('coral'), 'coral');
+  assert.equal(resolveAccent('sunset'), 'sunset');
+  assert.equal(resolveAccent('amber'), 'amber');
+  assert.equal(resolveAccent('rose'), 'rose');
+  assert.equal(resolveAccent('slate'), 'slate');
   assert.equal(resolveAccent('unknown'), 'ocean');
   assert.equal(resolveAccent(null), 'ocean');
 });
 
-test('accent theme and reduced motion persist client-side and update document attributes', () => {
+test('accent theme, appearance sliders, wallpaper, name color, and reduced motion persist client-side', () => {
   const store = new Map<string, string>();
   const dataset: Record<string, string> = {};
+  const cssVars = new Map<string, string>();
   const previousWindow = (globalThis as Record<string, unknown>).window;
   const previousDocument = (globalThis as Record<string, unknown>).document;
   const previousStorage = (globalThis as Record<string, unknown>).localStorage;
@@ -44,7 +60,13 @@ test('accent theme and reduced motion persist client-side and update document at
       matchMedia: () => ({ matches: true, addEventListener() {}, removeEventListener() {} }),
     },
     document: {
-      documentElement: { dataset },
+      documentElement: {
+        dataset,
+        style: {
+          setProperty: (k: string, v: string) => cssVars.set(k, v),
+          removeProperty: (k: string) => cssVars.delete(k),
+        },
+      },
     },
     localStorage: {
       getItem: (key: string) => store.get(key) ?? null,
@@ -69,12 +91,34 @@ test('accent theme and reduced motion persist client-side and update document at
     setAccentTheme('coral');
     setReducedMotion(false);
     setThemeMode('dark');
+    setMessageCornerRadius(18);
+    setMessageFontSize(17);
+    setInterfaceScale('comfortable');
+    setChatWallpaper({ id: 'aurora-tide', pattern: false, color: true, blurred: true });
+    setNameColor('violet');
 
     assert.equal(store.get('circleup.accent'), 'coral');
     assert.equal(store.get('circleup.reducedMotion'), 'false');
     assert.equal(dataset.accent, 'coral');
     assert.equal(dataset.reducedMotion, undefined);
     assert.equal(dataset.theme, 'dark');
+    assert.equal(dataset.scale, 'comfortable');
+    assert.equal(getMessageCornerRadius(), 18);
+    assert.equal(getMessageFontSize(), 17);
+    assert.equal(getInterfaceScale(), 'comfortable');
+    assert.equal(cssVars.get('--msg-radius'), '18px');
+    assert.equal(cssVars.get('--msg-font-size'), '17px');
+    assert.equal(cssVars.get('--ui-scale'), '1.06');
+    assert.equal(cssVars.get('--chat-doodle-opacity'), '0');
+    assert.equal(cssVars.get('--chat-wallpaper-blur'), '12px');
+    assert.ok(cssVars.get('--chat-wallpaper')?.includes('linear-gradient'));
+    assert.equal(getNameColor(), 'violet');
+    assert.ok(cssVars.get('--profile-accent-color'));
+
+    resetChatWallpaper();
+    assert.equal(getChatWallpaper().id, 'doodle-classic');
+    assert.equal(cssVars.get('--chat-wallpaper'), undefined);
+    assert.equal(cssVars.get('--chat-wallpaper-blur'), '0px');
   } finally {
     if (previousWindow === undefined) delete (globalThis as Record<string, unknown>).window;
     else (globalThis as Record<string, unknown>).window = previousWindow;
@@ -85,14 +129,17 @@ test('accent theme and reduced motion persist client-side and update document at
   }
 });
 
-test('SettingsModal renders theme selector, accent preview cards, and reduced motion switch', async () => {
+test('SettingsModal and Appearance sub-views render controls, wallpaper grid, and name swatches', async () => {
   const vite = await createServer({
-    server: { middlewareMode: true },
+    server: { middlewareMode: true, hmr: false },
     appType: 'custom',
     optimizeDeps: { noDiscovery: true },
   });
   try {
     const { SettingsModal } = await vite.ssrLoadModule('/src/components/layout/SettingsModal.tsx');
+    const { ChatThemesSubView, ChatWallpaperSubView, NameColorSubView } = await vite.ssrLoadModule(
+      '/src/components/layout/SettingsAppearanceViews.tsx',
+    );
     const html = renderToStaticMarkup(
       React.createElement(SettingsModal, {
         open: true,
@@ -103,6 +150,19 @@ test('SettingsModal renders theme selector, accent preview cards, and reduced mo
       }),
     );
 
+    assert.match(html, /Appearance/);
+    assert.match(html, /Vikas/);
+    assert.match(html, /Good morning! 👋/);
+    assert.match(html, /Do you know what time it is\?/);
+    assert.match(html, /9:48 AM/);
+    assert.match(html, /It&#x27;s morning in Tokyo|It's morning in Tokyo/);
+    assert.match(html, /🏠/);
+    assert.match(html, /🐥/);
+    assert.match(html, /⛄/);
+    assert.match(html, /💎/);
+    assert.match(html, /👩‍🏫/);
+    assert.match(html, /🌷/);
+    assert.match(html, /💜/);
     assert.match(html, /role="radiogroup"/);
     assert.match(html, /System/);
     assert.match(html, /Dark/);
@@ -111,8 +171,57 @@ test('SettingsModal renders theme selector, accent preview cards, and reduced mo
     assert.match(html, /Violet Dusk/);
     assert.match(html, /Emerald Night/);
     assert.match(html, /Sunset Coral/);
+    assert.match(html, /Golden Amber/);
+    assert.match(html, /Wild Rose/);
+    assert.match(html, /Chat Themes/);
+    assert.match(html, /Chat Wallpaper/);
+    assert.match(html, /Your Name Color/);
+    assert.match(html, /Switch to Night Mode/);
+    assert.match(html, /Auto-Night Mode/);
+    assert.match(html, /Message corners/);
+    assert.match(html, /Message text size/);
+    assert.match(html, /Interface scale/);
     assert.match(html, /role="switch"/);
     assert.match(html, /Reduced motion/);
+
+    const themesHtml = renderToStaticMarkup(
+      React.createElement(ChatThemesSubView, {
+        accent: 'ocean',
+        msgRadius: 14,
+        msgFontSize: 15,
+        onBack: () => {},
+      }),
+    );
+    assert.match(themesHtml, /Chat Themes/);
+    assert.match(themesHtml, /Message corners/);
+
+    const wallpaperHtml = renderToStaticMarkup(
+      React.createElement(ChatWallpaperSubView, {
+        dark: true,
+        accent: 'ocean',
+        msgRadius: 14,
+        msgFontSize: 15,
+        wallpaper: { id: 'doodle-classic', pattern: true, color: true, blurred: false },
+        onBack: () => {},
+      }),
+    );
+    assert.match(wallpaperHtml, /Reset Chat Wallpaper/);
+    assert.match(wallpaperHtml, /Classic CircleUp/);
+    assert.match(wallpaperHtml, /Aurora Tide/);
+    assert.match(wallpaperHtml, /cu-wallpaper-grid/);
+
+    const nameColorHtml = renderToStaticMarkup(
+      React.createElement(NameColorSubView, {
+        dark: true,
+        nameColor: 'violet',
+        onBack: () => {},
+      }),
+    );
+    assert.match(nameColorHtml, /Apply Style/);
+    assert.match(nameColorHtml, /Reset Profile Color/);
+    assert.match(nameColorHtml, /Profile/);
+    assert.match(nameColorHtml, /Name/);
+    assert.match(nameColorHtml, /cu-swatch-btn-active/);
   } finally {
     await vite.close();
   }
@@ -122,6 +231,7 @@ test('chat doodle wallpaper SVG and CSS rules adapt across themes without blocki
   const svg = readFileSync(new URL('../public/assets/chat-doodle-pattern.svg', import.meta.url), 'utf8');
   const chatCss = readFileSync(new URL('../src/features/chat/chat.css', import.meta.url), 'utf8');
   const themeCss = readFileSync(new URL('../src/theme.css', import.meta.url), 'utf8');
+  const settingsCss = readFileSync(new URL('../src/components/layout/settings.css', import.meta.url), 'utf8');
 
   assert.match(svg, /viewBox="0 0 320 320"/);
   assert.match(svg, /stroke-width="1\.2"/);
@@ -129,11 +239,16 @@ test('chat doodle wallpaper SVG and CSS rules adapt across themes without blocki
 
   assert.match(themeCss, /--chat-doodle-tint:/);
   assert.match(themeCss, /--chat-doodle-opacity:/);
+  assert.match(themeCss, /--settings-bg:/);
+  assert.match(themeCss, /--settings-row-bg:/);
+  assert.match(themeCss, /--accent-primary:/);
   assert.match(chatCss, /\.cu-chat::before\s*\{[^}]*pointer-events:\s*none;[^}]*z-index:\s*0;[^}]*\/assets\/chat-doodle-pattern\.svg/s);
   assert.match(chatCss, /\.cu-chat-log\s*\{[^}]*z-index:\s*1;[^}]*background:\s*transparent;/s);
   assert.match(chatCss, /\.cu-chat-composer\s*\{[^}]*z-index:\s*2;/s);
   assert.match(chatCss, /\.cu-chat-attach-menu\s*\{[^}]*border-radius:\s*14px;[^}]*cu-attach-in\s+160ms/s);
   assert.match(themeCss, /--surface-elevated:/);
+  assert.match(settingsCss, /\.cu-modal\.cu-settings-modal\s*\{[^}]*max-width:\s*860px;[^}]*min-height:\s*600px;/s);
+  assert.match(settingsCss, /\.cu-theme-cards-row\s*\{[^}]*scrollbar-width:\s*none;/s);
 });
 
 test('a feature is on only when its flag is exactly true', () => {
