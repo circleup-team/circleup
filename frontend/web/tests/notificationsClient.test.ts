@@ -47,3 +47,31 @@ test('a chat notification opens the group or direct chat, any other one the grou
   assert.equal(resolveNotificationTarget({ ...chat, notificationType: 'GROUP_INVITE' }), '/groups/g%201');
   assert.equal(resolveNotificationTarget({ ...chat, groupId: null }), null);
 });
+
+test('the Notifications page keeps the read ones and offers the older ones', async () => {
+  const { createServer } = await import('vite');
+  const React = (await import('react')).default;
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom', logLevel: 'error' });
+  try {
+    const { NotificationsPage } = await vite.ssrLoadModule('/src/features/notifications/NotificationsPage.tsx');
+    const { NotificationsContext } = await vite.ssrLoadModule('/src/features/notifications/notificationsContext.ts');
+    const { ToastProvider } = await vite.ssrLoadModule('/src/components/ui/index.ts');
+    const item = {
+      id: 'n', userId: 'u', groupId: null, notificationType: 'CALL_ENDED', title: 'Call ended',
+      message: 'The group call has ended', data: {}, read: true, createdAt: '2026-12-26T10:00:00Z',
+    };
+    const render = (hasMore: boolean) =>
+      renderToStaticMarkup(
+        React.createElement(NotificationsContext.Provider, {
+          value: { notifications: [item], unreadCount: 0, total: 120, hasMore, loading: false, socketStatus: 'connected' },
+        }, React.createElement(ToastProvider, null, React.createElement(NotificationsPage, { onNavigate: () => undefined }))),
+      );
+    assert.match(render(true), /All \(120\)/);
+    assert.match(render(true), /The group call has ended/);
+    assert.match(render(true), /Show older notifications/);
+    assert.doesNotMatch(render(false), /Show older notifications/);
+  } finally {
+    await vite.close();
+  }
+});

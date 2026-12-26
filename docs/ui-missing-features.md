@@ -24,7 +24,8 @@ Events and payments are announced too (`FEATURE_EVENT_CARDS`, `FEATURE_PAYMENT_C
 place and who is going, with the answer buttons, and the payment card says who paid whom and how much. An event or a
 payment made while the chat is down gets no card.
 
-Personal chats have expenses, events, payments and polls as well (`FEATURE_DIRECT_CARDS`), with the same cards. They also
+Personal chats have expenses, events, payments, polls and shared locations as well (`FEATURE_DIRECT_CARDS`), with the same
+cards. Location Service takes the ID of a personal chat in place of a group ID; a block ends both people's access. They also
 show each call as a bubble that calls back when clicked (`FEATURE_CALL_MESSAGES`), can be muted
 (`FEATURE_DIRECT_CHAT_MUTE`), and have a profile page with the shared photos, files and links (`FEATURE_SHARED_MEDIA`;
 groups have these lists in their info).
@@ -63,5 +64,5 @@ playback speed, and a virus scan (as for files). The length is what the sender's
   them again (`POST /api/v1/calls/{callId}/ring`, for people in the call only; the same person at most once in 10 seconds
   while their phone still rings). An unanswered call offers "Call again" with the same people. Call Service: `V6__ring_members.sql`.
 - `FEATURE_EVENT_PLACES=true`: an event's place can be typed, set on a map, or both. Clicking it opens Google Maps with
-  directions, to the point on the map if there is one. Events Service keeps the point (`V2__event_places.sql`). There is no
-  address search on the map: that would send what people type to an outside service.
+  directions, to the point on the map if there is one. Events Service keeps the point (`V2__event_places.sql`). The map
+  is the Location window of the chat, without live location; what is typed there goes to Photon (photon.komoot.io).

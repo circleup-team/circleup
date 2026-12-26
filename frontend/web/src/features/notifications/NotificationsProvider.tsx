@@ -8,6 +8,8 @@ import {
   useNotificationsSocket,
 } from './useNotificationsSocket.ts';
 
+const PAGE_SIZE = 50;
+
 export interface NotificationsProviderProps {
   children: ReactNode;
   enableSocket?: boolean;
@@ -18,6 +20,7 @@ export function NotificationsProvider({
   enableSocket = true,
 }: NotificationsProviderProps) {
   const { authorizedFetch, apiBaseUrl, isAuthenticated, user, session, refreshSession } = useAuth();
+  const userId = user?.id;
   const client = useMemo(
     () => createNotificationsClient(authorizedFetch, apiBaseUrl),
     [authorizedFetch, apiBaseUrl],
@@ -28,93 +31,99 @@ export function NotificationsProvider({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [total, setTotal] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+
   const sessionRef = useRef(session);
-  const seenIdsRef = useRef<Set<string>>(new Set());
+  const listRef = useRef<NotificationDto[]>([]);
+  const pagesRef = useRef(0);
+  const loadingMoreRef = useRef(false);
+  const userRef = useRef(userId);
+
+  /** The ref is what the next action reads: state is only up to date after a render. */
+  const update = useCallback((next: NotificationDto[]) => {
+    listRef.current = next;
+    setNotifications(next);
+  }, []);
+
+  useEffect(() => {
+    userRef.current = userId;
+  }, [userId]);
 
   useEffect(() => {
     sessionRef.current = session;
   }, [session]);
 
   const loadNotifications = useCallback(async () => {
-    if (!isAuthenticated || !user?.id) {
-      return;
-    }
+    if (!isAuthenticated || !userId) return;
     setLoading(true);
     try {
-      const [page, serverUnreadCount] = await Promise.all([
-        client.listNotifications({ page: 0, size: 50 }),
+      // The unread ones on their own as well: they may be older than the first page.
+      const [page, unread, serverUnreadCount] = await Promise.all([
+        client.listNotifications({ page: 0, size: PAGE_SIZE }),
+        client.listNotifications({ page: 0, size: PAGE_SIZE, unreadOnly: true }),
         client.getUnreadCount(),
       ]);
-      setNotifications((prev) => {
-        const merged = mergeAndDeduplicateNotifications(prev, page.content);
-        seenIdsRef.current = new Set(merged.map((item) => item.id));
-        return merged;
-      });
+      if (userRef.current !== userId) return;
+      update(mergeAndDeduplicateNotifications(listRef.current, [...page.content, ...unread.content]));
+      pagesRef.current = Math.max(pagesRef.current, 1);
+      setTotal(page.totalElements);
+      setHasMore(page.totalPages > pagesRef.current);
       setUnreadCount(serverUnreadCount);
       setError(null);
     } catch (err) {
+      if (userRef.current !== userId) return;
       setError(err instanceof Error ? err.message : 'Unable to load notifications.');
     } finally {
-      setLoading(false);
+      if (userRef.current === userId) setLoading(false);
     }
-  }, [client, isAuthenticated, user?.id]);
+  }, [client, isAuthenticated, update, userId]);
 
   useEffect(() => {
-    if (!isAuthenticated || !user?.id) {
-      seenIdsRef.current.clear();
-      return;
-    }
-
-    let cancelled = false;
+    // Nothing of the user before stays.
+    listRef.current = [];
+    pagesRef.current = 0;
+    if (!isAuthenticated || !userId) return;
     const timer = window.setTimeout(() => {
-      if (cancelled) return;
-      void (async () => {
-        setLoading(true);
-        try {
-          const [page, serverUnreadCount] = await Promise.all([
-            client.listNotifications({ page: 0, size: 50 }),
-            client.getUnreadCount(),
-          ]);
-          if (cancelled) return;
-          const sorted = mergeAndDeduplicateNotifications([], page.content);
-          seenIdsRef.current = new Set(sorted.map((item) => item.id));
-          setNotifications(sorted);
-          setUnreadCount(serverUnreadCount);
-          setError(null);
-        } catch (err) {
-          if (!cancelled) {
-            setError(err instanceof Error ? err.message : 'Unable to load notifications.');
-          }
-        } finally {
-          if (!cancelled) {
-            setLoading(false);
-          }
-        }
-      })();
+      update([]);
+      void loadNotifications();
     }, 0);
+    return () => window.clearTimeout(timer);
+  }, [isAuthenticated, loadNotifications, update, userId]);
 
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [client, isAuthenticated, user?.id]);
+  const loadMore = useCallback(async () => {
+    if (loadingMoreRef.current || pagesRef.current === 0) return;
+    const startedFor = userRef.current;
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+    try {
+      const page = await client.listNotifications({ page: pagesRef.current, size: PAGE_SIZE });
+      if (userRef.current !== startedFor) return;
+      pagesRef.current += 1;
+      update(mergeAndDeduplicateNotifications(listRef.current, page.content));
+      setTotal(page.totalElements);
+      setHasMore(page.totalPages > pagesRef.current);
+    } finally {
+      loadingMoreRef.current = false;
+      setLoadingMore(false);
+    }
+  }, [client, update]);
 
   const handleIncomingNotification = useCallback((incoming: NotificationDto) => {
-    const alreadySeen = seenIdsRef.current.has(incoming.id);
-    seenIdsRef.current.add(incoming.id);
-
-    setNotifications((prev) => mergeAndDeduplicateNotifications(prev, [incoming]));
-    if (!alreadySeen && !incoming.read) {
-      setUnreadCount((count) => count + 1);
-    }
-  }, []);
+    const alreadySeen = listRef.current.some((item) => item.id === incoming.id);
+    update(mergeAndDeduplicateNotifications(listRef.current, [incoming]));
+    if (alreadySeen) return;
+    setTotal((count) => count + 1);
+    if (!incoming.read) setUnreadCount((count) => count + 1);
+  }, [update]);
 
   const getSession = useCallback(() => sessionRef.current, []);
 
   const { status: socketStatus } = useNotificationsSocket({
     enabled: enableSocket && isAuthenticated,
     apiBaseUrl,
-    userId: user?.id,
+    userId,
     getSession,
     refreshSession,
     onNotification: handleIncomingNotification,
@@ -125,41 +134,40 @@ export function NotificationsProvider({
 
   const markAsRead = useCallback(
     async (notificationId: string) => {
-      let wasUnread = false;
-      setNotifications((prev) =>
-        prev.map((item) => {
-          if (item.id === notificationId) {
-            wasUnread = !item.read;
-            return { ...item, read: true };
-          }
-          return item;
-        }),
-      );
+      const wasUnread = listRef.current.some((item) => item.id === notificationId && !item.read);
+      update(listRef.current.map((item) => (item.id === notificationId ? { ...item, read: true } : item)));
       if (wasUnread) {
         setUnreadCount((count) => Math.max(0, count - 1));
       }
 
       try {
         const updated = await client.markAsRead(notificationId);
-        setNotifications((prev) => mergeAndDeduplicateNotifications(prev, [updated]));
+        update(mergeAndDeduplicateNotifications(listRef.current, [updated]));
       } catch (err) {
+        // The server's word counts, and a merge would keep it read.
+        update(listRef.current.map((item) => (item.id === notificationId ? { ...item, read: !wasUnread } : item)));
         await loadNotifications();
         throw err;
       }
+      // More than one page is unread: get the ones that come next.
+      if (wasUnread && !listRef.current.some((item) => !item.read)) await loadNotifications();
     },
-    [client, loadNotifications],
+    [client, loadNotifications, update],
   );
 
   const markAllAsRead = useCallback(async () => {
-    setNotifications((prev) => prev.map((item) => ({ ...item, read: true })));
+    const before = listRef.current;
+    update(before.map((item) => ({ ...item, read: true })));
     setUnreadCount(0);
     try {
       await client.markAllAsRead();
     } catch (err) {
+      const unread = new Set(before.filter((item) => !item.read).map((item) => item.id));
+      update(listRef.current.map((item) => (unread.has(item.id) ? { ...item, read: false } : item)));
       await loadNotifications();
       throw err;
     }
-  }, [client, loadNotifications]);
+  }, [client, loadNotifications, update]);
 
   const value = useMemo<NotificationsContextValue>(
     () => ({
@@ -168,6 +176,10 @@ export function NotificationsProvider({
       loading: isAuthenticated ? loading : false,
       error: isAuthenticated ? error : null,
       socketStatus,
+      total: isAuthenticated ? total : 0,
+      hasMore: isAuthenticated && hasMore,
+      loadingMore,
+      loadMore,
       refresh: loadNotifications,
       markAsRead,
       markAllAsRead,
@@ -179,6 +191,10 @@ export function NotificationsProvider({
       loading,
       error,
       socketStatus,
+      total,
+      hasMore,
+      loadingMore,
+      loadMore,
       loadNotifications,
       markAsRead,
       markAllAsRead,
