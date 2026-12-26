@@ -33,6 +33,10 @@ describe('expense-service checks group membership through Group Service', () => 
         return { items: [expense], total: 1 };
       },
       async getExpense() {
+        return { ...expense, paidBy: MEMBER };
+      },
+      async updateExpense() {
+        calls.push('updateExpense');
         return expense;
       },
       async cancelExpense() {
@@ -115,6 +119,29 @@ describe('expense-service checks group membership through Group Service', () => 
   it('lets a platform admin cancel an expense of another group, but not read the group', async () => {
     assert.equal((await send('DELETE', `/api/v1/expenses/${EXPENSE_ID}`, OUTSIDER, { role: 'ADMIN' })).status, 200);
     assert.equal((await send('GET', `/api/v1/groups/${GROUP_ID}/balances`, OUTSIDER, { role: 'ADMIN' })).status, 403);
+  });
+
+  it('rejects non-member payer or participant on create and edit', async () => {
+    const badPayer = await send('POST', `/api/v1/groups/${GROUP_ID}/expenses`, MEMBER, {
+      body: { ...newExpense, paidBy: OUTSIDER },
+    });
+    assert.equal(badPayer.status, 400);
+    assert.match(badPayer.json.message, /payer/i);
+    assert.deepEqual(calls, []);
+
+    const badParticipant = await send('POST', `/api/v1/groups/${GROUP_ID}/expenses`, MEMBER, {
+      body: { ...newExpense, participants: [{ userId: MEMBER }, { userId: OUTSIDER }] },
+    });
+    assert.equal(badParticipant.status, 400);
+    assert.match(badParticipant.json.message, /participant/i);
+    assert.deepEqual(calls, []);
+
+    const badEditParticipant = await send('PUT', `/api/v1/expenses/${EXPENSE_ID}`, MEMBER, {
+      body: { ...newExpense, participants: [{ userId: OUTSIDER }] },
+    });
+    assert.equal(badEditParticipant.status, 400);
+    assert.match(badEditParticipant.json.message, /participant/i);
+    assert.deepEqual(calls, []);
   });
 
   it('answers 503 when Group Service is down', async () => {

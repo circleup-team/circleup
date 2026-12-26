@@ -5,7 +5,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const CURRENCY_RE = /^[A-Z]{3}$/;
 
 export function validateUuid(value, label = 'id') {
-  const id = String(value || '').trim();
+  const id = String(value || '').trim().toLowerCase();
   if (!UUID_RE.test(id)) {
     throw new HttpError(400, 'Bad Request', `${label} must be a valid UUID`);
   }
@@ -16,12 +16,13 @@ function checkParticipants(participants) {
   if (!Array.isArray(participants) || participants.length === 0) {
     throw new HttpError(400, 'Bad Request', 'participants must be a non-empty array');
   }
-  for (let i = 0; i < participants.length; i += 1) {
-    const uid = String(participants[i]?.userId || '').trim();
+  return participants.map((participant, i) => {
+    const uid = String(participant?.userId || '').trim().toLowerCase();
     if (!UUID_RE.test(uid)) {
       throw new HttpError(400, 'Bad Request', `participants[${i}].userId must be a valid UUID`);
     }
-  }
+    return { ...participant, userId: uid };
+  });
 }
 
 export function validateSplitPreviewBody(body) {
@@ -36,9 +37,9 @@ export function validateSplitPreviewBody(body) {
   if (!CURRENCY_RE.test(currency)) {
     throw new HttpError(400, 'Bad Request', 'currency must be a 3-letter code (like INR)');
   }
-  checkParticipants(body.participants);
+  const participants = checkParticipants(body.participants);
 
-  return { amount: body.amount, currency, splitType, participants: body.participants };
+  return { amount: body.amount, currency, splitType, participants };
 }
 
 export function validateCreateExpenseBody(body, defaultPaidBy) {
@@ -54,7 +55,7 @@ export function validateCreateExpenseBody(body, defaultPaidBy) {
     throw new HttpError(400, 'Bad Request', 'description max length is 2000 characters');
   }
 
-  const paidBy = body.paidBy ? validateUuid(body.paidBy, 'paidBy') : defaultPaidBy;
+  const paidBy = body.paidBy ? validateUuid(body.paidBy, 'paidBy') : String(defaultPaidBy || '').trim().toLowerCase();
 
   return { ...base, title, description, paidBy };
 }

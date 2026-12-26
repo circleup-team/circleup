@@ -1,37 +1,30 @@
+import type {
+  Balances,
+  Debt,
+  Expense,
+  ExpenseDraft,
+  SettlementDraft,
+  SettlementRecord,
+  SharePayment,
+  SplitMode,
+  SplitParticipantDraft,
+  SplitPreview,
+} from './expenseLogic.ts';
+
 type AuthorizedFetch = (path: string, init?: RequestInit) => Promise<Response>;
 
-export type SplitMode = 'EQUAL' | 'AMOUNT' | 'PERCENT';
-
-export interface Debt {
-  fromUserId: string;
-  toUserId: string;
-  amount: number;
-}
-
-export interface Expense {
-  id: string;
-  title: string;
-  paidBy: string;
-  amount: number;
-  currency: string;
-  status: string;
-  /** null on expenses made before it was stored. */
-  splitType?: SplitMode | null;
-  splits: { userId: string; share: number }[];
-}
-
-interface Balances {
-  currency: string;
-  balances: { userId: string; netAmount: number }[];
-  simplifiedDebts: Debt[];
-}
-
-export interface ExpenseDraft {
-  title: string;
-  amount: string;
-  splitType: SplitMode;
-  participants: { userId: string; amount?: string; percent?: string }[];
-}
+export type {
+  Balances,
+  Debt,
+  Expense,
+  ExpenseDraft,
+  SettlementDraft,
+  SettlementRecord,
+  SharePayment,
+  SplitMode,
+  SplitParticipantDraft,
+  SplitPreview,
+};
 
 /**
  * What the user has to pay now. Settling up pays the group's simplified debts, so this can be more or
@@ -48,27 +41,57 @@ export function createExpensesClient(fetch: AuthorizedFetch, groupId: string) {
   async function request<T>(route: string, init?: RequestInit, base = path): Promise<T> {
     const response = await fetch(base + route, init);
     if (!response.ok) {
-      const body = await response.json().catch(() => null) as { message?: string } | null;
+      const body = (await response.json().catch(() => null)) as { message?: string } | null;
       throw new Error(body?.message || 'Expense request failed (' + response.status + ').');
     }
     return response.json() as Promise<T>;
   }
 
   return {
-    list: () => request<{ items: Expense[] }>('/expenses'),
+    list: () => request<{ items: Expense[]; total?: number }>('/expenses'),
     get: (expenseId: string) => request<Expense>('/expenses/' + encodeURIComponent(expenseId), undefined, ''),
     balances: () => request<Balances>('/balances'),
+    previewSplit: (draft: Omit<ExpenseDraft, 'title' | 'description' | 'paidBy'>) =>
+      request<SplitPreview>(
+        '/expenses/preview-split',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...draft, currency: draft.currency || 'INR' }),
+        },
+        '',
+      ),
     create: (draft: ExpenseDraft) =>
       request<Expense>('/expenses', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...draft, currency: 'INR' }),
+        body: JSON.stringify({ ...draft, currency: draft.currency || 'INR' }),
       }),
-    settle: (debt: Debt, key: string) =>
+    update: (expenseId: string, draft: ExpenseDraft) =>
+      request<Expense>(
+        '/expenses/' + encodeURIComponent(expenseId),
+        {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...draft, currency: draft.currency || 'INR' }),
+        },
+        '',
+      ),
+    cancel: (expenseId: string) =>
+      request<Expense>('/expenses/' + encodeURIComponent(expenseId), { method: 'DELETE' }, ''),
+    listSettlements: () => request<{ items: SettlementRecord[] }>('/settlements'),
+    settle: (debt: SettlementDraft, key: string) =>
       request('/settlements', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
-        body: JSON.stringify({ toUserId: debt.toUserId, amount: debt.amount }),
+        body: JSON.stringify({
+          toUserId: debt.toUserId,
+          amount: debt.amount,
+          ...(debt.fromUserId ? { fromUserId: debt.fromUserId } : {}),
+          ...(debt.onBehalfOfUserId ? { onBehalfOfUserId: debt.onBehalfOfUserId } : {}),
+          ...(debt.expenseId ? { expenseId: debt.expenseId } : {}),
+          ...(debt.note ? { note: debt.note } : {}),
+        }),
       }),
   };
 }
