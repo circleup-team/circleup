@@ -3,6 +3,7 @@ package com.circleup.events.events;
 import com.circleup.common.security.CurrentUser;
 import com.circleup.events.exception.EventException;
 import com.circleup.events.exception.EventException.Reason;
+import com.circleup.events.grpc.client.ConversationClient;
 import com.circleup.events.grpc.client.GroupServiceClient;
 import com.circleup.events.grpc.client.GroupServiceException;
 import com.circleup.events.reminders.EventReminderEntity;
@@ -40,6 +41,7 @@ import org.springframework.stereotype.Service;
  *   <li>Every member of a group sees its events and may answer them.</li>
  *   <li>Only the organiser or a group owner or admin may edit, cancel or delete an event, or
  *       add or remove its reminders.</li>
+ *   <li>The group may also be a direct chat, whose two people are its members.</li>
  *   <li>To someone outside the group an event does not exist: they get 404, not 403.</li>
  *   <li>Members are told of new, changed and cancelled events through Group Service. That is
  *       best effort, after the change is committed: a failed notification does not undo it.</li>
@@ -62,6 +64,7 @@ public class EventService {
     static final String MSG_GROUP_UNAVAILABLE = "Could not reach Group Service. Try again";
     static final String MSG_STARTS_IN_PAST = "startsAt must be in the future";
     static final String MSG_ENDS_BEFORE_START = "endsAt must be after startsAt";
+    static final String MSG_READ_ONLY = "You cannot add or change events in this conversation";
     static final String MSG_REMINDERS_DISABLED = "Reminders are turned off";
 
     private static final Set<String> MANAGER_ROLES = Set.of("OWNER", "ADMIN");
@@ -75,6 +78,7 @@ public class EventService {
     private final EventRuleService ruleService;
     private final GroupServiceClient groupService;
     private final Clock clock;
+    private EventChatCards chatCards = EventChatCards.NONE;
 
     @Autowired
     public EventService(
@@ -110,6 +114,12 @@ public class EventService {
         this.clock = clock;
     }
 
+    /** Shows new events in the chat; none until set. */
+    @Autowired(required = false)
+    public void setChatCards(EventChatCards chatCards) {
+        this.chatCards = chatCards;
+    }
+
     /**
      * Creates an event in a group, with the organiser going, and tells the other members (FR-EVT-01).
      *
@@ -129,14 +139,14 @@ public class EventService {
             throw new EventException(Reason.FORBIDDEN, MSG_EVENTS_DISABLED);
         }
         EventDetails details = toDetails(request, now);
-        if (memberRole(groupId, user.userId()).isEmpty()) {
-            throw new EventException(Reason.FORBIDDEN, MSG_NOT_MEMBER);
-        }
+        requireCanWrite(memberRole(groupId, user.userId())
+                .orElseThrow(() -> new EventException(Reason.FORBIDDEN, MSG_NOT_MEMBER)));
 
         EventEntity event = store.create(groupId, details, user.userId(), rules.maxUpcomingEventsPerGroup(), now);
         log.info("Event {} created in group {} by {} for {}", event.getId(), groupId, user.userId(),
                 event.getStartsAt());
         notifyMembers(event, NOTIFY_CREATED, "New event", "New event: " + event.getTitle(), user.userId());
+        chatCards.created(event, user);
         return toDto(event, user.userId());
     }
 
@@ -188,12 +198,15 @@ public class EventService {
     public EventDto updateEvent(UUID eventId, UUID userId, EventRequest request) {
         Instant now = now();
         EventDetails details = toDetails(request, now);
-        requireManager(loadForMember(eventId, userId), userId);
+        Membership membership = loadForMember(eventId, userId);
+        requireManager(membership, userId);
+        requireCanWrite(membership.role());
 
         EventEntity event = store.update(eventId, details, now);
         log.info("Event {} updated by {}", eventId, userId);
         rescheduleReminders(eventId);
         notifyMembers(event, NOTIFY_UPDATED, "Event updated", event.getTitle() + " was updated", userId);
+        chatCards.changed(event.getGroupId());
         return toDto(event, userId);
     }
 
@@ -213,6 +226,7 @@ public class EventService {
         log.info("Event {} cancelled by {}", eventId, userId);
         reminderQueue.unschedule(reminderIds);
         notifyCancelled(event, userId);
+        chatCards.changed(event.getGroupId());
         return toDto(event, userId);
     }
 
@@ -233,6 +247,7 @@ public class EventService {
         if (event.isScheduledAndNotOver(now)) {
             notifyCancelled(event, userId);
         }
+        chatCards.changed(event.getGroupId());
     }
 
     /**
@@ -259,8 +274,9 @@ public class EventService {
      * @throws EventException NOT_FOUND, CONFLICT or UNAVAILABLE
      */
     public EventDto answer(UUID eventId, UUID userId, RsvpResponse response) {
-        loadForMember(eventId, userId);
+        EventEntity event = loadForMember(eventId, userId).event();
         store.answer(eventId, userId, response, now());
+        chatCards.changed(event.getGroupId());
         return getStored(eventId, userId);
     }
 
@@ -270,8 +286,9 @@ public class EventService {
      * @throws EventException NOT_FOUND, CONFLICT or UNAVAILABLE
      */
     public void withdrawAnswer(UUID eventId, UUID userId) {
-        loadForMember(eventId, userId);
+        EventEntity event = loadForMember(eventId, userId).event();
         store.withdrawAnswer(eventId, userId, now());
+        chatCards.changed(event.getGroupId());
     }
 
     /**
@@ -382,6 +399,13 @@ public class EventService {
     private static void requireManager(Membership membership, UUID userId) {
         if (!membership.event().getCreatedBy().equals(userId) && !MANAGER_ROLES.contains(membership.role())) {
             throw new EventException(Reason.FORBIDDEN, MSG_NOT_MANAGER);
+        }
+    }
+
+    /** One of the two people of a direct chat may have blocked the other. */
+    private static void requireCanWrite(String role) {
+        if (ConversationClient.ROLE_DIRECT_READ_ONLY.equals(role)) {
+            throw new EventException(Reason.FORBIDDEN, MSG_READ_ONLY);
         }
     }
 

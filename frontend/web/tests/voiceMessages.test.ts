@@ -74,6 +74,41 @@ test('a recording keeps its length and type, and turns the microphone off', asyn
   assert.ok(clip.file.size > 0);
   assert.equal(state.micOn, false);
   assert.equal(await recording.stop(), clip, 'stopping again gives the same clip');
+  assert.equal(clip.silent, false, 'nobody measured, so nothing is claimed');
+});
+
+test('knows a microphone that gives no sound from one that does', async () => {
+  const { env } = fakeBrowser('audio/webm');
+  const measured = (peaks: (number | null)[]) => {
+    let closed = false;
+    const meter = { peak: () => peaks.shift() ?? null, close: () => (closed = true) };
+    return { env: { ...env, measure: () => meter } as VoiceEnvironment, isClosed: () => closed };
+  };
+  const muted = measured([0, 0, 0]);
+  const silent = await VoiceRecording.start(muted.env);
+  assert.equal(silent.silent, false, 'not before the first look');
+  silent.level();
+  assert.equal(silent.silent, true);
+  assert.equal((await silent.stop()).silent, true);
+  assert.equal(muted.isClosed(), true);
+
+  const speaking = await VoiceRecording.start(measured([0, 0.2, 0]).env);
+  speaking.level();
+  assert.equal(speaking.level(), 0.2);
+  assert.equal((await speaking.stop()).silent, false);
+
+  const unknown = await VoiceRecording.start(measured([null]).env);
+  unknown.level();
+  assert.equal((await unknown.stop()).silent, false);
+});
+
+test('uses the chosen microphone', async () => {
+  const { env } = fakeBrowser('audio/webm');
+  const asked: MediaStreamConstraints[] = [];
+  const spied = { ...env, getUserMedia: (c: MediaStreamConstraints) => (asked.push(c), env.getUserMedia!(c)) };
+  await VoiceRecording.start(spied);
+  await VoiceRecording.start(spied, 'usb-mic');
+  assert.deepEqual(asked, [{ audio: true }, { audio: { deviceId: { ideal: 'usb-mic' } } }]);
 });
 
 test('MP4 is chosen where the browser has it, and the length never passes the limit', async () => {
@@ -183,4 +218,14 @@ test('recording takes the place of the message box, with the time, delete and se
   assert.match(await render({ voice: controls('sending') }), /aria-label="Send voice message"[^>]*disabled/);
   const readOnly = await render({ voice: controls('recording'), readOnlyReason: 'You blocked this person.' });
   assert.doesNotMatch(readOnly, /Send voice message/);
+});
+
+test('says while recording that nothing is heard, and offers the other microphones', async () => {
+  const microphones = [{ id: 'a', label: 'Laptop' }, { id: 'b', label: 'Headset' }];
+  const quiet = { ...controls('recording', 2_000), silent: true, microphones, microphoneId: 'a' };
+  const html = await render({ voice: quiet });
+  assert.match(html, /role="alert">.*We can’t hear you/);
+  assert.match(html, /<option value="a" selected="">Laptop<\/option><option value="b">Headset<\/option>/);
+  assert.doesNotMatch(await render({ voice: { ...quiet, microphones: [] } }), /<select/);
+  assert.doesNotMatch(await render({ voice: { ...quiet, silent: false } }), /hear you/);
 });

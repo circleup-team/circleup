@@ -63,7 +63,7 @@ describe('expense cards in the group chat', () => {
   it('creates the expense when the chat is down, and only logs it', async () => {
     const warnings = [];
     const chat = { postCard: async () => { throw new Error('UNAVAILABLE'); } };
-    const { create } = serviceWith(createExpenseChatCards(chat, { warn: (...args) => warnings.push(args) }));
+    const { create } = serviceWith(createExpenseChatCards(chat, {}, { warn: (...args) => warnings.push(args) }));
     assert.equal((await create()).id, EXPENSE_ID);
     await new Promise(setImmediate);
     assert.equal(warnings.length, 1);
@@ -75,8 +75,21 @@ describe('expense cards in the group chat', () => {
     assert.deepEqual(changed, [{ conversationId: GROUP_ID, type: 'CARD_TYPE_EXPENSE' }]);
     const warnings = [];
     const down = { cardsChanged: async () => { throw new Error('UNAVAILABLE'); } };
-    await createExpenseChatCards(down, { warn: (...args) => warnings.push(args) }).expensesChanged(GROUP_ID);
+    await createExpenseChatCards(down, {}, { warn: (...args) => warnings.push(args) }).expensesChanged(GROUP_ID);
     assert.equal(warnings.length, 1);
+  });
+
+  it('posts a payment as the one who paid, unless payment cards are off', async () => {
+    const cards = [];
+    const chat = { postCard: async (card) => cards.push(card) };
+    const payment = { id: EXPENSE_ID, groupId: GROUP_ID, amount: 1500 };
+    await createExpenseChatCards(chat, { payments: false }).paymentRecorded(payment, actor);
+    assert.deepEqual(cards, []);
+    await createExpenseChatCards(chat, { expenses: false }).paymentRecorded(payment, actor);
+    assert.deepEqual(cards, [{
+      conversationId: GROUP_ID, type: 'CARD_TYPE_PAYMENT', referenceId: EXPENSE_ID,
+      preview: 'Payment: INR 1,500.00', sender: actor,
+    }]);
   });
 
   it('does not wait for a slow chat', async () => {

@@ -43,6 +43,8 @@ public class OfflineMemberNotifier {
     private final Executor executor;
     private final Duration quietPeriod;
     private DirectConversationStore directConversations;
+    @Value("${FEATURE_DIRECT_CHAT_MUTE:true}")
+    private boolean muteEnabled = true;
 
     @Autowired
     public OfflineMemberNotifier(
@@ -122,6 +124,9 @@ public class OfflineMemberNotifier {
             return;
         }
         UUID peerId = pair.peerOf(message.senderId());
+        if (muteEnabled && directConversations.mutedBy(peerId).contains(conversationId)) {
+            return;
+        }
         if (groupService.isBlocked(pair.low(), pair.high())) {
             return;
         }

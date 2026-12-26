@@ -39,6 +39,8 @@ export const config = {
   },
   // config/feature-flags.env; on when unset.
   expenseCardsEnabled: process.env.FEATURE_EXPENSE_CARDS !== 'false',
+  paymentCardsEnabled: process.env.FEATURE_PAYMENT_CARDS !== 'false',
+  directCardsEnabled: process.env.FEATURE_DIRECT_CARDS !== 'false',
   chatService: {
     host: process.env.CHAT_GRPC_HOST || 'chat-service',
     port: parsePositiveInt(process.env.CHAT_GRPC_PORT, 9088),

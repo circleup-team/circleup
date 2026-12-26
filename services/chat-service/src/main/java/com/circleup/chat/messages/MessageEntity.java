@@ -60,6 +60,16 @@ public class MessageEntity {
     @Column(name = "attachment_duration_ms")
     private Integer attachmentDurationMs;
 
+    @Column(name = "call_video", updatable = false)
+    private Boolean callVideo;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "call_outcome", updatable = false, length = 16)
+    private CallInfo.Outcome callOutcome;
+
+    @Column(name = "call_duration_seconds", updatable = false)
+    private Integer callDurationSeconds;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -187,6 +197,15 @@ public class MessageEntity {
         return message;
     }
 
+    /** A call that is over, from its caller; {@code text} is for the chat list and notifications. */
+    public static MessageEntity call(UUID groupId, UUID callerId, UUID callId, CallInfo call, String text, Instant now) {
+        MessageEntity message = card(groupId, callerId, MessageType.CALL, callId, text, now);
+        message.callVideo = call.video();
+        message.callOutcome = call.outcome();
+        message.callDurationSeconds = call.durationSeconds();
+        return message;
+    }
+
     /** A message forwarded from another group chat. */
     public static MessageEntity forwarded(
             UUID groupId,
@@ -290,6 +309,11 @@ public class MessageEntity {
     /** How long a voice message is; null for the others. */
     public Integer getAttachmentDurationMs() {
         return attachmentDurationMs;
+    }
+
+    /** Null for everything but a CALL. */
+    public CallInfo getCall() {
+        return callOutcome == null ? null : new CallInfo(callVideo, callOutcome, callDurationSeconds);
     }
 
     public Instant getCreatedAt() {

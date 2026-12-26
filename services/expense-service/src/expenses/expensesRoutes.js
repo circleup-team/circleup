@@ -7,6 +7,10 @@ import {
   validateUuid,
 } from './expensesValidation.js';
 
+function peopleOf(payload) {
+  return [payload.paidBy, ...payload.participants.map((participant) => participant.userId)];
+}
+
 export function createExpensesRouter(expensesService, groupAccess = noGroupAccessCheck) {
   const router = Router();
 
@@ -18,7 +22,7 @@ export function createExpensesRouter(expensesService, groupAccess = noGroupAcces
   router.post('/api/v1/groups/:groupId/expenses', requireUser, async (req, res) => {
     const groupId = validateUuid(req.params.groupId, 'groupId');
     const payload = validateCreateExpenseBody(req.body, req.currentUser.userId);
-    await groupAccess.requireMember(groupId, req.currentUser);
+    await groupAccess.requireMember(groupId, req.currentUser, peopleOf(payload));
     const header = req.get('Idempotency-Key');
     const key = header === undefined ? null : validateUuid(header, 'Idempotency-Key').toLowerCase();
     const { expense, created } = await expensesService.createExpense({ groupId, actor: req.currentUser, payload, key });
@@ -44,6 +48,7 @@ export function createExpensesRouter(expensesService, groupAccess = noGroupAcces
     const expense = await expensesService.getExpense(expenseId);
     if (actor.role !== 'ADMIN') await groupAccess.requireMember(expense.groupId, actor);
     const payload = validateCreateExpenseBody(req.body, expense.paidBy);
+    if (actor.role !== 'ADMIN') await groupAccess.requireMember(expense.groupId, actor, peopleOf(payload));
     payload.participants = payload.participants.map((item) => ({
       ...item, userId: item.userId.trim().toLowerCase(),
     }));

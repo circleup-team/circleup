@@ -3,9 +3,11 @@ package com.circleup.chat.direct;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -115,6 +117,24 @@ public class DirectConversationStore {
                         rs.getObject("peer_id", UUID.class),
                         rs.getObject("created_at", OffsetDateTime.class).toInstant()),
                 userId, userId, userId);
+    }
+
+    /** The conversations {@code userId} gets no notifications from. */
+    public Set<UUID> mutedBy(UUID userId) {
+        return new HashSet<>(jdbc.query(
+                "SELECT conversation_id FROM direct_chat_mutes WHERE user_id = ?",
+                (rs, rowNum) -> rs.getObject("conversation_id", UUID.class),
+                userId));
+    }
+
+    public void setMuted(UUID conversationId, UUID userId, boolean muted) {
+        if (muted) {
+            jdbc.update("INSERT INTO direct_chat_mutes (conversation_id, user_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
+                    conversationId, userId);
+        } else {
+            jdbc.update("DELETE FROM direct_chat_mutes WHERE conversation_id = ? AND user_id = ?",
+                    conversationId, userId);
+        }
     }
 
     /** Compares UUIDs unsigned big-endian (matching PostgreSQL's uuid comparison). */

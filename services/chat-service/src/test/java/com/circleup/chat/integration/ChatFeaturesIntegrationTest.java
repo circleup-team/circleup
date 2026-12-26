@@ -181,6 +181,11 @@ class ChatFeaturesIntegrationTest {
         String insert = "INSERT INTO messages (group_id, sender_id, type, body, reference_id) VALUES (?, ?, ?, 'x', ?)";
         UUID user = ASHA.userId();
         for (MessageType type : MessageType.values()) {
+            if (type == MessageType.CALL) {
+                assertThatThrownBy(() -> jdbc.update(insert, GROUP, user, "CALL", UUID.randomUUID()))
+                        .isInstanceOf(DataIntegrityViolationException.class); // How it went is missing.
+                continue;
+            }
             UUID sender = type == MessageType.SYSTEM ? null : user;
             jdbc.update(insert, GROUP, sender, type.name(), type.isCard() ? UUID.randomUUID() : null);
             assertThatThrownBy(() -> jdbc.update(insert, GROUP, sender, type.name(),

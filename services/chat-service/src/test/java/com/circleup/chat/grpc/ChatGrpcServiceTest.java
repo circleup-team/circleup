@@ -14,20 +14,26 @@ import com.circleup.chat.direct.DirectConversation;
 import com.circleup.chat.direct.DirectConversationStore;
 import com.circleup.chat.exception.ChatException;
 import com.circleup.chat.grpc.server.ChatGrpcService;
+import com.circleup.chat.membership.MembershipGuard;
+import com.circleup.chat.messages.CallInfo;
 import com.circleup.chat.messages.MessageDto;
 import com.circleup.chat.messages.MessageService;
 import com.circleup.chat.messages.MessageType;
 import com.circleup.chat.messages.SendResult;
 import com.circleup.chat.rules.ChatRuleService;
 import com.circleup.chat.rules.EffectiveChatRules;
+import com.circleup.proto.chat.v1.CallOutcome;
 import com.circleup.proto.chat.v1.CardType;
 import com.circleup.proto.chat.v1.CardsChangedRequest;
 import com.circleup.proto.chat.v1.ChatServiceGrpc;
+import com.circleup.proto.chat.v1.GetDirectParticipantsRequest;
+import com.circleup.proto.chat.v1.GetDirectParticipantsResponse;
 import com.circleup.proto.chat.v1.GetRulesRequest;
 import com.circleup.proto.chat.v1.GetRulesResponse;
 import com.circleup.proto.chat.v1.IsDirectParticipantRequest;
 import com.circleup.proto.chat.v1.PostCardMessageRequest;
 import com.circleup.proto.chat.v1.PostCardMessageResponse;
+import com.circleup.proto.chat.v1.PostDirectCallMessageRequest;
 import com.circleup.proto.chat.v1.PostDirectCallSystemMessageRequest;
 import com.circleup.proto.chat.v1.PostSystemMessageRequest;
 import io.grpc.ManagedChannel;
@@ -51,6 +57,7 @@ class ChatGrpcServiceTest {
     private final ChatRuleService ruleService = mock(ChatRuleService.class);
     private final MessageService messageService = mock(MessageService.class);
     private final DirectConversationStore directConversations = mock(DirectConversationStore.class);
+    private final MembershipGuard membership = mock(MembershipGuard.class);
     private Server server;
     private ManagedChannel channel;
     private ChatServiceGrpc.ChatServiceBlockingStub stub;
@@ -60,6 +67,7 @@ class ChatGrpcServiceTest {
         String name = InProcessServerBuilder.generateName();
         ChatGrpcService service = new ChatGrpcService(ruleService, messageService);
         service.setDirectConversations(directConversations);
+        service.setMembership(membership);
         server = InProcessServerBuilder.forName(name).directExecutor()
                 .addService(service).build().start();
         channel = InProcessChannelBuilder.forName(name).directExecutor().build();
@@ -118,6 +126,65 @@ class ChatGrpcServiceTest {
         assertThat(isParticipant(UUID.randomUUID().toString(), asha)).isFalse();
         assertThat(catchThrowableOfType(StatusRuntimeException.class, () -> isParticipant("nope", asha))
                 .getStatus().getCode()).isEqualTo(Status.Code.INVALID_ARGUMENT);
+    }
+
+    @Test
+    void namesThePeopleOfADirectChatAndWhetherTheyMayWrite() {
+        UUID asha = UUID.randomUUID();
+        UUID ravi = UUID.randomUUID();
+        UUID conversation = UUID.randomUUID();
+        when(directConversations.findParticipants(any())).thenReturn(Optional.empty());
+        when(directConversations.findParticipants(conversation))
+                .thenReturn(Optional.of(DirectConversationStore.canonicalPair(asha, ravi)));
+        when(ruleService.getEffectiveRules("", "")).thenReturn(new EffectiveChatRules(true, 500, 10, true));
+
+        GetDirectParticipantsResponse open = participants(conversation);
+        assertThat(open.getUserIdsList()).containsExactlyInAnyOrder(asha.toString(), ravi.toString());
+        assertThat(open.getCanWrite()).isTrue();
+
+        when(membership.isDirectBlocked(conversation)).thenReturn(true);
+        assertThat(participants(conversation).getCanWrite()).isFalse();
+        when(membership.isDirectBlocked(conversation)).thenReturn(false);
+        when(ruleService.getEffectiveRules("", "")).thenReturn(new EffectiveChatRules(true, 500, 10, false));
+        assertThat(participants(conversation).getCanWrite()).isFalse();
+
+        GetDirectParticipantsResponse group = participants(UUID.randomUUID());
+        assertThat(group.getUserIdsList()).isEmpty();
+        assertThat(group.getCanWrite()).isFalse();
+    }
+
+    private GetDirectParticipantsResponse participants(UUID conversationId) {
+        return stub.getDirectParticipants(
+                GetDirectParticipantsRequest.newBuilder().setConversationId(conversationId.toString()).build());
+    }
+
+    @Test
+    void postsACallToThePairsConversation() {
+        UUID caller = UUID.randomUUID();
+        UUID callee = UUID.randomUUID();
+        UUID conversation = UUID.randomUUID();
+        UUID call = UUID.randomUUID();
+        when(directConversations.getOrCreate(eq(caller), eq(callee), any()))
+                .thenReturn(new DirectConversation(conversation, callee, Instant.parse("2026-12-25T10:00:00Z")));
+        MessageDto posted = new MessageDto(UUID.randomUUID(), conversation, caller, MessageType.CALL,
+                "Missed call", Instant.parse("2026-12-25T10:00:00Z"), false);
+        when(messageService.postCall(conversation, caller, call,
+                new CallInfo(true, CallInfo.Outcome.MISSED, 0), "Missed call")).thenReturn(posted);
+        PostDirectCallMessageRequest good = PostDirectCallMessageRequest.newBuilder()
+                .setCallId(call.toString()).setCallerId(caller.toString()).setCalleeId(callee.toString())
+                .setVideo(true).setOutcome(CallOutcome.CALL_OUTCOME_MISSED).setText("Missed call").build();
+
+        assertThat(stub.postDirectCallMessage(good).getMessageId()).isEqualTo(posted.messageId().toString());
+
+        for (PostDirectCallMessageRequest bad : List.of(
+                good.toBuilder().clearCallId().build(),
+                good.toBuilder().setCalleeId(caller.toString()).build(),
+                good.toBuilder().clearOutcome().build(),
+                good.toBuilder().setDurationSeconds(-1).build(),
+                good.toBuilder().setText(" ").build())) {
+            assertThat(catchThrowableOfType(StatusRuntimeException.class, () -> stub.postDirectCallMessage(bad))
+                    .getStatus().getCode()).isEqualTo(Status.Code.INVALID_ARGUMENT);
+        }
     }
 
     private boolean isParticipant(String conversationId, UUID userId) {

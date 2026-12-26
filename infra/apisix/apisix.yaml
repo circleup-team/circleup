@@ -948,6 +948,7 @@ routes:
   methods:
   - GET
   - POST
+  - PUT
   - OPTIONS
   priority: 65
   upstream_id: chat-service-upstream

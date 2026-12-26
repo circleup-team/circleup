@@ -81,7 +81,7 @@ class MessageActionsControllerTest {
     void pinUnpinAndFetchPinnedReturnExpectedPayloads() throws Exception {
         MessageDto pinned = new MessageDto(
                 MESSAGE_ID, GROUP, USER_ID, MessageType.TEXT, "Gate 2",
-                NOW, false, null, null, null, null, null, null, NOW, USER_ID, null, null, NOW.plusSeconds(86_400));
+                NOW, false, null, null, null, null, null, null, NOW, USER_ID, null, null, NOW.plusSeconds(86_400), null);
         when(messageService.pin(CURRENT_USER, GROUP, MESSAGE_ID, PinDuration.DAY)).thenReturn(pinned);
         when(messageService.pin(CURRENT_USER, GROUP, MESSAGE_ID, PinDuration.ALWAYS)).thenReturn(pinned);
         when(messageService.pinned(USER_ID, GROUP)).thenReturn(List.of(pinned));

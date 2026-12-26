@@ -12,12 +12,15 @@ import com.circleup.chat.exception.ChatException;
 import com.circleup.chat.exception.ChatException.Reason;
 import com.circleup.chat.grpc.client.GroupServiceClient;
 import com.circleup.chat.messages.AttachmentRequest;
+import com.circleup.chat.messages.CallInfo;
 import com.circleup.chat.messages.MessageDto;
+import com.circleup.chat.messages.MessageSearchResponse;
 import com.circleup.chat.messages.MessageService;
 import com.circleup.chat.messages.MessageType;
 import com.circleup.chat.messages.PinDuration;
 import com.circleup.chat.polls.CreatePollRequest;
 import com.circleup.chat.polls.PollService;
+import com.circleup.chat.polls.VotePollRequest;
 import com.circleup.chat.reactions.ReactionService;
 import com.circleup.chat.reads.ChatReadService;
 import com.circleup.chat.rules.ChatRuleService;
@@ -149,7 +152,7 @@ class DirectChatIntegrationTest {
     }
 
     @Test
-    void supportsMessagesRepliesEditsPinsReactionsReadsAndBlocksPollsAndGroupOnlyCards() {
+    void supportsMessagesRepliesEditsPinsReactionsReadsAndPollsAndCards() {
         DirectChatDto dm = directChatService.openOrCreate(ASHA, RAVI_ID);
         UUID convId = dm.conversationId();
 
@@ -176,16 +179,81 @@ class DirectChatIntegrationTest {
         assertThat(catchThrowableOfType(ChatException.class,
                 () -> messageService.send(OUTSIDER, convId, "intrude", null)).getReason()).isEqualTo(Reason.FORBIDDEN);
 
-        // No polls, expenses, events or payments in direct chats; media/location cards work.
+        MessageDto poll = pollService.create(
+                ASHA, convId, new CreatePollRequest("Dinner?", List.of("A", "B"), false, null)).message();
+        assertThat(pollService.vote(RAVI, convId, poll.messageId(),
+                new VotePollRequest(poll.poll().options().getFirst().id(), null)).totalVotes()).isOne();
+        for (MessageType type : List.of(
+                MessageType.EXPENSE, MessageType.EVENT, MessageType.PAYMENT, MessageType.PHOTO)) {
+            assertThat(messageService.postCard(ASHA_ID, "org-1", "IN-KL", convId,
+                    type, UUID.randomUUID(), "Dinner").created()).isTrue();
+            assertThat(catchThrowableOfType(ChatException.class,
+                    () -> messageService.postCard(OUTSIDER_ID, "org-1", "IN-KL", convId,
+                            type, UUID.randomUUID(), "Dinner")).getReason()).isEqualTo(Reason.FORBIDDEN);
+        }
+    }
+
+    @Test
+    void keepsOneMessagePerCall() {
+        UUID convId = directChatService.openOrCreate(ASHA, RAVI_ID).conversationId();
+        UUID callId = UUID.randomUUID();
+        CallInfo missed = new CallInfo(true, CallInfo.Outcome.MISSED, 0);
+        MessageDto first = messageService.postCall(convId, ASHA_ID, callId, missed, "Missed call");
+        assertThat(messageService.postCall(convId, ASHA_ID, callId, missed, "Missed call").messageId())
+                .isEqualTo(first.messageId());
+
+        MessageDto read = messageService.history(RAVI_ID, convId, null, null).items().getFirst();
+        assertThat(read.type()).isEqualTo(MessageType.CALL);
+        assertThat(read.senderId()).isEqualTo(ASHA_ID);
+        assertThat(read.call()).isEqualTo(missed);
+        assertThat(readService.unread(RAVI_ID, convId).unreadCount()).isOne();
+        assertThat(messageService.delete(ASHA_ID, convId, first.messageId()).call()).isNull();
+    }
+
+    @Test
+    void mutesForOnePersonOnly() {
+        UUID convId = directChatService.openOrCreate(ASHA, RAVI_ID).conversationId();
+        assertThat(directChatService.setMuted(ASHA, convId, true).muted()).isTrue();
+        directChatService.setMuted(ASHA, convId, true);
+
+        assertThat(directChatService.getForUser(ASHA, convId).muted()).isTrue();
+        assertThat(directChatService.listForUser(ASHA)).extracting(DirectChatDto::muted).containsExactly(true);
+        assertThat(directChatService.openOrCreate(RAVI, ASHA_ID).muted()).isFalse();
         assertThat(catchThrowableOfType(ChatException.class,
-                () -> pollService.create(ASHA, convId, new CreatePollRequest("Dinner?", List.of("A", "B"), false, null)))
-                .getReason()).isEqualTo(Reason.BAD_REQUEST);
+                () -> directChatService.setMuted(OUTSIDER, convId, true)).getReason()).isEqualTo(Reason.FORBIDDEN);
+
+        directChatService.setMuted(ASHA, convId, false);
+        assertThat(directChatService.getForUser(ASHA, convId).muted()).isFalse();
+    }
+
+    @Test
+    void listsWhatWasSharedNewestFirst() {
+        UUID convId = directChatService.openOrCreate(ASHA, RAVI_ID).conversationId();
+        MessageDto photo1 = sendAttachment(ASHA, convId, "IMAGE", null);
+        MessageDto photo2 = sendAttachment(RAVI, convId, "IMAGE", null);
+        MessageDto file = sendAttachment(RAVI, convId, "FILE", null);
+        sendAttachment(RAVI, convId, "VOICE", 900);
+        MessageDto link = messageService.send(ASHA, convId, "Look: HTTPS://example.com/a_b", null).message();
+        messageService.send(ASHA, convId, "http is a protocol", null);
+
+        MessageSearchResponse newest = messageService.shared(ASHA_ID, convId, "media", null, 1);
+        assertThat(newest.items()).extracting(MessageDto::messageId).containsExactly(photo2.messageId());
+        assertThat(newest.hasMore()).isTrue();
+        assertThat(messageService.shared(ASHA_ID, convId, "MEDIA", newest.nextBefore(), 1).items())
+                .extracting(MessageDto::messageId).containsExactly(photo1.messageId());
+        assertThat(messageService.shared(RAVI_ID, convId, "FILES", null, null).items())
+                .extracting(MessageDto::messageId).containsExactly(file.messageId());
+        assertThat(messageService.shared(RAVI_ID, convId, "LINKS", null, null).items())
+                .extracting(MessageDto::messageId).containsExactly(link.messageId());
+
+        messageService.delete(RAVI_ID, convId, photo2.messageId());
+        assertThat(messageService.shared(ASHA_ID, convId, "MEDIA", null, null).items()).hasSize(1);
         assertThat(catchThrowableOfType(ChatException.class,
-                () -> messageService.postCard(ASHA_ID, "org-1", "IN-KL", convId,
-                        MessageType.EXPENSE, UUID.randomUUID(), "Dinner INR 500"))
-                .getReason()).isEqualTo(Reason.FORBIDDEN);
-        assertThat(messageService.postCard(ASHA_ID, "org-1", "IN-KL", convId,
-                        MessageType.PHOTO, UUID.randomUUID(), "Photo").created()).isTrue();
+                () -> messageService.shared(OUTSIDER_ID, convId, "MEDIA", null, null)).getReason())
+                .isEqualTo(Reason.FORBIDDEN);
+        assertThat(catchThrowableOfType(ChatException.class,
+                () -> messageService.shared(ASHA_ID, convId, "MUSIC", null, null)).getReason())
+                .isEqualTo(Reason.BAD_REQUEST);
     }
 
     @Test
@@ -235,6 +303,12 @@ class DirectChatIntegrationTest {
             assertThat(catchThrowableOfType(ChatException.class,
                     () -> sendAttachment(RAVI, convId, kind, 1_000)).getReason()).isEqualTo(Reason.FORBIDDEN);
         }
+        assertThat(catchThrowableOfType(ChatException.class,
+                () -> messageService.postCard(ASHA_ID, "org-1", "IN-KL", convId,
+                        MessageType.EXPENSE, UUID.randomUUID(), "Dinner")).getReason()).isEqualTo(Reason.FORBIDDEN);
+        assertThat(catchThrowableOfType(ChatException.class,
+                () -> pollService.create(ASHA, convId, new CreatePollRequest("Dinner?", List.of("A", "B"), false, null)))
+                .getReason()).isEqualTo(Reason.FORBIDDEN);
         assertThat(catchThrowableOfType(ChatException.class,
                 () -> messageService.edit(ASHA, convId, m.messageId(), "nope")).getReason()).isEqualTo(Reason.FORBIDDEN);
         assertThat(catchThrowableOfType(ChatException.class,

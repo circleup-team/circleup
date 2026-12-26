@@ -32,7 +32,11 @@ async function main() {
   const cache = createRulesCache(redisClient);
   const balanceCache = createBalanceCache(redisClient);
   const rulesService = createRulesService({ pool, cache });
-  const chatCards = security.chatClient ? createExpenseChatCards(security.chatClient) : noExpenseCards;
+  const chatCards = security.chatClient
+    ? createExpenseChatCards(security.chatClient, {
+        expenses: config.expenseCardsEnabled, payments: config.paymentCardsEnabled,
+      })
+    : noExpenseCards;
   const expensesService = createExpensesService({ pool, rulesService, balanceCache, chatCards });
   const balancesService = createBalancesService({ pool, balanceCache });
 

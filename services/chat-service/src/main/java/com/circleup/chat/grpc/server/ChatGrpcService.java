@@ -3,22 +3,28 @@ package com.circleup.chat.grpc.server;
 import com.circleup.chat.direct.DirectConversation;
 import com.circleup.chat.direct.DirectConversationStore;
 import com.circleup.chat.exception.ChatException;
+import com.circleup.chat.membership.MembershipGuard;
+import com.circleup.chat.messages.CallInfo;
 import com.circleup.chat.messages.MessageDto;
 import com.circleup.chat.messages.MessageService;
 import com.circleup.chat.messages.MessageType;
 import com.circleup.chat.messages.SendResult;
 import com.circleup.chat.rules.ChatRuleService;
 import com.circleup.chat.rules.EffectiveChatRules;
+import com.circleup.proto.chat.v1.CallOutcome;
 import com.circleup.proto.chat.v1.CardType;
 import com.circleup.proto.chat.v1.CardsChangedRequest;
 import com.circleup.proto.chat.v1.CardsChangedResponse;
 import com.circleup.proto.chat.v1.ChatServiceGrpc;
+import com.circleup.proto.chat.v1.GetDirectParticipantsRequest;
+import com.circleup.proto.chat.v1.GetDirectParticipantsResponse;
 import com.circleup.proto.chat.v1.GetRulesRequest;
 import com.circleup.proto.chat.v1.GetRulesResponse;
 import com.circleup.proto.chat.v1.IsDirectParticipantRequest;
 import com.circleup.proto.chat.v1.IsDirectParticipantResponse;
 import com.circleup.proto.chat.v1.PostCardMessageRequest;
 import com.circleup.proto.chat.v1.PostCardMessageResponse;
+import com.circleup.proto.chat.v1.PostDirectCallMessageRequest;
 import com.circleup.proto.chat.v1.PostDirectCallSystemMessageRequest;
 import com.circleup.proto.chat.v1.PostSystemMessageRequest;
 import com.circleup.proto.chat.v1.PostSystemMessageResponse;
@@ -26,10 +32,12 @@ import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 /**
@@ -44,6 +52,9 @@ public class ChatGrpcService extends ChatServiceGrpc.ChatServiceImplBase {
     private final ChatRuleService ruleService;
     private final MessageService messageService;
     private DirectConversationStore directConversations;
+    private MembershipGuard membership;
+    @Value("${FEATURE_DIRECT_CARDS:true}")
+    private boolean directCards = true;
 
     @Autowired
     public ChatGrpcService(ChatRuleService ruleService, MessageService messageService) {
@@ -54,6 +65,11 @@ public class ChatGrpcService extends ChatServiceGrpc.ChatServiceImplBase {
     @Autowired(required = false)
     public void setDirectConversations(DirectConversationStore directConversations) {
         this.directConversations = directConversations;
+    }
+
+    @Autowired(required = false)
+    public void setMembership(MembershipGuard membership) {
+        this.membership = membership;
     }
 
     @Override
@@ -224,6 +240,87 @@ public class ChatGrpcService extends ChatServiceGrpc.ChatServiceImplBase {
         }
         responseObserver.onNext(IsDirectParticipantResponse.newBuilder().setParticipant(participant).build());
         responseObserver.onCompleted();
+    }
+
+    @Override
+    public void getDirectParticipants(
+            GetDirectParticipantsRequest request,
+            StreamObserver<GetDirectParticipantsResponse> responseObserver
+    ) {
+        GetDirectParticipantsResponse.Builder response = GetDirectParticipantsResponse.newBuilder();
+        try {
+            UUID conversationId = uuid("conversation_id", request.getConversationId());
+            Optional<DirectConversationStore.Pair> pair = directCards && directConversations != null
+                    ? directConversations.findParticipants(conversationId)
+                    : Optional.empty();
+            if (pair.isPresent()) {
+                EffectiveChatRules rules = ruleService.getEffectiveRules(request.getOrgId(), request.getRegion());
+                response.addUserIds(pair.get().low().toString())
+                        .addUserIds(pair.get().high().toString())
+                        .setCanWrite(rules.chatEnabled() && rules.directMessagesEnabled()
+                                && membership != null && !membership.isDirectBlocked(conversationId));
+            }
+        } catch (ChatException ex) {
+            responseObserver.onError(status(ex.getReason()).withDescription(ex.getMessage()).asRuntimeException());
+            return;
+        } catch (RuntimeException ex) {
+            log.error("Could not look up the participants of conversation {}", request.getConversationId(), ex);
+            responseObserver.onError(
+                    Status.INTERNAL.withDescription("Could not look up the conversation").asRuntimeException());
+            return;
+        }
+        responseObserver.onNext(response.build());
+        responseObserver.onCompleted();
+    }
+
+    @Override
+    public void postDirectCallMessage(
+            PostDirectCallMessageRequest request,
+            StreamObserver<PostSystemMessageResponse> responseObserver
+    ) {
+        MessageDto message;
+        try {
+            UUID callId = uuid("call_id", request.getCallId());
+            UUID callerId = uuid("caller_id", request.getCallerId());
+            UUID calleeId = uuid("callee_id", request.getCalleeId());
+            String text = request.getText().strip();
+            if (callerId.equals(calleeId) || request.getDurationSeconds() < 0
+                    || text.isEmpty() || text.length() > MessageService.MAX_CARD_PREVIEW_LENGTH) {
+                throw new ChatException(ChatException.Reason.BAD_REQUEST,
+                        "Two different people, a duration and a text are required");
+            }
+            CallInfo call = new CallInfo(
+                    request.getVideo(), callOutcome(request.getOutcome()), request.getDurationSeconds());
+            if (directConversations == null) {
+                throw new ChatException(ChatException.Reason.UNAVAILABLE, "Direct conversations not enabled");
+            }
+            DirectConversation conversation = directConversations.getOrCreate(
+                    callerId, calleeId, Instant.now().truncatedTo(ChronoUnit.MICROS));
+            message = messageService.postCall(conversation.conversationId(), callerId, callId, call, text);
+        } catch (ChatException ex) {
+            responseObserver.onError(status(ex.getReason()).withDescription(ex.getMessage()).asRuntimeException());
+            return;
+        } catch (RuntimeException ex) {
+            log.error("Could not post call {}", request.getCallId(), ex);
+            responseObserver.onError(
+                    Status.INTERNAL.withDescription("Could not post the message").asRuntimeException());
+            return;
+        }
+        responseObserver.onNext(PostSystemMessageResponse.newBuilder()
+                .setMessageId(message.messageId().toString())
+                .build());
+        responseObserver.onCompleted();
+    }
+
+    private static CallInfo.Outcome callOutcome(CallOutcome outcome) {
+        return switch (outcome) {
+            case CALL_OUTCOME_ANSWERED -> CallInfo.Outcome.ANSWERED;
+            case CALL_OUTCOME_MISSED -> CallInfo.Outcome.MISSED;
+            case CALL_OUTCOME_DECLINED -> CallInfo.Outcome.DECLINED;
+            case CALL_OUTCOME_CANCELLED -> CallInfo.Outcome.CANCELLED;
+            case CALL_OUTCOME_UNSPECIFIED, UNRECOGNIZED ->
+                    throw new ChatException(ChatException.Reason.BAD_REQUEST, "outcome is required");
+        };
     }
 
     private static UUID uuid(String field, String value) {

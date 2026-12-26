@@ -67,6 +67,18 @@ public class MessageController {
         return messageService.search(user.userId(), groupId, query, before, limit);
     }
 
+    /** The photos, files or links of the chat, newest first. 404 with FEATURE_SHARED_MEDIA off. */
+    @GetMapping("/messages/shared")
+    public MessageSearchResponse shared(
+            @AuthenticationPrincipal CurrentUser user,
+            @PathVariable UUID groupId,
+            @RequestParam(required = false) String kind,
+            @RequestParam(required = false) UUID before,
+            @RequestParam(required = false) Integer limit
+    ) {
+        return messageService.shared(user.userId(), groupId, kind, before, limit);
+    }
+
     /** 200 with the edited message. Only the sender can edit a text message. */
     @PatchMapping("/messages/{messageId}")
     public MessageDto edit(

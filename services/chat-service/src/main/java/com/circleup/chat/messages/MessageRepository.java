@@ -52,6 +52,17 @@ public interface MessageRepository extends JpaRepository<MessageEntity, UUID> {
             order by m.createdAt desc, m.id desc""")
     List<MessageEntity> search(UUID groupId, String pattern, Instant createdAt, UUID id, Pageable page);
 
+    /** The messages of these types before ({@code createdAt}, {@code id}), newest first. */
+    @Query("""
+            select m from MessageEntity m
+            where m.groupId = :groupId
+              and m.type in :types
+              and m.deletedAt is null
+              and (m.createdAt < :createdAt or (m.createdAt = :createdAt and m.id < :id))
+            order by m.createdAt desc, m.id desc""")
+    List<MessageEntity> findShared(
+            UUID groupId, Collection<MessageType> types, Instant createdAt, UUID id, Pageable page);
+
     /** The reactions on these messages, oldest first. */
     @Query(nativeQuery = true, value = """
             SELECT message_id AS "messageId", user_id AS "userId", emoji AS "emoji"

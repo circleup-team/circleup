@@ -16,6 +16,10 @@ service ChatService {
   rpc PostSystemMessage(PostSystemMessageRequest) returns (PostSystemMessageResponse);
   // Posts a SYSTEM line ("Missed call", "Call, 4 min") into an existing 1:1 direct chat if present.
   rpc PostDirectCallSystemMessage(PostDirectCallSystemMessageRequest) returns (PostSystemMessageResponse);
+  // Adds a finished call between two people to their direct chat as a message from the caller, opening
+  // the chat if they have none. Safe to repeat: there is one message per call. Nobody is notified.
+  // INVALID_ARGUMENT for a bad ID, outcome or duration, or an empty or too long text.
+  rpc PostDirectCallMessage(PostDirectCallMessageRequest) returns (PostSystemMessageResponse);
   // Adds a card about something the calling service owns, e.g. an expense just created, as a
   // message from the member who made it. Members see it live and those who are away are notified.
   // Safe to repeat: there is one card per type, reference_id and conversation.
@@ -34,6 +38,10 @@ service ChatService {
   // chat with this ID, e.g. for a group. For Media Service, which guards the chat's attachments.
   // INVALID_ARGUMENT for a bad ID.
   rpc IsDirectParticipant(IsDirectParticipantRequest) returns (IsDirectParticipantResponse);
+  // The two people of a direct chat, for services that keep something of a conversation (expenses,
+  // events). No user_ids when there is no direct chat with this ID, e.g. for a group, or when
+  // FEATURE_DIRECT_CARDS is off. INVALID_ARGUMENT for a bad ID.
+  rpc GetDirectParticipants(GetDirectParticipantsRequest) returns (GetDirectParticipantsResponse);
 }
 
 // The org's rules win over the region's, which win over the global ones.
@@ -63,6 +71,27 @@ message PostDirectCallSystemMessageRequest {
   string user_a = 1;
   string user_b = 2;
   string body = 3;
+}
+
+enum CallOutcome {
+  CALL_OUTCOME_UNSPECIFIED = 0;
+  CALL_OUTCOME_ANSWERED = 1;
+  CALL_OUTCOME_MISSED = 2;
+  CALL_OUTCOME_DECLINED = 3;
+  // The caller hung up before it was answered.
+  CALL_OUTCOME_CANCELLED = 4;
+}
+
+message PostDirectCallMessageRequest {
+  string call_id = 1;
+  string caller_id = 2;
+  string callee_id = 3;
+  bool video = 4;
+  CallOutcome outcome = 5;
+  // How long they talked; 0 unless answered.
+  int32 duration_seconds = 6;
+  // For the chat list and apps without call messages, e.g. "Missed call".
+  string text = 7;
 }
 
 message PostSystemMessageResponse {
@@ -110,6 +139,20 @@ message IsDirectParticipantRequest {
 
 message IsDirectParticipantResponse {
   bool participant = 1;
+}
+
+message GetDirectParticipantsRequest {
+  string conversation_id = 1;
+  // Of the acting user, for the chat rules. Empty if there is none or it is not known.
+  string org_id = 2;
+  string region = 3;
+}
+
+message GetDirectParticipantsResponse {
+  repeated string user_ids = 1;
+  // Whether they may write to each other now. False when one blocked the other, when chat or direct
+  // messages are off, and when that could not be checked.
+  bool can_write = 2;
 }
 
 message PostCardMessageResponse {
