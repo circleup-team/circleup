@@ -31,7 +31,7 @@ async function page(over: object = {}): Promise<string> {
         createdAt: '2026-12-01T09:00:00Z', updatedAt: '2026-12-01T09:00:00Z',
       },
       members: MEMBERS, memberName: nameOf, currentUserId: 'o', isOwner: true, canManage: true, pendingInvites: 0,
-      onClose: noop, onOpenChat: noop, onSearch: noop, onOpenSection: noop, onOpenPhotos: noop, onEdit: noop, onInvite: noop, onLeave: noop,
+      onClose: noop, onOpenChat: noop, onSearch: noop, onOpenSection: noop, onOpenPhotos: noop, onOpenAlbums: noop, onEdit: noop, onInvite: noop, onLeave: noop,
       onDelete: noop, onSelectMember: noop, onMakeOwner: noop, onRemoveMember: noop, onChangeSettings: noop, showShared: true,
       ...over,
     }),
@@ -51,6 +51,7 @@ test('the owner sees every action and can manage everyone else', async () => {
   const html = await page();
   assert.deepEqual(tiles(html), ['Open Group', 'Search', 'Leave', 'Mute', 'More']);
   assert.match(html, /Beach and food/);
+  assert.match(html, /Photos.*Albums.*Expenses.*Payments.*Events.*Map/s);
   assert.match(html, /Members.*Media.*Files.*Links/s);
   assert.match(html, /Add Members/);
   assert.deepEqual(managed(html), ['Meera', 'Bala', 'Zoya']);
