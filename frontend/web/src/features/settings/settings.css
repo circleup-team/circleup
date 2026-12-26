@@ -873,7 +873,7 @@ button.cu-settings-choice:hover:not(:disabled) {
   padding: 0;
   border: 1.5px solid rgba(255, 255, 255, 0.06);
   border-radius: 8px;
-  background-color: #06080c;
+  background-color: #000000;
   color: var(--text-h);
   font: inherit;
   overflow: hidden;
@@ -899,8 +899,8 @@ button.cu-settings-choice:hover:not(:disabled) {
   inset: 0;
   -webkit-mask-repeat: repeat;
   mask-repeat: repeat;
-  -webkit-mask-size: 210px 210px;
-  mask-size: 210px 210px;
+  -webkit-mask-size: 400px 400px;
+  mask-size: 400px 400px;
   pointer-events: none;
 }
 

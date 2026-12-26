@@ -1,84 +1,251 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="360" height="360" viewBox="0 0 360 360" fill="none" stroke="#000000" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">
-  <!-- Tile 7: Retro Arcade — upright cabinet, handheld, dual-stick pad, 3D glasses, tetrominoes, pixel heart, bat, boat, bananas -->
-  <!-- Classic Gamepad top-left -->
-  <g transform="translate(48 48) rotate(-22)">
-    <path d="M-16 -9 H16 C23 -9 26 2 24 10 C22 14 18 14 14 10 L9 6 H-9 L-14 10 C-18 14 -22 14 -24 10 C-26 2 -23 -9 -16 -9 Z" />
-    <path d="M-13 -2 V4 M-16 1 H-10" />
-    <circle cx="11" cy="-2" r="1.5" /><circle cx="15" cy="1" r="1.5" />
-  </g>
-  <!-- Retro Handheld Console -->
-  <g transform="translate(154 52) rotate(-24)">
-    <rect x="-18" y="-24" width="36" height="48" rx="5" />
-    <rect x="-12" y="-18" width="24" height="17" rx="2" />
-    <path d="M-9 7 V15 M-13 11 H-5" />
-    <circle cx="8" cy="9" r="2.2" /><circle cx="13" cy="13" r="2.2" />
-  </g>
-  <!-- Retro Oval Gamepad -->
-  <g transform="translate(274 66) rotate(24)">
-    <rect x="-26" y="-14" width="52" height="28" rx="14" />
-    <path d="M-14 -4 V4 M-18 0 H-10" />
-    <circle cx="10" cy="-3" r="2" /><circle cx="16" cy="2" r="2" /><circle cx="7" cy="4" r="2" />
-  </g>
-  <!-- Tetromino + Isometric Cube -->
-  <g transform="translate(52 126) rotate(14)">
-    <rect x="-16" y="-6" width="10" height="10" /><rect x="-6" y="-6" width="10" height="10" />
-    <rect x="4" y="-6" width="10" height="10" /><rect x="-6" y="4" width="10" height="10" />
-  </g>
-  <g transform="translate(148 118)">
-    <polygon points="0,-12 11,-6 11,6 0,12 -11,6 -11,-6" />
-    <path d="M-11 -6 L0 0 L11 -6 M0 0 V12" />
-  </g>
-  <!-- Handheld / Tablet Deck -->
-  <g transform="translate(86 178) rotate(-26)">
-    <rect x="-26" y="-15" width="52" height="30" rx="4" />
-    <rect x="-16" y="-11" width="32" height="22" rx="2" />
-  </g>
-  <!-- Dual Banana / Pixel Heart -->
-  <g transform="translate(208 158) rotate(-14)">
-    <path d="M-18 4 C-8 14 10 12 20 -6 C14 -8 10 -4 2 2 C-5 6 -12 4 -18 4 Z" />
-    <path d="M-12 12 C-2 22 14 20 24 2" />
-  </g>
-  <g transform="translate(274 152)">
-    <path d="M0 -6 H3 V-9 H9 V-6 H12 V0 H9 V3 H6 V6 H3 V9 H-3 V6 H-6 V3 H-9 V0 H-12 V-6 H-9 V-9 H-3 V-6 Z" />
-  </g>
-  <!-- Dual-stick Controller -->
-  <g transform="translate(174 218) rotate(-16)">
-    <path d="M-16 -10 H16 C22 -10 26 2 24 11 C22 15 17 15 13 10 L8 6 H-8 L-13 10 C-17 15 -22 15 -24 11 C-26 2 -22 -10 -16 -10 Z" />
-    <circle cx="-11" cy="-2" r="3" /><circle cx="11" cy="-2" r="3" />
-    <circle cx="-6" cy="4" r="2.2" /><circle cx="6" cy="4" r="2.2" />
-  </g>
-  <!-- Arcade Cabinet -->
-  <g transform="translate(56 268)">
-    <path d="M-20 26 V-4 L-12 -14 V-28 H14 V-8 L20 2 V26 Z" />
-    <rect x="-8" y="-22" width="18" height="12" rx="1.5" />
-    <path d="M-16 26 H18 M-14 0 H14 M-4 -6 V-2" />
-    <circle cx="4" cy="-2" r="2" /><circle cx="10" cy="-2" r="2" />
-  </g>
-  <!-- Classic Trident Gamepad & Paper Boat -->
-  <g transform="translate(160 282) rotate(12)">
-    <path d="M-18 -10 H18 C22 -6 22 6 16 14 H10 L7 4 H3 V16 H-3 V4 H-7 L-10 14 H-16 C-22 6 -22 -6 -18 -10 Z" />
-    <circle cx="0" cy="-2" r="2.5" /><path d="M-13 -3 V3 M-16 0 H-10" />
-  </g>
-  <g transform="translate(264 218) rotate(-18)">
-    <rect x="-24" y="-12" width="48" height="24" rx="4" />
-    <rect x="-12" y="-8" width="24" height="16" rx="1.5" />
-    <path d="M-18 -2 V4 M-21 1 H-15" /><circle cx="18" cy="1" r="2" />
-  </g>
-  <!-- 3D Glasses Bottom Left + Bat + Retro 3D Box Bottom Right -->
-  <g transform="translate(68 334)">
-    <path d="M-24 -6 H24 V8 H8 L3 2 H-3 L-8 8 H-24 Z" />
-    <path d="M-24 -6 L-12 -18 M24 -6 L12 -18" />
-    <rect x="-20" y="-2" width="14" height="7" /><rect x="6" y="-2" width="14" height="7" />
-  </g>
-  <g transform="translate(198 318) rotate(-32)">
-    <path d="M-24 -2 L18 -5 V5 L-24 2 Z" />
-    <rect x="-28" y="-3" width="4" height="6" />
-  </g>
-  <g transform="translate(294 316)">
-    <rect x="-22" y="-16" width="44" height="32" rx="3" />
-    <rect x="-16" y="-10" width="32" height="20" rx="2" />
-    <text x="-9" y="4" fill="#000000" stroke="none" font-family="monospace" font-weight="700" font-size="11">3D</text>
-  </g>
-  <circle cx="106" cy="108" r="2" /><circle cx="222" cy="108" r="2" /><circle cx="326" cy="202" r="2" />
-  <circle cx="114" cy="222" r="2" /><circle cx="240" cy="264" r="2" /><circle cx="136" cy="336" r="2" />
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="840" viewBox="0 0 840 840" fill="none" stroke="#000000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <!-- arcade: consoles, pads and cabinets, drawn for CircleUp. The tile repeats in both directions. -->
+  <defs>
+    <g id="d9"><g><path d="M-20 26 V-4 L-12 -14 V-28 H14 V-8 L20 2 V26 Z"></path><rect x="-8" y="-22" width="18" height="12" rx="1.5"></rect><path d="M-16 26 H18 M-14 0 H14 M-4 -6 V-2"></path><circle cx="4" cy="-2" r="2"></circle><circle cx="10" cy="-2" r="2"></circle></g></g>
+    <g id="d1"><g><rect x="-18" y="-24" width="36" height="48" rx="5"></rect><rect x="-12" y="-18" width="24" height="17" rx="2"></rect><path d="M-9 7 V15 M-13 11 H-5"></path><circle cx="8" cy="9" r="2.2"></circle><circle cx="13" cy="13" r="2.2"></circle></g></g>
+    <g id="d5"><g><rect x="-26" y="-15" width="52" height="30" rx="4"></rect><rect x="-16" y="-11" width="32" height="22" rx="2"></rect></g></g>
+    <g id="d2"><g><rect x="-26" y="-14" width="52" height="28" rx="14"></rect><path d="M-14 -4 V4 M-18 0 H-10"></path><circle cx="10" cy="-3" r="2"></circle><circle cx="16" cy="2" r="2"></circle><circle cx="7" cy="4" r="2"></circle></g></g>
+    <g id="d14"><g><rect x="-22" y="-16" width="44" height="32" rx="3"></rect><rect x="-16" y="-10" width="32" height="20" rx="2"></rect><text x="-9" y="4" fill="#000000" stroke="none" font-family="monospace" font-weight="700" font-size="11">3D</text></g></g>
+    <g id="d12"><g><path d="M-24 -6 H24 V8 H8 L3 2 H-3 L-8 8 H-24 Z"></path><path d="M-24 -6 L-12 -18 M24 -6 L12 -18"></path><rect x="-20" y="-2" width="14" height="7"></rect><rect x="6" y="-2" width="14" height="7"></rect></g></g>
+    <g id="d8"><g><path d="M-16 -10 H16 C22 -10 26 2 24 11 C22 15 17 15 13 10 L8 6 H-8 L-13 10 C-17 15 -22 15 -24 11 C-26 2 -22 -10 -16 -10 Z"></path><circle cx="-11" cy="-2" r="3"></circle><circle cx="11" cy="-2" r="3"></circle><circle cx="-6" cy="4" r="2.2"></circle><circle cx="6" cy="4" r="2.2"></circle></g></g>
+    <g id="d11"><g><rect x="-24" y="-12" width="48" height="24" rx="4"></rect><rect x="-12" y="-8" width="24" height="16" rx="1.5"></rect><path d="M-18 -2 V4 M-21 1 H-15"></path><circle cx="18" cy="1" r="2"></circle></g></g>
+    <g id="d0"><g><path d="M-16 -9 H16 C23 -9 26 2 24 10 C22 14 18 14 14 10 L9 6 H-9 L-14 10 C-18 14 -22 14 -24 10 C-26 2 -23 -9 -16 -9 Z"></path><path d="M-13 -2 V4 M-16 1 H-10"></path><circle cx="11" cy="-2" r="1.5"></circle><circle cx="15" cy="1" r="1.5"></circle></g></g>
+    <g id="d10"><g><path d="M-18 -10 H18 C22 -6 22 6 16 14 H10 L7 4 H3 V16 H-3 V4 H-7 L-10 14 H-16 C-22 6 -22 -6 -18 -10 Z"></path><circle cx="0" cy="-2" r="2.5"></circle><path d="M-13 -3 V3 M-16 0 H-10"></path></g></g>
+    <g id="d6"><g><path d="M-18 4 C-8 14 10 12 20 -6 C14 -8 10 -4 2 2 C-5 6 -12 4 -18 4 Z"></path><path d="M-12 12 C-2 22 14 20 24 2"></path></g></g>
+    <g id="d3"><g><rect x="-16" y="-6" width="10" height="10"></rect><rect x="-6" y="-6" width="10" height="10"></rect><rect x="4" y="-6" width="10" height="10"></rect><rect x="-6" y="4" width="10" height="10"></rect></g></g>
+    <g id="d4"><g><polygon points="0,-12 11,-6 11,6 0,12 -11,6 -11,-6"></polygon><path d="M-11 -6 L0 0 L11 -6 M0 0 V12"></path></g></g>
+    <g id="d13"><g><path d="M-24 -2 L18 -5 V5 L-24 2 Z"></path><rect x="-28" y="-3" width="4" height="6"></rect></g></g>
+    <g id="d7"><g><path d="M0 -6 H3 V-9 H9 V-6 H12 V0 H9 V3 H6 V6 H3 V9 H-3 V6 H-6 V3 H-9 V0 H-12 V-6 H-9 V-9 H-3 V-6 Z"></path></g></g>
+    <g id="star"><path d="M0-9 2.200-2.200 9 0 2.200 2.200 0 9-2.200 2.200-9 0-2.200-2.200Z"/></g>
+    <g id="tri"><path d="M0-6 5.500 4h-11Z"/></g>
+    <g id="ring"><circle r="4.5"/></g>
+    <g id="dot"><circle r="2.6"/></g>
+  </defs>
+  <use href="#d9" transform="translate(654 142) rotate(14) scale(2.33) translate(0.0 1.0)" stroke-width="0.86"/>
+  <use href="#d1" transform="translate(-76 140) rotate(1) scale(2.61)" stroke-width="0.76"/>
+  <use href="#d1" transform="translate(764 140) rotate(1) scale(2.61)" stroke-width="0.76"/>
+  <use href="#d5" transform="translate(-60 22) rotate(4) scale(2.39)" stroke-width="0.84"/>
+  <use href="#d5" transform="translate(-60 862) rotate(4) scale(2.39)" stroke-width="0.84"/>
+  <use href="#d5" transform="translate(780 22) rotate(4) scale(2.39)" stroke-width="0.84"/>
+  <use href="#d5" transform="translate(780 862) rotate(4) scale(2.39)" stroke-width="0.84"/>
+  <use href="#d2" transform="translate(636 22) rotate(-14) scale(2.59)" stroke-width="0.77"/>
+  <use href="#d2" transform="translate(636 862) rotate(-14) scale(2.59)" stroke-width="0.77"/>
+  <use href="#d14" transform="translate(640 270) rotate(11) scale(2.80)" stroke-width="0.71"/>
+  <use href="#d12" transform="translate(699 -74) rotate(1) scale(2.90) translate(0.0 5.0)" stroke-width="0.69"/>
+  <use href="#d12" transform="translate(699 766) rotate(1) scale(2.90) translate(0.0 5.0)" stroke-width="0.69"/>
+  <use href="#d8" transform="translate(618 358) rotate(13) scale(2.34) translate(0.0 -1.9)" stroke-width="0.85"/>
+  <use href="#d11" transform="translate(543 -45) rotate(-12) scale(2.78)" stroke-width="0.72"/>
+  <use href="#d11" transform="translate(543 795) rotate(-12) scale(2.78)" stroke-width="0.72"/>
+  <use href="#d0" transform="translate(500 42) rotate(-9) scale(2.31) translate(0.0 -2.0)" stroke-width="0.87"/>
+  <use href="#d0" transform="translate(500 882) rotate(-9) scale(2.31) translate(0.0 -2.0)" stroke-width="0.87"/>
+  <use href="#d10" transform="translate(534 116) rotate(8) scale(2.90) translate(0.0 -3.0)" stroke-width="0.69"/>
+  <use href="#d6" transform="translate(555 705) rotate(-14) scale(2.90) translate(-3.0 -5.7)" stroke-width="0.69"/>
+  <use href="#d3" transform="translate(584 422) rotate(-11) scale(2.90) translate(1.0 -4.0)" stroke-width="0.69"/>
+  <use href="#d4" transform="translate(508 662) rotate(14) scale(2.90)" stroke-width="0.69"/>
+  <use href="#d13" transform="translate(519 177) rotate(13) scale(2.56) translate(5.0 0.0)" stroke-width="0.78"/>
+  <use href="#d7" transform="translate(530 236) rotate(14) scale(2.90)" stroke-width="0.69"/>
+  <use href="#d11" transform="translate(-58 248) rotate(-2) scale(2.29)" stroke-width="0.87"/>
+  <use href="#d11" transform="translate(782 248) rotate(-2) scale(2.29)" stroke-width="0.87"/>
+  <use href="#d2" transform="translate(-76 333) rotate(22) scale(2.10)" stroke-width="0.95"/>
+  <use href="#d2" transform="translate(764 333) rotate(22) scale(2.10)" stroke-width="0.95"/>
+  <use href="#d0" transform="translate(-2 -54) scale(2.19) translate(0.0 -2.0)" stroke-width="0.91"/>
+  <use href="#d0" transform="translate(-2 786) scale(2.19) translate(0.0 -2.0)" stroke-width="0.91"/>
+  <use href="#d0" transform="translate(838 -54) scale(2.19) translate(0.0 -2.0)" stroke-width="0.91"/>
+  <use href="#d0" transform="translate(838 786) scale(2.19) translate(0.0 -2.0)" stroke-width="0.91"/>
+  <use href="#d9" transform="translate(507 328) rotate(19) scale(1.95) translate(0.0 1.0)" stroke-width="1.03"/>
+  <use href="#d4" transform="translate(488 430) rotate(-22) scale(2.90)" stroke-width="0.69"/>
+  <use href="#d5" transform="translate(-28 716) rotate(5) scale(1.90)" stroke-width="1.05"/>
+  <use href="#d5" transform="translate(812 716) rotate(5) scale(1.90)" stroke-width="1.05"/>
+  <use href="#d10" transform="translate(39 183) rotate(11) scale(2.64) translate(0.0 -3.0)" stroke-width="0.76"/>
+  <use href="#d10" transform="translate(879 183) rotate(11) scale(2.64) translate(0.0 -3.0)" stroke-width="0.76"/>
+  <use href="#d7" transform="translate(26 104) rotate(2) scale(2.90)" stroke-width="0.69"/>
+  <use href="#d7" transform="translate(866 104) rotate(2) scale(2.90)" stroke-width="0.69"/>
+  <use href="#d14" transform="translate(70 274) rotate(-7) scale(2.48)" stroke-width="0.81"/>
+  <use href="#d14" transform="translate(910 274) rotate(-7) scale(2.48)" stroke-width="0.81"/>
+  <use href="#d3" transform="translate(104 358) rotate(-14) scale(2.90) translate(1.0 -4.0)" stroke-width="0.69"/>
+  <use href="#d13" transform="translate(105 136) rotate(7) scale(2.10) translate(5.0 0.0)" stroke-width="0.95"/>
+  <use href="#d8" transform="translate(68 36) rotate(-6) scale(2.00) translate(0.0 -1.9)" stroke-width="1.00"/>
+  <use href="#d8" transform="translate(68 876) rotate(-6) scale(2.00) translate(0.0 -1.9)" stroke-width="1.00"/>
+  <use href="#d8" transform="translate(908 36) rotate(-6) scale(2.00) translate(0.0 -1.9)" stroke-width="1.00"/>
+  <use href="#d8" transform="translate(908 876) rotate(-6) scale(2.00) translate(0.0 -1.9)" stroke-width="1.00"/>
+  <use href="#d6" transform="translate(123 86) rotate(-3) scale(2.22) translate(-3.0 -5.7)" stroke-width="0.90"/>
+  <use href="#d1" transform="translate(424 -38) rotate(-10) scale(1.96)" stroke-width="1.02"/>
+  <use href="#d1" transform="translate(424 802) rotate(-10) scale(1.96)" stroke-width="1.02"/>
+  <use href="#d12" transform="translate(428 710) rotate(-4) scale(2.17) translate(0.0 5.0)" stroke-width="0.92"/>
+  <use href="#d1" transform="translate(100 -51) rotate(1) scale(1.90)" stroke-width="1.05"/>
+  <use href="#d1" transform="translate(100 789) rotate(1) scale(1.90)" stroke-width="1.05"/>
+  <use href="#d5" transform="translate(592 610) rotate(-22) scale(1.79)" stroke-width="1.12"/>
+  <use href="#d0" transform="translate(171 194) rotate(-1) scale(2.23) translate(0.0 -2.0)" stroke-width="0.89"/>
+  <use href="#d14" transform="translate(96 687) rotate(3) scale(2.52)" stroke-width="0.79"/>
+  <use href="#d10" transform="translate(190 264) rotate(20) scale(2.42) translate(0.0 -3.0)" stroke-width="0.83"/>
+  <use href="#d6" transform="translate(525 480) rotate(-7) scale(2.14) translate(-3.0 -5.7)" stroke-width="0.93"/>
+  <use href="#d8" transform="translate(177 18) rotate(-2) scale(1.82) translate(0.0 -1.9)" stroke-width="1.10"/>
+  <use href="#d8" transform="translate(177 858) rotate(-2) scale(1.82) translate(0.0 -1.9)" stroke-width="1.10"/>
+  <use href="#d9" transform="translate(-4 610) rotate(17) scale(2.05) translate(0.0 1.0)" stroke-width="0.98"/>
+  <use href="#d9" transform="translate(836 610) rotate(17) scale(2.05) translate(0.0 1.0)" stroke-width="0.98"/>
+  <use href="#d3" transform="translate(194 -52) rotate(2) scale(2.90) translate(1.0 -4.0)" stroke-width="0.69"/>
+  <use href="#d3" transform="translate(194 788) rotate(2) scale(2.90) translate(1.0 -4.0)" stroke-width="0.69"/>
+  <use href="#d13" transform="translate(590 558) rotate(-21) scale(1.91) translate(5.0 0.0)" stroke-width="1.05"/>
+  <use href="#d12" transform="translate(106 600) rotate(3) scale(2.29) translate(0.0 5.0)" stroke-width="0.87"/>
+  <use href="#d11" transform="translate(744 408) rotate(13) scale(2.24)" stroke-width="0.89"/>
+  <use href="#d4" transform="translate(200 118) rotate(-8) scale(2.90)" stroke-width="0.69"/>
+  <use href="#d2" transform="translate(222 705) rotate(-20) scale(2.08)" stroke-width="0.96"/>
+  <use href="#d7" transform="translate(208 634) rotate(22) scale(2.90)" stroke-width="0.69"/>
+  <use href="#d0" transform="translate(732 477) rotate(18) scale(2.14) translate(0.0 -2.0)" stroke-width="0.94"/>
+  <use href="#d13" transform="translate(660 639) rotate(-19) scale(2.28) translate(5.0 0.0)" stroke-width="0.88"/>
+  <use href="#d1" transform="translate(-2 484) rotate(7) scale(2.05)" stroke-width="0.97"/>
+  <use href="#d1" transform="translate(838 484) rotate(7) scale(2.05)" stroke-width="0.97"/>
+  <use href="#d14" transform="translate(399 316) rotate(21) scale(2.27)" stroke-width="0.88"/>
+  <use href="#d6" transform="translate(698 538) rotate(-4) scale(2.57) translate(-3.0 -5.7)" stroke-width="0.78"/>
+  <use href="#d2" transform="translate(386 400) rotate(17) scale(2.02)" stroke-width="0.99"/>
+  <use href="#d3" transform="translate(262 8) rotate(22) scale(2.90) translate(1.0 -4.0)" stroke-width="0.69"/>
+  <use href="#d3" transform="translate(262 848) rotate(22) scale(2.90) translate(1.0 -4.0)" stroke-width="0.69"/>
+  <use href="#d12" transform="translate(22 396) rotate(7) scale(1.85) translate(0.0 5.0)" stroke-width="1.08"/>
+  <use href="#d12" transform="translate(862 396) rotate(7) scale(1.85) translate(0.0 5.0)" stroke-width="1.08"/>
+  <use href="#d8" transform="translate(672 688) rotate(-6) scale(1.95) translate(0.0 -1.9)" stroke-width="1.03"/>
+  <use href="#d10" transform="translate(300 -58) rotate(7) scale(2.15) translate(0.0 -3.0)" stroke-width="0.93"/>
+  <use href="#d10" transform="translate(300 782) rotate(7) scale(2.15) translate(0.0 -3.0)" stroke-width="0.93"/>
+  <use href="#d11" transform="translate(380 52) rotate(-1) scale(1.93)" stroke-width="1.04"/>
+  <use href="#d11" transform="translate(380 892) rotate(-1) scale(1.93)" stroke-width="1.04"/>
+  <use href="#d4" transform="translate(328 706) rotate(10) scale(2.90)" stroke-width="0.69"/>
+  <use href="#d7" transform="translate(452 254) rotate(-21) scale(2.90)" stroke-width="0.69"/>
+  <use href="#d5" transform="translate(206 555) rotate(20) scale(2.01)" stroke-width="1.00"/>
+  <use href="#d9" transform="translate(236 466) rotate(19) scale(1.76) translate(0.0 1.0)" stroke-width="1.13"/>
+  <use href="#d10" transform="translate(417 124) rotate(-11) scale(2.13) translate(0.0 -3.0)" stroke-width="0.94"/>
+  <use href="#d3" transform="translate(400 196) scale(2.90) translate(1.0 -4.0)" stroke-width="0.69"/>
+  <use href="#d4" transform="translate(196 346) rotate(-15) scale(2.90)" stroke-width="0.69"/>
+  <use href="#d12" transform="translate(134 434) rotate(12) scale(2.19) translate(0.0 5.0)" stroke-width="0.91"/>
+  <use href="#d0" transform="translate(98 494) rotate(10) scale(1.79) translate(0.0 -2.0)" stroke-width="1.12"/>
+  <use href="#d5" transform="translate(304 130) rotate(-13) scale(1.94)" stroke-width="1.03"/>
+  <use href="#d1" transform="translate(284 363) scale(1.92)" stroke-width="1.04"/>
+  <use href="#d11" transform="translate(288 206) rotate(-4) scale(1.90)" stroke-width="1.05"/>
+  <use href="#d7" transform="translate(304 274) rotate(16) scale(2.90)" stroke-width="0.69"/>
+  <use href="#d9" transform="translate(308 602) rotate(-5) scale(2.04) translate(0.0 1.0)" stroke-width="0.98"/>
+  <use href="#d6" transform="translate(272 63) rotate(14) scale(2.16) translate(-3.0 -5.7)" stroke-width="0.93"/>
+  <use href="#d6" transform="translate(272 903) rotate(14) scale(2.16) translate(-3.0 -5.7)" stroke-width="0.93"/>
+  <use href="#d13" transform="translate(508 530) rotate(7) scale(2.38) translate(5.0 0.0)" stroke-width="0.84"/>
+  <use href="#d2" transform="translate(482 580) rotate(10) scale(2.04)" stroke-width="0.98"/>
+  <use href="#d8" transform="translate(340 462) rotate(20) scale(2.19) translate(0.0 -1.9)" stroke-width="0.91"/>
+  <use href="#d3" transform="translate(618 495) rotate(5) scale(2.36) translate(1.0 -4.0)" stroke-width="0.85"/>
+  <use href="#d8" transform="translate(424 634) rotate(18) scale(1.67) translate(0.0 -1.9)" stroke-width="1.20"/>
+  <use href="#d0" transform="translate(394 532) rotate(-8) scale(1.64) translate(0.0 -2.0)" stroke-width="1.22"/>
+  <use href="#d6" transform="translate(316 508) rotate(11) scale(1.69) translate(-3.0 -5.7)" stroke-width="1.19"/>
+  <use href="#d13" transform="translate(726 585) rotate(-17) scale(1.84) translate(5.0 0.0)" stroke-width="1.09"/>
+  <use href="#d13" transform="translate(72 537) rotate(-17) scale(1.48) translate(5.0 0.0)" stroke-width="1.35"/>
+  <use href="#d8" transform="translate(436 477) rotate(20) scale(1.24) translate(0.0 -1.9)" stroke-width="1.61"/>
+  <use href="#d6" transform="translate(112 555) rotate(-7) scale(1.17) translate(-3.0 -5.7)" stroke-width="1.71"/>
+  <use href="#d0" transform="translate(382 576) rotate(-22) scale(1.03) translate(0.0 -2.0)" stroke-width="1.95"/>
+  <use href="#d13" transform="translate(648 434) rotate(-10) scale(1.28) translate(5.0 0.0)" stroke-width="1.57"/>
+  <use href="#d12" transform="translate(354 0) rotate(-3) scale(1.14) translate(0.0 5.0)" stroke-width="1.76"/>
+  <use href="#d12" transform="translate(354 840) rotate(-3) scale(1.14) translate(0.0 5.0)" stroke-width="1.76"/>
+  <use href="#d6" transform="translate(742 646) rotate(-21) scale(1.41) translate(-3.0 -5.7)" stroke-width="1.42"/>
+  <use href="#d13" transform="translate(201 399) rotate(2) scale(1.15) translate(5.0 0.0)" stroke-width="1.74"/>
+  <use href="#d13" transform="translate(368 242) rotate(13) scale(1.23) translate(5.0 0.0)" stroke-width="1.63"/>
+  <use href="#d0" transform="translate(16 346) rotate(3) scale(0.99) translate(0.0 -2.0)" stroke-width="2.02"/>
+  <use href="#d0" transform="translate(856 346) rotate(3) scale(0.99) translate(0.0 -2.0)" stroke-width="2.02"/>
+  <use href="#d13" transform="translate(696 738) rotate(-13) scale(1.06) translate(5.0 0.0)" stroke-width="1.88"/>
+  <use href="#d13" transform="translate(392 666) rotate(-18) scale(1.08) translate(5.0 0.0)" stroke-width="1.86"/>
+  <use href="#star" transform="translate(142 406) rotate(-14) scale(1.00)" stroke-width="2.00"/>
+  <use href="#star" transform="translate(148 376) rotate(18) scale(1.00)" stroke-width="2.00"/>
+  <use href="#star" transform="translate(178 46) rotate(-1) scale(1.00)" stroke-width="2.00"/>
+  <use href="#star" transform="translate(200 424) rotate(-1) scale(1.00)" stroke-width="2.00"/>
+  <use href="#star" transform="translate(16 820) rotate(-10) scale(1.00)" stroke-width="2.00"/>
+  <use href="#star" transform="translate(476 196) rotate(-10) scale(1.00)" stroke-width="2.00"/>
+  <use href="#star" transform="translate(614 728) rotate(15) scale(1.00)" stroke-width="2.00"/>
+  <use href="#star" transform="translate(-8 304) rotate(-15) scale(1.00)" stroke-width="2.00"/>
+  <use href="#star" transform="translate(832 304) rotate(-15) scale(1.00)" stroke-width="2.00"/>
+  <use href="#star" transform="translate(658 586) rotate(-19) scale(1.00)" stroke-width="2.00"/>
+  <use href="#star" transform="translate(794 548) rotate(7) scale(1.00)" stroke-width="2.00"/>
+  <use href="#star" transform="translate(260 292) rotate(-7) scale(1.00)" stroke-width="2.00"/>
+  <use href="#star" transform="translate(580 514) rotate(-15) scale(1.00)" stroke-width="2.00"/>
+  <use href="#star" transform="translate(500 746) rotate(-8) scale(1.00)" stroke-width="2.00"/>
+  <use href="#star" transform="translate(154 308) rotate(1) scale(1.00)" stroke-width="2.00"/>
+  <use href="#star" transform="translate(364 790) rotate(16) scale(1.00)" stroke-width="2.00"/>
+  <use href="#star" transform="translate(736 614) rotate(18) scale(1.00)" stroke-width="2.00"/>
+  <use href="#star" transform="translate(674 506) rotate(-10) scale(1.00)" stroke-width="2.00"/>
+  <use href="#star" transform="translate(236 164) rotate(-1) scale(1.00)" stroke-width="2.00"/>
+  <use href="#star" transform="translate(430 676) rotate(-5) scale(1.00)" stroke-width="2.00"/>
+  <use href="#star" transform="translate(700 812) rotate(2) scale(1.00)" stroke-width="2.00"/>
+  <use href="#star" transform="translate(700 62) rotate(16) scale(1.00)" stroke-width="2.00"/>
+  <use href="#star" transform="translate(740 706) rotate(-11) scale(1.00)" stroke-width="2.00"/>
+  <use href="#star" transform="translate(352 814) rotate(-15) scale(1.00)" stroke-width="2.00"/>
+  <use href="#star" transform="translate(202 58) rotate(19) scale(1.00)" stroke-width="2.00"/>
+  <use href="#star" transform="translate(694 352) rotate(19) scale(1.00)" stroke-width="2.00"/>
+  <use href="#star" transform="translate(40 -8) rotate(12) scale(1.00)" stroke-width="2.00"/>
+  <use href="#star" transform="translate(40 832) rotate(12) scale(1.00)" stroke-width="2.00"/>
+  <use href="#star" transform="translate(770 608) rotate(-14) scale(1.00)" stroke-width="2.00"/>
+  <use href="#star" transform="translate(770 536) rotate(16) scale(1.00)" stroke-width="2.00"/>
+  <use href="#star" transform="translate(176 668) scale(1.00)" stroke-width="2.00"/>
+  <use href="#star" transform="translate(364 754) rotate(14) scale(1.00)" stroke-width="2.00"/>
+  <use href="#star" transform="translate(274 526) rotate(-3) scale(1.00)" stroke-width="2.00"/>
+  <use href="#tri" transform="translate(790 574) rotate(-11) scale(1.00)" stroke-width="2.00"/>
+  <use href="#tri" transform="translate(166 490) rotate(17) scale(1.00)" stroke-width="2.00"/>
+  <use href="#tri" transform="translate(616 94) rotate(-13) scale(1.00)" stroke-width="2.00"/>
+  <use href="#tri" transform="translate(154 818) rotate(-20) scale(1.00)" stroke-width="2.00"/>
+  <use href="#tri" transform="translate(74 64) rotate(12) scale(1.00)" stroke-width="2.00"/>
+  <use href="#tri" transform="translate(706 214) scale(1.00)" stroke-width="2.00"/>
+  <use href="#tri" transform="translate(650 518) rotate(3) scale(1.00)" stroke-width="2.00"/>
+  <use href="#tri" transform="translate(46 746) rotate(-17) scale(1.00)" stroke-width="2.00"/>
+  <use href="#tri" transform="translate(364 218) rotate(12) scale(1.00)" stroke-width="2.00"/>
+  <use href="#tri" transform="translate(472 754) rotate(-7) scale(1.00)" stroke-width="2.00"/>
+  <use href="#tri" transform="translate(806 296) rotate(-5) scale(1.00)" stroke-width="2.00"/>
+  <use href="#tri" transform="translate(682 716) rotate(-14) scale(1.00)" stroke-width="2.00"/>
+  <use href="#tri" transform="translate(22 374) rotate(-17) scale(1.00)" stroke-width="2.00"/>
+  <use href="#tri" transform="translate(454 388) rotate(17) scale(1.00)" stroke-width="2.00"/>
+  <use href="#ring" transform="translate(562 314) scale(1.00)" stroke-width="2.00"/>
+  <use href="#ring" transform="translate(556 272) scale(1.00)" stroke-width="2.00"/>
+  <use href="#ring" transform="translate(236 310) scale(1.00)" stroke-width="2.00"/>
+  <use href="#ring" transform="translate(280 730) scale(1.00)" stroke-width="2.00"/>
+  <use href="#ring" transform="translate(662 458) scale(1.00)" stroke-width="2.00"/>
+  <use href="#ring" transform="translate(58 566) scale(1.00)" stroke-width="2.00"/>
+  <use href="#ring" transform="translate(338 352) scale(1.00)" stroke-width="2.00"/>
+  <use href="#ring" transform="translate(644 566) scale(1.00)" stroke-width="2.00"/>
+  <use href="#dot" transform="translate(644 412) scale(1.00)" stroke-width="2.00"/>
+  <use href="#dot" transform="translate(560 506) scale(1.00)" stroke-width="2.00"/>
+  <use href="#dot" transform="translate(412 592) scale(1.00)" stroke-width="2.00"/>
+  <use href="#dot" transform="translate(370 652) scale(1.00)" stroke-width="2.00"/>
+  <use href="#dot" transform="translate(58 446) scale(1.00)" stroke-width="2.00"/>
+  <use href="#dot" transform="translate(436 442) scale(1.00)" stroke-width="2.00"/>
+  <use href="#dot" transform="translate(670 604) scale(1.00)" stroke-width="2.00"/>
+  <use href="#dot" transform="translate(86 400) scale(1.00)" stroke-width="2.00"/>
+  <use href="#dot" transform="translate(232 376) scale(1.00)" stroke-width="2.00"/>
+  <use href="#dot" transform="translate(220 70) scale(1.00)" stroke-width="2.00"/>
+  <use href="#dot" transform="translate(736 682) scale(1.00)" stroke-width="2.00"/>
+  <use href="#dot" transform="translate(830 128) scale(1.00)" stroke-width="2.00"/>
+  <use href="#dot" transform="translate(770 664) scale(1.00)" stroke-width="2.00"/>
+  <use href="#dot" transform="translate(50 520) scale(1.00)" stroke-width="2.00"/>
+  <use href="#dot" transform="translate(386 598) scale(1.00)" stroke-width="2.00"/>
+  <use href="#dot" transform="translate(470 292) scale(1.00)" stroke-width="2.00"/>
+  <use href="#dot" transform="translate(476 502) scale(1.00)" stroke-width="2.00"/>
+  <use href="#dot" transform="translate(700 502) scale(1.00)" stroke-width="2.00"/>
+  <use href="#dot" transform="translate(826 812) scale(1.00)" stroke-width="2.00"/>
+  <use href="#dot" transform="translate(368 614) scale(1.00)" stroke-width="2.00"/>
+  <use href="#dot" transform="translate(304 488) scale(1.00)" stroke-width="2.00"/>
+  <use href="#dot" transform="translate(548 382) scale(1.00)" stroke-width="2.00"/>
+  <use href="#dot" transform="translate(442 508) scale(1.00)" stroke-width="2.00"/>
+  <use href="#dot" transform="translate(412 692) scale(1.00)" stroke-width="2.00"/>
+  <use href="#dot" transform="translate(326 310) scale(1.00)" stroke-width="2.00"/>
+  <use href="#dot" transform="translate(634 736) scale(1.00)" stroke-width="2.00"/>
+  <use href="#dot" transform="translate(340 170) scale(1.00)" stroke-width="2.00"/>
+  <use href="#dot" transform="translate(638 454) scale(1.00)" stroke-width="2.00"/>
+  <use href="#dot" transform="translate(286 676) scale(1.00)" stroke-width="2.00"/>
+  <use href="#dot" transform="translate(592 532) scale(1.00)" stroke-width="2.00"/>
+  <use href="#dot" transform="translate(430 496) scale(1.00)" stroke-width="2.00"/>
+  <use href="#dot" transform="translate(76 110) scale(1.00)" stroke-width="2.00"/>
+  <use href="#dot" transform="translate(436 214) scale(1.00)" stroke-width="2.00"/>
+  <use href="#dot" transform="translate(718 284) scale(1.00)" stroke-width="2.00"/>
+  <use href="#dot" transform="translate(560 4) scale(1.00)" stroke-width="2.00"/>
+  <use href="#dot" transform="translate(560 844) scale(1.00)" stroke-width="2.00"/>
+  <use href="#dot" transform="translate(364 92) scale(1.00)" stroke-width="2.00"/>
+  <use href="#dot" transform="translate(76 386) scale(1.00)" stroke-width="2.00"/>
+  <use href="#dot" transform="translate(404 496) scale(1.00)" stroke-width="2.00"/>
+  <use href="#dot" transform="translate(160 736) scale(1.00)" stroke-width="2.00"/>
+  <use href="#dot" transform="translate(620 752) scale(1.00)" stroke-width="2.00"/>
+  <use href="#dot" transform="translate(496 256) scale(1.00)" stroke-width="2.00"/>
+  <use href="#dot" transform="translate(248 746) scale(1.00)" stroke-width="2.00"/>
+  <use href="#dot" transform="translate(170 644) scale(1.00)" stroke-width="2.00"/>
+  <use href="#dot" transform="translate(112 164) scale(1.00)" stroke-width="2.00"/>
+  <use href="#dot" transform="translate(100 214) scale(1.00)" stroke-width="2.00"/>
+  <use href="#dot" transform="translate(568 64) scale(1.00)" stroke-width="2.00"/>
+  <use href="#dot" transform="translate(92 580) scale(1.00)" stroke-width="2.00"/>
 </svg>

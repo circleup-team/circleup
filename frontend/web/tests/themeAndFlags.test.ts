@@ -114,17 +114,17 @@ test('accent theme, appearance sliders, wallpaper, name color, and reduced motio
     assert.equal(cssVars.get('--chat-doodle-opacity'), '0');
     assert.equal(cssVars.get('--chat-wallpaper'), undefined);
     assert.equal(cssVars.get('--chat-wallpaper-mask'), "url('/assets/wallpapers/starfleet.svg')");
-    assert.equal(cssVars.get('--chat-doodle-tint'), '#4b6cb7');
-    assert.equal(cssVars.get('--chat-doodle-tint-end'), '#7f57a8');
+    assert.equal(cssVars.get('--chat-doodle-tint'), '#6f95a8');
+    assert.equal(cssVars.get('--chat-doodle-tint-end'), '#a05cb8');
     assert.ok(cssVars.get('--chat-doodle-gradient')?.includes('linear-gradient'));
     assert.equal(cssVars.get('--chat-wallpaper-blur'), '0px');
     assert.equal(getNameColor(), 'violet');
     assert.ok(cssVars.get('--profile-accent-color'));
 
     setChatWallpaper({ id: 'frost', pattern: true, color: true, blurred: true });
-    assert.equal(cssVars.get('--chat-doodle-opacity'), '0.3');
+    assert.equal(cssVars.get('--chat-doodle-opacity'), '0.52');
     assert.equal(cssVars.get('--chat-wallpaper-blur'), '3px');
-    assert.match(cssVars.get('--chat-bg') ?? '', /^#(0a0c10|f2f4f7)$/);
+    assert.match(cssVars.get('--chat-bg') ?? '', /^#(000000|f2f4f7)$/);
     assert.equal(cssVars.get('--chat-wallpaper'), undefined);
 
     resetChatWallpaper();
@@ -255,14 +255,16 @@ test('chat doodle wallpaper SVG and CSS rules adapt across themes without blocki
 
   for (const name of ['frost', 'doodles', 'starfleet', 'calculus', 'twilight', 'alchemy', 'arcade', 'astro']) {
     const tileSvg = readFileSync(new URL(`../public/assets/wallpapers/${name}.svg`, import.meta.url), 'utf8');
-    assert.match(tileSvg, /viewBox="0 0 360 360"/);
+    assert.match(tileSvg, /viewBox="0 0 840 840"/);
     assert.match(tileSvg, /fill="none"/);
-    assert.match(tileSvg, /stroke-width="1\.3/);
+    // Packed full, like the default one: hardly a gap between the drawings.
+    assert.ok((tileSvg.match(/<use /g)?.length ?? 0) > 180, name);
+    assert.doesNotMatch(tileSvg, /(?:href|src)="(?!#)/);
   }
 
   // Every colour theme has its own gradient, dark and light.
-  assert.equal(themeCss.match(/--chat-doodle-tint:/g)?.length, 8);
-  assert.equal(themeCss.match(/--chat-doodle-tint-end:/g)?.length, 8);
+  assert.equal(themeCss.match(/--chat-doodle-tint:/g)?.length, 16);
+  assert.equal(themeCss.match(/--chat-doodle-tint-end:/g)?.length, 16);
   // The default wallpaper: its strength in dark and in light, on black in dark.
   assert.deepEqual([...themeCss.matchAll(/--chat-doodle-opacity: ([\d.]+);/g)].map((m) => m[1]), ['0.52', '0.24']);
   assert.equal(themeCss.match(/--chat-bg: #000000;/g)?.length, 4);

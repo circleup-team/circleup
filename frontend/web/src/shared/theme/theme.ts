@@ -173,7 +173,7 @@ export function resolveWallpaperPattern(
   pref: WallpaperPreference,
   dark: boolean,
 ): ResolvedWallpaperPattern {
-  const baseColor = dark ? '#0a0c10' : '#f2f4f7';
+  const baseColor = dark ? '#000000' : '#f2f4f7';
   const preset = WALLPAPER_PRESETS.find((item) => item.id === pref.id);
   if (!preset) {
     // The default wallpaper is drawn by theme.css and takes the colours of the accent.
@@ -216,7 +216,7 @@ export function resolveWallpaperPattern(
         ? preset.darkGradient
         : preset.lightGradient
       : `linear-gradient(135deg, ${strokeStart}, ${strokeEnd})`,
-    opacity: pref.pattern ? (dark ? 0.3 : 0.11) : 0,
+    opacity: pref.pattern ? (dark ? 0.52 : 0.24) : 0,
     blurPx: pref.blurred && pref.pattern ? 3 : 0,
   };
 }
