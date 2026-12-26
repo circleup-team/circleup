@@ -23,7 +23,8 @@ import {
   formatMoney,
   getExpenseProgress,
   getSplitPaidAndRemaining,
-  isGroupOwnerOrAdmin,
+  expenseShares,
+  ownOpenShares,
   SPLIT_LABELS,
   splitPaymentDetail,
   summarizeExpenses,
@@ -66,78 +67,38 @@ interface SharePaymentState {
 
 const NOTE_PRESETS = ['Paid via GPay', 'Paid in cash', 'Covered share'] as const;
 
+/** The first payment the user can confirm: they paid the bill, or are owed the balance. */
 function pickDefaultShareState(
   expenses: readonly Expense[],
   balances: Balances,
-  members: readonly ExpenseMember[],
   userId: string | undefined,
-  isAdmin: boolean,
-): SharePaymentState {
-  const me = userId?.toLowerCase() ?? '';
-  for (const exp of expenses) {
-    if (exp.status !== 'OPEN') continue;
-    const isPayer = Boolean(me && exp.paidBy.toLowerCase() === me);
-    for (const split of exp.splits) {
-      const info = getSplitPaidAndRemaining(exp, split);
-      if (info.done) continue;
-      const isOwn = Boolean(me && split.userId.toLowerCase() === me);
-      const rem = unitsToAmount(info.remainingUnits).toFixed(2);
-      if (isOwn) {
-        return {
-          mode: 'direct',
-          fromUserId: split.userId,
-          toUserId: exp.paidBy,
-          onBehalfOfUserId: '',
-          expenseId: exp.id,
-          amount: rem,
-          note: 'Paid via GPay',
-        };
-      }
-      if (isPayer || isAdmin) {
-        if (!isPayer && me && me !== exp.paidBy.toLowerCase()) {
-          return {
-            mode: 'behalf',
-            fromUserId: userId ?? '',
-            toUserId: exp.paidBy,
-            onBehalfOfUserId: split.userId,
-            expenseId: exp.id,
-            amount: rem,
-            note: 'Covered share',
-          };
-        }
-        return {
-          mode: 'direct',
-          fromUserId: split.userId,
-          toUserId: exp.paidBy,
-          onBehalfOfUserId: '',
-          expenseId: exp.id,
-          amount: rem,
-          note: 'Paid via GPay',
-        };
-      }
+): SharePaymentState | null {
+  const me = userId?.toLowerCase();
+  if (!me) return null;
+  const received = { mode: 'direct', onBehalfOfUserId: '', note: 'Paid in cash' } as const;
+  for (const expense of expenses) {
+    if (expense.status !== 'OPEN' || expense.paidBy.toLowerCase() !== me) continue;
+    const share = expenseShares(expense).find(({ done }) => !done);
+    if (share) {
+      return {
+        ...received,
+        fromUserId: share.split.userId,
+        toUserId: expense.paidBy,
+        expenseId: expense.id,
+        amount: unitsToAmount(share.remainingUnits).toFixed(2),
+      };
     }
   }
-  const debt = balances.simplifiedDebts[0];
-  if (debt) {
-    return {
-      mode: 'direct',
-      fromUserId: debt.fromUserId,
-      toUserId: debt.toUserId,
-      onBehalfOfUserId: '',
-      expenseId: null,
-      amount: debt.amount.toFixed(2),
-      note: 'Paid via GPay',
-    };
-  }
-  return {
-    mode: 'direct',
-    fromUserId: userId ?? members[0]?.userId ?? '',
-    toUserId: members.find((m) => m.userId !== userId)?.userId ?? members[0]?.userId ?? '',
-    onBehalfOfUserId: '',
-    expenseId: null,
-    amount: '',
-    note: 'Paid via GPay',
-  };
+  const debt = balances.simplifiedDebts.find(({ toUserId }) => toUserId.toLowerCase() === me);
+  return debt
+    ? {
+        ...received,
+        fromUserId: debt.fromUserId,
+        toUserId: debt.toUserId,
+        expenseId: null,
+        amount: debt.amount.toFixed(2),
+      }
+    : null;
 }
 
 /** The Add expense form; a failed save can be tried again without saving the expense twice. */
@@ -203,7 +164,6 @@ interface SharePaymentFormProps {
   balances: Balances;
   members: readonly ExpenseMember[];
   currentUserId: string;
-  isAdmin: boolean;
   currency: string;
   busy: boolean;
   error: string;
@@ -220,7 +180,6 @@ function SharePaymentForm({
   balances,
   members,
   currentUserId,
-  isAdmin,
   currency,
   busy,
   error,
@@ -230,7 +189,6 @@ function SharePaymentForm({
   const expense = state.expenseId ? expenses.find((item) => item.id === state.expenseId) ?? null : null;
   const activeCurrency = expense?.currency || currency;
   const me = currentUserId.toLowerCase();
-  const isExpensePayer = Boolean(expense && me && expense.paidBy.toLowerCase() === me);
   const targetOwner = state.mode === 'behalf' ? state.onBehalfOfUserId : state.fromUserId;
 
   let maxAmount: number | null = null;
@@ -257,23 +215,16 @@ function SharePaymentForm({
   );
   const validationError = 'error' in validation ? validation.error : undefined;
 
-  const payerOptions =
-    expense && !(isAdmin || isExpensePayer)
-      ? members.filter((m) => me && m.userId.toLowerCase() === me)
-      : members;
+  // Only the person who got the money records it, so it always came from someone else.
+  const payerOptions = members.filter((m) => m.userId.toLowerCase() !== me);
 
   const coveredOptions = expense
     ? expense.splits
       .filter((s) => s.userId.toLowerCase() !== expense.paidBy.toLowerCase())
       .map((s) => ({ userId: s.userId, displayName: memberName(s.userId) }))
-    : members;
+    : payerOptions;
 
-  const canSwitchMode =
-    members.length >= 3
-    && (isAdmin
-      || isExpensePayer
-      || Boolean(me && state.fromUserId.toLowerCase() === me)
-      || Boolean(me && state.toUserId.toLowerCase() === me));
+  const canSwitchMode = members.length >= 3;
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -298,7 +249,7 @@ function SharePaymentForm({
                 mode: 'direct',
                 fromUserId: state.onBehalfOfUserId || state.fromUserId,
                 onBehalfOfUserId: '',
-                note: state.note === 'Covered share' ? 'Paid via GPay' : state.note,
+                note: state.note === 'Covered share' ? 'Paid in cash' : state.note,
               })
             }
           >
@@ -320,15 +271,12 @@ function SharePaymentForm({
                 ...state,
                 mode: 'behalf',
                 onBehalfOfUserId: target,
-                fromUserId:
-                  me && me !== state.toUserId.toLowerCase() && me !== target.toLowerCase()
-                    ? currentUserId
-                    : fallbackPayer,
+                fromUserId: fallbackPayer,
                 note: 'Covered share',
               });
             }}
           >
-            Pay for someone
+            Paid by someone else
           </button>
         </div>
       )}
@@ -358,7 +306,7 @@ function SharePaymentForm({
             id={`${idPrefix}-to`}
             className="cu-exp-select"
             value={state.toUserId}
-            disabled={Boolean(expense)}
+            disabled
             onChange={(event) => onChange({ ...state, toUserId: event.target.value })}
           >
             {members.map((member) => (
@@ -524,6 +472,7 @@ function Expenses({
 }: Props & { onClose?: () => void; onAddExpense?: () => void }) {
   const { authorizedFetch, apiBaseUrl, user } = useAuth();
   const onlinePaymentsEnabled = isFlagOn('FEATURE_ONLINE_PAYMENTS');
+  const sharePaymentsEnabled = isFlagOn('FEATURE_SHARE_PAYMENTS');
   const client = useMemo(() => createExpensesClient(authorizedFetch, groupId), [authorizedFetch, groupId]);
   const payments = useMemo(
     () => createPaymentsClient(authorizedFetch, apiBaseUrl),
@@ -551,7 +500,6 @@ function Expenses({
   const settlementKeys = useRef(new Map<string, string>());
   const settleRowRef = useRef<HTMLLIElement | null>(null);
 
-  const isAdmin = isGroupOwnerOrAdmin(members, user?.id, user?.role);
 
   useEffect(() => {
     if (settleWith && expenses && balances) settleRowRef.current?.scrollIntoView({ block: 'center' });
@@ -565,9 +513,7 @@ function Expenses({
         setExpenses(loadedExpenses);
         setBalances(loadedBalances);
         setSettlements(loadedSettlements.items);
-        setSideState(
-          pickDefaultShareState(loadedExpenses.items, loadedBalances, members, user?.id, isAdmin),
-        );
+        setSideState(pickDefaultShareState(loadedExpenses.items, loadedBalances, user?.id));
       })
       .catch((error: Error) => {
         if (current) setLoadError(error.message);
@@ -575,10 +521,10 @@ function Expenses({
     return () => {
       current = false;
     };
-  }, [client, reload, members, user?.id, isAdmin]);
+  }, [client, reload, user?.id]);
 
   useEffect(() => {
-    if (!onlinePaymentsEnabled) return;
+    if (!onlinePaymentsEnabled && !sharePaymentsEnabled) return;
     let current = true;
     payments
       .getEffectiveRule()
@@ -593,7 +539,7 @@ function Expenses({
     return () => {
       current = false;
     };
-  }, [payments, reload, onlinePaymentsEnabled]);
+  }, [payments, reload, onlinePaymentsEnabled, sharePaymentsEnabled]);
 
   function refresh() {
     setExpenses(null);
@@ -701,10 +647,30 @@ function Expenses({
   const summary = summarizeExpenses(expenses.items, user?.id, balances.balances);
   const activity = buildExpenseActivityFeed(expenses.items, settlements, name, 12);
   const balanceByUser = new Map(balances.balances.map((b) => [b.userId.toLowerCase(), b.netAmount]));
-  const hasSplitSheet = Boolean(sideState && (expenses.items.length > 0 || balances.simplifiedDebts.length > 0));
+  const hasSplitSheet = sideState !== null;
   const selectedExpense = sideState?.expenseId
     ? expenses.items.find((item) => item.id === sideState.expenseId) ?? null
     : null;
+
+  /** Paying one's own share of one expense online, when the payment rule lets the user. */
+  function payShareButton(expense: Expense, units: number, label: string) {
+    const amount = unitsToAmount(units);
+    if (
+      !sharePaymentsEnabled
+      || !onlinePayment(paymentRuleError ? 'unavailable' : paymentRule, amount, expense.currency).allowed
+    ) {
+      return null;
+    }
+    return (
+      <Button
+        key={expense.id}
+        size="sm"
+        onClick={() => void checkout.begin({ payeeId: expense.paidBy, amount, expenseId: expense.id })}
+      >
+        {label}
+      </Button>
+    );
+  }
 
   const notices = (
     <>
@@ -723,7 +689,6 @@ function Expenses({
       {balances.simplifiedDebts.map((debt) => {
         const isDebtor = Boolean(user?.id && debt.fromUserId.toLowerCase() === user.id.toLowerCase());
         const isCreditor = Boolean(user?.id && debt.toUserId.toLowerCase() === user.id.toLowerCase());
-        const canRecordOther = !isDebtor && (isCreditor || isAdmin);
         const online = onlinePaymentsEnabled
           ? onlinePayment(paymentRuleError ? 'unavailable' : paymentRule, debt.amount, currency)
           : { allowed: false, reason: null };
@@ -736,42 +701,32 @@ function Expenses({
           >
             <div className="cu-exp-debt-info">
               <span>
-                <strong>{name(debt.fromUserId)}</strong> pays <strong>{name(debt.toUserId)}</strong>
+                <strong>{name(debt.fromUserId)}</strong> {isDebtor ? 'pay' : 'pays'} <strong>{name(debt.toUserId)}</strong>
               </span>
               <span className="cu-exp-debt-amount">{formatMoney(debt.amount, currency)}</span>
             </div>
             <div className="cu-exp-debt-actions">
               {isDebtor && (
                 <>
-                  <Button
-                    size="sm"
-                    onClick={() =>
-                      focusShareSheet({
-                        mode: 'direct',
-                        fromUserId: debt.fromUserId,
-                        toUserId: debt.toUserId,
-                        onBehalfOfUserId: '',
-                        expenseId: null,
-                        amount: debt.amount.toFixed(2),
-                        note: 'Paid via GPay',
-                      })
-                    }
-                  >
-                    Record payment
-                  </Button>
-                  {showRazorpay && (
+                  {showRazorpay ? (
                     <Button
                       size="sm"
-                      variant="secondary"
                       disabled={!online.allowed}
                       onClick={() => void checkout.begin({ payeeId: debt.toUserId, amount: debt.amount })}
                     >
                       {!online.allowed ? online.reason ?? OVER_PAYMENT_LIMIT : 'Pay with Razorpay'}
                     </Button>
+                  ) : (
+                    ownOpenShares(expenses.items, debt.fromUserId, debt.toUserId).map(({ expense, units }) =>
+                      payShareButton(expense, units, `Pay ${formatMoney(unitsToAmount(units), expense.currency)} for ${expense.title}`),
+                    )
                   )}
+                  <span className="cu-exp-hint">
+                    Paid in cash? Only {name(debt.toUserId)} can mark it as received.
+                  </span>
                 </>
               )}
-              {canRecordOther && (
+              {isCreditor && (
                 <Button
                   size="sm"
                   variant="secondary"
@@ -783,29 +738,11 @@ function Expenses({
                       onBehalfOfUserId: '',
                       expenseId: null,
                       amount: debt.amount.toFixed(2),
-                      note: 'Paid via GPay',
+                      note: 'Paid in cash',
                     })
                   }
                 >
-                  {isCreditor ? 'Mark received' : 'Mark paid'}
-                </Button>
-              )}
-              {!isDebtor && !isCreditor && isAdmin && members.length >= 3 && (
-                <Button
-                  size="sm"
-                  onClick={() =>
-                    focusShareSheet({
-                      mode: 'behalf',
-                      fromUserId: user?.id ?? '',
-                      toUserId: debt.toUserId,
-                      onBehalfOfUserId: debt.fromUserId,
-                      expenseId: null,
-                      amount: debt.amount.toFixed(2),
-                      note: 'Covered share',
-                    })
-                  }
-                >
-                  Pay for {name(debt.fromUserId)}
+                  Mark received
                 </Button>
               )}
               {onlinePaymentsEnabled && isCreditor && paymentRule?.paymentsEnabled && (
@@ -829,7 +766,7 @@ function Expenses({
   const shareModal = (
     <Modal
       open={modalOpen && Boolean(sideState)}
-      title={sideState?.mode === 'behalf' ? 'Pay on Behalf of Someone' : 'Record a Share Payment'}
+      title={sideState?.mode === 'behalf' ? 'Paid by Someone Else' : 'Record a Share Payment'}
       subtitle={selectedExpense ? `For ${selectedExpense.title}` : undefined}
       onClose={() => { if (!busy) setModalOpen(false); }}
     >
@@ -844,7 +781,6 @@ function Expenses({
           balances={balances}
           members={members}
           currentUserId={user?.id ?? ''}
-          isAdmin={isAdmin}
           currency={currency}
           busy={busy}
           error={modalOpen ? actionError : ''}
@@ -854,7 +790,7 @@ function Expenses({
     </Modal>
   );
 
-  const razorpayModal = onlinePaymentsEnabled ? (
+  const razorpayModal = onlinePaymentsEnabled || sharePaymentsEnabled ? (
     <Modal
       open={Boolean(checkout.flow)}
       title="Pay with Razorpay"
@@ -910,7 +846,7 @@ function Expenses({
         <div className="cu-exp-topbar-title">
           <h3>Expenses &amp; Share Splitting</h3>
           <p className="cu-exp-topbar-sub">
-            Mark shares paid, split partial amounts, or cover one person’s share for another — tracking only.
+            Split bills, pay your share, and mark the shares paid to you.
           </p>
         </div>
         <div className="cu-exp-topbar-actions">
@@ -982,9 +918,7 @@ function Expenses({
                 const dateLabel = formatExpenseDate(expense.createdAt);
                 const isPayer = Boolean(user?.id && expense.paidBy.toLowerCase() === user.id.toLowerCase());
                 const manageable = canManageExpense(expense, user?.id, user?.role);
-                const canManageOtherShares = !isCancelled && (isPayer || isAdmin);
                 const progress = getExpenseProgress(expense);
-                const myId = user?.id ?? '';
 
                 return (
                   <li
@@ -1072,7 +1006,7 @@ function Expenses({
                             const rem = unitsToAmount(info.remainingUnits);
                             const detail = splitPaymentDetail(expense, split, name);
                             const showPayOwn = !isCancelled && !info.done && isOwnSplit;
-                            const showManageOther = !isCancelled && !info.done && !isOwnSplit && canManageOtherShares;
+                            const showManageOther = !isCancelled && !info.done && !isOwnSplit && isPayer;
                             const isSelectedRow =
                               sideState?.expenseId === expense.id
                               && (sideState.mode === 'behalf'
@@ -1106,44 +1040,12 @@ function Expenses({
                                 </div>
                                 <div className="cu-exp-share-right">
                                   <span className="cu-exp-share-amount">{formatMoney(split.share, expense.currency)}</span>
-                                  {showPayOwn && (
-                                    <Button
-                                      size="sm"
-                                      onClick={() =>
-                                        focusShareSheet({
-                                          mode: 'direct',
-                                          fromUserId: split.userId,
-                                          toUserId: expense.paidBy,
-                                          onBehalfOfUserId: '',
-                                          expenseId: expense.id,
-                                          amount: rem.toFixed(2),
-                                          note: 'Paid via GPay',
-                                        })
-                                      }
-                                    >
-                                      Mark paid
-                                    </Button>
-                                  )}
+                                  {showPayOwn &&
+                                    (payShareButton(expense, info.remainingUnits, `Pay ${formatMoney(rem, expense.currency)}`) ?? (
+                                      <span className="cu-exp-hint">Only {name(expense.paidBy)} can mark this as paid</span>
+                                    ))}
                                   {showManageOther && (
                                     <>
-                                      {!isPayer && (
-                                        <Button
-                                          size="sm"
-                                          onClick={() =>
-                                            focusShareSheet({
-                                              mode: 'behalf',
-                                              fromUserId: myId,
-                                              toUserId: expense.paidBy,
-                                              onBehalfOfUserId: split.userId,
-                                              expenseId: expense.id,
-                                              amount: rem.toFixed(2),
-                                              note: 'Covered share',
-                                            })
-                                          }
-                                        >
-                                          Pay for {label}
-                                        </Button>
-                                      )}
                                       <Button
                                         size="sm"
                                         variant="secondary"
@@ -1155,14 +1057,13 @@ function Expenses({
                                             onBehalfOfUserId: '',
                                             expenseId: expense.id,
                                             amount: rem.toFixed(2),
-                                            note: 'Paid via GPay',
+                                            note: 'Paid in cash',
                                           })
                                         }
                                       >
                                         Mark {label} paid
                                       </Button>
-                                      {isPayer &&
-                                        members.some(
+                                      {members.some(
                                           (m) =>
                                             m.userId.toLowerCase() !== expense.paidBy.toLowerCase()
                                             && m.userId.toLowerCase() !== split.userId.toLowerCase(),
@@ -1271,7 +1172,7 @@ function Expenses({
             <div className={['cu-exp-panel-card', sidePulse ? 'cu-exp-panel-card-highlight' : ''].filter(Boolean).join(' ')}>
               <div className="cu-exp-panel-head">
                 <h4>
-                  {sideState.mode === 'behalf' ? 'Pay on Behalf of Someone' : 'Record a Share Payment'}
+                  {sideState.mode === 'behalf' ? 'Paid by Someone Else' : 'Record a Share Payment'}
                 </h4>
               </div>
               <p className="cu-exp-panel-sub">
@@ -1288,7 +1189,6 @@ function Expenses({
                 balances={balances}
                 members={members}
                 currentUserId={user?.id ?? ''}
-                isAdmin={isAdmin}
                 currency={currency}
                 busy={busy}
                 error={!adding && !editing && !cancelling && !modalOpen ? actionError : ''}
@@ -1303,13 +1203,13 @@ function Expenses({
         <div className="cu-exp-guide-card">
           <strong>Option A: Direct Payment (A → B)</strong>
           <p>
-            Example: Ravi paid Priya ₹400 in cash or GPay. Ravi, Priya, or an admin taps <em>Mark paid</em> (partial amounts supported too).
+            Example: Ravi gave Priya ₹400 in cash. Priya paid the bill, so only she can mark Ravi’s share as paid (partial amounts too).
           </p>
         </div>
         <div className="cu-exp-guide-card">
-          <strong>Option B: Pay on Behalf of Someone</strong>
+          <strong>Option B: Paid by Someone Else</strong>
           <p>
-            Example: You pay Priya ₹400 for Ravi. Ravi’s share turns green <em>Paid ✓</em>, and Ravi now owes You ₹400 instead.
+            Example: You give Priya ₹400 for Ravi and she records it. Ravi’s share turns green <em>Paid ✓</em>, and Ravi now owes You ₹400 instead.
           </p>
         </div>
       </div>

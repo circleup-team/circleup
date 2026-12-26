@@ -10,7 +10,7 @@ import {
   formatSettlementActivity,
   getExpenseProgress,
   initialSharesForEdit,
-  isGroupOwnerOrAdmin,
+  ownOpenShares,
   progressOf,
   restOfSplit,
   splitPaymentDetail,
@@ -238,7 +238,7 @@ test('validateSharePaymentForm validates direct and pay-for-someone rules', () =
   if (ok.ok) assert.equal(ok.remaining, 150);
 });
 
-test('formatSettlementActivity and isGroupOwnerOrAdmin format and check roles cleanly', () => {
+test('formatSettlementActivity says who paid whom', () => {
   const names: Record<string, string> = { [ME]: 'You', [RAVI]: 'Ravi', [PRIYA]: 'Priya' };
   const nameOf = (id: string) => names[id] ?? id;
 
@@ -257,10 +257,6 @@ test('formatSettlementActivity and isGroupOwnerOrAdmin format and check roles cl
     /Ravi paid Priya .*200\.00 · Cash/,
   );
 
-  assert.equal(isGroupOwnerOrAdmin([{ userId: ME, role: 'OWNER' }], ME, 'USER'), true);
-  assert.equal(isGroupOwnerOrAdmin([{ userId: ME, role: 'ADMIN' }], ME, 'USER'), true);
-  assert.equal(isGroupOwnerOrAdmin([{ userId: ME, role: 'MEMBER' }], ME, 'USER'), false);
-  assert.equal(isGroupOwnerOrAdmin([{ userId: ME, role: 'MEMBER' }], ME, 'ADMIN'), true);
 });
 
 test('buildExpenseActivityFeed merges expenses and share payments newest first', () => {
@@ -340,4 +336,30 @@ test('the progress of an expense follows what is still open, also when a payment
   } as never;
   const { paidUnits, remainingUnits, paidCount, percent } = progressOf(expenseShares(cab));
   assert.deepEqual([paidUnits, remainingUnits, paidCount, percent], [7000, 2000, 2, 77]);
+});
+
+test('ownOpenShares lists what the user still owes one member, expense by expense', () => {
+  const expense = (id: string, paidBy: string, status: 'OPEN' | 'CANCELLED', outstanding: number) => ({
+    id,
+    title: id,
+    paidBy,
+    amount: 200,
+    currency: 'INR',
+    status,
+    splits: [
+      { userId: paidBy, share: 100 },
+      { userId: ME, share: 100, outstanding },
+    ],
+  });
+  const expenses = [
+    expense('part', RAVI, 'OPEN', 40),
+    expense('paid', RAVI, 'OPEN', 0),
+    expense('cancelled', RAVI, 'CANCELLED', 100),
+    expense('to someone else', PRIYA, 'OPEN', 100),
+  ];
+  assert.deepEqual(
+    ownOpenShares(expenses, ME.toUpperCase(), RAVI).map(({ expense: { id }, units }) => [id, units]),
+    [['part', 4000]],
+  );
+  assert.deepEqual(ownOpenShares(expenses, PRIYA, RAVI), []);
 });

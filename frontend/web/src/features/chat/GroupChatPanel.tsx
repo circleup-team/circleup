@@ -26,7 +26,6 @@ import { isFlagOn } from '../../shared/flags/index.ts';
 import { UserAvatar } from '../../shared/photos/index.ts';
 import { useChatEvents } from '../events/useChatEvents.ts';
 import { ExpenseDetailModal } from '../expenses/ExpenseDetailModal.tsx';
-import { isGroupOwnerOrAdmin } from '../expenses/expenseLogic.ts';
 import { useGroupExpenses, useGroupPayments } from '../expenses/useGroupExpenses.ts';
 import type { PaymentRuleState } from '../payments/onlinePayments.ts';
 import { createPaymentsClient } from '../payments/paymentsClient.ts';
@@ -1706,7 +1705,6 @@ export function GroupChatPanel({
           groupId={groupId}
           expense={openExpense}
           memberName={cardHost.memberName}
-          isAdmin={isGroupOwnerOrAdmin(members, currentUserId, user?.role)}
           paymentRule={paymentRule}
           onChanged={() => {
             refreshCards('EXPENSE');

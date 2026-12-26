@@ -611,15 +611,15 @@ export function splitPaymentDetail(
   return 'Pending';
 }
 
-export function isGroupOwnerOrAdmin(
-  members: readonly { userId: string; role?: string | null }[],
-  currentUserId: string | null | undefined,
-  userRole: string | null | undefined,
-): boolean {
-  if (userRole === 'ADMIN') return true;
-  if (!currentUserId) return false;
-  const mine = members.find((m) => m.userId.toLowerCase() === currentUserId.toLowerCase());
-  return mine?.role === 'OWNER' || mine?.role === 'ADMIN';
+/** What the user still owes a member, expense by expense. */
+export function ownOpenShares(expenses: readonly Expense[], userId: string, payeeId: string) {
+  return expenses
+    .filter((expense) => expense.status === 'OPEN' && expense.paidBy.toLowerCase() === payeeId.toLowerCase())
+    .flatMap((expense) =>
+      expenseShares(expense)
+        .filter(({ split, done }) => !done && split.userId.toLowerCase() === userId.toLowerCase())
+        .map(({ remainingUnits }) => ({ expense, units: remainingUnits })),
+    );
 }
 
 export function formatSettlementActivity(

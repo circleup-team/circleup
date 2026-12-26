@@ -22,8 +22,6 @@ export interface ExpenseDetailModalProps {
   groupId: string;
   expense: Expense;
   memberName: (userId: string) => string;
-  /** Owners and admins of the group may mark anyone's share as paid. */
-  isAdmin: boolean;
   /** Whether the user can pay online. */
   paymentRule?: PaymentRuleState;
   onChanged: () => void;
@@ -31,7 +29,7 @@ export interface ExpenseDetailModalProps {
 }
 
 /** One split request: how much is in, who has paid, marking shares as paid and reminding the others. */
-export function ExpenseDetailModal({ groupId, expense, memberName, isAdmin, paymentRule = null, onChanged, onClose }: ExpenseDetailModalProps) {
+export function ExpenseDetailModal({ groupId, expense, memberName, paymentRule = null, onChanged, onClose }: ExpenseDetailModalProps) {
   const { authorizedFetch, apiBaseUrl, user } = useAuth();
   const client = useMemo(() => createExpensesClient(authorizedFetch, groupId), [authorizedFetch, groupId]);
   const payments = useMemo(() => createPaymentsClient(authorizedFetch, apiBaseUrl), [authorizedFetch, apiBaseUrl]);
@@ -160,9 +158,12 @@ export function ExpenseDetailModal({ groupId, expense, memberName, isAdmin, paym
           {shares.map((share) => {
             const { split, done } = share;
             const { userId } = split;
-            const mayPay = !cancelled && !done && (isPayer || isAdmin || userId === me);
+            const unpaid = !cancelled && !done;
+            // Only whoever got the money can say that it was paid; the others can pay online.
+            const mayMark = unpaid && isPayer;
+            const own = unpaid && userId === me;
             const online =
-              mayPay && userId === me && isFlagOn('FEATURE_SHARE_PAYMENTS')
+              own && isFlagOn('FEATURE_SHARE_PAYMENTS')
                 ? onlinePayment(paymentRule, unitsToAmount(share.remainingUnits), expense.currency)
                 : null;
             const row = (
@@ -180,12 +181,12 @@ export function ExpenseDetailModal({ groupId, expense, memberName, isAdmin, paym
             );
             return (
               <li key={userId}>
-                {mayPay ? (
+                {mayMark ? (
                   <button
                     type="button"
                     className="cu-split-row"
                     aria-expanded={open === userId}
-                    title={online?.allowed ? 'Pay or mark as paid' : 'Mark as paid'}
+                    title="Mark as paid"
                     onClick={() => {
                       setOpen(open === userId ? null : userId);
                       setNote('');
@@ -196,7 +197,7 @@ export function ExpenseDetailModal({ groupId, expense, memberName, isAdmin, paym
                 ) : (
                   <div className="cu-split-row">{row}</div>
                 )}
-                {mayPay && open === userId && !checkout.flow && (
+                {mayMark && open === userId && (
                   <form
                     className="cu-split-pay"
                     onSubmit={(event) => {
@@ -218,17 +219,18 @@ export function ExpenseDetailModal({ groupId, expense, memberName, isAdmin, paym
                     <Button
                       type="submit"
                       size="sm"
-                      variant={online?.allowed ? 'secondary' : 'primary'}
                       loading={busy === 'pay'}
                       disabled={busy !== null}
                     >
                       {share.partial ? `Mark ${money(share.remainingUnits)} as paid` : 'Mark as paid'}
                     </Button>
+                  </form>
+                )}
+                {own && !checkout.flow && (
+                  <div className="cu-split-pay">
                     {online?.allowed && (
                       <Button
-                        type="button"
                         size="sm"
-                        disabled={busy !== null}
                         onClick={() =>
                           void checkout.begin({
                             payeeId: expense.paidBy,
@@ -240,12 +242,11 @@ export function ExpenseDetailModal({ groupId, expense, memberName, isAdmin, paym
                         Pay {money(share.remainingUnits)}
                       </Button>
                     )}
-                    {online && (
-                      <small>
-                        {online.allowed ? 'Pay online with UPI, card or bank, or mark it as paid if you already paid in cash.' : online.reason}
-                      </small>
-                    )}
-                  </form>
+                    <small>
+                      {online?.reason && `${online.reason.replace(/\.$/, '')}. `}
+                      Paid in cash? Only {memberName(expense.paidBy)} can mark it as paid.
+                    </small>
+                  </div>
                 )}
               </li>
             );

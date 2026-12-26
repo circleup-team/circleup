@@ -70,8 +70,9 @@ playback speed, and a virus scan (as for files). The length is what the sender's
 - `FEATURE_SPLIT_REQUESTS=true`: "View details" on expense cards in the chat (who has paid, marking a share as paid with a note) and "Send reminder" for whoever paid the bill
   (`POST /api/v1/expenses/{expenseId}/remind`, once an hour for each expense; members who have not paid get a notification).
   The form asks for the amount first, then splits it evenly, by amounts, by shares or by percentages. Expense Service:
-  `V6__split_shares_reminders.sql`. Marking a share as paid only records it: no money moves.
-- `FEATURE_SHARE_PAYMENTS=true`: "Pay" next to "Mark as paid" on the user's own share, with Razorpay. The order names the
+  `V6__split_shares_reminders.sql`. Marking a share as paid only records it: no money moves. Only
+  the person who received the money can do it (whoever paid the bill), not the one who owes and not a group admin.
+- `FEATURE_SHARE_PAYMENTS=true`: "Pay" on the user's own share, with Razorpay. The order names the
   expense (`expenseId` in `POST /api/v1/payments/orders`), so the payment counts on that expense only; Expense Service says
   how much is left. Needs the payment rule to allow payments. `FEATURE_ONLINE_PAYMENTS` is still about paying whole balances
   on the Expenses page. Payment Service: `V5__payment_expense.sql`.
