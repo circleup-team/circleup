@@ -3,6 +3,9 @@
 # Uses the server's IAM role for S3 (no keys here). Install via /etc/cron.d (see README).
 set -euo pipefail
 
+# cron's PATH is minimal: node is in /usr/local/bin and the aws snap in /snap/bin
+export PATH="/usr/local/bin:/usr/bin:/bin:/snap/bin:${PATH:-}"
+
 cd "$(dirname "$0")/../.."
 export COMPOSE_FILE=docker-compose.yml:deploy/docker-compose.prod.yml
 
