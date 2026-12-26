@@ -1703,6 +1703,7 @@
 
 .cu-chat-location-has-map {
   width: min(304px, 74vw);
+  max-width: 100%;
 }
 
 .cu-chat-location-map-btn {
