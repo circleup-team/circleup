@@ -15,7 +15,7 @@ import { ContactsPage, ExploreFriendsPage } from '../features/contacts/index.ts'
 import { EventPage, EventsHomePage } from '../features/events/index.ts';
 import { GroupHomePage, GroupsListPage, InviteAcceptPage } from '../features/groups/index.ts';
 import { groupTabPath } from '../features/groups/groupTabs.ts';
-import { GroupMediaPage, GroupPhotosPage } from '../features/media/index.ts';
+import { GroupMediaPage, GroupPhotosPage, GroupVideosPage } from '../features/media/index.ts';
 import { NotificationsPage } from '../features/notifications/index.ts';
 import { SETTINGS_SECTIONS, SettingsPage } from '../features/settings/index.ts';
 import { HomePage } from './FeaturePlaceholderPage.tsx';
@@ -166,6 +166,7 @@ export const FEATURE_MODULE_ROUTES: Record<FeatureModuleId, readonly AppRouteDef
             onOpenEvent={(eventId) => navigate(`/events/${encodeURIComponent(eventId)}`)}
             onTabChange={(next) => navigate(groupTabPath(params.groupId ?? '', next))}
             onOpenPhotos={() => navigate(`/groups/${encodeURIComponent(params.groupId ?? '')}/media`)}
+            onOpenVideos={() => navigate(`/groups/${encodeURIComponent(params.groupId ?? '')}/videos`)}
             onOpenAlbums={() => navigate(`/groups/${encodeURIComponent(params.groupId ?? '')}/albums`)}
           />
         ),
@@ -213,6 +214,21 @@ export const FEATURE_MODULE_ROUTES: Record<FeatureModuleId, readonly AppRouteDef
       requiresAuth: true,
       render: ({ params, navigate }) => (
         <GroupPhotosPage
+          key={params.id ?? ''}
+          groupId={params.id ?? ''}
+          onBack={() => navigate(`/${kind}/${encodeURIComponent(params.id ?? '')}/info`)}
+        />
+      ),
+    })),
+    ...(['groups', 'chats'] as const).map((kind): AppRouteDefinition => ({
+      id: `${kind}-videos`,
+      path: `/${kind}/:id/videos`,
+      label: 'Videos',
+      section: 'workspace',
+      showInNav: false,
+      requiresAuth: true,
+      render: ({ params, navigate }) => (
+        <GroupVideosPage
           key={params.id ?? ''}
           groupId={params.id ?? ''}
           onBack={() => navigate(`/${kind}/${encodeURIComponent(params.id ?? '')}/info`)}

@@ -269,7 +269,7 @@ export function DirectChatPage({
     );
   }
 
-  if (view !== 'chat' && view !== 'media' && view !== 'albums') {
+  if (view !== 'chat' && view !== 'media' && view !== 'videos' && view !== 'albums') {
     return (
       <div className="cu-group-page">
         <div className="cu-group-main">
