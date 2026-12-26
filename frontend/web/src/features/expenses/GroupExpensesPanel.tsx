@@ -557,6 +557,7 @@ function SharePaymentForm({
     maxAmount,
     activeCurrency,
   );
+  const validationError = 'error' in validation ? validation.error : undefined;
 
   const payerOptions =
     expense && !(isAdmin || isExpensePayer)
@@ -565,8 +566,8 @@ function SharePaymentForm({
 
   const coveredOptions = expense
     ? expense.splits
-        .filter((s) => s.userId.toLowerCase() !== expense.paidBy.toLowerCase())
-        .map((s) => ({ userId: s.userId, displayName: memberName(s.userId) }))
+      .filter((s) => s.userId.toLowerCase() !== expense.paidBy.toLowerCase())
+      .map((s) => ({ userId: s.userId, displayName: memberName(s.userId) }))
     : members;
 
   const canSwitchMode =
@@ -704,7 +705,7 @@ function SharePaymentForm({
           placeholder="0.00"
           required
           value={state.amount}
-          error={state.amount && !validation.ok ? validation.error : undefined}
+          error={state.amount ? validationError : undefined}
           onChange={(event) => onChange({ ...state, amount: event.target.value })}
         />
         {maxAmount !== null && maxAmount > 0 && (
@@ -784,7 +785,7 @@ function SharePaymentForm({
             </span>
           )
         ) : (
-          <span className="cu-exp-muted">{validation.error}</span>
+          <span className="cu-exp-muted">{validationError}</span>
         )}
       </div>
 
