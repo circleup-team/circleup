@@ -9,6 +9,7 @@ import { callPath } from './callSignals.ts';
 import { createCallsClient } from './callsClient.ts';
 import type { CallHistoryItemDto } from './types.ts';
 import './calls.css';
+import { clockOptions } from '../../shared/preferences/index.ts';
 
 const FORMER_GROUP = 'A group you left';
 
@@ -188,7 +189,7 @@ export function RecentCallRow({ item, groupName, peerId, onNavigate }: RecentCal
           {line.text}
         </span>
       </button>
-      <time className="cu-call-time" dateTime={call.startedAt} title={new Date(call.startedAt).toLocaleString()}>
+      <time className="cu-call-time" dateTime={call.startedAt} title={new Date(call.startedAt).toLocaleString(undefined, clockOptions())}>
         {formatListTime(call.startedAt)}
       </time>
     </li>

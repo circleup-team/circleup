@@ -5,7 +5,7 @@ import { useAuth } from '../../shared/auth/index.ts';
 import { isFlagOn } from '../../shared/flags/index.ts';
 import { UserAvatar } from '../../shared/photos/index.ts';
 import { createChatClient } from '../chat/chatClient.ts';
-import { groupSort, usePreference } from '../../shared/preferences/index.ts';
+import { groupSort, timeFormat, usePreference } from '../../shared/preferences/index.ts';
 import { formatUnreadBadge } from '../chat/chatLogic.ts';
 import { NewDirectChatModal } from '../chat/NewDirectChatModal.tsx';
 import type { DirectChatDto } from '../chat/types.ts';
@@ -50,6 +50,7 @@ export function GroupSidebar({ currentPath, navItems, onNavigate, actions }: Gro
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const sort = usePreference(groupSort);
+  usePreference(timeFormat); // The times in the list follow the setting at once.
   const [reloadNonce, setReloadNonce] = useState(0);
   const [createOpen, setCreateOpen] = useState(false);
   const [newChatOpen, setNewChatOpen] = useState(false);

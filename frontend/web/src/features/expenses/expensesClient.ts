@@ -29,15 +29,6 @@ export type {
   SplitPreview,
 };
 
-/**
- * What the user has to pay now. Settling up pays the group's simplified debts, so this can be more or
- * less than their share of one expense, and even go to somebody other than its payer.
- */
-export function debtToSettle(debts: readonly Debt[], userId: string | null, payerId: string): Debt | null {
-  const mine = debts.filter((debt) => debt.fromUserId === userId);
-  return mine.find((debt) => debt.toUserId === payerId) ?? mine[0] ?? null;
-}
-
 export function createExpensesClient(fetch: AuthorizedFetch, groupId: string) {
   const path = '/groups/' + encodeURIComponent(groupId);
 

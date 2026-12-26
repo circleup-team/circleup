@@ -8,6 +8,7 @@ import { formatPinLabel, type PlaceResult } from './placeSearch.ts';
 import { mapSession } from './session.ts';
 import { MapCanvas } from './MapCanvas.tsx';
 import './location.css';
+import { formatClock } from '../../shared/preferences/index.ts';
 
 type Props = {
   groupId: string;
@@ -163,7 +164,7 @@ export function Locations({ markers, user, busy, canDeletePins = false, remove }
   if (!markers.length) return <p>No live positions or pins here yet.</p>;
   return <ul>{markers.map(m => <li key={m.shareId}>
     <strong>{m.type === 'LIVE' ? 'Live' : 'Pin'}</strong>
-    <span>{m.name} · {m.type === 'LIVE' ? 'Until ' + new Date(m.expiresAt!).toLocaleTimeString() : m.label || 'Shared location'}</span>
+    <span>{m.name} · {m.type === 'LIVE' ? 'Until ' + formatClock(new Date(m.expiresAt!)) : m.label || 'Shared location'}</span>
     {m.type === 'PIN' && (canDeletePins || m.userId === user) &&
       <Button size="sm" variant="danger" disabled={busy} onClick={() => remove(m.shareId)}>Delete pin</Button>}
   </li>)}</ul>;

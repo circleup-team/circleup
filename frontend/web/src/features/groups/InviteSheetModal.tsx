@@ -12,6 +12,7 @@ import {
 } from './validation.ts';
 import './groups.css';
 import { BRAND_NAME } from '../../shared/brand.ts';
+import { clockOptions } from '../../shared/preferences/index.ts';
 
 export interface InviteSheetModalProps {
   open: boolean;
@@ -134,7 +135,7 @@ function InviteSheetModalBody({
         {createdInvite ? (
           <div className="cu-groups-stack">
             <Alert tone="success" title="Invite ready to share">
-              {inviteReadyText(channel)} Expires {new Date(createdInvite.expiresAt).toLocaleString()}.
+              {inviteReadyText(channel)} Expires {new Date(createdInvite.expiresAt).toLocaleString(undefined, clockOptions())}.
             </Alert>
             {isThisComputerOnly(window.location.hostname) && (
               <Alert tone="warning" title="This link opens on this computer only">

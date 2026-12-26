@@ -1,4 +1,5 @@
 import type { MemberPresenceDto } from './types.ts';
+import { formatClock } from '../../shared/preferences/index.ts';
 
 /** Online and last seen of a group's members, by user ID; empty while it is not known. */
 export type GroupPresence = ReadonlyMap<string, MemberPresenceDto>;
@@ -17,7 +18,7 @@ export function timeAgo(at: string, now: Date = new Date()): string {
   const minutes = Math.floor((now.getTime() - seen.getTime()) / 60_000);
   if (minutes < 1) return 'just now';
   if (minutes < 60) return `${minutes} ${minutes === 1 ? 'minute' : 'minutes'} ago`;
-  const time = `${String(seen.getHours()).padStart(2, '0')}:${String(seen.getMinutes()).padStart(2, '0')}`;
+  const time = formatClock(seen);
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   if (seen >= today) return `at ${time}`;
   const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);

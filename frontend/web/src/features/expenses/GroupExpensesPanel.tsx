@@ -34,8 +34,6 @@ type ExpenseClient = ReturnType<typeof createExpensesClient>;
 interface Props {
   groupId: string;
   members: readonly ExpenseMember[];
-  /** Scrolls to what the user owes this member (an expense card in the chat). */
-  settleWith?: string | null;
 }
 
 /** The Add expense form; a failed save can be tried again without saving the expense twice. */
@@ -97,7 +95,7 @@ export function GroupExpensesPanel(props: Props) {
   return <Expenses {...props} />;
 }
 
-/** Only what has to be paid, in a window over the chat (the chat's paperclip menu and expense cards). */
+/** Only what has to be paid, in a window over the chat (the chat's paperclip menu). */
 export function SettleUpModal(props: Props & { onClose: () => void; onAddExpense: () => void }) {
   return <Expenses {...props} />;
 }
@@ -105,7 +103,6 @@ export function SettleUpModal(props: Props & { onClose: () => void; onAddExpense
 function Expenses({
   groupId,
   members,
-  settleWith = null,
   onClose,
   onAddExpense,
 }: Props & { onClose?: () => void; onAddExpense?: () => void }) {
@@ -128,7 +125,6 @@ function Expenses({
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [receiving, setReceiving] = useState<Debt | null>(null);
   const settlementKeys = useRef(new Map<string, string>());
-  const settleRowRef = useRef<HTMLLIElement | null>(null);
   const refresh = () => setReload((value) => value + 1);
   const checkout = useOnlineCheckout(payments, groupId, refresh);
   const actions = useExpenseActions({
@@ -139,10 +135,6 @@ function Expenses({
     onChanged: refresh,
     onDeleted: () => setOpenId(null),
   });
-
-  useEffect(() => {
-    if (settleWith && balances) settleRowRef.current?.scrollIntoView({ block: 'center' });
-  }, [settleWith, balances]);
 
   useEffect(() => {
     let current = true;
@@ -280,7 +272,6 @@ function Expenses({
           <li
             key={`${debt.fromUserId}:${debt.toUserId}`}
             className="cu-exp-row cu-exp-debt"
-            ref={owing && debt.toUserId === settleWith ? settleRowRef : undefined}
           >
             <UserAvatar id={other} name={name(other)} size={42} />
             <span className="cu-exp-text">

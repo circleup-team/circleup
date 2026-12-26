@@ -654,3 +654,15 @@ button.cu-split-row:hover,
   color: var(--text-h);
   font: inherit;
 }
+
+/* Editing an expense that somebody has already paid for. */
+.cu-split-limit {
+  margin: 0;
+  color: var(--text);
+  font-size: 0.85rem;
+  text-align: center;
+}
+
+.cu-split-limit-low {
+  color: var(--danger-text);
+}

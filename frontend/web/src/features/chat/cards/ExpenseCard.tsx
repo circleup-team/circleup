@@ -1,6 +1,6 @@
 import { Button, Icon } from '../../../components/ui/index.ts';
 import { isFlagOn } from '../../../shared/flags/index.ts';
-import { debtToSettle, type Debt, type Expense, type SplitMode } from '../../expenses/expensesClient.ts';
+import type { Expense, SplitMode } from '../../expenses/expensesClient.ts';
 import { expenseShares, progressOf, unitsToAmount } from '../../expenses/expenseLogic.ts';
 import { UserAvatar } from '../../../shared/photos/index.ts';
 import { onlinePayment } from '../../payments/onlinePayments.ts';
@@ -32,7 +32,7 @@ function owesShare(expense: Expense, userId: string | null): boolean {
 }
 
 /**
- * An expense with the user's own share, what they still owe on it, and a button to settle up. It always
+ * An expense with the user's own share, what they still owe on it, and a button to pay just that. It always
  * shows the group's expenses as Expense Service last gave them, never a copy of its own.
  */
 export function ExpenseCard(props: MessageCardProps) {
@@ -41,7 +41,7 @@ export function ExpenseCard(props: MessageCardProps) {
   if (!host || !expense || !isFlagOn('FEATURE_EXPENSE_CARDS')) {
     return <PreviewCard {...props} icon="receipt" label="Expense" />;
   }
-  return <ExpenseCardView {...props} host={host} expense={expense} debts={host.expenses?.debts} />;
+  return <ExpenseCardView {...props} host={host} expense={expense} />;
 }
 
 export function ExpenseCardView({
@@ -50,20 +50,16 @@ export function ExpenseCardView({
   read,
   host,
   expense,
-  debts,
 }: MessageCardProps & {
   host: CardHost;
   expense: Expense;
-  debts?: readonly Debt[];
 }) {
-  const { currentUserId, memberName, onSettleUp, onOpenExpense, paymentRule = null } = host;
+  const { currentUserId, memberName, onPayExpense, onOpenExpense, paymentRule = null } = host;
   const cancelled = expense.status === 'CANCELLED';
   const split = expense.splits.find(({ userId }) => userId === currentUserId);
   const share = split?.share;
   const outstanding = owesShare(expense, currentUserId) ? split?.outstanding : undefined;
-  // Settling up pays the whole balance with a member, which can be more than this expense.
-  const debt = outstanding && debts ? debtToSettle(debts, currentUserId, expense.paidBy) : null;
-  const online = debt && onlinePayment(paymentRule, debt.amount, expense.currency);
+  const online = outstanding && onPayExpense ? onlinePayment(paymentRule, outstanding, expense.currency) : null;
   const people = expense.splits.length;
   const shares = expenseShares(expense);
   const progress = progressOf(shares);
@@ -128,11 +124,6 @@ export function ExpenseCardView({
             You owe <strong>{money(outstanding, expense.currency)}</strong>
           </span>
         )}
-        {debt && debt.amount !== outstanding && (
-          <span>
-            {money(debt.amount)} to {memberName(debt.toUserId)} in total
-          </span>
-        )}
         {outstanding === 0 && <span>You have paid your share</span>}
       </div>
       {onOpenExpense && (
@@ -141,14 +132,14 @@ export function ExpenseCardView({
           <Icon name="down" size={18} />
         </button>
       )}
-      {debt && onSettleUp && (
+      {online && (
         <Button
           size="sm"
           className="cu-chat-expense-settle"
-          disabled={!online?.allowed}
-          onClick={() => onSettleUp(debt.toUserId)}
+          disabled={!online.allowed}
+          onClick={() => onPayExpense?.(expense.id)}
         >
-          Settle {money(debt.amount)}
+          Pay {money(outstanding!, expense.currency)}
         </Button>
       )}
       {online?.reason && <span className="cu-chat-expense-note">{online.reason}</span>}

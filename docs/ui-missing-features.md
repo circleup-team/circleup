@@ -18,7 +18,7 @@ for a `FEATURE_` flag. Sizes: S is up to 2 days, M is 3 to 5 days, L is more tha
 | Contacts | Main menu | Auth Service: a `contacts` table and endpoints to add, list and remove. Adding by email or phone must not reveal whether an account exists. Group Service: inviting a contact directly. | `SOON_CONTACTS` | L |
 
 Expenses are announced in the chat (`FEATURE_EXPENSE_CARDS`): the card shows the total, how it was split, your share and
-what you owe in total, with a button to "Settle up". An expense made while the chat is down gets no card.
+a button to pay just that (`FEATURE_SHARE_PAYMENTS`). An expense made while the chat is down gets no card.
 
 Events and payments are announced too (`FEATURE_EVENT_CARDS`, `FEATURE_PAYMENT_CARDS`): the event card shows the date, the
 place and who is going, with the answer buttons, and the payment card says who paid whom and how much. An event or a
@@ -90,3 +90,4 @@ playback speed, and a virus scan (as for files). The length is what the sender's
   fully paid ones (`DELETE /api/v1/expenses/{expenseId}?remove=true`). A deleted expense leaves the list for everyone, its
   card in the chat stays. If something was still to be paid it is cancelled too; one that was fully paid keeps counting, so
   no balance changes. Expense Service: `V7__remove_expenses.sql`.
+- Once somebody has paid, an edit can raise the amount but not lower it, and nobody's share can go below what they paid.

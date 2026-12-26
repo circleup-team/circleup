@@ -798,8 +798,6 @@ export interface GroupChatPanelProps {
   emptyDescription?: string;
   /** Notified when the backend refuses a write with 403 (e.g. a peer just blocked or DMs toggled off). */
   onWriteForbidden?: () => void;
-  /** Opens "Settle up" at what the user owes this member (the expense card). */
-  onSettleUp?: (payeeId: string) => void;
   /** Opens the group's Map tab (the location card). */
   onOpenLocation?: () => void;
   /** Increment to silently pull new messages (e.g. right after sharing a location from a modal). */
@@ -843,7 +841,6 @@ export function GroupChatPanel({
   readOnlyReason = null,
   emptyDescription,
   onWriteForbidden,
-  onSettleUp,
   onOpenLocation,
   refreshSignal = 0,
   onOpenEvent,
@@ -993,6 +990,7 @@ export function GroupChatPanel({
     [refreshExpenses, refreshPayments, refreshEvents],
   );
   const [openExpenseId, setOpenExpenseId] = useState<string | null>(null);
+  const [payingExpense, setPayingExpense] = useState(false);
   const openExpense = openExpenseId ? expenses?.byId.get(openExpenseId) : undefined;
   const expensesClient = useMemo(() => createExpensesClient(authorizedFetch, groupId), [authorizedFetch, groupId]);
   const expenseChanged = () => {
@@ -1015,8 +1013,18 @@ export function GroupChatPanel({
     accessToken,
     expenses,
     paymentRule,
-    onSettleUp,
-    onOpenExpense: isFlagOn('FEATURE_SPLIT_REQUESTS') ? setOpenExpenseId : undefined,
+    onPayExpense: isFlagOn('FEATURE_SHARE_PAYMENTS')
+      ? (expenseId) => {
+          setPayingExpense(true);
+          setOpenExpenseId(expenseId);
+        }
+      : undefined,
+    onOpenExpense: isFlagOn('FEATURE_SPLIT_REQUESTS')
+      ? (expenseId) => {
+          setPayingExpense(false);
+          setOpenExpenseId(expenseId);
+        }
+      : undefined,
     onOpenLocation,
     events,
     onAnswerEvent: async (eventId, response) => {
@@ -1230,7 +1238,7 @@ export function GroupChatPanel({
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [messages, markRead]);
 
-  // Decides whether the expense cards offer Settle; again when the user comes back to the chat.
+  // Decides whether the expense cards offer Pay; again when the user comes back to the chat.
   useEffect(() => {
     if (!isFlagOn('FEATURE_EXPENSE_CARDS')) return;
     let latest = 0;
@@ -1766,6 +1774,7 @@ export function GroupChatPanel({
           expense={openExpense}
           memberName={cardHost.memberName}
           paymentRule={paymentRule}
+          payNow={payingExpense}
           onChanged={expenseChanged}
           onClose={() => setOpenExpenseId(null)}
           onEdit={expenseActions.editFor(openExpense)}

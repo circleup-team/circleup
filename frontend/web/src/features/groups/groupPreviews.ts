@@ -1,6 +1,7 @@
 import { callTitle, messagePreviewText } from '../chat/chatLogic.ts';
 import type { ChatMessageDto } from '../chat/types.ts';
 import type { GroupDto } from './types.ts';
+import { formatClock } from '../../shared/preferences/index.ts';
 
 export interface GroupPreview {
   unread: number;
@@ -28,7 +29,7 @@ export function formatListTime(iso: string, now: Date = new Date()): string {
   if (Number.isNaN(date.getTime())) return '';
   const two = (value: number) => String(value).padStart(2, '0');
   const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  if (date.getTime() >= midnight) return `${two(date.getHours())}:${two(date.getMinutes())}`;
+  if (date.getTime() >= midnight) return formatClock(date);
   if (date.getTime() >= midnight - 6 * 86_400_000) return date.toLocaleDateString('en-GB', { weekday: 'short' });
   return `${two(date.getDate())}.${two(date.getMonth() + 1)}.${two(date.getFullYear() % 100)}`;
 }

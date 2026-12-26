@@ -157,6 +157,7 @@ export function createExpensesService({ pool, rulesService, balanceCache = null,
           throw new HttpError(400, 'Bad Request', 'The payer cannot be changed');
         }
         effectivePaidBy = String(current.paid_by).toLowerCase();
+        await checkPaidShares(client, groupId, current, calc);
         const updated = await client.query(
           `UPDATE expenses SET title = $2, description = $3, amount_cents = $4,
              currency = $5, split_type = $6, updated_at = NOW(), removed_at = NULL WHERE id = $1 RETURNING *`,
@@ -224,8 +225,8 @@ export function createExpensesService({ pool, rulesService, balanceCache = null,
     }
   }
 
-  /** Whether nobody has to pay anything for this expense any more. */
-  async function isPaid(client, groupId, expenseId) {
+  /** What each person has to pay for this expense and what is still left of it, in paise. */
+  async function openShares(client, groupId, expenseId) {
     const { rows: expenses } = await client.query('SELECT * FROM expenses WHERE group_id = $1', [groupId]);
     const { rows: splits } = await client.query(
       'SELECT * FROM expense_splits WHERE expense_id = ANY($1::uuid[])',
@@ -235,7 +236,35 @@ export function createExpensesService({ pool, rulesService, balanceCache = null,
     const outstanding = computeOutstandingShares(expenses, splits, payments);
     return splits
       .filter((split) => split.expense_id === expenseId)
-      .every((split) => !outstanding.get(`${split.expense_id}:${split.user_id}`));
+      .map((split) => ({
+        userId: String(split.user_id).toLowerCase(),
+        units: Number(split.share_cents),
+        left: outstanding.get(`${split.expense_id}:${split.user_id}`) ?? 0,
+      }));
+  }
+
+  /** Whether nobody has to pay anything for this expense any more. */
+  async function isPaid(client, groupId, expenseId) {
+    return (await openShares(client, groupId, expenseId)).every(({ left }) => left === 0);
+  }
+
+  /** Once somebody has paid their share, an expense can grow but not shrink, and no share below what was paid. */
+  async function checkPaidShares(client, groupId, current, calc) {
+    const payer = String(current.paid_by).toLowerCase();
+    const paid = (await openShares(client, groupId, current.id))
+      .filter(({ userId, units, left }) => userId !== payer && units > left);
+    if (paid.length === 0) return;
+    if (calc.amountUnits < Number(current.amount_cents)) {
+      throw new HttpError(
+        409,
+        'Conflict',
+        `Somebody has already paid, so the amount cannot be less than ₹${formatRupees(Number(current.amount_cents))}`
+      );
+    }
+    const shares = new Map(calc.splits.map((split) => [split.userId.toLowerCase(), split.shareUnits]));
+    if (paid.some(({ userId, units, left }) => (shares.get(userId) ?? 0) < units - left)) {
+      throw new HttpError(409, 'Conflict', 'A share cannot be less than what that person has already paid');
+    }
   }
 
   async function listGroupExpenses(groupId) {
