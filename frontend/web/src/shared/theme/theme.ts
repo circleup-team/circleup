@@ -70,6 +70,8 @@ function safeSet(key: string, value: string): void {
 }
 
 function clampInt(raw: number | string | null | undefined, min: number, max: number, fallback: number): number {
+  // Number(null) is 0, which would count as the smallest choice.
+  if (raw === null || raw === undefined || raw === '') return fallback;
   const num = typeof raw === 'number' ? raw : Number(raw);
   if (!Number.isFinite(num)) return fallback;
   return Math.max(min, Math.min(max, Math.round(num)));

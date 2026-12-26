@@ -84,6 +84,8 @@ test('accent theme, appearance sliders, wallpaper, name color, and reduced motio
 
     assert.equal(dataset.theme, 'light');
     assert.equal(dataset.accent, 'emerald');
+    assert.equal(getMessageCornerRadius(), 14, 'nothing saved: the default, not the smallest');
+    assert.equal(getMessageFontSize(), 15);
     assert.equal(dataset.reducedMotion, 'true');
     assert.equal(getAccentTheme(), 'emerald');
     assert.equal(getReducedMotion(), true);
