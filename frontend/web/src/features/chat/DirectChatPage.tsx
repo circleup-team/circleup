@@ -263,16 +263,16 @@ export function DirectChatPage({
           />
           <div className="cu-page-scroll">
             <div className="cu-page-inner">
-              <Card>
-                {view === 'expenses' ? (
-                  <GroupExpensesPanel groupId={conversationId} members={members} />
-                ) : (
+              {view === 'expenses' ? (
+                <GroupExpensesPanel groupId={conversationId} members={members} />
+              ) : (
+                <Card>
                   <GroupEventsPanel
                     groupId={conversationId}
                     onOpenEvent={(eventId) => onNavigate?.(eventPath(eventId))}
                   />
-                )}
-              </Card>
+                </Card>
+              )}
             </div>
           </div>
         </div>

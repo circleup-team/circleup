@@ -64,6 +64,61 @@ test('settlement retries recover the receipt and stale or changed amounts fail',
   assert.equal(settlements.length, 1);
 });
 
+test('one expense is quoted and settled on its own, and money is kept when the share was paid meanwhile', async () => {
+  const [group, payer, payee, dinner, cab] = Array.from({ length: 5 }, () => randomUUID());
+  const at = (minute) => new Date(Date.UTC(2026, 11, 26, 9, minute));
+  const expenses = [dinner, cab].map((id, i) =>
+    ({ id, group_id: group, paid_by: payee, amount_cents: 1000, currency: 'INR', status: 'OPEN', created_at: at(i) }));
+  const splits = [{ expense_id: dinner, user_id: payer, share_cents: 400 }, { expense_id: cab, user_id: payer, share_cents: 500 }];
+  const settlements = [];
+  const pool = {
+    async connect() { return this; },
+    release() {},
+    async query(sql, params) {
+      if (sql.includes('INSERT INTO settlements')) {
+        const [group_id, from_user_id, to_user_id, amount_cents, idempotency_key, on_behalf_of_user_id, expense_id, note] = params;
+        const row = { id: randomUUID(), group_id, from_user_id, to_user_id, amount_cents, idempotency_key, on_behalf_of_user_id, expense_id, note, created_at: at(10 + settlements.length) };
+        settlements.push(row);
+        return { rows: [row] };
+      }
+      if (sql.includes('AND idempotency_key')) return { rows: settlements.filter((s) => s.idempotency_key === params[2]) };
+      if (sql.includes('SUM(amount_cents)')) {
+        const paid = settlements.filter((s) => s.expense_id === params[0]).reduce((sum, s) => sum + s.amount_cents, 0);
+        return { rows: [{ paid_cents: paid }] };
+      }
+      if (sql.includes('FOR UPDATE')) return { rows: expenses.filter((e) => e.id === params[0]) };
+      if (sql.includes('FROM expenses')) return { rows: expenses };
+      if (sql.includes('SELECT share_cents')) return { rows: splits.filter((s) => s.expense_id === params[0]) };
+      if (sql.includes('FROM expense_splits')) return { rows: splits };
+      return { rows: settlements };
+    },
+  };
+  const handlers = paymentHandlers({ pool, groupAccess: { async requireMember() {} }, balanceCache: { async invalidate() {} } });
+  const invoke = (name, request) => new Promise((resolve, reject) => handlers[name](
+    { request: { group_id: group, payer_id: payer, payee_id: payee, ...request }, getAuthContext: () => ({ sslPeerCertificate: { subject: { CN: 'payment-service' } } }) },
+    (err, result) => (err ? reject(err) : resolve(result)),
+  ));
+
+  assert.equal((await invoke('GetPairBalance', { expense_id: dinner })).amount_cents, 400);
+  assert.equal((await invoke('GetPairBalance', { expense_id: randomUUID() })).amount_cents, 0);
+  assert.equal((await invoke('GetPairBalance', { expense_id: dinner, payer_id: payee, payee_id: payer })).amount_cents, 0);
+
+  const first = { expense_id: dinner, amount_cents: 400, payment_id: randomUUID() };
+  const receipt = await invoke('RecordSettlement', first);
+  assert.deepEqual(await invoke('RecordSettlement', first), receipt);
+  assert.equal(settlements[0].expense_id, dinner);
+  assert.equal((await invoke('GetPairBalance', { expense_id: dinner })).amount_cents, 0);
+  assert.equal((await invoke('GetPairBalance', { expense_id: cab })).amount_cents, 500);
+
+  // Paid once more although the share is settled by now: counts towards the balance, once.
+  const late = { expense_id: dinner, amount_cents: 400, payment_id: randomUUID() };
+  const kept = await invoke('RecordSettlement', late);
+  assert.deepEqual(await invoke('RecordSettlement', late), kept);
+  assert.equal(settlements.length, 2);
+  assert.equal(settlements[1].expense_id, null);
+  assert.equal((await invoke('GetPairBalance', { expense_id: cab })).amount_cents, 100);
+});
+
 test('rejects self-payment and unsafe amounts', async () => {
   const { invoke } = fixture();
   const invalid = { code: grpc.status.INVALID_ARGUMENT };

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { MainMenu, type NavItem } from '../../components/layout/index.ts';
-import { Avatar, Button, Icon, PopupMenu, type MenuItem } from '../../components/ui/index.ts';
+import { BrandLogo, Avatar, Button, Icon, PopupMenu, type MenuItem } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
 import { isFlagOn } from '../../shared/flags/index.ts';
 import { UserAvatar } from '../../shared/photos/index.ts';
@@ -252,6 +252,7 @@ export function GroupSidebar({ currentPath, navItems, onNavigate, actions }: Gro
           onNewGroup={() => setCreateOpen(true)}
           onNewChat={directChatEnabled ? () => setNewChatOpen(true) : undefined}
         />
+        <BrandLogo size={30} />
         <label className="cu-side-search">
           <Icon name="search" size={18} />
           <span className="cu-sr-only">Search groups and chats</span>

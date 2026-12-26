@@ -55,8 +55,8 @@ test('settlement retries use Redis and survive eviction without a second payment
   const pay = (amount = 50, toUserId = recipient) =>
     fetch(`http://127.0.0.1:${server.address().port}/api/v1/groups/${group}/settlements`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-User-Id': sender, 'Idempotency-Key': key },
-      body: JSON.stringify({ amount, toUserId }),
+      headers: { 'Content-Type': 'application/json', 'X-User-Id': recipient, 'Idempotency-Key': key },
+      body: JSON.stringify({ amount, fromUserId: sender, toUserId }),
     });
   const responses = await Promise.all([pay(), pay()]);
   assert.deepEqual(responses.map((r) => r.status).sort(), [200, 201]);

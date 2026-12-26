@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import { RING_SW_PATH } from '../src/features/calls/ringAlerts.ts';
+import { BRAND_NAME } from '../src/shared/brand.ts';
 import {
   canInstallApp,
   initPwa,
@@ -22,8 +23,8 @@ test('manifest.webmanifest is valid standalone PWA config and all icons exist', 
     icons: { src: string; sizes: string; type: string; purpose?: string }[];
   };
 
-  assert.equal(manifest.name, 'CircleUp');
-  assert.equal(manifest.short_name, 'CircleUp');
+  assert.equal(manifest.name, BRAND_NAME);
+  assert.equal(manifest.short_name, BRAND_NAME);
   assert.equal(manifest.start_url, '/');
   assert.equal(manifest.scope, '/');
   assert.equal(manifest.display, 'standalone');
@@ -36,17 +37,18 @@ test('manifest.webmanifest is valid standalone PWA config and all icons exist', 
   for (const icon of manifest.icons) {
     assert.ok(existsSync(new URL(`../public${icon.src}`, import.meta.url)), `Missing icon: ${icon.src}`);
   }
-  assert.ok(existsSync(new URL('../public/icons/apple-touch-icon.png', import.meta.url)));
+  assert.ok(existsSync(new URL('../public/apple-touch-icon.png', import.meta.url)));
 });
 
 test('index.html includes manifest, apple touch icon, theme-color, and standalone meta tags', () => {
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   assert.match(html, /rel="manifest"\s+href="\/manifest\.webmanifest"/);
-  assert.match(html, /rel="apple-touch-icon"[^>]*href="\/icons\/apple-touch-icon\.png"/);
+  assert.match(html, /rel="apple-touch-icon"[^>]*href="\/apple-touch-icon\.png"/);
   assert.match(html, /name="theme-color"/);
   assert.match(html, /viewport-fit=cover/);
   assert.match(html, /name="apple-mobile-web-app-capable"\s+content="yes"/);
   assert.match(html, /name="mobile-web-app-capable"\s+content="yes"/);
+  assert.match(html, new RegExp(`<title>${BRAND_NAME}</title>`));
 });
 
 test('initPwa registers existing ring-sw.js and manages beforeinstallprompt lifecycle', async () => {

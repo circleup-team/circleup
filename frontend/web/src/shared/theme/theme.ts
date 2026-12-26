@@ -230,6 +230,10 @@ function apply() {
 
     root.dataset.theme = resolvedTheme;
     root.dataset.accent = accent;
+    // --panel of theme.css: the top bar, which a phone's address bar continues.
+    document
+      .querySelector?.('meta[name="theme-color"]')
+      ?.setAttribute('content', dark ? '#17212b' : '#ffffff');
     root.dataset.scale = interfaceScale;
     if (reducedMotion) {
       root.dataset.reducedMotion = 'true';

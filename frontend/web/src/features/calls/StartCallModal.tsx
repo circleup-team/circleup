@@ -4,9 +4,6 @@ import { Avatar, Button, Icon, Modal } from '../../components/ui/index.ts';
 import type { CallType } from './types.ts';
 import './calls.css';
 
-/** From this many people on, the list can be searched. */
-const SEARCH_FROM = 8;
-
 export interface StartCallModalProps {
   type: CallType;
   /** The other members of the group. */
@@ -68,12 +65,12 @@ export function StartCallView({ type, people, busy, onStart, onClose }: StartCal
         </span>
       </button>
       <p className="cu-call-pick-title">Or choose who to call</p>
-      {people.length >= SEARCH_FROM && (
+      {people.length > 1 && (
         <input
           type="search"
           className="cu-call-pick-search"
-          placeholder="Search members"
-          aria-label="Search members"
+          placeholder="Search people to call"
+          aria-label="Search people to call"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />

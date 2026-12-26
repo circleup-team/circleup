@@ -132,7 +132,7 @@ describe('share settlements API (direct + pay for someone)', () => {
   });
 
   let keySeq = 1;
-  const nextKey = () => `eeeeeeee-eeee-eeee-eeee-eeeeeeeeee0${keySeq++}`;
+  const nextKey = () => `eeeeeeee-eeee-eeee-eeee-eeeeeeeeee${String(keySeq++).padStart(2, '0')}`;
 
   async function postSettle(actorId, body, key = nextKey()) {
     const res = await fetch(`${baseUrl}/api/v1/groups/${GROUP_ID}/settlements`, {
@@ -164,16 +164,25 @@ describe('share settlements API (direct + pay for someone)', () => {
     });
     assert.equal(cancelled.status, 409);
 
-    // A regular non-payer member cannot mark someone else as having paid Priya.
-    const unauthorized = await postSettle(YOU, {
-      fromUserId: RAVI, toUserId: PRIYA, expenseId: EXPENSE_ID, amount: 200,
+    // Only Priya, who paid the bill, can say that a share was paid: not the one who owes it,
+    // not another member, and not a group admin.
+    for (const actor of [RAVI, YOU, OTHER_MEMBER]) {
+      const share = await postSettle(actor, {
+        fromUserId: RAVI, toUserId: PRIYA, expenseId: EXPENSE_ID, amount: 200,
+      });
+      assert.equal(share.status, 403);
+      const balance = await postSettle(actor, { fromUserId: RAVI, toUserId: PRIYA, amount: 200 });
+      assert.equal(balance.status, 403);
+    }
+    const covering = await postSettle(YOU, {
+      fromUserId: YOU, toUserId: PRIYA, onBehalfOfUserId: RAVI, expenseId: EXPENSE_ID, amount: 200,
     });
-    assert.equal(unauthorized.status, 403);
+    assert.equal(covering.status, 403);
   });
 
-  it('supports direct partial payments, covering another person share, payer/admin marking paid, and prevents overpayment', async () => {
-    // 1. YOU cover half of RAVI's share (200 of 400) to PRIYA.
-    const covered = await postSettle(YOU, {
+  it('supports direct partial payments, covering another person share, the payer marking paid, and prevents overpayment', async () => {
+    // 1. YOU covered half of RAVI's share (200 of 400) to PRIYA, who records it.
+    const covered = await postSettle(PRIYA, {
       fromUserId: YOU,
       toUserId: PRIYA,
       onBehalfOfUserId: RAVI,
@@ -185,16 +194,16 @@ describe('share settlements API (direct + pay for someone)', () => {
     assert.equal(covered.json.onBehalfOfUserId, RAVI);
     assert.equal(covered.json.note, 'Covered lunch');
 
-    // 2. Group ADMIN marks the remaining 200 of RAVI's share paid directly by RAVI.
-    const adminMarked = await postSettle(OTHER_MEMBER, {
+    // 2. PRIYA marks the remaining 200 of RAVI's share paid directly by RAVI.
+    const cash = await postSettle(PRIYA, {
       fromUserId: RAVI,
       toUserId: PRIYA,
       expenseId: EXPENSE_ID,
       amount: 200,
       note: 'Paid in cash',
     });
-    assert.equal(adminMarked.status, 201);
-    assert.equal(adminMarked.json.recordedBy, OTHER_MEMBER);
+    assert.equal(cash.status, 201);
+    assert.equal(cash.json.recordedBy, PRIYA);
 
     // 3. Overpaying RAVI's already-settled share fails with 409.
     const overpay = await postSettle(PRIYA, {

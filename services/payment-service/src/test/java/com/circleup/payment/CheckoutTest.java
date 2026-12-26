@@ -34,7 +34,8 @@ class CheckoutTest {
         var source = new DriverManagerDataSource("jdbc:h2:mem:" + key + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1");
         // Translate PostgreSQL-only DDL for the in-memory fixture. Never edit applied migrations.
         var scripts = new ResourceDatabasePopulator();
-        for (String file : new String[]{"V1__payment_schema.sql", "V2__payment_delivery.sql", "V3__payment_followup.sql"}) {
+        for (String file : new String[]{"V1__payment_schema.sql", "V2__payment_delivery.sql", "V3__payment_followup.sql",
+                "V5__payment_expense.sql"}) {
             var sql = new ClassPathResource("db/migration/" + file)
                     .getContentAsString(java.nio.charset.StandardCharsets.UTF_8)
                     .replaceAll("(?s)CREATE INDEX payments_due[^;]*;", "")
@@ -59,7 +60,7 @@ class CheckoutTest {
     }
 
     private PaymentController.Verification start() {
-        var order = checkout.create(user, key, group, payee);
+        var order = checkout.create(user, key, group, payee, null);
         return new PaymentController.Verification(order.paymentId(), order.orderId(), "pay_1", "valid");
     }
 
@@ -70,7 +71,25 @@ class CheckoutTest {
         verify(provider).create(eq(12345L), anyString());
         verify(expense).getPairBalance(argThat(r -> r.getPayerId().equals(user.userId().toString())
                 && r.getPayeeId().equals(payee.toString()) && r.getGroupId().equals(group.toString())));
-        assertThrows(ResponseStatusException.class, () -> checkout.create(user, key, group, UUID.randomUUID()));
+        assertThrows(ResponseStatusException.class, () -> checkout.create(user, key, group, UUID.randomUUID(), null));
+    }
+
+    @Test
+    void paysOneExpenseAndNeverReusesTheOrderOfAnotherPurpose() {
+        UUID dinner = UUID.randomUUID();
+        when(provider.create(eq(12345L), anyString())).thenReturn("order_1", "order_2");
+        when(provider.validSignature("order_2", "pay_1", "valid")).thenReturn(true);
+        start();
+        var share = checkout.create(user, UUID.randomUUID(), group, payee, dinner);
+        assertEquals("order_2", share.orderId());
+        assertEquals("EXPIRED", db.queryForObject("SELECT status FROM payments WHERE razorpay_order_id='order_1'", String.class));
+        assertEquals(share, checkout.create(user, UUID.randomUUID(), group, payee, dinner));
+        verify(expense, times(2)).getPairBalance(argThat(r -> r.getExpenseId().equals(dinner.toString())));
+
+        allowDelivery();
+        checkout.verify(user.userId(), new PaymentController.Verification(share.paymentId(), "order_2", "pay_1", "valid"));
+        verify(expense).recordSettlement(argThat(r -> r.getExpenseId().equals(dinner.toString())));
+        assertThrows(ResponseStatusException.class, () -> checkout.create(user, key, group, payee, dinner));
     }
 
     @Test

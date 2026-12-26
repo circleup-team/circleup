@@ -728,18 +728,18 @@ async function run() {
     }
     const settleAmount = Math.min(debt.amount, 50);
     const r1 = await api(`/api/v1/groups/${g()}/settlements`, {
-      method: 'POST', token: tokens.b,
+      method: 'POST', token: tokens.a,
       headers: { 'Idempotency-Key': settleKey },
-      body: { toUserId: users.a.id, amount: settleAmount },
+      body: { fromUserId: users.b.id, toUserId: users.a.id, amount: settleAmount },
     });
     if (r1.status !== 201) throw new Error(`First settle failed: ${describe(r1)}`);
     const id1 = r1.json.id;
 
     // Replay
     const r2 = await api(`/api/v1/groups/${g()}/settlements`, {
-      method: 'POST', token: tokens.b,
+      method: 'POST', token: tokens.a,
       headers: { 'Idempotency-Key': settleKey },
-      body: { toUserId: users.a.id, amount: settleAmount },
+      body: { fromUserId: users.b.id, toUserId: users.a.id, amount: settleAmount },
     });
     if (r2.status !== 200) throw new Error(`Replay should return 200: ${describe(r2)}`);
     if (r2.json.id !== id1) throw new Error(`Replay id mismatch: ${r2.json.id} vs ${id1}`);

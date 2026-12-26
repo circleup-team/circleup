@@ -1,3 +1,5 @@
+import { BRAND_NAME } from '../../shared/brand.ts';
+
 /** Asking for the camera and microphone, and saying in plain words what to do when they do not work. */
 
 export type DeviceKind = 'camera' | 'microphone';
@@ -123,7 +125,7 @@ export function describeDeviceProblem(
     case 'insecure':
       return {
         title: `Your ${device} cannot be used on this address, so ${effect}`,
-        help: 'Browsers allow calls only on a secure address. Open CircleUp with https:// and join again.',
+        help: `Browsers allow calls only on a secure address. Open ${BRAND_NAME} with https:// and join again.`,
       };
   }
 }

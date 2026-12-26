@@ -4,6 +4,8 @@ export { LoginPage } from './LoginPage.tsx';
 export type { LoginPageProps } from './LoginPage.tsx';
 export { RegisterPage } from './RegisterPage.tsx';
 export type { RegisterPageProps } from './RegisterPage.tsx';
+export { ForgotPasswordPage } from './ForgotPasswordPage.tsx';
+export { ResetPasswordPage } from './ResetPasswordPage.tsx';
 export { AuthFeatureRouter } from './routes.tsx';
 export type { AuthFeatureRouterProps } from './routes.tsx';
 export { AUTH_ROUTES } from './routeConfig.ts';

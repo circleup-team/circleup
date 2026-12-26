@@ -9,6 +9,8 @@ export interface PaymentRuleValues {
 export interface PaymentOrderRequest {
   groupId: string;
   payeeId: string;
+  /** Pays the user's share of this expense instead of the balance with the payee. */
+  expenseId?: string;
 }
 
 export interface PaymentOrder {

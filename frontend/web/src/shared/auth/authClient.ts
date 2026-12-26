@@ -217,6 +217,23 @@ export class AuthClient {
     return session;
   }
 
+  /** The answer is the same whether or not the address has an account. */
+  async forgotPassword(email: string): Promise<void> {
+    await this.requestJson('/auth/password/forgot', {
+      method: 'POST',
+      body: JSON.stringify({ email: email.trim() }),
+    });
+  }
+
+  /** The server signs the account out everywhere, so this browser forgets its session too. */
+  async resetPassword(token: string, newPassword: string): Promise<void> {
+    await this.requestJson('/auth/password/reset', {
+      method: 'POST',
+      body: JSON.stringify({ token, newPassword }),
+    });
+    if (this.activeSession) this.setSession(null);
+  }
+
   private ensureCurrent(generation: number) {
     if (generation !== this.generation) {
       throw new AuthApiError({ status: 401, code: 'SESSION_CHANGED', message: 'Session changed.' });

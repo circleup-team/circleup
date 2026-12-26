@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "CircleUp",
-  "short_name": "CircleUp",
-  "description": "Private circles for group chat, calls, live location, events, and shared expenses.",
+  "name": "CYou",
+  "short_name": "CYou",
+  "description": "Your people, in one place — group chat, calls, live location, events, and shared expenses.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

@@ -1,4 +1,4 @@
-export type SplitMode = 'EQUAL' | 'AMOUNT' | 'PERCENT';
+export type SplitMode = 'EQUAL' | 'AMOUNT' | 'PERCENT' | 'SHARES';
 
 export interface Debt {
   fromUserId: string;
@@ -44,7 +44,9 @@ export interface ExpenseSplit {
   id?: string;
   userId: string;
   share: number;
-  /** What the member still owes on this expense overall (from group list endpoint). */
+  /** How many shares they took, when it was split by shares. */
+  shares?: number;
+  /** What the member has not paid yet, also counting payments that name no expense (from group list endpoint). */
   outstanding?: number;
   paidAmount?: number;
   remainingAmount?: number;
@@ -86,6 +88,7 @@ export interface SplitParticipantDraft {
   userId: string;
   amount?: string;
   percent?: string;
+  shares?: number;
 }
 
 export interface ExpenseDraft {
@@ -105,12 +108,6 @@ export interface SplitPreview {
   leftoverDistributed: number;
   splits: { userId: string; share: number }[];
 }
-
-export const SPLIT_LABELS: Record<SplitMode, string> = {
-  EQUAL: 'Equal',
-  AMOUNT: 'Exact amounts',
-  PERCENT: 'Percentages',
-};
 
 const TWO_DECIMAL_RE = /^\d+(?:\.\d{1,2})?$/;
 
@@ -161,55 +158,6 @@ export function unitsToAmount(units: number): number {
   return Number((units / 100).toFixed(2));
 }
 
-export interface ExpenseSummary {
-  openCount: number;
-  cancelledCount: number;
-  totalSpent: number;
-  paidByMe: number;
-  myShare: number;
-  myNetBalance: number;
-}
-
-export function summarizeExpenses(
-  expenses: readonly Expense[],
-  currentUserId: string | null | undefined,
-  balances: readonly BalanceEntry[],
-): ExpenseSummary {
-  let openCount = 0;
-  let cancelledCount = 0;
-  let totalSpentUnits = 0;
-  let paidByMeUnits = 0;
-  let myShareUnits = 0;
-  const me = currentUserId?.toLowerCase() ?? '';
-
-  for (const expense of expenses) {
-    if (expense.status === 'CANCELLED') {
-      cancelledCount += 1;
-      continue;
-    }
-    openCount += 1;
-    const expUnits = Math.round(expense.amount * 100);
-    totalSpentUnits += expUnits;
-    if (me && expense.paidBy.toLowerCase() === me) {
-      paidByMeUnits += expUnits;
-    }
-    if (me) {
-      const ownSplit = expense.splits.find((split) => split.userId.toLowerCase() === me);
-      if (ownSplit) myShareUnits += Math.round(ownSplit.share * 100);
-    }
-  }
-
-  const netEntry = me ? balances.find((entry) => entry.userId.toLowerCase() === me) : undefined;
-  return {
-    openCount,
-    cancelledCount,
-    totalSpent: unitsToAmount(totalSpentUnits),
-    paidByMe: unitsToAmount(paidByMeUnits),
-    myShare: unitsToAmount(myShareUnits),
-    myNetBalance: netEntry ? unitsToAmount(Math.round(netEntry.netAmount * 100)) : 0,
-  };
-}
-
 export interface DraftSplitPreview {
   isValid: boolean;
   error: string | null;
@@ -224,6 +172,27 @@ export interface DraftSplitPreview {
  * Mirrors services/expense-service/src/expenses/splitEngine.js in integer hundredths
  * so users see exact per-person shares and remaining amounts while typing.
  */
+/**
+ * When everyone but one person has an amount or percentage typed in, that person takes what is left.
+ * Null while more people are open, when nothing is typed, or when nothing is left.
+ */
+export function restOfSplit(
+  amountText: string,
+  splitType: SplitMode,
+  participantIds: readonly string[],
+  typed: Readonly<Record<string, string>>,
+): { userId: string; value: string } | null {
+  if (splitType !== 'AMOUNT' && splitType !== 'PERCENT') return null;
+  const open = participantIds.filter((userId) => !typed[userId]);
+  const total = splitType === 'PERCENT' ? 10_000 : parseUnits(amountText);
+  if (open.length !== 1 || participantIds.length < 2 || total === null) return null;
+  let left = total;
+  for (const userId of participantIds) {
+    if (userId !== open[0]) left -= parseUnits(typed[userId].replace(/\.$/, ''), { allowZero: true }) ?? 0;
+  }
+  return left > 0 ? { userId: open[0], value: String(unitsToAmount(left)) } : null;
+}
+
 export function computeDraftSplitPreview(
   amountText: string,
   splitType: SplitMode,
@@ -310,6 +279,31 @@ export function computeDraftSplitPreview(
     };
   }
 
+  if (splitType === 'SHARES') {
+    const weights = participantIds.map((userId) => Number(shareInputs[userId] ?? '1'));
+    if (weights.some((weight) => !Number.isInteger(weight) || weight < 1 || weight > 1000)) {
+      return { ...empty, totalUnits, error: 'Each person needs 1 to 1000 shares.' };
+    }
+    const total = weights.reduce((sum, weight) => sum + weight, 0);
+    const parts = weights.map((weight, index) => ({
+      index,
+      units: Math.floor((totalUnits * weight) / total),
+      remainder: (totalUnits * weight) % total,
+    }));
+    const leftover = totalUnits - parts.reduce((sum, part) => sum + part.units, 0);
+    const sorted = [...parts].sort((a, b) => b.remainder - a.remainder || a.index - b.index);
+    for (let i = 0; i < leftover; i += 1) sorted[i].units += 1;
+    return {
+      isValid: true,
+      error: null,
+      totalUnits,
+      assignedUnits: totalUnits,
+      remainingUnits: 0,
+      leftoverDistributed: unitsToAmount(leftover),
+      sharesByUser: Object.fromEntries(parts.map((part) => [participantIds[part.index], unitsToAmount(part.units)])),
+    };
+  }
+
   // PERCENT (hundredths of a percent; 100.00% = 10000).
   let percentSum = 0;
   let allValid = true;
@@ -323,10 +317,11 @@ export function computeDraftSplitPreview(
       return;
     }
     const pct = parseUnits(raw, { allowZero: true });
-    if (pct === null || pct > 10000) {
+    if (pct === null) {
       allValid = false;
       return;
     }
+    if (pct > 10000) allValid = false;
     percentSum += pct;
     const rawUnits = totalUnits * pct;
     parts.push({
@@ -381,6 +376,9 @@ export function initialSharesForEdit(expense: Expense): Record<string, string> {
   const mode: SplitMode = expense.splitType ?? 'AMOUNT';
   const result: Record<string, string> = {};
   if (mode === 'EQUAL') return result;
+  if (mode === 'SHARES') {
+    return Object.fromEntries(expense.splits.map((split) => [split.userId, String(split.shares ?? 1)]));
+  }
   if (mode === 'AMOUNT' || expense.amount <= 0 || expense.splits.length === 0) {
     for (const split of expense.splits) {
       result[split.userId] = split.share.toFixed(2);
@@ -403,30 +401,6 @@ export function initialSharesForEdit(expense: Expense): Record<string, string> {
   return result;
 }
 
-export type SettlementValidation =
-  | { ok: true; amount: number; units: number; remaining: number }
-  | { ok: false; error: string };
-
-export function validatePartialSettlement(input: string, maxAmount: number, currency = 'INR'): SettlementValidation {
-  const maxUnits = Math.round(maxAmount * 100);
-  const units = parseUnits(input);
-  if (units === null) {
-    return { ok: false, error: 'Enter a valid amount greater than 0 (up to 2 decimals).' };
-  }
-  if (units > maxUnits) {
-    return {
-      ok: false,
-      error: `Amount cannot exceed ${formatMoney(unitsToAmount(maxUnits), currency)}.`,
-    };
-  }
-  return {
-    ok: true,
-    amount: unitsToAmount(units),
-    units,
-    remaining: unitsToAmount(maxUnits - units),
-  };
-}
-
 export function canManageExpense(
   expense: Pick<Expense, 'status' | 'paidBy'>,
   currentUserId: string | null | undefined,
@@ -438,16 +412,6 @@ export function canManageExpense(
   return expense.paidBy.toLowerCase() === currentUserId.toLowerCase();
 }
 
-export interface ExpenseProgress {
-  totalAmount: number;
-  paidAmount: number;
-  remainingAmount: number;
-  paidCount: number;
-  totalCount: number;
-  percent: number;
-  allSettled: boolean;
-}
-
 export function getSplitPaidAndRemaining(
   expense: Pick<Expense, 'paidBy'>,
   split: ExpenseSplit,
@@ -457,11 +421,13 @@ export function getSplitPaidAndRemaining(
   const paidUnits =
     isPayer
       ? shareUnits
-      : split.paidAmount !== undefined
-        ? Math.min(shareUnits, Math.round(split.paidAmount * 100))
-        : split.settled
-          ? shareUnits
-          : 0;
+      : split.outstanding !== undefined
+        ? Math.max(0, shareUnits - Math.round(split.outstanding * 100))
+        : split.paidAmount !== undefined
+          ? Math.min(shareUnits, Math.round(split.paidAmount * 100))
+          : split.settled
+            ? shareUnits
+            : 0;
   const remainingUnits = Math.max(0, shareUnits - paidUnits);
   return {
     paidUnits,
@@ -472,30 +438,30 @@ export function getSplitPaidAndRemaining(
   };
 }
 
-export function getExpenseProgress(expense: Pick<Expense, 'paidBy' | 'amount' | 'splits'>): ExpenseProgress {
-  let totalUnits = 0;
-  let paidUnits = 0;
-  let paidCount = 0;
+export interface ExpenseShare {
+  split: ExpenseSplit;
+  paidUnits: number;
+  remainingUnits: number;
+  done: boolean;
+  partial: boolean;
+}
 
-  for (const split of expense.splits) {
-    const info = getSplitPaidAndRemaining(expense, split);
-    totalUnits += info.shareUnits;
-    paidUnits += info.paidUnits;
-    if (info.done) paidCount += 1;
-  }
+/** Everyone's share of an expense and what is still open on it. */
+export function expenseShares(expense: Expense): ExpenseShare[] {
+  return expense.splits.map((split) => {
+    const { paidUnits, remainingUnits, done, partial } = getSplitPaidAndRemaining(expense, split);
+    return { split, paidUnits, remainingUnits, done, partial };
+  });
+}
 
-  const effectiveTotal = totalUnits || Math.round(expense.amount * 100);
-  const remainingUnits = Math.max(0, effectiveTotal - paidUnits);
-  const percent = effectiveTotal > 0 ? Math.min(100, Math.round((paidUnits / effectiveTotal) * 100)) : 100;
-
+export function progressOf(shares: readonly ExpenseShare[]) {
+  const paidUnits = shares.reduce((sum, share) => sum + share.paidUnits, 0);
+  const remainingUnits = shares.reduce((sum, share) => sum + share.remainingUnits, 0);
   return {
-    totalAmount: unitsToAmount(effectiveTotal),
-    paidAmount: unitsToAmount(paidUnits),
-    remainingAmount: unitsToAmount(remainingUnits),
-    paidCount,
-    totalCount: expense.splits.length,
-    percent,
-    allSettled: expense.splits.length > 0 && paidCount === expense.splits.length,
+    paidUnits,
+    remainingUnits,
+    paidCount: shares.filter(({ done }) => done).length,
+    percent: remainingUnits === 0 ? 100 : Math.floor((paidUnits / (paidUnits + remainingUnits)) * 100),
   };
 }
 
@@ -528,109 +494,13 @@ export function splitPaymentDetail(
   return 'Pending';
 }
 
-export function isGroupOwnerOrAdmin(
-  members: readonly { userId: string; role?: string | null }[],
-  currentUserId: string | null | undefined,
-  userRole: string | null | undefined,
-): boolean {
-  if (userRole === 'ADMIN') return true;
-  if (!currentUserId) return false;
-  const mine = members.find((m) => m.userId.toLowerCase() === currentUserId.toLowerCase());
-  return mine?.role === 'OWNER' || mine?.role === 'ADMIN';
-}
-
-export function formatSettlementActivity(
-  item: Pick<SettlementRecord, 'fromUserId' | 'toUserId' | 'onBehalfOfUserId' | 'amount' | 'currency' | 'note'>,
-  memberName: (userId: string) => string,
-): string {
-  const amount = formatMoney(item.amount, item.currency || 'INR');
-  const note = item.note ? ` · ${item.note}` : '';
-  if (item.onBehalfOfUserId) {
-    return `${memberName(item.fromUserId)} covered ${amount} of ${memberName(item.onBehalfOfUserId)}’s share to ${memberName(item.toUserId)}${note}`;
-  }
-  return `${memberName(item.fromUserId)} paid ${memberName(item.toUserId)} ${amount}${note}`;
-}
-
-export interface ExpenseActivityItem {
-  id: string;
-  text: string;
-  createdAt: string | null;
-  tone: 'success' | 'neutral' | 'danger';
-}
-
-export function buildExpenseActivityFeed(
-  expenses: readonly Expense[],
-  settlements: readonly SettlementRecord[],
-  memberName: (userId: string) => string,
-  limit = 12,
-): ExpenseActivityItem[] {
-  const items: ExpenseActivityItem[] = [];
-
-  for (const s of settlements) {
-    items.push({
-      id: `s-${s.id}`,
-      text: formatSettlementActivity(s, memberName),
-      createdAt: s.createdAt ?? null,
-      tone: 'success',
-    });
-  }
-
-  for (const e of expenses) {
-    const statusSuffix = e.status === 'CANCELLED' ? ' (cancelled)' : '';
-    const each = e.splitType === 'EQUAL' && e.splits.length > 0 ? ` (${formatMoney(e.splits[0].share, e.currency)} each)` : '';
-    items.push({
-      id: `e-${e.id}`,
-      text: `${memberName(e.paidBy)} added ${e.title} · ${formatMoney(e.amount, e.currency)}${each}${statusSuffix}`,
-      createdAt: e.createdAt ?? null,
-      tone: e.status === 'CANCELLED' ? 'danger' : 'neutral',
-    });
-  }
-
-  return items
-    .sort((a, b) => {
-      const ta = a.createdAt ? Date.parse(a.createdAt) : 0;
-      const tb = b.createdAt ? Date.parse(b.createdAt) : 0;
-      return (Number.isFinite(tb) ? tb : 0) - (Number.isFinite(ta) ? ta : 0);
-    })
-    .slice(0, limit);
-}
-
-export type SharePaymentFormValidation =
-  | { ok: true; amount: number; units: number; remaining: number }
-  | { ok: false; error: string };
-
-export function validateSharePaymentForm(
-  mode: 'direct' | 'behalf',
-  fromUserId: string,
-  toUserId: string,
-  onBehalfOfUserId: string,
-  amountInput: string,
-  maxAmount: number | null,
-  currency = 'INR',
-): SharePaymentFormValidation {
-  if (!fromUserId || !toUserId) {
-    return { ok: false, error: 'Choose both who paid and who received the payment.' };
-  }
-  if (fromUserId.toLowerCase() === toUserId.toLowerCase()) {
-    return { ok: false, error: '“Who paid?” and “Paid to?” must be different people.' };
-  }
-  if (mode === 'behalf') {
-    if (!onBehalfOfUserId) {
-      return { ok: false, error: 'Choose whose share is being covered.' };
-    }
-    if (
-      onBehalfOfUserId.toLowerCase() === fromUserId.toLowerCase()
-      || onBehalfOfUserId.toLowerCase() === toUserId.toLowerCase()
-    ) {
-      return { ok: false, error: 'Pick a third person whose share is being covered.' };
-    }
-  }
-  const units = parseUnits(amountInput);
-  if (units === null) {
-    return { ok: false, error: 'Enter a valid amount greater than 0 (up to 2 decimals).' };
-  }
-  if (maxAmount !== null) {
-    return validatePartialSettlement(amountInput, maxAmount, currency);
-  }
-  return { ok: true, amount: unitsToAmount(units), units, remaining: 0 };
+/** What the user still owes a member, expense by expense. */
+export function ownOpenShares(expenses: readonly Expense[], userId: string, payeeId: string) {
+  return expenses
+    .filter((expense) => expense.status === 'OPEN' && expense.paidBy.toLowerCase() === payeeId.toLowerCase())
+    .flatMap((expense) =>
+      expenseShares(expense)
+        .filter(({ split, done }) => !done && split.userId.toLowerCase() === userId.toLowerCase())
+        .map(({ remainingUnits }) => ({ expense, units: remainingUnits })),
+    );
 }

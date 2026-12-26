@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Badge, Button, Card } from '../../components/ui/index.ts';
+import { Badge, BrandLogo, Button, Card } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
 import { createAdminClient } from './adminClient.ts';
 import { AdminActiveCallsSection } from './AdminActiveCallsSection.tsx';
@@ -48,6 +48,7 @@ export function AdminPortalPage({ currentPath, onNavigate }: AdminPortalPageProp
 
   return (
     <div className="cu-admin-shell">
+      <BrandLogo size={40} withName className="cu-admin-brand" />
       <Card
         title="Administration Console"
         subtitle={`Signed in as ${user?.name ?? 'Administrator'} (${user?.region ?? 'GLOBAL'})`}

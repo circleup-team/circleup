@@ -8,7 +8,8 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/v1/payments")
 class PaymentController {
-    record OrderRequest(UUID groupId, UUID payeeId) {}
+    /** With an expense, pays the user's share of it; without one, the balance with the payee. */
+    record OrderRequest(UUID groupId, UUID payeeId, UUID expenseId) {}
     record Verification(UUID paymentId, String razorpay_order_id, String razorpay_payment_id,
                         String razorpay_signature) {}
 
@@ -22,7 +23,7 @@ class PaymentController {
     CheckoutService.Order create(@AuthenticationPrincipal CurrentUser user,
                                  @RequestHeader("Idempotency-Key") UUID key,
                                  @RequestBody OrderRequest request) {
-        return checkout.create(user, key, request.groupId(), request.payeeId());
+        return checkout.create(user, key, request.groupId(), request.payeeId(), request.expenseId());
     }
 
     @PostMapping("/verify")

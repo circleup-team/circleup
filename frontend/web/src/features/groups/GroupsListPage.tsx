@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Button, Spinner } from '../../components/ui/index.ts';
+import { BrandLogo, Button, Spinner } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
 import { isFlagOn } from '../../shared/flags/index.ts';
 import { createChatClient } from '../chat/chatClient.ts';
@@ -98,6 +98,7 @@ export function GroupsListPage({
 
   return (
     <div className="cu-no-page">
+      <BrandLogo size={96} />
       <p className="cu-no-page-pill">Select a chat to start messaging</p>
       <div className="cu-no-page-actions">
         <Button size="sm" onClick={() => setCreateOpen(true)}>
