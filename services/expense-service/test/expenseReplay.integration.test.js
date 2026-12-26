@@ -122,7 +122,7 @@ test('a retried expense is saved once, and each expense keeps its own payment st
   assert.equal((await call(`/expenses/${theirs.id}`, { method: 'DELETE', user: ravi })).status, 409);
   assert.ok((await listed()).every(({ removedAt }) => removedAt));
 
-  // Once Ravi has paid his part, the amount can grow but not shrink, and his share stays above what he paid.
+  // Once Ravi has paid his part, the amount can go up or down while his share covers what he paid.
   const trip = await (await add(randomUUID(), { title: 'trip', amount: 300 })).json();
   const change = (amount, participants = dinner.participants, splitType = 'EQUAL') =>
     call(`/expenses/${trip.id}`, { method: 'PUT', body: { title: 'trip', amount, splitType, participants } });
@@ -130,12 +130,15 @@ test('a retried expense is saved once, and each expense keeps its own payment st
   assert.equal((await change(300)).status, 200);
   const raviPays = { fromUserId: ravi, toUserId: asha, amount: 100, expenseId: trip.id };
   assert.equal((await call(`/groups/${group}/settlements`, { method: 'POST', key: randomUUID(), body: raviPays })).status, 201);
-  const refused = await change(299.99);
+  const refused = await change(270);
   assert.equal(refused.status, 409);
-  assert.match(JSON.stringify(await refused.json()), /cannot be less than/);
+  assert.match(JSON.stringify(await refused.json()), /share cannot be less than/);
   assert.equal((await change(600, [{ userId: asha }, { userId: meera }])).status, 409, 'whoever paid stays in it');
   const exact = [[asha, 300], [ravi, 99], [meera, 201]].map(([userId, amount]) => ({ userId, amount }));
   assert.equal((await change(600, exact, 'AMOUNT')).status, 409, 'nor less than was paid');
+  const lower = [[asha, 50], [ravi, 120], [meera, 30]].map(([userId, amount]) => ({ userId, amount }));
+  assert.equal((await change(200, lower, 'AMOUNT')).status, 200, 'a lower amount is fine while his share covers it');
+  assert.equal(left((await listed()).find(({ id }) => id === trip.id), ravi), 20);
   assert.equal((await change(600)).status, 200, 'more is fine');
   assert.equal(left((await listed()).find(({ id }) => id === trip.id), ravi), 100);
 });

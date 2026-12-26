@@ -153,9 +153,9 @@ test('a new split asks only for the amount first; editing shows the split as it 
   assert.match(edit, /Save changes/);
 });
 
-test('after somebody has paid, an edit keeps the amount and what they paid', async () => {
+test('after somebody has paid, an edit may lower the amount but not their share below that', async () => {
   const { SplitForm } = await vite.ssrLoadModule('/src/features/expenses/SplitForm.tsx');
-  const { editLimits } = await vite.ssrLoadModule('/src/features/expenses/expenseLogic.ts');
+  const { paidByOthers } = await vite.ssrLoadModule('/src/features/expenses/expenseLogic.ts');
   const paid = {
     ...expense,
     splits: [
@@ -164,17 +164,19 @@ test('after somebody has paid, an edit keeps the amount and what they paid', asy
       { userId: PRIYA, share: 400, outstanding: 400, paidAmount: 0, remainingAmount: 400 },
     ],
   };
-  const limits = editLimits(paid);
-  assert.equal(limits.minUnits, 120_000);
-  assert.equal(limits.paidUnits, 30_000, 'the payer’s own share is not a payment');
-  assert.deepEqual([...limits.paid], [[ME, 30_000]]);
-  assert.equal(editLimits(expense), null, 'nobody has paid yet');
+  assert.deepEqual([...paidByOthers(paid)], [[ME, 30_000]], 'the payer’s own share is not a payment');
+  assert.equal(paidByOthers(expense).size, 0, 'nobody has paid yet');
 
-  const html = renderToStaticMarkup(React.createElement(SplitForm, {
+  const form = (editing: object) => renderToStaticMarkup(React.createElement(SplitForm, {
     members: [ME, RAVI, PRIYA].map((userId) => ({ userId })), currentUserId: RAVI, currency: 'INR', busy: false,
-    memberName: (id: string) => id, onSave: () => undefined, onCancel: () => undefined, editing: paid,
+    memberName: (id: string) => id, onSave: () => undefined, onCancel: () => undefined, editing,
   }));
-  assert.match(html, /₹300\.00 already paid, so the amount can’t be less than ₹1,200\.00/);
+  const SAVE_OFF = /<button[^>]*disabled=""[^>]*>(<span>)?Save changes/;
+  assert.doesNotMatch(form(paid), /already paid/);
+  assert.doesNotMatch(form(paid), SAVE_OFF);
+  const less = form({ ...paid, amount: 600 });
+  assert.match(less, /me already paid ₹300\.00, so their share can’t be less/);
+  assert.match(less, SAVE_OFF);
 });
 
 test('a CARDS_CHANGED frame names the group and a known card type', async () => {
