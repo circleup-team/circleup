@@ -126,7 +126,7 @@ public class AuthService {
         user.setUpdatedAt(now);
 
         UserEntity savedUser = userRepository.saveAndFlush(user);
-        return issueTokenPair(savedUser, userSessions.start(savedUser.getId(), userAgent, now), now);
+        return issueTokenPair(savedUser, userAgent, now);
     }
 
     @Transactional
@@ -169,7 +169,7 @@ public class AuthService {
         }
 
         Instant now = Instant.now(clock);
-        return issueTokenPair(user, userSessions.start(user.getId(), userAgent, now), now);
+        return issueTokenPair(user, userAgent, now);
     }
 
     @Transactional
@@ -326,6 +326,11 @@ public class AuthService {
     @Transactional(readOnly = true)
     public PublicKeyResponse getPublicKey() {
         return tokenService.getPublicKey();
+    }
+
+    /** Signs {@code user} in on a new session; also used by Google sign-in. */
+    AuthResponse issueTokenPair(UserEntity user, String userAgent, Instant now) {
+        return issueTokenPair(user, userSessions.start(user.getId(), userAgent, now), now);
     }
 
     private AuthResponse issueTokenPair(UserEntity user, UUID sessionId, Instant now) {

@@ -269,3 +269,42 @@
 .cu-profile-photo { display: flex; flex-direction: column; align-items: center; gap: 10px; }
 .cu-profile-photo .cu-auth-button { width: auto; }
 .cu-profile-photo .cu-auth-banner { flex-basis: 100%; margin: 0; }
+
+.cu-google {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.cu-google-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  color: inherit;
+  opacity: 0.7;
+  font-size: 0.85rem;
+}
+
+.cu-google-divider::before,
+.cu-google-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: currentColor;
+  opacity: 0.35;
+}
+
+.cu-google-button {
+  min-height: 44px;
+  width: 100%;
+  display: flex;
+  justify-content: center;
+}
+
+.cu-google-button-disabled {
+  pointer-events: none;
+  opacity: 0.6;
+}

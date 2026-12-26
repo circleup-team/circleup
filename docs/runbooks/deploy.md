@@ -188,3 +188,24 @@ printf "CREATE USER chat_user WITH PASSWORD '%s';\nCREATE DATABASE chat_db OWNER
 ```
 
 Expect `CREATE ROLE`, `CREATE DATABASE`, `GRANT`. Then `$C up -d chat-service` (after the image is built).
+
+## Google sign-in ("Continue with Google")
+
+Off until a client id is set: with `GOOGLE_CLIENT_ID` empty the endpoints return 503 and the web button is hidden. The client id is a public value, not a secret, so no secret is stored anywhere.
+
+1. In Google Cloud Console, APIs & Services -> Credentials, create an OAuth client of type **Web application**.
+2. Under **Authorized JavaScript origins** add `https://app.beyondbug.xyz`. No redirect URI is needed (the browser sends the ID token straight to our API).
+3. Copy the client id (ends in `.apps.googleusercontent.com`) into `.env` on the server:
+
+```bash
+echo "GOOGLE_CLIENT_ID=<the client id>" >> .env
+```
+
+4. The client id is baked into the web bundle at build time, so rebuild the web and recreate auth-service:
+
+```bash
+$C --profile build run --rm web-build
+$C up -d --force-recreate auth-service
+```
+
+To turn it off again, clear `GOOGLE_CLIENT_ID` in `.env` and repeat step 4.

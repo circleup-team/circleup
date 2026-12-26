@@ -40,7 +40,7 @@ playback speed, and a virus scan (as for files). The length is what the sender's
 
 ## Privacy and sessions
 - `FEATURE_ACTIVE_SESSIONS=true`: Settings → Privacy and Security lists where you are signed in. Auth Service keeps one
-  `user_sessions` row per sign-in (`V3__user_sessions.sql`) with the browser's name and no IP address.
+  `user_sessions` row per sign-in (`V4__user_sessions.sql`) with the browser's name and no IP address.
   `GET /api/v1/users/me/sessions` lists them, `DELETE /api/v1/users/me/sessions/{id}` signs one out and
   `DELETE /api/v1/users/me/sessions` all the others. The refresh token is revoked and the access token refused at once.
 - `FEATURE_LAST_SEEN_PRIVACY=true`: last seen for everyone who shares a group with you, or nobody

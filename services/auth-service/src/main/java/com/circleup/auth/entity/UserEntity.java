@@ -61,6 +61,10 @@ public class UserEntity {
     @Column(name = "tokens_valid_after")
     private Instant tokensValidAfter;
 
+    /** Stable Google account id once the user signed in with Google; {@code null} otherwise. */
+    @Column(name = "google_sub", length = 64)
+    private String googleSub;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -192,5 +196,12 @@ public class UserEntity {
     public void setUpdatedAt(Instant updatedAt) {
         this.updatedAt = updatedAt;
     }
-}
 
+    public String getGoogleSub() {
+        return googleSub;
+    }
+
+    public void setGoogleSub(String googleSub) {
+        this.googleSub = googleSub;
+    }
+}
