@@ -477,21 +477,15 @@ export function progressOf(shares: readonly ExpenseShare[]) {
 }
 
 /**
- * What an edit has to keep once somebody else has paid: the amount can only grow, and nobody's share goes
- * below what they paid. Null while nobody has. Expense Service checks the same.
+ * What the others have already paid of this expense, by member. An edit may change the amount, but nobody's
+ * share may go below this. Expense Service checks the same.
  */
-export function editLimits(expense: Expense): { minUnits: number; paidUnits: number; paid: ReadonlyMap<string, number> } | null {
-  const paid = new Map(
+export function paidByOthers(expense: Expense): ReadonlyMap<string, number> {
+  return new Map(
     expenseShares(expense)
       .filter(({ split, paidUnits }) => paidUnits > 0 && split.userId.toLowerCase() !== expense.paidBy.toLowerCase())
       .map(({ split, paidUnits }) => [split.userId, paidUnits]),
   );
-  if (paid.size === 0) return null;
-  return {
-    minUnits: Math.round(expense.amount * 100),
-    paidUnits: [...paid.values()].reduce((sum, units) => sum + units, 0),
-    paid,
-  };
 }
 
 /** Nothing is left to pay, so deleting it changes nobody's balance. */

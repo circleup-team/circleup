@@ -90,4 +90,4 @@ playback speed, and a virus scan (as for files). The length is what the sender's
   fully paid ones (`DELETE /api/v1/expenses/{expenseId}?remove=true`). A deleted expense leaves the list for everyone, its
   card in the chat stays. If something was still to be paid it is cancelled too; one that was fully paid keeps counting, so
   no balance changes. Expense Service: `V7__remove_expenses.sql`.
-- Once somebody has paid, an edit can raise the amount but not lower it, and nobody's share can go below what they paid.
+- An edit can still change the amount and the split after somebody has paid, but nobody's share can go below what they paid.
