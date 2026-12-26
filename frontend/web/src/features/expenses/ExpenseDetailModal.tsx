@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Button, Icon, Modal } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
 import { isFlagOn } from '../../shared/flags/index.ts';
@@ -26,13 +26,15 @@ export interface ExpenseDetailModalProps {
   paymentRule?: PaymentRuleState;
   onChanged: () => void;
   onClose: () => void;
-  /** Given on the Expenses page, to whoever may change this expense. */
+  /** Given to whoever may do it. */
   onEdit?: () => void;
   onDelete?: () => void;
+  /** Starts paying the user's share as soon as it opens. */
+  payNow?: boolean;
 }
 
 /** One split request: how much is in, who has paid, marking shares as paid and reminding the others. */
-export function ExpenseDetailModal({ groupId, expense, memberName, paymentRule = null, onChanged, onClose, onEdit, onDelete }: ExpenseDetailModalProps) {
+export function ExpenseDetailModal({ groupId, expense, memberName, paymentRule = null, onChanged, onClose, onEdit, onDelete, payNow = false }: ExpenseDetailModalProps) {
   const { authorizedFetch, apiBaseUrl, user } = useAuth();
   const client = useMemo(() => createExpensesClient(authorizedFetch, groupId), [authorizedFetch, groupId]);
   const payments = useMemo(() => createPaymentsClient(authorizedFetch, apiBaseUrl), [authorizedFetch, apiBaseUrl]);
@@ -51,6 +53,17 @@ export function ExpenseDetailModal({ groupId, expense, memberName, paymentRule =
   const progress = progressOf(shares);
   const money = (units: number) => formatMoney(unitsToAmount(units), expense.currency);
   const date = formatExpenseDate(expense.createdAt);
+
+  const payOwnShare = (units: number) =>
+    checkout.begin({ payeeId: expense.paidBy, amount: unitsToAmount(units), expenseId: expense.id });
+  const payOnOpen = useRef(payNow);
+  useEffect(() => {
+    // Once only, or a second order would be made.
+    if (!payOnOpen.current) return;
+    payOnOpen.current = false;
+    const own = shares.find(({ split }) => split.userId === me);
+    if (own && own.remainingUnits > 0) void payOwnShare(own.remainingUnits);
+  });
 
   async function run(kind: 'pay' | 'remind', action: () => Promise<void>) {
     setBusy(kind);
@@ -106,10 +119,10 @@ export function ExpenseDetailModal({ groupId, expense, memberName, paymentRule =
         if (!checkout.busy) onClose();
       }}
       footer={
-        onDelete && !checkout.flow ? (
+        (onEdit || onDelete) && !checkout.flow ? (
           <>
-            <Button variant="ghost" className="cu-split-cancel" onClick={onDelete}>Delete</Button>
-            {onEdit && <Button variant="secondary" onClick={onEdit}>Edit</Button>}
+            {onDelete && <Button variant="ghost" className="cu-split-cancel" onClick={onDelete}>Delete</Button>}
+            {onEdit && <Button onClick={onEdit}>Edit</Button>}
           </>
         ) : undefined
       }
@@ -243,13 +256,7 @@ export function ExpenseDetailModal({ groupId, expense, memberName, paymentRule =
                       <Button
                         size="sm"
                         className="cu-pay-btn"
-                        onClick={() =>
-                          void checkout.begin({
-                            payeeId: expense.paidBy,
-                            amount: unitsToAmount(share.remainingUnits),
-                            expenseId: expense.id,
-                          })
-                        }
+                        onClick={() => void payOwnShare(share.remainingUnits)}
                       >
                         Pay {money(share.remainingUnits)}
                       </Button>

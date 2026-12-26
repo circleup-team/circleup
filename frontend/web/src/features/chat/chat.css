@@ -1424,6 +1424,28 @@
   opacity: 0.85;
 }
 
+/* Shown over the chat while files from the computer are held above it. */
+.cu-chat-drop {
+  position: absolute;
+  inset: 12px;
+  z-index: 30;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 8px;
+  border: 2px dashed var(--accent);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
+  color: var(--text-h);
+  text-align: center;
+  pointer-events: none;
+}
+
+.cu-chat-staged-list {
+  max-height: min(212px, 35dvh);
+  overflow-y: auto;
+}
+
 .cu-chat-staged {
   display: flex;
   align-items: center;

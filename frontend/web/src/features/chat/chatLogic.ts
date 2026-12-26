@@ -10,6 +10,7 @@ import {
   type QuotedMessageDto,
 } from './types.ts';
 import { BRAND_NAME } from '../../shared/brand.ts';
+import { formatClock } from '../../shared/preferences/index.ts';
 
 /** What Chat Service applies when its rules cannot be loaded (the GLOBAL defaults). */
 export const DEFAULT_CHAT_RULES: EffectiveChatRulesDto = {
@@ -310,7 +311,7 @@ export function senderLabel(
 export function formatMessageTime(iso: string, now: Date = new Date()): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '';
-  const time = `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+  const time = formatClock(date);
   const sameDay =
     date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && date.getDate() === now.getDate();
   if (sameDay) return time;

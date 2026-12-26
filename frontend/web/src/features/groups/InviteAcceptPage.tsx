@@ -14,6 +14,7 @@ import { GroupsApiError, type InviteDto, type InvitePreviewDto } from './types.t
 import { extractInviteToken, formatApiErrorMessage } from './validation.ts';
 import './groups.css';
 import { BRAND_NAME } from '../../shared/brand.ts';
+import { clockOptions } from '../../shared/preferences/index.ts';
 
 export interface InviteAcceptPageProps {
   initialToken?: string;
@@ -299,7 +300,7 @@ export function InviteAcceptPage({ initialToken = '', onNavigate }: InviteAccept
               <dt>Members</dt>
               <dd>{preview.memberCount}</dd>
               <dt>Expires</dt>
-              <dd>{new Date(preview.expiresAt).toLocaleString()}</dd>
+              <dd>{new Date(preview.expiresAt).toLocaleString(undefined, clockOptions())}</dd>
             </dl>
 
             {actionError && (

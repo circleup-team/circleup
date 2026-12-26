@@ -33,7 +33,6 @@ export function ChatForms({ form, groupId, members, onChange }: ChatFormsProps) 
         <SettleUpModal
           groupId={groupId}
           members={members}
-          settleWith={form.settleWith}
           onClose={close}
           onAddExpense={() => onChange({ kind: 'expense' })}
         />

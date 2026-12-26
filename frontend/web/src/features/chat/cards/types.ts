@@ -18,8 +18,8 @@ export interface CardHost {
   expenses?: GroupExpenses | null;
   /** Whether the user may pay online; the same rule Balances shows. */
   paymentRule?: PaymentRuleState;
-  /** Opens "Settle up" at what the user owes this member. */
-  onSettleUp?: (payeeId: string) => void;
+  /** Starts paying what the user still owes on this expense. */
+  onPayExpense?: (expenseId: string) => void;
   /** Opens one expense: who has paid, marking shares as paid, reminders. */
   onOpenExpense?: (expenseId: string) => void;
   /** Opens the group's Map tab (the location card). */

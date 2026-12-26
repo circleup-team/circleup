@@ -3,6 +3,7 @@ import { Alert, Button, Icon, Modal } from '../../components/ui/index.ts';
 import { UserAvatar } from '../../shared/photos/index.ts';
 import {
   computeDraftSplitPreview,
+  editLimits,
   formatMoney,
   initialSharesForEdit,
   parseUnits,
@@ -91,8 +92,16 @@ export function SplitForm({
   const amountValid = parseUnits(amount) !== null;
 
   const remaining = unitsToAmount(Math.abs(preview.remainingUnits));
-  const status =
-    chosen.length === 0
+  const limits = useMemo(() => (editing ? editLimits(editing) : null), [editing]);
+  const tooLow = limits !== null && preview.totalUnits !== null && preview.totalUnits < limits.minUnits;
+  // Somebody whose share would be less than they have already paid.
+  const cut = limits && preview.isValid && !tooLow
+    ? [...limits.paid].find(([userId, units]) => Math.round((preview.sharesByUser[userId] ?? 0) * 100) < units)
+    : undefined;
+  const canSave = preview.isValid && !tooLow && !cut;
+  const status = cut
+    ? `${memberName(cut[0])} already paid ${formatMoney(unitsToAmount(cut[1]), currency)}`
+    : chosen.length === 0
       ? preview.error
       : preview.totalUnits === null || preview.remainingUnits === 0
         ? null
@@ -112,7 +121,7 @@ export function SplitForm({
       if (amountValid) setStep('split');
       return;
     }
-    if (busy || !preview.isValid) return;
+    if (busy || !canSave) return;
     onSave({
       title: title.trim() || 'Split expense',
       description: notes?.trim() || null,
@@ -193,7 +202,7 @@ export function SplitForm({
           <Button
             type="submit"
             form="cu-split-form"
-            disabled={step === 'amount' ? !amountValid : busy || !preview.isValid}
+            disabled={step === 'amount' ? !amountValid : busy || !canSave}
           >
             {step === 'amount' ? 'Next' : busy ? 'Sending…' : editing ? 'Save changes' : 'Send request'}
           </Button>
@@ -221,6 +230,12 @@ export function SplitForm({
             />
           </span>
         </label>
+        {limits && (
+          <p className={tooLow ? 'cu-split-limit cu-split-limit-low' : 'cu-split-limit'} role={tooLow ? 'alert' : undefined}>
+            {formatMoney(unitsToAmount(limits.paidUnits), currency)} already paid, so the amount can’t be less than{' '}
+            {formatMoney(unitsToAmount(limits.minUnits), currency)}.
+          </p>
+        )}
 
         {step === 'split' && (
           <>

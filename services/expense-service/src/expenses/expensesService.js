@@ -4,6 +4,9 @@ import { noExpenseCards } from './expenseChatCards.js';
 import { noReminders } from './expenseReminders.js';
 import { computeSplits, formatRupees, toRupees } from './splitEngine.js';
 
+/** Who made the expense; the payer for those from before that was stored. */
+const creatorOf = (row) => String(row.created_by ?? row.paid_by).toLowerCase();
+
 // Format DB rows with rupee decimals instead of cents.
 // Enriches with `outstanding` (what payments have not covered yet) and per-share `paidAmount` / `payments`.
 function toExpenseJson(row, splitRows = [], { outstanding = null, settlementRows = [] } = {}) {
@@ -12,6 +15,7 @@ function toExpenseJson(row, splitRows = [], { outstanding = null, settlementRows
     id: row.id,
     groupId: row.group_id,
     paidBy: row.paid_by,
+    createdBy: row.created_by ?? row.paid_by,
     title: row.title,
     description: row.description ?? null,
     amount: toRupees(Number(row.amount_cents)),
@@ -143,8 +147,8 @@ export function createExpensesService({ pool, rulesService, balanceCache = null,
         );
         const current = rows[0];
         if (!current) throw new HttpError(404, 'Not Found', 'Expense not found');
-        if (actor.role !== 'ADMIN' && String(current.paid_by).toLowerCase() !== actorId) {
-          throw new HttpError(403, 'Forbidden', 'Only the payer or an admin can edit this expense');
+        if (creatorOf(current) !== actorId) {
+          throw new HttpError(403, 'Forbidden', 'Only the person who created this expense can edit it');
         }
         if (current.status !== 'OPEN') {
           throw new HttpError(409, 'Conflict', 'Only open expenses can be edited');
@@ -153,6 +157,7 @@ export function createExpensesService({ pool, rulesService, balanceCache = null,
           throw new HttpError(400, 'Bad Request', 'The payer cannot be changed');
         }
         effectivePaidBy = String(current.paid_by).toLowerCase();
+        await checkPaidShares(client, groupId, current, calc);
         const updated = await client.query(
           `UPDATE expenses SET title = $2, description = $3, amount_cents = $4,
              currency = $5, split_type = $6, updated_at = NOW(), removed_at = NULL WHERE id = $1 RETURNING *`,
@@ -220,8 +225,8 @@ export function createExpensesService({ pool, rulesService, balanceCache = null,
     }
   }
 
-  /** Whether nobody has to pay anything for this expense any more. */
-  async function isPaid(client, groupId, expenseId) {
+  /** What each person has to pay for this expense and what is still left of it, in paise. */
+  async function openShares(client, groupId, expenseId) {
     const { rows: expenses } = await client.query('SELECT * FROM expenses WHERE group_id = $1', [groupId]);
     const { rows: splits } = await client.query(
       'SELECT * FROM expense_splits WHERE expense_id = ANY($1::uuid[])',
@@ -231,7 +236,35 @@ export function createExpensesService({ pool, rulesService, balanceCache = null,
     const outstanding = computeOutstandingShares(expenses, splits, payments);
     return splits
       .filter((split) => split.expense_id === expenseId)
-      .every((split) => !outstanding.get(`${split.expense_id}:${split.user_id}`));
+      .map((split) => ({
+        userId: String(split.user_id).toLowerCase(),
+        units: Number(split.share_cents),
+        left: outstanding.get(`${split.expense_id}:${split.user_id}`) ?? 0,
+      }));
+  }
+
+  /** Whether nobody has to pay anything for this expense any more. */
+  async function isPaid(client, groupId, expenseId) {
+    return (await openShares(client, groupId, expenseId)).every(({ left }) => left === 0);
+  }
+
+  /** Once somebody has paid their share, an expense can grow but not shrink, and no share below what was paid. */
+  async function checkPaidShares(client, groupId, current, calc) {
+    const payer = String(current.paid_by).toLowerCase();
+    const paid = (await openShares(client, groupId, current.id))
+      .filter(({ userId, units, left }) => userId !== payer && units > left);
+    if (paid.length === 0) return;
+    if (calc.amountUnits < Number(current.amount_cents)) {
+      throw new HttpError(
+        409,
+        'Conflict',
+        `Somebody has already paid, so the amount cannot be less than ₹${formatRupees(Number(current.amount_cents))}`
+      );
+    }
+    const shares = new Map(calc.splits.map((split) => [split.userId.toLowerCase(), split.shareUnits]));
+    if (paid.some(({ userId, units, left }) => (shares.get(userId) ?? 0) < units - left)) {
+      throw new HttpError(409, 'Conflict', 'A share cannot be less than what that person has already paid');
+    }
   }
 
   async function listGroupExpenses(groupId) {
@@ -361,10 +394,11 @@ export function createExpensesService({ pool, rulesService, balanceCache = null,
     },
 
     /**
-     * Cancels an expense (only the payer or an ADMIN). With `remove` it also leaves the list; one that is
-     * cancelled or fully paid already only leaves the list, which changes no balance.
+     * Cancels an expense. With `remove` it also leaves the list; one that is cancelled or fully paid
+     * already only leaves the list, which changes no balance. Only for whoever created it; an admin
+     * (`isAdmin`, of the group or the platform) may remove it too, but only once it is fully paid.
      */
-    async cancelExpense(expenseId, actor, { remove = false } = {}) {
+    async cancelExpense(expenseId, actor, { remove = false, isAdmin = false } = {}) {
       const actorId = actor.userId.toLowerCase();
       const client = await pool.connect();
       let cancelledRow;
@@ -383,15 +417,21 @@ export function createExpensesService({ pool, rulesService, balanceCache = null,
         }
 
         const currentRes = await client.query(
-          'SELECT id, paid_by, group_id, status FROM expenses WHERE id = $1 FOR UPDATE',
+          'SELECT id, paid_by, created_by, group_id, status FROM expenses WHERE id = $1 FOR UPDATE',
           [expenseId]
         );
         const current = currentRes.rows[0];
         if (!current) {
           throw new HttpError(404, 'Not Found', 'Expense not found');
         }
-        if (actor.role !== 'ADMIN' && String(current.paid_by).toLowerCase() !== actorId) {
-          throw new HttpError(403, 'Forbidden', 'Only the payer or an admin can cancel this expense');
+        const paid = remove && (await isPaid(client, groupId, expenseId));
+        if (creatorOf(current) !== actorId) {
+          if (!isAdmin) {
+            throw new HttpError(403, 'Forbidden', 'Only the person who created this expense can delete it');
+          }
+          if (!paid || current.status !== 'OPEN') {
+            throw new HttpError(403, 'Forbidden', 'An admin can delete this expense only once it is fully paid');
+          }
         }
         if (current.status === 'CANCELLED' && !remove) {
           throw new HttpError(409, 'Conflict', 'Expense is already cancelled');
@@ -402,7 +442,7 @@ export function createExpensesService({ pool, rulesService, balanceCache = null,
             `UPDATE expenses SET status = $2, updated_at = NOW(), removed_at = COALESCE(removed_at, NOW())
              WHERE id = $1
              RETURNING *`,
-            [expenseId, (await isPaid(client, groupId, expenseId)) ? current.status : 'CANCELLED']
+            [expenseId, paid ? current.status : 'CANCELLED']
           )
           : await client.query(
             `UPDATE expenses SET status = 'CANCELLED', updated_at = NOW()

@@ -1,7 +1,7 @@
 import type { MenuItem } from '../../components/ui/index.ts';
 
-/** A form of the paperclip menu; {@code settleWith} is the member the payment is for. */
-export type ChatForm = { kind: 'expense' | 'event' } | { kind: 'payment'; settleWith?: string };
+/** A form of the paperclip menu. */
+export type ChatForm = { kind: 'expense' | 'event' | 'payment' };
 
 /** The paperclip's entries for what other services own. */
 export function chatFormItems(open: (form: ChatForm) => void): MenuItem[] {

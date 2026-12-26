@@ -3,6 +3,7 @@ import { Alert, Badge, Button, Card, EmptyState, Input, Spinner, Table, type Tab
 import { useAuth } from '../../shared/auth/index.ts';
 import type { GroupMemberDto } from '../groups/types.ts';
 import { createPaymentsClient, type PaymentDirection, type PaymentEntry } from './paymentsClient.ts';
+import { clockOptions } from '../../shared/preferences/index.ts';
 
 interface Props {
   groupId: string;
@@ -22,7 +23,7 @@ function formatAmount(entry: PaymentEntry): string {
 function formatDate(value: string | null): string {
   if (!value) return '—';
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString(undefined, clockOptions());
 }
 
 export function GroupPaymentsPanel({ groupId, members, currentUserId }: Props) {
