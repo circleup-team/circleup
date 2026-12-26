@@ -64,7 +64,8 @@ node infra/backup/restore.mjs backups/2026-12-24T06-52-20Z --yes --skip-minio
 3. Applies `globals.sql`. Existing roles only produce notices.
 4. Runs `pg_restore --clean --if-exists --create` for each database, which drops it and creates it again from the dump.
 5. Empties the MinIO volume and unpacks the archive into it, with MinIO stopped.
-6. Runs `docker compose up -d --wait` for the services, then compares every table's row count and the MinIO object count with the manifest.
+6. Runs `docker compose up -d --wait` for the services, then restarts APISIX and Caddy (if present) so the gateway and front door pick up the new upstream addresses instead of returning 502/403.
+7. Compares every table's row count and the MinIO object count with the manifest.
 
 It exits 0 only when every count matches and every service is healthy. Otherwise it lists the
 differences and exits 1.

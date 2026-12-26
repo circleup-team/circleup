@@ -23,6 +23,22 @@ export function verifyBackup(dir) {
   return manifest;
 }
 
+// After the services start, APISIX and Caddy keep the old upstream addresses and return 502/403
+// until they are restarted; the local dev stack has no caddy.
+async function restartEdge(log) {
+  const edge = ['apisix', 'caddy'].filter((name) => {
+    try { return compose(['ps', '-q', name]).trim() !== ''; } catch { return false; }
+  });
+  if (edge.length === 0) return;
+  log(`  restarting ${edge.join(', ')}`);
+  try {
+    compose(['restart', ...edge]);
+  } catch (err) {
+    log(`  could not restart ${edge.join(', ')}: ${err.message}`);
+  }
+  await new Promise((r) => setTimeout(r, 5000));
+}
+
 export async function runRestore(dir, { only, skipMinio = false, log = console.log } = {}) {
   const started = Date.now();
   const manifest = verifyBackup(dir);
@@ -64,6 +80,7 @@ export async function runRestore(dir, { only, skipMinio = false, log = console.l
       // Report it with the data checks below instead of hiding them behind a Compose error.
       startError = (String(err.stdout || '') + String(err.stderr || '')).match(/container \S+ is unhealthy|[^\n]*error[^\n]*/i)?.[0] || err.message;
     }
+    await restartEdge(log);
   }
 
   // Compare what is in the databases now with what the backup recorded.
