@@ -7,7 +7,8 @@ import { formatApiErrorMessage } from '../groups/validation.ts';
 import { buildDisplayNames } from './callNames.ts';
 import { askForDevices, willAskForDevices, type DeviceKind, type DeviceProblems } from './callDevices.ts';
 import type { CallRoomDisconnect } from './callRoomLogic.ts';
-import { clearAutoJoin, hasAutoJoin, useCalls } from './callsContext.ts';
+import { callAgainIds } from './callPeople.ts';
+import { clearAutoJoin, hasAutoJoin, onAutoJoin, useCalls } from './callsContext.ts';
 import { describeEndReason, formatCallDuration } from './callSignals.ts';
 import {
   CallsApiError,
@@ -36,7 +37,7 @@ const ROLES_THAT_MAY_END = new Set(['OWNER', 'ADMIN']);
  * connects to its LiveKit room. Leaving the page leaves the call.
  */
 export function CallPage({ callId, onNavigate }: CallPageProps) {
-  const { client, setCurrentCallId, subscribe } = useCalls();
+  const { client, setCurrentCallId, subscribe, startCall, startDirectCall } = useCalls();
   const { user, authorizedFetch, apiBaseUrl } = useAuth();
   const { showToast } = useToast();
   const groupsClient = useMemo(() => createGroupsClient(authorizedFetch, apiBaseUrl), [authorizedFetch, apiBaseUrl]);
@@ -214,9 +215,27 @@ export function CallPage({ callId, onNavigate }: CallPageProps) {
     };
   }, [groupId, isDirectCall, peerId, groupsClient]);
 
-  // No rings for the call on screen; leave the call when the page goes away.
+  // No rings for the call on screen, unless the user left it and is rung again.
+  const away = phase === 'left' || phase === 'error';
   useEffect(() => {
+    if (away) return undefined;
     setCurrentCallId(callId);
+    return () => setCurrentCallId(null);
+  }, [away, callId, setCurrentCallId]);
+
+  // Such a ring is answered on this page, which is open already.
+  useEffect(
+    () =>
+      onAutoJoin((answered) => {
+        if (answered !== callId || (phaseRef.current !== 'left' && phaseRef.current !== 'error')) return;
+        clearAutoJoin(callId);
+        void doJoin({ micOn, cameraOn }, call?.type);
+      }),
+    [call?.type, callId, cameraOn, doJoin, micOn],
+  );
+
+  // Leave the call when the page goes away.
+  useEffect(() => {
     const leaveOnPageHide = () => {
       if (joinedRef.current) {
         joinedRef.current = false;
@@ -226,13 +245,12 @@ export function CallPage({ callId, onNavigate }: CallPageProps) {
     window.addEventListener('pagehide', leaveOnPageHide);
     return () => {
       window.removeEventListener('pagehide', leaveOnPageHide);
-      setCurrentCallId(null);
       if (joinedRef.current) {
         joinedRef.current = false;
         client.leaveCall(callId).catch(() => undefined);
       }
     };
-  }, [callId, client, setCurrentCallId]);
+  }, [callId, client]);
 
   // The call ended elsewhere (caller ended it, max duration, everyone declined).
   useEffect(
@@ -303,6 +321,28 @@ export function CallPage({ callId, onNavigate }: CallPageProps) {
     [refreshEnded],
   );
 
+  const handleRingError = useCallback(
+    (err: unknown) =>
+      showToast({ tone: 'danger', title: 'Could not ring', message: formatApiErrorMessage(err, 'Unable to ring them.') }),
+    [showToast],
+  );
+
+  const callAgain = async (again: CallDto) => {
+    setBusy(true);
+    try {
+      if (again.groupId) {
+        const memberIds = members.map((member) => member.userId);
+        await startCall(again.groupId, again.type, callAgainIds(details?.away, memberIds, again.startedBy));
+      } else if (peerId) {
+        await startDirectCall(peerId, again.type, again.conversationId);
+      }
+    } catch (err) {
+      showToast({ tone: 'danger', title: 'Could not start call', message: formatApiErrorMessage(err, 'Unable to start the call.') });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleMediaChange = useCallback(
     (request: UpdateMediaRequest) => {
       client.updateMedia(callId, request).catch((err) => {
@@ -330,6 +370,10 @@ export function CallPage({ callId, onNavigate }: CallPageProps) {
     }
     return map;
   }, [members, user, peerId, directPeerName]);
+  const memberIds = useMemo(
+    () => (peerId && user ? [user.id, peerId] : members.map((member) => member.userId)),
+    [members, peerId, user],
+  );
   const myRole = members.find((m) => m.userId === user?.id)?.role;
   const canEnd = Boolean(
     call &&
@@ -369,14 +413,21 @@ export function CallPage({ callId, onNavigate }: CallPageProps) {
   }
 
   if (phase === 'ended' || phase === 'left') {
+    const ended = endedCall ?? call;
+    const unanswered =
+      phase === 'ended' &&
+      ended?.startedBy === user?.id &&
+      (ended?.endReason === 'NO_ANSWER' || ended?.endReason === 'EVERYONE_DECLINED');
     return (
       <CallEndedView
-        call={endedCall ?? call}
+        call={ended}
         groupName={groupName}
         backLabel={backLabel}
         left={phase === 'left'}
         message={endMessage}
         onBack={backToGroup}
+        busy={busy}
+        onCallAgain={ended && unanswered ? () => void callAgain(ended) : undefined}
         onRejoin={phase === 'left' && call ? () => void doJoin({ micOn, cameraOn }, call.type) : undefined}
       />
     );
@@ -421,6 +472,9 @@ export function CallPage({ callId, onNavigate }: CallPageProps) {
           onMediaChange={handleMediaChange}
           onDeviceError={handleDeviceError}
           deviceProblems={deviceProblems}
+          client={client}
+          memberIds={memberIds}
+          onRingError={handleRingError}
         />
       </Suspense>
     );
@@ -531,6 +585,9 @@ export interface CallEndedViewProps {
   message?: string | null;
   onBack: () => void;
   onRejoin?: () => void;
+  /** Offered to the caller when nobody answered. */
+  onCallAgain?: () => void;
+  busy?: boolean;
 }
 
 /** After the call: why it ended and how long it lasted, or that you left it. */
@@ -542,6 +599,8 @@ export function CallEndedView({
   message,
   onBack,
   onRejoin,
+  onCallAgain,
+  busy = false,
 }: CallEndedViewProps) {
   const startedMs = call ? Date.parse(call.startedAt) : Number.NaN;
   const endedMs = call?.endedAt ? Date.parse(call.endedAt) : Number.NaN;
@@ -563,6 +622,11 @@ export function CallEndedView({
             <Button variant="secondary" size="sm" onClick={onBack}>
               {backLabel}
             </Button>
+            {onCallAgain && (
+              <Button variant="primary" size="sm" loading={busy} onClick={onCallAgain}>
+                Call again
+              </Button>
+            )}
             {onRejoin && !ended && (
               <Button variant="primary" size="sm" onClick={onRejoin}>
                 Rejoin

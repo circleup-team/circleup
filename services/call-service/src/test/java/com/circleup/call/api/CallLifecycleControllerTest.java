@@ -22,6 +22,7 @@ import com.circleup.call.calls.CallType;
 import com.circleup.call.calls.JoinCallRequest;
 import com.circleup.call.calls.JoinCallResponse;
 import com.circleup.call.calls.ParticipantDto;
+import com.circleup.call.calls.RingResponse;
 import com.circleup.call.calls.UpdateMediaRequest;
 import com.circleup.call.config.CallSecurityConfig;
 import com.circleup.call.exception.CallException;
@@ -112,6 +113,21 @@ class CallLifecycleControllerTest {
         mockMvc.perform(post(CALL + "/end").with(authentication(USER)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.endReason").value("ENDED_BY_USER"));
+    }
+
+    @Test
+    void ringsChosenPeopleOrEveryone() throws Exception {
+        UUID other = UUID.randomUUID();
+        when(lifecycle.ring(CALL_ID, CURRENT_USER, List.of(other))).thenReturn(new RingResponse(List.of(other)));
+        when(lifecycle.ring(CALL_ID, CURRENT_USER, null)).thenReturn(new RingResponse(List.of()));
+
+        mockMvc.perform(post(CALL + "/ring").with(authentication(USER))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"userIds\":[\"" + other + "\"]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rungUserIds[0]").value(other.toString()));
+        mockMvc.perform(post(CALL + "/ring").with(authentication(USER)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rungUserIds").isEmpty());
     }
 
     @Test

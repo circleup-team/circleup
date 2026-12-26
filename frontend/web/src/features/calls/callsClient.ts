@@ -49,8 +49,13 @@ async function parseJsonOrThrow<T>(response: Response, fallbackMessage: string):
 }
 
 export interface CallsClient {
-  /** Starts a group call and rings the other members (FR-CALL-01, FR-CALL-02). 409 if one is open. */
-  startCall(groupId: string, type: CallType): Promise<CallDto>;
+  /**
+   * Starts a group call and rings the other members (FR-CALL-01, FR-CALL-02), or only
+   * {@code memberIds}. 409 if one is open.
+   */
+  startCall(groupId: string, type: CallType, memberIds?: readonly string[] | null): Promise<CallDto>;
+  /** Rings people who are not in the call, or everyone who is not; answers with who was rung. */
+  ringCall(callId: string, userIds?: readonly string[] | null): Promise<string[]>;
   /** Starts a 1:1 personal call with {@code targetUserId}. 409 if one is already open. */
   startDirectCall(targetUserId: string, type: CallType, conversationId?: string | null): Promise<CallDto>;
   /** The group's ringing or active call, or {@code null} when it has none (204). */
@@ -74,12 +79,21 @@ export function createCallsClient(authorizedFetch: AuthorizedFetch, apiBaseUrl: 
   const callUrl = (callId: string, suffix = '') => `${root}/calls/${encodeURIComponent(callId)}${suffix}`;
 
   return {
-    async startCall(groupId, type) {
+    async startCall(groupId, type, memberIds) {
       const response = await authorizedFetch(`${root}/groups/${encodeURIComponent(groupId)}/calls`, {
         method: 'POST',
-        body: JSON.stringify({ type }),
+        body: JSON.stringify(memberIds ? { type, memberIds } : { type }),
       });
       return parseJsonOrThrow<CallDto>(response, 'Unable to start the call.');
+    },
+
+    async ringCall(callId, userIds) {
+      const response = await authorizedFetch(callUrl(callId, '/ring'), {
+        method: 'POST',
+        body: JSON.stringify(userIds ? { userIds } : {}),
+      });
+      const { rungUserIds } = await parseJsonOrThrow<{ rungUserIds: string[] }>(response, 'Unable to ring them.');
+      return rungUserIds;
     },
 
     async startDirectCall(targetUserId, type, conversationId) {

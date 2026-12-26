@@ -81,5 +81,12 @@ export function CallButton(props: CallButtonProps) {
 
 function ConnectedCallButton({ groupId, initialActiveCall }: CallButtonProps) {
   const call = useGroupCall(groupId, initialActiveCall);
-  return call && <CallButtonView {...call} />;
+  if (!call) return null;
+  const { picker, ...view } = call;
+  return (
+    <>
+      <CallButtonView {...view} />
+      {picker}
+    </>
+  );
 }

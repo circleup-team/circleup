@@ -2016,7 +2016,6 @@ div.cu-chat-location-map-btn {
   color: var(--danger-text);
 }
 
-.cu-chat-event-place,
 .cu-chat-payment-done,
 .cu-chat-call-line {
   display: flex;
@@ -2024,7 +2023,6 @@ div.cu-chat-location-map-btn {
   gap: 4px;
 }
 
-.cu-chat-event-place .cu-icon,
 .cu-chat-payment-done .cu-icon {
   flex: none;
 }

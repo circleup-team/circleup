@@ -93,10 +93,17 @@ export const EVENT_TITLE_MAX = 200;
 export const EVENT_DESCRIPTION_MAX = 2000;
 export const EVENT_LOCATION_MAX = 500;
 
+export interface EventPoint {
+  lat: number;
+  lng: number;
+}
+
 export interface EventFormValues {
   title: string;
   description: string;
   location: string;
+  /** The point chosen on the map, if any. */
+  point: EventPoint | null;
   /** {@code <input type="datetime-local">} value, in the browser's time zone. */
   startsAt: string;
   endsAt: string;
@@ -136,7 +143,7 @@ export function defaultStartValue(nowMs: number = Date.now()): string {
 }
 
 export function emptyEventForm(nowMs: number = Date.now()): EventFormValues {
-  return { title: '', description: '', location: '', startsAt: defaultStartValue(nowMs), endsAt: '' };
+  return { title: '', description: '', location: '', point: null, startsAt: defaultStartValue(nowMs), endsAt: '' };
 }
 
 export function eventToFormValues(event: EventDto): EventFormValues {
@@ -144,6 +151,7 @@ export function eventToFormValues(event: EventDto): EventFormValues {
     title: event.title,
     description: event.description ?? '',
     location: event.location ?? '',
+    point: eventPoint(event),
     startsAt: toLocalInputValue(event.startsAt),
     endsAt: toLocalInputValue(event.endsAt),
   };
@@ -200,11 +208,48 @@ export function validateEventForm(values: EventFormValues, nowMs: number = Date.
           title,
           description: values.description.trim() || null,
           location: values.location.trim() || null,
+          latitude: values.point?.lat ?? null,
+          longitude: values.point?.lng ?? null,
           startsAt: startsAt!,
           endsAt,
         }
       : undefined,
   };
+}
+
+// ---------- Place ----------
+
+type EventPlaceFields = Pick<EventDto, 'location' | 'latitude' | 'longitude'>;
+
+export function eventPoint(event: Pick<EventDto, 'latitude' | 'longitude'>): EventPoint | null {
+  const { latitude, longitude } = event;
+  return typeof latitude === 'number' && typeof longitude === 'number' ? { lat: latitude, lng: longitude } : null;
+}
+
+/** What to show for where the event is; null when nothing was given. */
+export function eventPlaceName(event: EventPlaceFields): string | null {
+  return event.location?.trim() || (eventPoint(event) ? 'Place on the map' : null);
+}
+
+/** Text that says the event is not at a place one can travel to. */
+const NOT_A_PLACE =
+  /^(online|virtual|remote|tbd|tba|(on |a |an |by )*((video|audio|voice|phone|group|circleup) ?)*(call|chat|meeting)|(on |via )?(zoom|google meet|gmeet|(ms |microsoft )?teams|skype|discord|whatsapp|circleup)( (call|meeting|link))?)[.!]?$/i;
+
+/**
+ * Where clicking the place leads: Google Maps with the route to the point on the map, or else to
+ * what was typed; a typed web address opens itself. Null when there is nowhere to go.
+ */
+export function eventPlaceLink(event: EventPlaceFields): { href: string; directions: boolean } | null {
+  const directions = (destination: string) => ({
+    href: `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destination)}`,
+    directions: true,
+  });
+  const point = eventPoint(event);
+  if (point) return directions(`${point.lat},${point.lng}`);
+  const text = event.location?.trim() ?? '';
+  if (/^https?:\/\/\S+$/i.test(text)) return { href: text, directions: false };
+  if (!text || /https?:\/\//i.test(text) || NOT_A_PLACE.test(text)) return null;
+  return directions(text);
 }
 
 // ---------- Reminders ----------

@@ -4,6 +4,7 @@ import { useAuth } from '../../shared/auth/index.ts';
 import { buildDisplayNames, displayNameFor } from '../calls/callNames.ts';
 import { useOptionalCalls } from '../calls/callsContext.ts';
 import { callPath } from '../calls/callSignals.ts';
+import { EventPlace } from './EventPlace.tsx';
 import type { ActiveCallDto, CallType } from '../calls/types.ts';
 import { createChatClient } from '../chat/chatClient.ts';
 import { directChatPath } from '../chat/directChatNavigation.ts';
@@ -14,6 +15,7 @@ import {
   applyRsvpChange,
   canManageEvent,
   eventPhase,
+  eventPlaceName,
   formatEventSchedule,
   formatStartsIn,
   isBeforeStart,
@@ -429,10 +431,12 @@ export function EventPage({ eventId, onNavigate, client: clientOverride }: Event
           <dl className="cu-event-details">
             <dt>When</dt>
             <dd>{formatEventSchedule(event)}</dd>
-            {event.location && (
+            {eventPlaceName(event) && (
               <>
                 <dt>Where</dt>
-                <dd>{event.location}</dd>
+                <dd>
+                  <EventPlace event={event} />
+                </dd>
               </>
             )}
             <dt>Organiser</dt>

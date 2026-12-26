@@ -821,6 +821,7 @@ export function GroupHomePage({
             onToggleInfo={() => setInfoOpen((open) => !open)}
             onSearch={() => setSearchOpen((open) => !open)}
             call={groupCall}
+            callPicker={groupCall?.picker}
           />
         ) : (
           <SectionHeader
@@ -846,7 +847,11 @@ export function GroupHomePage({
               groupId={group.id}
               members={effectiveMembers}
               onUnreadChange={(count) => emitGroupListEvent({ type: 'unread', groupId: group.id, count })}
-              onLastMessage={(message) => emitGroupListEvent({ type: 'last-message', groupId: group.id, message })}
+              onLastMessage={(message) => {
+                emitGroupListEvent({ type: 'last-message', groupId: group.id, message });
+                // Someone who was not called hears of the call only through the chat.
+                if (message.type === 'SYSTEM' || message.type === 'CALL') groupCall?.reload();
+              }}
               onTypingChange={setTypingNames}
               attachItems={attachItems}
               searchOpen={searchOpen}

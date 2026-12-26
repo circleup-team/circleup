@@ -63,7 +63,8 @@ export function parseCallSignal(raw: unknown, nowMs: number = Date.now()): CallS
 
   switch (notification.notificationType) {
     case 'CALL_RINGING': {
-      const startedBy = readString(data, 'startedBy');
+      // Rung again by someone in the call, who need not be the one who started it.
+      const startedBy = readString(data, 'rungBy') ?? readString(data, 'startedBy');
       if (!startedBy) {
         return null;
       }

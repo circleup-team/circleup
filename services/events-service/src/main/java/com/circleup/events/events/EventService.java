@@ -435,8 +435,11 @@ public class EventService {
         if (endsAt != null && !endsAt.isAfter(startsAt)) {
             throw new IllegalArgumentException(MSG_ENDS_BEFORE_START);
         }
+        if ((request.latitude() == null) != (request.longitude() == null)) {
+            throw new IllegalArgumentException("latitude and longitude go together");
+        }
         return new EventDetails(title, blankToNull(request.description()), blankToNull(request.location()),
-                startsAt, endsAt);
+                startsAt, endsAt, request.latitude(), request.longitude());
     }
 
     private static String blankToNull(String text) {

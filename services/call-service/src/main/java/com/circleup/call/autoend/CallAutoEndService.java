@@ -27,7 +27,7 @@ import org.springframework.stereotype.Service;
  *
  * <ul>
  *   <li>{@link CallEndReason#NO_ANSWER}: still ringing after {@code ring-timeout}, so nobody but
- *       the caller has joined.</li>
+ *       the caller has joined. Ringing again starts the time anew.</li>
  *   <li>{@link CallEndReason#MAX_DURATION}: open for the max duration (R-CALL-3) of the org and
  *       region it was started in, as the rules are now: lowering the rule also ends calls that
  *       are already longer.</li>
@@ -143,7 +143,7 @@ public class CallAutoEndService {
 
     private CallEndReason dueReason(CallEntity call, Instant now, Map<RulesKey, Duration> maxDurations) {
         if (call.getStatus() == CallStatus.RINGING
-                && !call.getStartedAt().plus(properties.ringTimeout()).isAfter(now)) {
+                && !call.getRungAt().plus(properties.ringTimeout()).isAfter(now)) {
             return CallEndReason.NO_ANSWER;
         }
         Duration maxDuration = maxDurations.computeIfAbsent(new RulesKey(call.getOrgId(), call.getRegion()),

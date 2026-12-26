@@ -4,14 +4,12 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
-import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
-import java.util.stream.Collectors;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
-/** Who was rung, and the calls a user was part of. */
+/** The calls a user was part of. */
 @Repository
 public class CallHistoryStore {
 
@@ -44,20 +42,6 @@ public class CallHistoryStore {
 
     public CallHistoryStore(JdbcClient jdbc) {
         this.jdbc = jdbc;
-    }
-
-    public void saveRings(UUID callId, Collection<UUID> userIds) {
-        if (userIds.isEmpty()) {
-            return;
-        }
-        jdbc.sql("""
-                        INSERT INTO call_rings (call_id, user_id)
-                        SELECT :callId, unnest(CAST(:userIds AS uuid[]))
-                        ON CONFLICT DO NOTHING
-                        """)
-                .param("callId", callId)
-                .param("userIds", userIds.stream().map(UUID::toString).collect(Collectors.joining(",", "{", "}")))
-                .update();
     }
 
     /** @param before only calls older than this one; null for the newest */
