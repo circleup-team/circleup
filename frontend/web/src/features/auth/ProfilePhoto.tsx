@@ -1,15 +1,21 @@
 import { useRef, useState, type ChangeEvent } from 'react';
 import { useAuth } from '../../shared/auth/index.ts';
-import { deletePhoto, PHOTO_TYPES, photoProblem, uploadPhoto } from '../../shared/photos/index.ts';
+import { Icon } from '../../components/ui/index.ts';
+import { isFlagOn } from '../../shared/flags/index.ts';
+import { deletePhoto, PHOTO_TYPES, photoProblem, uploadPhoto, UserAvatar } from '../../shared/photos/index.ts';
 
-/** Upload, change and remove the profile photo. Media keeps the photo, the profile its address. */
-export function ProfilePhoto() {
+/**
+ * Your photo, large; a tap on it chooses another. Media keeps the photo, the profile its address.
+ * {@code removable} adds a button that takes it away.
+ */
+export function ProfilePhoto({ removable = false }: { removable?: boolean }) {
   const { user, profile, apiBaseUrl, authorizedFetch } = useAuth();
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
   if (!user) return null;
+  if (!isFlagOn('FEATURE_PROFILE_PHOTO')) return <UserAvatar id={user.id} name={user.name} size={112} />;
 
   async function change(work: () => Promise<void>) {
     setError('');
@@ -50,13 +56,18 @@ export function ProfilePhoto() {
       />
       <button
         type="button"
-        className="cu-auth-button cu-auth-button-secondary"
+        className="cu-profile-photo-button"
+        aria-label={user.avatarUrl ? 'Change photo' : 'Add a photo'}
+        aria-busy={busy}
         disabled={busy}
         onClick={() => input.current?.click()}
       >
-        {busy ? 'Saving...' : user.avatarUrl ? 'Change photo' : 'Add a photo'}
+        <UserAvatar id={user.id} name={user.name} size={112} />
+        <span className="cu-profile-photo-badge" aria-hidden="true">
+          <Icon name="camera" size={18} />
+        </span>
       </button>
-      {user.avatarUrl && (
+      {removable && user.avatarUrl && (
         <button
           type="button"
           className="cu-auth-button cu-auth-button-secondary"
@@ -71,6 +82,7 @@ export function ProfilePhoto() {
           Remove photo
         </button>
       )}
+      {busy && <p role="status">Saving...</p>}
       {error && (
         <p className="cu-auth-banner cu-auth-banner-error" role="alert">
           {error}

@@ -3,11 +3,14 @@
 //
 //   NODE_EXTRA_CA_CERTS=infra/certs/ca/ca.crt node infra/scripts/d20-chat-smoke.mjs
 //
-// GATEWAY_URL defaults to https://localhost:9443. Exits 1 if any check fails.
+// GATEWAY_URL defaults to https://localhost:9443. Exits 1 if any check fails. Changes no rules.
+// Local stack only, unless ALLOW_SERVER_SMOKE=1 (docs/runbooks/deploy.md).
 import { randomBytes } from 'node:crypto';
 import { buildRandomUser, sendJson } from './cp2-smoke.mjs';
+import { assertSafeTarget } from './stack-safety.mjs';
 
 const base = (process.env.GATEWAY_URL || 'https://localhost:9443').replace(/\/+$/, '');
+assertSafeTarget(base);
 const wsBase = base.replace(/^http/i, 'ws');
 const runTag = randomBytes(3).toString('hex');
 const results = [];

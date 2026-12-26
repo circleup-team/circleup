@@ -8,7 +8,7 @@
 
 .cu-member-profile-name {
   margin: 0;
-  color: var(--text-h);
+  color: var(--profile-accent-color, var(--text-h));
   font-size: 1.15rem;
   font-weight: 600;
   overflow-wrap: anywhere;
@@ -20,13 +20,68 @@
   font-size: 0.88rem;
 }
 
-.cu-member-profile-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
+/* What can be done with someone: equal tiles, the icon centred above the label. */
+.cu-tiles {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: 8px;
   width: 100%;
-  margin-top: 4px;
+}
+
+.cu-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  min-height: 66px;
+  padding: 8px 4px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--panel);
+  color: var(--accent-text);
+  font: inherit;
+  font-size: 0.84rem;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.cu-tile span {
+  max-width: 100%;
+  overflow-wrap: break-word;
+}
+
+.cu-tile:hover:not(:disabled) {
+  background: var(--row-hover);
+}
+
+.cu-tile:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+.cu-tile:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.cu-tile[aria-busy='true'] {
+  cursor: progress;
+}
+
+.cu-tile-danger {
+  color: var(--danger-text);
+}
+
+/* The window has the colour of a tile. */
+.cu-member-profile .cu-tile {
+  background: var(--row-hover);
+}
+
+.cu-member-profile .cu-tile:hover:not(:disabled) {
+  background: var(--accent-bg);
 }
 
 .cu-member-row-btn {
@@ -140,11 +195,11 @@
     width: 100%;
   }
 
-  .cu-member-profile-actions {
-    flex-direction: column;
+  .cu-tiles {
+    gap: 6px;
   }
 
-  .cu-member-profile-actions > button {
-    width: 100%;
+  .cu-tile {
+    font-size: 0.76rem;
   }
 }

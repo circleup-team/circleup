@@ -154,6 +154,7 @@ routes:
   - GET
   - POST
   - PUT
+  - DELETE
   - OPTIONS
   priority: 40
   upstream_id: auth-service-upstream
@@ -321,6 +322,7 @@ routes:
   - /api/v1/avatars/*
   - /api/v1/chat-attachments/*
   - /api/v1/media/rules/effective
+  - /api/v1/media/cache
   methods:
   - GET
   - POST
@@ -946,6 +948,7 @@ routes:
   methods:
   - GET
   - POST
+  - PUT
   - OPTIONS
   priority: 65
   upstream_id: chat-service-upstream
@@ -967,8 +970,10 @@ routes:
   name: chat-protected-user
   uris:
   - /api/v1/chat/rules/effective
+  - /api/v1/chat/privacy
   methods:
   - GET
+  - PUT
   - OPTIONS
   priority: 40
   upstream_id: chat-service-upstream

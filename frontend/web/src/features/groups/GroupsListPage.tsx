@@ -98,7 +98,7 @@ export function GroupsListPage({
 
   return (
     <div className="cu-no-page">
-      <p className="cu-no-page-pill">Select a group to start chatting</p>
+      <p className="cu-no-page-pill">Select a chat to start messaging</p>
       <div className="cu-no-page-actions">
         <Button size="sm" onClick={() => setCreateOpen(true)}>
           New group

@@ -10,7 +10,8 @@
 //   $env:NODE_EXTRA_CA_CERTS = "../../../infra/certs/ca/ca.crt"
 //   node cp3-demo.mjs            # screenshots + run.log + results.json in ./out
 // Optional: APP_URL, GATEWAY_URL, CHROME_PATH, OUT_DIR, COMPOSE_DIR (folder with the stack's .env). The admin account is made with
-// `docker compose exec postgres psql` (there is no admin sign-up).
+// `docker compose exec postgres psql` (there is no admin sign-up). The rule changes are undone at the
+// end. Local stack only, unless ALLOW_SERVER_SMOKE=1 (docs/runbooks/deploy.md).
 import { chromium } from 'playwright-core';
 import sharp from 'sharp';
 import { execFileSync } from 'node:child_process';
@@ -18,11 +19,18 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { assertSafeTarget, clearRuleCaches, restoreRules, snapshotRules, stackCommands } from '../../../infra/scripts/stack-safety.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const APP = process.env.APP_URL || 'https://localhost:5173';
 const GW = process.env.GATEWAY_URL || 'https://localhost:9443';
 const REPO = path.resolve(HERE, '..', '..', '..');
+assertSafeTarget([APP, GW]);
+const stack = stackCommands((args, { input } = {}) =>
+  execFileSync('docker', ['compose', ...args], { cwd: process.env.COMPOSE_DIR || REPO, encoding: 'utf8', input }).trim());
+const rulesBefore = snapshotRules(stack.sql);
+const putRulesBack = () => { if (restoreRules(stack.sql, rulesBefore).length) clearRuleCaches(stack.redis); };
+process.once('SIGINT', () => { try { putRulesBack(); } catch (e) { console.error(e.message); } process.exit(130); });
 const OUT = path.resolve(process.env.OUT_DIR || path.join(HERE, 'out'));
 fs.mkdirSync(OUT, { recursive: true });
 const tag = randomBytes(3).toString('hex');
@@ -354,6 +362,7 @@ try {
 } catch (e) {
   log(`stopped: ${e.message.split('\n')[0]}`);
 } finally {
+  putRulesBack();
   const failed = results.filter((r) => !r.ok);
   log(`\nCP3 UI ${failed.length ? 'FAILED' : 'PASSED'}: ${results.length - failed.length}/${results.length} steps passed`);
   fs.writeFileSync(path.join(OUT, 'results.json'), JSON.stringify({ tag, org: ORG, groupId, eventId, results }, null, 2));

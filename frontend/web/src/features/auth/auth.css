@@ -232,18 +232,7 @@
   }
 }
 
-.cu-profile details {
-  border-top: 1px solid var(--border);
-  padding: 6px 0;
-}
-.cu-profile summary {
-  cursor: pointer;
-  font-weight: 600;
-  min-height: 44px;
-  padding-block: 10px;
-  box-sizing: border-box;
-}
-.cu-profile form { margin-top: 14px; }
+.cu-profile p { margin: 0 0 10px; }
 
 .cu-auth-card, .cu-auth-banner, .cu-auth-field, .cu-auth-input {
   min-width: 0;
@@ -277,8 +266,7 @@
   .cu-auth-actions > button { flex: auto; }
 }
 .cu-account-header { text-align: center; }
-.cu-account-header .cu-avatar { margin-bottom: 12px; }
-.cu-profile-photo { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-bottom: 12px; }
+.cu-profile-photo { display: flex; flex-direction: column; align-items: center; gap: 10px; }
 .cu-profile-photo .cu-auth-button { width: auto; }
 .cu-profile-photo .cu-auth-banner { flex-basis: 100%; margin: 0; }
 

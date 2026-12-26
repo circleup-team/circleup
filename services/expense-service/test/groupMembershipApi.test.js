@@ -26,7 +26,7 @@ describe('expense-service checks group membership through Group Service', () => 
       },
       async createExpense() {
         calls.push('createExpense');
-        return expense;
+        return { expense, created: true };
       },
       async listGroupExpenses() {
         calls.push('listGroupExpenses');

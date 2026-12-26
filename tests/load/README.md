@@ -4,6 +4,9 @@ Use k6 1.4.2 on one generator against an isolated test deployment with trusted T
 Keep fixtures outside the checkout. Use only disposable accounts and short-lived
 tokens. Set BASE to the gateway origin without a trailing slash.
 
+The scripts refuse a BASE on another computer unless ALLOW_SERVER_SMOKE=1 is set
+(`k6 run -e ALLOW_SERVER_SMOKE=1 ...`). Never load the demo server.
+
 ## Calls
 
 Set GROUPS_FILE to an absolute path to a JSON array with 500 entries of this form.

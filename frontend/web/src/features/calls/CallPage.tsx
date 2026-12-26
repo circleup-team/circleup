@@ -1,10 +1,11 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Badge, Button, Card, EmptyState, Spinner, useToast } from '../../components/ui/index.ts';
+import { Alert, Badge, Button, Card, EmptyState, Icon, Spinner, useToast } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
 import { createGroupsClient } from '../groups/groupsClient.ts';
 import type { GroupDto, GroupMemberDto } from '../groups/types.ts';
 import { formatApiErrorMessage } from '../groups/validation.ts';
 import { buildDisplayNames } from './callNames.ts';
+import { askForDevices, willAskForDevices, type DeviceKind, type DeviceProblems } from './callDevices.ts';
 import type { CallRoomDisconnect } from './callRoomLogic.ts';
 import { clearAutoJoin, hasAutoJoin, useCalls } from './callsContext.ts';
 import { describeEndReason, formatCallDuration } from './callSignals.ts';
@@ -25,7 +26,7 @@ export interface CallPageProps {
   onNavigate: (path: string) => void;
 }
 
-type Phase = 'loading' | 'prejoin' | 'joining' | 'in-call' | 'left' | 'ended' | 'error';
+type Phase = 'loading' | 'prejoin' | 'permission' | 'joining' | 'in-call' | 'left' | 'ended' | 'error';
 
 /** Group roles, besides the caller, that Call Service lets end a call for everyone. */
 const ROLES_THAT_MAY_END = new Set(['OWNER', 'ADMIN']);
@@ -53,6 +54,17 @@ export function CallPage({ callId, onNavigate }: CallPageProps) {
   const [cameraOn, setCameraOn] = useState(true);
   const [endedCall, setEndedCall] = useState<CallDto | null>(null);
   const [endMessage, setEndMessage] = useState<string | null>(null);
+
+  const [deviceProblems, setDeviceProblems] = useState<DeviceProblems>({});
+  const [askingFor, setAskingFor] = useState<readonly DeviceKind[]>([]);
+  const skipAskingRef = useRef<() => void>(() => undefined);
+  const onPageRef = useRef(true);
+  useEffect(() => {
+    onPageRef.current = true;
+    return () => {
+      onPageRef.current = false;
+    };
+  }, []);
 
   const joinedRef = useRef(false);
   const phaseRef = useRef<Phase>('loading');
@@ -93,13 +105,33 @@ export function CallPage({ callId, onNavigate }: CallPageProps) {
 
   const doJoin = useCallback(
     async (choices: { micOn: boolean; cameraOn: boolean }, callType: CallDto['type'] | undefined) => {
-      setPhase('joining');
       setError(null);
+      const wantsCamera = callType === 'VIDEO' && choices.cameraOn;
+      const devices: DeviceKind[] = [
+        ...(choices.micOn ? ['microphone' as const] : []),
+        ...(wantsCamera ? ['camera' as const] : []),
+      ];
+      // Ask before joining, so nobody waits for a picture that the browser is still asking about.
+      let problems: DeviceProblems | 'skipped' = {};
+      if (await willAskForDevices(devices)) {
+        setAskingFor(devices);
+        setPhase('permission');
+        const skipped = new Promise<'skipped'>((resolve) => {
+          skipAskingRef.current = () => resolve('skipped');
+        });
+        problems = await Promise.race([askForDevices(devices), skipped]);
+      } else {
+        problems = await askForDevices(devices);
+      }
+      if (!onPageRef.current || phaseRef.current === 'ended') return;
+      const works = (device: DeviceKind) => devices.includes(device) && problems !== 'skipped' && !problems[device];
+      setDeviceProblems(problems === 'skipped' ? {} : problems);
+      setPhase('joining');
       try {
         const response = await client.joinCall(callId, {
-          muted: !choices.micOn,
+          muted: !works('microphone'),
           // Leave videoOn out to let Call Service turn the camera on when video is allowed.
-          ...(callType === 'VIDEO' && !choices.cameraOn ? { videoOn: false } : {}),
+          ...(callType === 'VIDEO' && !works('camera') ? { videoOn: false } : {}),
         });
         joinedRef.current = true;
         setJoin(response);
@@ -307,6 +339,10 @@ export function CallPage({ callId, onNavigate }: CallPageProps) {
         : call.startedBy === user.id || group?.ownerId === user.id || (myRole && ROLES_THAT_MAY_END.has(myRole))),
   );
 
+  if (phase === 'permission') {
+    return <CallPermissionView groupName={groupName} devices={askingFor} onSkip={() => skipAskingRef.current()} />;
+  }
+
   if (phase === 'loading' || phase === 'joining') {
     return (
       <Card>
@@ -384,12 +420,41 @@ export function CallPage({ callId, onNavigate }: CallPageProps) {
           onDisconnected={handleDisconnected}
           onMediaChange={handleMediaChange}
           onDeviceError={handleDeviceError}
+          deviceProblems={deviceProblems}
         />
       </Suspense>
     );
   }
 
   return null;
+}
+
+export interface CallPermissionViewProps {
+  groupName: string;
+  devices: readonly DeviceKind[];
+  onSkip: () => void;
+}
+
+/** Shown while the browser asks for the camera and microphone: why, and which answer to give. */
+export function CallPermissionView({ groupName, devices, onSkip }: CallPermissionViewProps) {
+  const camera = devices.includes('camera');
+  const microphone = devices.includes('microphone');
+  const what = [camera && 'camera', microphone && 'microphone'].filter(Boolean).join(' and ');
+  const why = [camera && 'see', microphone && 'hear'].filter(Boolean).join(' and ');
+  return (
+    <Card title={groupName}>
+      <EmptyState
+        icon={<Icon name={camera ? 'video' : 'mic'} size={34} />}
+        title={`Allow your ${what}`}
+        description={`Your browser is asking to use your ${what}. Choose Allow so the others can ${why} you. They are used only while you are in the call.`}
+        action={
+          <Button variant="secondary" size="sm" onClick={onSkip}>
+            Join without {camera && microphone ? 'them' : 'it'}
+          </Button>
+        }
+      />
+    </Card>
+  );
 }
 
 export interface CallPreJoinViewProps {

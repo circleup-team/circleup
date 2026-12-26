@@ -57,6 +57,19 @@ public class MessageEntity {
     @Column(name = "attachment_size_bytes")
     private Long attachmentSizeBytes;
 
+    @Column(name = "attachment_duration_ms")
+    private Integer attachmentDurationMs;
+
+    @Column(name = "call_video", updatable = false)
+    private Boolean callVideo;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "call_outcome", updatable = false, length = 16)
+    private CallInfo.Outcome callOutcome;
+
+    @Column(name = "call_duration_seconds", updatable = false)
+    private Integer callDurationSeconds;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -80,6 +93,9 @@ public class MessageEntity {
 
     @Column(name = "pinned_by")
     private UUID pinnedBy;
+
+    @Column(name = "pinned_until")
+    private Instant pinnedUntil;
 
     protected MessageEntity() {
         // For JPA.
@@ -123,7 +139,7 @@ public class MessageEntity {
     }
 
     /**
-     * A member's message carrying an uploaded photo or file (and optional caption).
+     * A member's message carrying an uploaded photo, file or recording (and optional caption).
      * Sets {@code referenceId} to {@code attachmentId} to satisfy {@code chk_messages_reference}.
      */
     public static MessageEntity attachment(
@@ -137,6 +153,7 @@ public class MessageEntity {
             String fileName,
             String contentType,
             long sizeBytes,
+            Integer durationMs,
             Instant now
     ) {
         MessageEntity message = new MessageEntity(groupId, senderId, type, caption, clientMessageId, now);
@@ -146,6 +163,7 @@ public class MessageEntity {
         message.attachmentFileName = fileName;
         message.attachmentContentType = contentType;
         message.attachmentSizeBytes = sizeBytes;
+        message.attachmentDurationMs = durationMs;
         return message;
     }
 
@@ -179,6 +197,15 @@ public class MessageEntity {
         return message;
     }
 
+    /** A call that is over, from its caller; {@code text} is for the chat list and notifications. */
+    public static MessageEntity call(UUID groupId, UUID callerId, UUID callId, CallInfo call, String text, Instant now) {
+        MessageEntity message = card(groupId, callerId, MessageType.CALL, callId, text, now);
+        message.callVideo = call.video();
+        message.callOutcome = call.outcome();
+        message.callDurationSeconds = call.durationSeconds();
+        return message;
+    }
+
     /** A message forwarded from another group chat. */
     public static MessageEntity forwarded(
             UUID groupId,
@@ -199,14 +226,17 @@ public class MessageEntity {
         this.editedAt = now;
     }
 
-    public void pin(UUID actorId, Instant now) {
+    /** @param until when the pin ends by itself; null for never */
+    public void pin(UUID actorId, Instant now, Instant until) {
         this.pinnedAt = now;
         this.pinnedBy = actorId;
+        this.pinnedUntil = until;
     }
 
     public void unpin() {
         this.pinnedAt = null;
         this.pinnedBy = null;
+        this.pinnedUntil = null;
     }
 
     /**
@@ -219,10 +249,10 @@ public class MessageEntity {
         this.attachmentFileName = null;
         this.attachmentContentType = null;
         this.attachmentSizeBytes = null;
+        this.attachmentDurationMs = null;
         this.deletedAt = now;
         this.deletedBy = deletedBy;
-        this.pinnedAt = null;
-        this.pinnedBy = null;
+        unpin();
     }
 
     public UUID getId() {
@@ -276,6 +306,16 @@ public class MessageEntity {
         return attachmentSizeBytes;
     }
 
+    /** How long a voice message is; null for the others. */
+    public Integer getAttachmentDurationMs() {
+        return attachmentDurationMs;
+    }
+
+    /** Null for everything but a CALL. */
+    public CallInfo getCall() {
+        return callOutcome == null ? null : new CallInfo(callVideo, callOutcome, callDurationSeconds);
+    }
+
     public Instant getCreatedAt() {
         return createdAt;
     }
@@ -306,6 +346,11 @@ public class MessageEntity {
 
     public UUID getPinnedBy() {
         return pinnedBy;
+    }
+
+    /** When the pin ends by itself; null for never. */
+    public Instant getPinnedUntil() {
+        return pinnedUntil;
     }
 
     public boolean isDeleted() {

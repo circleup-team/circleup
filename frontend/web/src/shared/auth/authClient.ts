@@ -398,7 +398,7 @@ async function responseError(response: Response) {
     message: 'The request could not be completed.' });
 }
 
-async function parseApiErrorSafe(response: Response): Promise<ApiErrorPayload | null> {
+export async function parseApiErrorSafe(response: Response): Promise<ApiErrorPayload | null> {
   try {
     const raw = await response.text();
     if (!raw) {

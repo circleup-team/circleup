@@ -1,6 +1,7 @@
 package com.circleup.chat.live;
 
 import com.circleup.chat.messages.MessageDto;
+import com.circleup.chat.messages.MessageType;
 import com.circleup.chat.polls.PollDto;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.time.Instant;
@@ -14,7 +15,7 @@ import java.util.UUID;
  * <p>Fields an event does not use are left out of its JSON.
  *
  * @param type              {@code MESSAGE}, {@code DELETED}, {@code READ}, {@code TYPING},
- *                          {@code REACTION}, or {@code POLL_UPDATED}
+ *                          {@code REACTION}, {@code POLL_UPDATED}, or {@code CARDS_CHANGED}
  * @param message           the message as it is now (for {@code DELETED}: without its text)
  * @param userId            the acting member for {@code READ}, {@code TYPING}, {@code REACTION}, or {@code POLL_UPDATED}
  * @param lastReadAt        {@code READ}: {@code createdAt} of the newest message they have read
@@ -22,6 +23,7 @@ import java.util.UUID;
  * @param emoji             {@code REACTION}: their emoji now, in place of any other; left out when removed
  * @param poll              {@code POLL_UPDATED}: updated poll options and vote counts
  * @param selectedOptionIds {@code POLL_UPDATED}: the acting member's currently selected option IDs
+ * @param cardType          {@code CARDS_CHANGED}: the cards of this type have new data in their own service
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record ChatEvent(
@@ -33,7 +35,8 @@ public record ChatEvent(
         UUID messageId,
         String emoji,
         PollDto poll,
-        List<UUID> selectedOptionIds
+        List<UUID> selectedOptionIds,
+        MessageType cardType
 ) {
 
     public static final String MESSAGE = "MESSAGE";
@@ -45,6 +48,21 @@ public record ChatEvent(
     public static final String TYPING = "TYPING";
     public static final String REACTION = "REACTION";
     public static final String POLL_UPDATED = "POLL_UPDATED";
+    public static final String CARDS_CHANGED = "CARDS_CHANGED";
+
+    public ChatEvent(
+            String type,
+            UUID groupId,
+            MessageDto message,
+            UUID userId,
+            Instant lastReadAt,
+            UUID messageId,
+            String emoji,
+            PollDto poll,
+            List<UUID> selectedOptionIds
+    ) {
+        this(type, groupId, message, userId, lastReadAt, messageId, emoji, poll, selectedOptionIds, null);
+    }
 
     public ChatEvent(
             String type,
@@ -91,6 +109,10 @@ public record ChatEvent(
 
     public static ChatEvent reaction(UUID groupId, UUID messageId, UUID userId, String emoji) {
         return new ChatEvent(REACTION, groupId, null, userId, null, messageId, emoji, null, null);
+    }
+
+    public static ChatEvent cardsChanged(UUID groupId, MessageType cardType) {
+        return new ChatEvent(CARDS_CHANGED, groupId, null, null, null, null, null, null, null, cardType);
     }
 
     public static ChatEvent pollUpdated(

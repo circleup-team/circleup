@@ -1,22 +1,14 @@
 import {
   ConnectionStateToast,
   ControlBar,
-  GridLayout,
   LayoutContextProvider,
   LiveKitRoom,
-  ParticipantTile,
   RoomAudioRenderer,
   StartAudio,
-  useEnsureTrackRef,
-  useIsMuted,
-  useIsSpeaking,
   useLocalParticipant,
   useParticipants,
   useConnectionState,
   useRoomContext,
-  useTracks,
-  VideoTrack,
-  isTrackReference,
 } from '@livekit/components-react';
 import '@livekit/components-styles';
 import { ConnectionState, RoomEvent, Track, type LocalTrackPublication } from 'livekit-client';
@@ -31,7 +23,9 @@ import {
   useMediaQuery,
   useScreenWakeLock,
 } from './callEnvironment.ts';
-import { displayNameFor, initialsFor } from './callNames.ts';
+import { DeviceNotices, GridToggle, SwitchCameraButton } from './CallControls.tsx';
+import { classifyDeviceError, type DeviceKind, type DeviceProblem, type DeviceProblems } from './callDevices.ts';
+import { CallStage } from './CallStage.tsx';
 import { classifyDisconnect, diffMediaState, type CallRoomDisconnect } from './callRoomLogic.ts';
 import { formatCallDuration } from './callSignals.ts';
 import type { CallType, JoinCallResponse, UpdateMediaRequest } from './types.ts';
@@ -51,10 +45,12 @@ export interface CallRoomProps {
   /** Called with the new microphone / camera state so Call Service can show it to others (FR-CALL-07). */
   onMediaChange: (request: UpdateMediaRequest) => void;
   onDeviceError: (message: string) => void;
+  /** What the browser refused before joining. */
+  deviceProblems?: DeviceProblems;
 }
 
 /**
- * The call screen once joined: LiveKit room with a participant grid, mic / camera / screen-share
+ * The call screen once joined: the people, microphone / camera / screen-share
  * controls, Leave, and End for everyone for the caller and group admins.
  */
 export default function CallRoom({
@@ -70,6 +66,7 @@ export default function CallRoom({
   onDisconnected,
   onMediaChange,
   onDeviceError,
+  deviceProblems,
 }: CallRoomProps) {
   const isVideo = callType === 'VIDEO';
   // Initial devices follow what Call Service recorded for this join; changes are synced back.
@@ -81,6 +78,13 @@ export default function CallRoom({
   const [screenShare] = useState(() => isVideo && canShareScreen());
   const phone = useMediaQuery(PHONE_MEDIA_QUERY);
   useScreenWakeLock(true);
+  const [gridOnly, setGridOnly] = useState(false);
+  const [backCamera, setBackCamera] = useState(false);
+  const [problems, setProblems] = useState<DeviceProblems>(deviceProblems ?? {});
+  const setProblem = useCallback(
+    (kind: DeviceKind, problem?: DeviceProblem) => setProblems((before) => ({ ...before, [kind]: problem })),
+    [],
+  );
 
   return (
     <LiveKitRoom
@@ -92,13 +96,6 @@ export default function CallRoom({
       data-lk-theme="default"
       className={`cu-call-room${isVideo ? ' cu-call-room-video' : ' cu-call-room-audio'}`}
       onDisconnected={(reason) => onDisconnected(classifyDisconnect(reason))}
-      onMediaDeviceFailure={(_failure, kind) =>
-        onDeviceError(
-          kind === 'videoinput'
-            ? 'Camera unavailable. Check browser permissions.'
-            : 'Microphone unavailable. Check browser permissions.',
-        )
-      }
     >
       <LayoutContextProvider>
         <CallHeader
@@ -107,9 +104,8 @@ export default function CallRoom({
           startedAt={join.call.startedAt}
           ringing={join.call.status === 'RINGING'}
         />
-        <div className="cu-call-stage">
-          <CallGrid selfId={selfId} names={names} isVideo={isVideo} />
-        </div>
+        <DeviceProblemNotices problems={problems} onProblem={setProblem} />
+        <CallStage selfId={selfId} names={names} isVideo={isVideo} gridOnly={gridOnly} backCamera={backCamera} />
         <div className="cu-call-controls">
           <div className="cu-call-media-row">
             <ControlBar
@@ -123,14 +119,24 @@ export default function CallRoom({
                 settings: false,
                 leave: false,
               }}
-              onDeviceError={({ source }) =>
-                onDeviceError(
-                  source === Track.Source.Camera
-                    ? 'Could not turn the camera on. Video may not be allowed in this call.'
-                    : 'Could not change the microphone or screen share.',
-                )
-              }
+              onDeviceError={({ source, error }) => {
+                const problem = classifyDeviceError(error);
+                if (problem && source === Track.Source.Camera) setProblem('camera', problem);
+                else if (problem && source === Track.Source.Microphone) setProblem('microphone', problem);
+                // Closing the browser's screen picker is not a problem.
+                else if (source !== Track.Source.ScreenShare || problem !== 'blocked') {
+                  onDeviceError(
+                    source === Track.Source.Camera
+                      ? 'Could not turn the camera on. Video may not be allowed in this call.'
+                      : 'Could not change the microphone or screen share.',
+                  );
+                }
+              }}
             />
+            {isVideo && (
+              <SwitchCameraButton backCamera={backCamera} onSwitched={setBackCamera} onDeviceError={onDeviceError} />
+            )}
+            {isVideo && <GridToggle gridOnly={gridOnly} onToggle={() => setGridOnly((v) => !v)} />}
             <SpeakerToggle isVideo={isVideo} micStartsOn={initialMedia.audio} onDeviceError={onDeviceError} />
           </div>
           <div className="cu-call-end-actions">
@@ -153,6 +159,35 @@ export default function CallRoom({
         <ConnectionStateToast />
       </LayoutContextProvider>
     </LiveKitRoom>
+  );
+}
+
+/** The device notices; each goes away by itself once its device works. */
+function DeviceProblemNotices({
+  problems,
+  onProblem,
+}: {
+  problems: DeviceProblems;
+  onProblem: (kind: DeviceKind, problem?: DeviceProblem) => void;
+}) {
+  const { localParticipant, isCameraEnabled, isMicrophoneEnabled } = useLocalParticipant();
+  const current: DeviceProblems = {
+    camera: isCameraEnabled ? undefined : problems.camera,
+    microphone: isMicrophoneEnabled ? undefined : problems.microphone,
+  };
+  const retry = async (kinds: readonly DeviceKind[]) => {
+    for (const kind of kinds) {
+      try {
+        if (kind === 'camera') await localParticipant.setCameraEnabled(true);
+        else await localParticipant.setMicrophoneEnabled(true);
+        onProblem(kind);
+      } catch (error) {
+        onProblem(kind, classifyDeviceError(error) ?? 'busy');
+      }
+    }
+  };
+  return (
+    <DeviceNotices problems={current} onDismiss={(kinds) => kinds.forEach((kind) => onProblem(kind))} onRetry={retry} />
   );
 }
 
@@ -199,64 +234,6 @@ function CallHeader({
           <Badge tone="accent">Ringing members…</Badge>
         ) : (
           <Badge tone="success">{Number.isFinite(startedMs) ? formatCallDuration(now - startedMs) : 'Live'}</Badge>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function CallGrid({ selfId, names, isVideo }: { selfId: string; names: ReadonlyMap<string, string>; isVideo: boolean }) {
-  const tracks = useTracks(
-    [
-      { source: Track.Source.Camera, withPlaceholder: true },
-      { source: Track.Source.ScreenShare, withPlaceholder: false },
-    ],
-    { onlySubscribed: false },
-  );
-  return (
-    <GridLayout tracks={tracks} className="cu-call-grid">
-      <ParticipantTile className="cu-call-tile">
-        <CallTileContent selfId={selfId} names={names} isVideo={isVideo} />
-      </ParticipantTile>
-    </GridLayout>
-  );
-}
-
-function CallTileContent({ selfId, names, isVideo }: { selfId: string; names: ReadonlyMap<string, string>; isVideo: boolean }) {
-  const trackRef = useEnsureTrackRef();
-  const participant = trackRef.participant;
-  const connectionState = useConnectionState();
-  const participants = useParticipants();
-  const micMuted = useIsMuted({ participant, source: Track.Source.Microphone });
-  const speaking = useIsSpeaking(participant);
-  const name = displayNameFor(participant.identity, names, selfId);
-  const isScreen = trackRef.source === Track.Source.ScreenShare;
-  const showVideo =
-    isVideo && isTrackReference(trackRef) && trackRef.publication !== undefined && !trackRef.publication.isMuted;
-  const pulsingAvatar =
-    !showVideo &&
-    (connectionState === ConnectionState.Connecting ||
-      connectionState === ConnectionState.Reconnecting ||
-      participants.length <= 1);
-
-  return (
-    <div className={`cu-call-tile-inner${speaking ? ' cu-call-tile-speaking' : ''}`}>
-      {showVideo && isTrackReference(trackRef) ? (
-        <VideoTrack trackRef={trackRef} className="cu-call-video" />
-      ) : (
-        <div className={`cu-call-tile-avatar-wrap${pulsingAvatar ? ' cu-call-avatar-pulsing' : ''}`}>
-          {pulsingAvatar && <span className="cu-call-tile-pulse" aria-hidden="true" />}
-          <div className="cu-call-tile-avatar" aria-hidden="true">
-            {initialsFor(name)}
-          </div>
-        </div>
-      )}
-      <div className="cu-call-tile-label">
-        <span className="cu-call-tile-name">{isScreen ? `${name} · screen` : name}</span>
-        {!isScreen && micMuted && (
-          <span className="cu-call-tile-muted" aria-label="Microphone off" title="Microphone off">
-            muted
-          </span>
         )}
       </div>
     </div>

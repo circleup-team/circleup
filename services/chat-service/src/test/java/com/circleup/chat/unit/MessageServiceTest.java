@@ -19,6 +19,7 @@ import com.circleup.chat.grpc.client.GroupServiceException;
 import com.circleup.chat.live.ChatEvent;
 import com.circleup.chat.live.ChatEventPublisher;
 import com.circleup.chat.membership.MembershipGuard;
+import com.circleup.chat.messages.AttachmentRequest;
 import com.circleup.chat.messages.MessageDto;
 import com.circleup.chat.messages.MessageEntity;
 import com.circleup.chat.messages.MessageHistoryResponse;
@@ -89,6 +90,38 @@ class MessageServiceTest {
         verify(notifier).messageSent(result.message());
         // Creating an expense is not sending messages.
         verifyNoInteractions(rateLimiter);
+    }
+
+    @Test
+    void storesAVoiceMessageWithItsLength() {
+        UUID recording = UUID.randomUUID();
+
+        MessageDto sent = sendVoice(recording, 4_200).message();
+
+        assertThat(sent.type()).isEqualTo(MessageType.VOICE);
+        assertThat(sent.body()).isNull();
+        assertThat(sent.attachment().attachmentId()).isEqualTo(recording);
+        assertThat(sent.attachment().kind()).isEqualTo("VOICE");
+        assertThat(sent.attachment().durationMs()).isEqualTo(4_200);
+        assertThat(sent.attachment().thumbnailUrl()).isNull();
+        verify(events).publish(ChatEvent.message(sent));
+        verify(notifier).messageSent(sent);
+    }
+
+    @Test
+    void refusesAVoiceMessageWithoutALengthOrOverFiveMinutes() {
+        UUID recording = UUID.randomUUID();
+        for (Integer duration : new Integer[] {null, 0, -1, MessageService.MAX_VOICE_MS + 1}) {
+            assertReason(() -> sendVoice(recording, duration), Reason.BAD_REQUEST);
+        }
+        ReflectionTestUtils.setField(service, "voiceOn", false);
+        assertReason(() -> sendVoice(recording, 4_200), Reason.NOT_FOUND);
+        verify(repository, never()).saveAndFlush(any());
+    }
+
+    private SendResult sendVoice(UUID recording, Integer durationMs) {
+        return service.sendAttachment(USER, GROUP, null, UUID.randomUUID(), null,
+                new AttachmentRequest(recording, "VOICE", "voice-message.webm", "audio/webm", 9_000L, durationMs));
     }
 
     @Test

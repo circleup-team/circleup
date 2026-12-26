@@ -53,4 +53,13 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshTokenEntity
                AND t.revokedAt IS NULL
             """)
     int revokeAllActiveByUserId(@Param("userId") UUID userId, @Param("now") Instant now);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            UPDATE RefreshTokenEntity t
+               SET t.revokedAt = :now
+             WHERE t.sessionId = :sessionId
+               AND t.revokedAt IS NULL
+            """)
+    int revokeActiveBySessionId(@Param("sessionId") UUID sessionId, @Param("now") Instant now);
 }

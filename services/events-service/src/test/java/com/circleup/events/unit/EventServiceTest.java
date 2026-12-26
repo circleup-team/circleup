@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -16,6 +17,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.circleup.common.security.CurrentUser;
+import com.circleup.events.events.EventChatCards;
 import com.circleup.events.events.EventDetails;
 import com.circleup.events.events.EventDto;
 import com.circleup.events.events.EventEntity;
@@ -28,6 +30,8 @@ import com.circleup.events.events.RsvpCounts;
 import com.circleup.events.events.RsvpResponse;
 import com.circleup.events.exception.EventException;
 import com.circleup.events.exception.EventException.Reason;
+import com.circleup.events.grpc.client.ChatServiceClient;
+import com.circleup.events.grpc.client.ConversationClient;
 import com.circleup.events.grpc.client.GroupServiceClient;
 import com.circleup.events.grpc.client.GroupServiceException;
 import com.circleup.events.reminders.EventReminderEntity;
@@ -106,6 +110,33 @@ class EventServiceTest {
                 eq("New event: Picnic"), eq(List.of(ORGANISER)), data.capture());
         assertThat(data.getValue()).containsEntry("eventId", saved.getId().toString())
                 .containsEntry("groupId", GROUP.toString()).containsEntry("startsAt", TOMORROW.toString());
+    }
+
+    @Test
+    void showsNewAndChangedEventsInTheChatAndSurvivesAChatThatIsDown() {
+        ChatServiceClient chat = mock(ChatServiceClient.class);
+        service.setChatCards(new EventChatCards(chat));
+        EventEntity saved = event(ORGANISER, TOMORROW);
+        when(store.create(any(), any(), any(), anyInt(), any())).thenReturn(saved);
+
+        service.createEvent(USER, GROUP, request(TOMORROW));
+        verify(chat).postEventCard(GROUP, saved.getId(), "Event: Picnic", USER);
+
+        when(eventRepository.findById(saved.getId())).thenReturn(Optional.of(saved));
+        doThrow(Status.UNAVAILABLE.asRuntimeException()).when(chat).eventCardsChanged(GROUP);
+        service.answer(saved.getId(), MEMBER, RsvpResponse.GOING);
+        verify(chat).eventCardsChanged(GROUP);
+    }
+
+    @Test
+    void refusesNewEventsInADirectChatWhereOneBlockedTheOther() {
+        when(groupService.memberRole(GROUP, ORGANISER)).thenReturn(Optional.of(ConversationClient.ROLE_DIRECT_READ_ONLY));
+
+        EventException ex = catchThrowableOfType(EventException.class,
+                () -> service.createEvent(USER, GROUP, request(TOMORROW)));
+
+        assertThat(ex.getReason()).isEqualTo(Reason.FORBIDDEN);
+        verifyNoInteractions(store);
     }
 
     @Test

@@ -3,14 +3,25 @@ import { presentAuthError, useAuth } from '../../shared/auth/index.ts';
 import { isFlagOn } from '../../shared/flags/index.ts';
 import { passwordProblem, validPhone } from '../../shared/auth/errorMapping.ts';
 
-export function ProfileForms() {
+/** Edits your name, email, phone (and photo address, when photos cannot be uploaded). */
+export function ProfileForm() {
+  return <AccountForm password={false} />;
+}
+
+/** Changes your password, which signs you out everywhere. */
+export function PasswordForm() {
+  return <AccountForm password />;
+}
+
+function AccountForm({ password }: { password: boolean }) {
   const { user, profile, changePassword } = useAuth();
-  const [ready, setReady] = useState(false);
+  const [ready, setReady] = useState(password);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
+    if (password) return undefined;
     let active = true;
     profile().then(() => {
       if (active) setReady(true);
@@ -18,9 +29,9 @@ export function ProfileForms() {
       if (active) setError(presentAuthError(err, 'Could not load your profile. Reload to retry.').summary);
     });
     return () => { active = false; };
-  }, [profile]);
+  }, [profile, password]);
 
-  async function submit(event: FormEvent<HTMLFormElement>, password: boolean) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy || !ready) return;
     const form = event.currentTarget;
@@ -60,12 +71,10 @@ export function ProfileForms() {
 
   if (!user) return null;
   return (
-    <section className="cu-profile" aria-label="Account settings">
+    <section className="cu-profile" aria-label={password ? 'Change password' : 'Edit profile'}>
       {!ready && !error && <p role="status">Loading profile...</p>}
-      {ready && <>
-        <details>
-          <summary>Edit profile</summary>
-          <form aria-busy={busy} className="cu-auth-form" onSubmit={event => submit(event, false)}>
+      {ready && !password && (
+          <form aria-busy={busy} className="cu-auth-form" onSubmit={submit}>
             <label className="cu-auth-field">Name
               <input className="cu-auth-input" name="name" defaultValue={user.name} autoComplete="name" maxLength={120} required />
             </label>
@@ -80,10 +89,9 @@ export function ProfileForms() {
             </label>}
             <button className="cu-auth-button cu-auth-button-primary" disabled={busy}>Save profile</button>
           </form>
-        </details>
-        <details>
-          <summary>Change password</summary>
-          <form aria-busy={busy} className="cu-auth-form" onSubmit={event => submit(event, true)}>
+      )}
+      {password && (
+          <form aria-busy={busy} className="cu-auth-form" onSubmit={submit}>
             <p>Use at least eight characters and one number. You'll need to sign in again.</p>
             {(['currentPassword', 'newPassword', 'confirm'] as const).map((name, index) => (
               <label key={name} className="cu-auth-field">
@@ -94,8 +102,7 @@ export function ProfileForms() {
             ))}
             <button className="cu-auth-button cu-auth-button-primary" disabled={busy}>Change password</button>
           </form>
-        </details>
-      </>}
+      )}
       {busy && <p role="status">Saving...</p>}
       {saved && <p role="status">Profile saved.</p>}
       {error && <p className="cu-auth-banner cu-auth-banner-error" role="alert">{error}</p>}

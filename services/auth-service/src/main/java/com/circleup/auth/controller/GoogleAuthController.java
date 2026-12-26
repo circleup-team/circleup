@@ -7,10 +7,12 @@ import com.circleup.auth.dto.GoogleSignInResponse;
 import com.circleup.auth.service.GoogleAuthService;
 import jakarta.validation.Valid;
 import java.util.Objects;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -26,12 +28,18 @@ public class GoogleAuthController {
     }
 
     @PostMapping
-    public ResponseEntity<GoogleSignInResponse> signIn(@Valid @RequestBody GoogleSignInRequest request) {
-        return ResponseEntity.ok(googleAuthService.signIn(request.credential()));
+    public ResponseEntity<GoogleSignInResponse> signIn(
+            @Valid @RequestBody GoogleSignInRequest request,
+            @RequestHeader(value = HttpHeaders.USER_AGENT, required = false) String userAgent
+    ) {
+        return ResponseEntity.ok(googleAuthService.signIn(request.credential(), userAgent));
     }
 
     @PostMapping("/complete")
-    public ResponseEntity<AuthResponse> complete(@Valid @RequestBody GoogleCompleteRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(googleAuthService.complete(request));
+    public ResponseEntity<AuthResponse> complete(
+            @Valid @RequestBody GoogleCompleteRequest request,
+            @RequestHeader(value = HttpHeaders.USER_AGENT, required = false) String userAgent
+    ) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(googleAuthService.complete(request, userAgent));
     }
 }

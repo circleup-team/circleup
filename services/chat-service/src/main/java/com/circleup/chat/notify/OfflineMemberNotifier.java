@@ -43,6 +43,8 @@ public class OfflineMemberNotifier {
     private final Executor executor;
     private final Duration quietPeriod;
     private DirectConversationStore directConversations;
+    @Value("${FEATURE_DIRECT_CHAT_MUTE:true}")
+    private boolean muteEnabled = true;
 
     @Autowired
     public OfflineMemberNotifier(
@@ -122,6 +124,9 @@ public class OfflineMemberNotifier {
             return;
         }
         UUID peerId = pair.peerOf(message.senderId());
+        if (muteEnabled && directConversations.mutedBy(peerId).contains(conversationId)) {
+            return;
+        }
         if (groupService.isBlocked(pair.low(), pair.high())) {
             return;
         }
@@ -137,7 +142,7 @@ public class OfflineMemberNotifier {
                 List.of(peerId),
                 NOTIFICATION_TYPE,
                 "New direct message",
-                preview(message.body()),
+                preview(message),
                 data
         );
     }
@@ -157,9 +162,11 @@ public class OfflineMemberNotifier {
             return preview(message.body());
         }
         if (message.attachment() != null) {
-            return "IMAGE".equals(message.attachment().kind())
-                    ? "Sent a photo"
-                    : "Sent a file: " + message.attachment().fileName();
+            return switch (message.attachment().kind()) {
+                case "IMAGE" -> "Sent a photo";
+                case "VOICE" -> "Sent a voice message";
+                default -> "Sent a file: " + message.attachment().fileName();
+            };
         }
         return "New message";
     }

@@ -1,4 +1,4 @@
-import { messagePreviewText } from '../chat/chatLogic.ts';
+import { callTitle, messagePreviewText } from '../chat/chatLogic.ts';
 import type { ChatMessageDto } from '../chat/types.ts';
 import type { GroupDto } from './types.ts';
 
@@ -37,6 +37,8 @@ export function formatListTime(iso: string, now: Date = new Date()): string {
 export function previewText(preview: GroupPreview | undefined, currentUserId: string | undefined): string {
   if (!preview || preview.last === undefined) return '';
   if (!preview.last) return 'No messages yet';
+  const { call, deleted, senderId } = preview.last;
+  if (call && !deleted) return callTitle(call, senderId === currentUserId);
   const text = messagePreviewText(preview.last);
   return preview.last.senderId && preview.last.senderId === currentUserId ? `You: ${text}` : text;
 }

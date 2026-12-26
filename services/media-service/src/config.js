@@ -53,6 +53,7 @@ export const config = {
   profilePhotoEnabled: process.env.FEATURE_PROFILE_PHOTO !== 'false',
   chatPhotosEnabled: process.env.FEATURE_CHAT_PHOTOS !== 'false',
   chatFilesEnabled: process.env.FEATURE_CHAT_FILES !== 'false',
+  chatVoiceEnabled: process.env.FEATURE_VOICE_MESSAGES !== 'false',
   // C-01 certificates: HTTPS for APISIX, mTLS gRPC server and Group Service client.
   certsDir: process.env.CIRCLEUP_CERTS_DIR || '',
   // Only for running on a laptop without certificates: plain HTTP, plaintext gRPC, X-User-*
@@ -63,7 +64,13 @@ export const config = {
     port: parsePositiveInt(process.env.GROUP_GRPC_PORT, 9087),
     deadlineMs: parsePositiveInt(process.env.GROUP_GRPC_DEADLINE_MS, 3000),
   },
+  chatService: {
+    host: process.env.CHAT_GRPC_HOST || 'chat-service',
+    port: parsePositiveInt(process.env.CHAT_GRPC_PORT, 9088),
+    deadlineMs: parsePositiveInt(process.env.CHAT_GRPC_DEADLINE_MS, 3000),
+  },
   migrationsDir: path.join(serviceRoot, 'migrations'),
   protoPath: path.resolve(serviceRoot, '../../proto/src/main/proto/media.proto'),
   groupProtoPath: path.resolve(serviceRoot, '../../proto/src/main/proto/group.proto'),
+  chatProtoPath: path.resolve(serviceRoot, '../../proto/src/main/proto/chat.proto'),
 };

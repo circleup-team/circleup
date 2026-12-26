@@ -1,4 +1,6 @@
 import { readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { basename, join } from 'node:path'
 import basicSsl from '@vitejs/plugin-basic-ssl'
 import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv, type ProxyOptions } from 'vite'
@@ -8,6 +10,16 @@ function readFeatureFlags(): Record<string, string> {
   const text = readFileSync(new URL('../../config/feature-flags.env', import.meta.url), 'utf8')
   return Object.fromEntries([...text.matchAll(/^([A-Z_]+)=(\S*)/gm)].map(([, name, value]) => [name, value]))
 }
+
+const { version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string }
+
+/**
+ * `node --test` runs the test files side by side, each with its own Vite. They must not share a
+ * cache with each other or with a running dev server, whose files they would replace.
+ */
+const testCacheDir = process.env.NODE_TEST_CONTEXT
+  ? join(tmpdir(), 'circleup-web-tests', basename(process.argv[1] ?? 'test'))
+  : undefined
 
 /**
  * `npm run dev` serves the app on http://localhost:5173 and the browser calls APISIX directly.
@@ -38,7 +50,11 @@ export default defineConfig(({ mode }) => {
   })
 
   return {
-    define: { __FEATURE_FLAGS__: JSON.stringify(readFeatureFlags()) },
+    cacheDir: testCacheDir,
+    define: {
+      __FEATURE_FLAGS__: JSON.stringify(readFeatureFlags()),
+      __APP_VERSION__: JSON.stringify(version),
+    },
     plugins: [react(), ...(lan ? [basicSsl({ name: 'circleup-lan-dev' })] : [])],
     server: {
       host: lan ? true : undefined,
