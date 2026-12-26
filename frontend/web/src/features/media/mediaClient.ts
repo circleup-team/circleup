@@ -33,12 +33,12 @@ export function createMediaClient(authorizedFetch: AuthorizedFetch, apiBaseUrl: 
   const base = resolveV1Base(apiBaseUrl);
 
   return {
-    async listAlbums(groupId: string): Promise<{ items: AlbumDto[]; total: number }> {
+    async listFolders(groupId: string): Promise<{ items: AlbumDto[]; total: number }> {
       const res = await authorizedFetch(`${base}/groups/${encodeURIComponent(groupId)}/albums`);
-      return parseJsonOrThrow(res, 'Failed to load albums.');
+      return parseJsonOrThrow(res, 'Failed to load folders.');
     },
 
-    async createAlbum(
+    async createFolder(
       groupId: string,
       payload: { name: string; description?: string | null },
     ): Promise<AlbumDto> {
@@ -47,7 +47,7 @@ export function createMediaClient(authorizedFetch: AuthorizedFetch, apiBaseUrl: 
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      return parseJsonOrThrow(res, 'Failed to create album.');
+      return parseJsonOrThrow(res, 'Failed to create folder.');
     },
 
     async getStorageUsage(groupId: string): Promise<StorageUsageDto> {
@@ -55,8 +55,8 @@ export function createMediaClient(authorizedFetch: AuthorizedFetch, apiBaseUrl: 
       return parseJsonOrThrow(res, 'Failed to load storage usage.');
     },
 
-    async listAlbumPhotos(albumId: string): Promise<{ items: PhotoDto[]; total: number }> {
-      const res = await authorizedFetch(`${base}/albums/${encodeURIComponent(albumId)}/photos`);
+    async listFolderPhotos(folderId: string): Promise<{ items: PhotoDto[]; total: number }> {
+      const res = await authorizedFetch(`${base}/albums/${encodeURIComponent(folderId)}/photos`);
       return parseJsonOrThrow(res, 'Failed to load photos.');
     },
 

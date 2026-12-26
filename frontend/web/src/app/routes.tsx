@@ -167,7 +167,7 @@ export const FEATURE_MODULE_ROUTES: Record<FeatureModuleId, readonly AppRouteDef
             onTabChange={(next) => navigate(groupTabPath(params.groupId ?? '', next))}
             onOpenPhotos={() => navigate(`/groups/${encodeURIComponent(params.groupId ?? '')}/media`)}
             onOpenVideos={() => navigate(`/groups/${encodeURIComponent(params.groupId ?? '')}/videos`)}
-            onOpenAlbums={() => navigate(`/groups/${encodeURIComponent(params.groupId ?? '')}/albums`)}
+            onOpenFolders={() => navigate(`/groups/${encodeURIComponent(params.groupId ?? '')}/folders`)}
           />
         ),
       }),
@@ -236,9 +236,9 @@ export const FEATURE_MODULE_ROUTES: Record<FeatureModuleId, readonly AppRouteDef
       ),
     })),
     ...(['groups', 'chats'] as const).map((kind): AppRouteDefinition => ({
-      id: `${kind}-albums`,
-      path: `/${kind}/:id/albums`,
-      label: 'Albums',
+      id: `${kind}-folders`,
+      path: `/${kind}/:id/folders`,
+      label: 'Folders',
       section: 'workspace',
       showInNav: false,
       requiresAuth: true,
