@@ -28,7 +28,7 @@ export interface GroupInfoPanelProps {
   onOpenSection: (tab: GroupTabId) => void;
   onOpenPhotos: () => void;
   onOpenVideos: () => void;
-  onOpenAlbums: () => void;
+  onOpenFolders: () => void;
   onEdit: () => void;
   onInvite: () => void;
   onLeave: () => void;
@@ -61,7 +61,7 @@ export function GroupInfoPanel({
   onOpenSection,
   onOpenPhotos,
   onOpenVideos,
-  onOpenAlbums,
+  onOpenFolders,
   onEdit,
   onInvite,
   onLeave,
@@ -180,8 +180,8 @@ export function GroupInfoPanel({
                 ? onOpenPhotos()
                 : section === 'videos'
                   ? onOpenVideos()
-                  : section === 'albums'
-                    ? onOpenAlbums()
+                  : section === 'folders'
+                    ? onOpenFolders()
                     : onOpenSection(section)
             }
           />

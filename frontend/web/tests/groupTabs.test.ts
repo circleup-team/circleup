@@ -15,8 +15,8 @@ test.after(async () => {
 test('every part of a group and of a personal chat has a path of its own, so Back leads to its info page', async () => {
   const { matchRoute } = await vite.ssrLoadModule('/src/app/routes.tsx');
   const group = (['overview', 'chat', 'info', 'events', 'expenses', 'payments', 'map', 'invites'] as const).map((tab) => groupTabPath('g 1', tab));
-  const direct = (['chat', 'info', 'events', 'expenses', 'payments', 'map', 'media', 'videos', 'albums'] as const).map((view) => directChatPath('c1', view));
-  const paths = [...group, '/groups/g%201/media', '/groups/g%201/videos', '/groups/g%201/albums', ...direct];
+  const direct = (['chat', 'info', 'events', 'expenses', 'payments', 'map', 'media', 'videos', 'folders'] as const).map((view) => directChatPath('c1', view));
+  const paths = [...group, '/groups/g%201/media', '/groups/g%201/videos', '/groups/g%201/folders', ...direct];
   const ids = paths.map((path) => matchRoute(path)?.route.id);
   assert.equal(new Set(ids).size, paths.length, ids.join());
   assert.ok(!ids.includes(undefined));

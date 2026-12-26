@@ -4,10 +4,10 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createServer, type ViteDevServer } from 'vite';
 import {
-  ALBUM_DESCRIPTION_MAX_LENGTH,
-  ALBUM_NAME_MAX_LENGTH,
-  validateAlbumDraft,
-} from '../src/features/media/albumValidation.ts';
+  FOLDER_DESCRIPTION_MAX_LENGTH,
+  FOLDER_NAME_MAX_LENGTH,
+  validateFolderDraft,
+} from '../src/features/media/folderValidation.ts';
 import { createMediaClient } from '../src/features/media/mediaClient.ts';
 
 let vite: ViteDevServer;
@@ -22,37 +22,37 @@ test.after(async () => {
   await vite.close();
 });
 
-test('validateAlbumDraft mirrors media-service limits and trims fields', () => {
-  assert.deepEqual(validateAlbumDraft({ name: '  Goa Trip  ', description: '   ' }), {
+test('validateFolderDraft mirrors media-service limits and trims fields', () => {
+  assert.deepEqual(validateFolderDraft({ name: '  Goa Trip  ', description: '   ' }), {
     ok: true,
     payload: { name: 'Goa Trip', description: null },
   });
-  assert.deepEqual(validateAlbumDraft({ name: 'Weekend', description: '  Beach photos  ' }), {
+  assert.deepEqual(validateFolderDraft({ name: 'Weekend', description: '  Beach photos  ' }), {
     ok: true,
     payload: { name: 'Weekend', description: 'Beach photos' },
   });
-  assert.equal(validateAlbumDraft({ name: '', description: '' }).ok, false);
-  assert.equal(validateAlbumDraft({ name: '   ', description: 'ok' }).ok, false);
+  assert.equal(validateFolderDraft({ name: '', description: '' }).ok, false);
+  assert.equal(validateFolderDraft({ name: '   ', description: 'ok' }).ok, false);
   assert.equal(
-    validateAlbumDraft({ name: 'a'.repeat(ALBUM_NAME_MAX_LENGTH + 1), description: '' }).ok,
+    validateFolderDraft({ name: 'a'.repeat(FOLDER_NAME_MAX_LENGTH + 1), description: '' }).ok,
     false,
   );
   assert.equal(
-    validateAlbumDraft({
+    validateFolderDraft({
       name: 'Valid',
-      description: 'd'.repeat(ALBUM_DESCRIPTION_MAX_LENGTH + 1),
+      description: 'd'.repeat(FOLDER_DESCRIPTION_MAX_LENGTH + 1),
     }).ok,
     false,
   );
 });
 
-test('createMediaClient.createAlbum posts JSON payload and surfaces backend errors', async () => {
+test('createMediaClient.createFolder posts JSON payload and surfaces backend errors', async () => {
   const calls: Array<{ url: string; method?: string; body?: string }> = [];
   const client = createMediaClient(async (url, init) => {
     calls.push({ url, method: init?.method, body: init?.body as string | undefined });
     return new Response(
       JSON.stringify({
-        id: 'album-1',
+        id: 'folder-1',
         groupId: 'grp-1',
         name: 'Goa Trip',
         description: null,
@@ -66,8 +66,8 @@ test('createMediaClient.createAlbum posts JSON payload and surfaces backend erro
     );
   }, 'https://localhost:9443/api/v1');
 
-  const created = await client.createAlbum('grp-1', { name: 'Goa Trip', description: null });
-  assert.equal(created.id, 'album-1');
+  const created = await client.createFolder('grp-1', { name: 'Goa Trip', description: null });
+  assert.equal(created.id, 'folder-1');
   assert.deepEqual(calls, [
     {
       url: 'https://localhost:9443/api/v1/groups/grp-1/albums',
@@ -84,15 +84,15 @@ test('createMediaClient.createAlbum posts JSON payload and surfaces backend erro
     'https://localhost:9443/api/v1',
   );
   await assert.rejects(
-    conflictClient.createAlbum('grp-1', { name: 'Extra', description: null }),
+    conflictClient.createFolder('grp-1', { name: 'Extra', description: null }),
     /Maximum albums per group \(20\) reached/,
   );
 });
 
-test('CreateAlbumModal renders accessible form with matching max lengths when open', async () => {
+test('CreateFolderModal renders accessible form with matching max lengths when open', async () => {
   const { AuthClient, AuthProvider } = await vite.ssrLoadModule('/src/shared/auth/index.ts');
   const { ToastProvider } = await vite.ssrLoadModule('/src/components/ui/index.ts');
-  const { CreateAlbumModal } = await vite.ssrLoadModule('/src/features/media/CreateAlbumModal.tsx');
+  const { CreateFolderModal } = await vite.ssrLoadModule('/src/features/media/CreateFolderModal.tsx');
 
   const renderModal = (open: boolean) =>
     renderToStaticMarkup(
@@ -102,7 +102,7 @@ test('CreateAlbumModal renders accessible form with matching max lengths when op
         React.createElement(
           AuthProvider,
           { client: new AuthClient({ storage: null }), initialSession: null },
-          React.createElement(CreateAlbumModal, {
+          React.createElement(CreateFolderModal, {
             open,
             groupId: 'grp-1',
             onClose: () => undefined,
@@ -112,12 +112,12 @@ test('CreateAlbumModal renders accessible form with matching max lengths when op
     );
 
   const openHtml = renderModal(true);
-  assert.match(openHtml, /Create Album/);
-  assert.match(openHtml, /Album name/);
+  assert.match(openHtml, /Create Folder/);
+  assert.match(openHtml, /Folder name/);
   assert.match(openHtml, /Description \(optional\)/);
   assert.match(openHtml, /maxLength="120"/);
   assert.match(openHtml, /maxLength="2000"/);
-  assert.match(openHtml, /<button[^>]*type="submit"[^>]*><span>Create album<\/span><\/button>/);
+  assert.match(openHtml, /<button[^>]*type="submit"[^>]*><span>Create folder<\/span><\/button>/);
 
   assert.equal(renderModal(false), '');
 });

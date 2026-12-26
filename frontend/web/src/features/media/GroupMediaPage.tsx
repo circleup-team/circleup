@@ -11,7 +11,7 @@ import {
 } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
 import { SectionHeader } from '../groups/GroupHeader.tsx';
-import { CreateAlbumModal } from './CreateAlbumModal.tsx';
+import { CreateFolderModal } from './CreateFolderModal.tsx';
 import { createMediaClient, uploadFileWithProgress } from './mediaClient.ts';
 import { formatBytes } from './formatBytes.ts';
 import type { AlbumDto, PhotoDto, StorageUsageDto } from './types.ts';
@@ -34,8 +34,8 @@ export function GroupMediaPage({ groupId, onBack }: GroupMediaPageProps) {
     [authorizedFetch, apiBaseUrl],
   );
 
-  const [albums, setAlbums] = useState<AlbumDto[]>([]);
-  const [selectedAlbumId, setSelectedAlbumId] = useState<string | null>(null);
+  const [folders, setFolders] = useState<AlbumDto[]>([]);
+  const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
   const [photos, setPhotos] = useState<PhotoDto[]>([]);
   const [storage, setStorage] = useState<StorageUsageDto | null>(null);
   const [loading, setLoading] = useState(true);
@@ -50,28 +50,28 @@ export function GroupMediaPage({ groupId, onBack }: GroupMediaPageProps) {
   const [viewerLoading, setViewerLoading] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(0);
 
-  const selectedAlbum = albums.find((a) => a.id === selectedAlbumId) ?? null;
+  const selectedFolder = folders.find((f) => f.id === selectedFolderId) ?? null;
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const [albumsRes, usageRes] = await Promise.all([
-          client.listAlbums(groupId),
+        const [foldersRes, usageRes] = await Promise.all([
+          client.listFolders(groupId),
           client.getStorageUsage(groupId),
         ]);
         if (cancelled) return;
-        setAlbums(albumsRes.items);
+        setFolders(foldersRes.items);
         setStorage(usageRes);
-        setSelectedAlbumId((prev) =>
-          prev && albumsRes.items.some((a) => a.id === prev)
+        setSelectedFolderId((prev) =>
+          prev && foldersRes.items.some((f) => f.id === prev)
             ? prev
-            : (albumsRes.items[0]?.id ?? null),
+            : (foldersRes.items[0]?.id ?? null),
         );
         setError(null);
       } catch (err) {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'Unable to load the photos.');
+          setError(err instanceof Error ? err.message : 'Unable to load the folders.');
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -83,21 +83,21 @@ export function GroupMediaPage({ groupId, onBack }: GroupMediaPageProps) {
   }, [client, groupId, reloadNonce]);
 
   useEffect(() => {
-    if (!selectedAlbumId) {
+    if (!selectedFolderId) {
       return;
     }
     let cancelled = false;
     (async () => {
       setPhotosLoading(true);
       try {
-        const res = await client.listAlbumPhotos(selectedAlbumId);
+        const res = await client.listFolderPhotos(selectedFolderId);
         if (!cancelled) setPhotos(res.items);
       } catch (err) {
         if (!cancelled) {
           showToast({
             tone: 'danger',
             title: 'Could not load photos',
-            message: err instanceof Error ? err.message : 'Failed to list album photos.',
+            message: err instanceof Error ? err.message : 'Failed to list folder photos.',
           });
         }
       } finally {
@@ -107,20 +107,20 @@ export function GroupMediaPage({ groupId, onBack }: GroupMediaPageProps) {
     return () => {
       cancelled = true;
     };
-  }, [client, selectedAlbumId, reloadNonce, showToast]);
+  }, [client, selectedFolderId, reloadNonce, showToast]);
 
   async function handleFileUpload(file: File | undefined) {
-    if (!file || !selectedAlbumId) return;
+    if (!file || !selectedFolderId) return;
     setUploadProgress(0);
     try {
       const presigned = await client.createUploadUrl(groupId, {
-        albumId: selectedAlbumId,
+        albumId: selectedFolderId,
         contentType: file.type || 'image/jpeg',
         sizeBytes: file.size,
       });
       await uploadFileWithProgress(presigned.uploadUrl, file, setUploadProgress);
       await client.confirmUpload(groupId, {
-        albumId: selectedAlbumId,
+        albumId: selectedFolderId,
         objectKey: presigned.objectKey,
         contentType: presigned.contentType,
       });
@@ -157,7 +157,7 @@ export function GroupMediaPage({ groupId, onBack }: GroupMediaPageProps) {
       setViewerPhoto(null);
       setViewerUrl(null);
       setReloadNonce((n) => n + 1);
-      showToast({ tone: 'success', title: 'Photo deleted', message: 'Removed from album.' });
+      showToast({ tone: 'success', title: 'Photo deleted', message: 'Removed from folder.' });
     } catch (err) {
       showToast({
         tone: 'danger',
@@ -169,7 +169,7 @@ export function GroupMediaPage({ groupId, onBack }: GroupMediaPageProps) {
 
   const header = (
     <SectionHeader
-      title="Albums"
+      title="Folders"
       groupName=""
       onBack={onBack ?? (() => window.history.back())}
     />
@@ -183,7 +183,7 @@ export function GroupMediaPage({ groupId, onBack }: GroupMediaPageProps) {
           <div className="cu-page-scroll">
             <div className="cu-page-inner">
               <Card>
-                <Spinner size="md" label="Loading albums..." />
+                <Spinner size="md" label="Loading folders..." />
               </Card>
             </div>
           </div>
@@ -199,8 +199,8 @@ export function GroupMediaPage({ groupId, onBack }: GroupMediaPageProps) {
           {header}
           <div className="cu-page-scroll">
             <div className="cu-page-inner">
-              <Card title="Albums unavailable">
-                <Alert tone="danger" title="Could not load albums">
+              <Card title="Folders unavailable">
+                <Alert tone="danger" title="Could not load folders">
                   {error}
                 </Alert>
               </Card>
@@ -211,7 +211,7 @@ export function GroupMediaPage({ groupId, onBack }: GroupMediaPageProps) {
     );
   }
 
-  const visiblePhotos = selectedAlbumId ? photos : [];
+  const visiblePhotos = selectedFolderId ? photos : [];
   const usedBytes = storage?.totalBytes ?? 0;
   const meterPercent = Math.min(100, Math.round((usedBytes / STORAGE_SOFT_CAP_BYTES) * 100));
 
@@ -227,7 +227,7 @@ export function GroupMediaPage({ groupId, onBack }: GroupMediaPageProps) {
         actions={
           <div className="media-header-actions">
             <Button size="sm" onClick={() => setCreateOpen(true)}>
-              New album
+              New folder
             </Button>
           </div>
         }
@@ -235,7 +235,7 @@ export function GroupMediaPage({ groupId, onBack }: GroupMediaPageProps) {
         <div className="media-storage-row">
           <span>
             Storage used: <strong>{formatBytes(usedBytes)}</strong> ({storage?.itemCount ?? 0} photos
-            across {storage?.albumCount ?? 0} albums)
+            across {storage?.albumCount ?? 0} folders)
           </span>
           <Badge tone="neutral">{meterPercent}% of 100 MB view</Badge>
         </div>
@@ -244,36 +244,36 @@ export function GroupMediaPage({ groupId, onBack }: GroupMediaPageProps) {
         </div>
       </Card>
 
-      <Card title="Albums">
-        {albums.length === 0 ? (
+      <Card title="Folders">
+        {folders.length === 0 ? (
           <EmptyState
-            title="No albums yet"
-            description="Create an album to start adding photos."
-            action={<Button onClick={() => setCreateOpen(true)}>Create album</Button>}
+            title="No folders yet"
+            description="Create a folder to start adding photos."
+            action={<Button onClick={() => setCreateOpen(true)}>Create folder</Button>}
           />
         ) : (
-          <div className="media-albums-grid">
-            {albums.map((album) => (
+          <div className="media-folders-grid">
+            {folders.map((folder) => (
               <button
-                key={album.id}
+                key={folder.id}
                 type="button"
-                className="media-album-card"
-                data-selected={album.id === selectedAlbumId}
-                onClick={() => setSelectedAlbumId(album.id)}
+                className="media-folder-card"
+                data-selected={folder.id === selectedFolderId}
+                onClick={() => setSelectedFolderId(folder.id)}
               >
-                <span className="media-album-title">{album.name}</span>
-                {album.description ? (
-                  <span className="media-album-desc">{album.description}</span>
+                <span className="media-folder-title">{folder.name}</span>
+                {folder.description ? (
+                  <span className="media-folder-desc">{folder.description}</span>
                 ) : null}
-                <Badge tone="neutral">{album.itemCount} photos</Badge>
+                <Badge tone="neutral">{folder.itemCount} photos</Badge>
               </button>
             ))}
           </div>
         )}
       </Card>
 
-      {selectedAlbum ? (
-        <Card title={`Photos — ${selectedAlbum.name}`}>
+      {selectedFolder ? (
+        <Card title={`Photos — ${selectedFolder.name}`}>
           <div className="media-upload-bar">
             <div className="media-upload-controls">
               {(['gallery', 'camera'] as const).map((source) => (
@@ -305,7 +305,7 @@ export function GroupMediaPage({ groupId, onBack }: GroupMediaPageProps) {
             <Spinner size="sm" label="Loading photos..." />
           ) : visiblePhotos.length === 0 ? (
             <EmptyState
-              title="Album is empty"
+              title="Folder is empty"
               description="Choose a JPEG, PNG, or WebP photo above to upload."
             />
           ) : (
@@ -335,12 +335,12 @@ export function GroupMediaPage({ groupId, onBack }: GroupMediaPageProps) {
         </Card>
       ) : null}
 
-      <CreateAlbumModal
+      <CreateFolderModal
         open={createOpen}
         groupId={groupId}
         onClose={() => setCreateOpen(false)}
         onCreated={(created) => {
-          setSelectedAlbumId(created.id);
+          setSelectedFolderId(created.id);
           setReloadNonce((n) => n + 1);
         }}
       />

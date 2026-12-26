@@ -10,7 +10,7 @@ export interface GroupPhotosPageProps {
   onBack?: () => void;
 }
 
-/** Photos shared in the group or personal chat, separate from photo albums. */
+/** Photos shared in the group or personal chat, separate from photo folders. */
 export function GroupPhotosPage({ groupId, onBack }: GroupPhotosPageProps) {
   return (
     <div className="cu-group-page">

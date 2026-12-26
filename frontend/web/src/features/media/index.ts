@@ -1,10 +1,10 @@
-export { CreateAlbumModal } from './CreateAlbumModal.tsx';
-export type { CreateAlbumModalProps } from './CreateAlbumModal.tsx';
+export { CreateFolderModal } from './CreateFolderModal.tsx';
+export type { CreateFolderModalProps } from './CreateFolderModal.tsx';
 export {
-  ALBUM_DESCRIPTION_MAX_LENGTH,
-  ALBUM_NAME_MAX_LENGTH,
-  validateAlbumDraft,
-} from './albumValidation.ts';
+  FOLDER_DESCRIPTION_MAX_LENGTH,
+  FOLDER_NAME_MAX_LENGTH,
+  validateFolderDraft,
+} from './folderValidation.ts';
 export { GroupPhotosPage } from './GroupPhotosPage.tsx';
 export type { GroupPhotosPageProps } from './GroupPhotosPage.tsx';
 export { filterVideoMessages, GroupVideosPage } from './GroupVideosPage.tsx';
