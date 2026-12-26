@@ -2459,3 +2459,139 @@ button.cu-chat-call-again {
   font-size: 0.86rem;
   overflow-wrap: anywhere;
 }
+
+/* Inline chat video attachments (MP4 / WebM stored as FILE attachments). */
+.cu-chat-video {
+  margin-bottom: 4px;
+  min-width: min(240px, var(--card-room));
+  max-width: min(340px, var(--card-room));
+}
+
+.cu-chat-video-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.16);
+}
+
+.cu-chat-video-play {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cu-chat-video-play-icon {
+  flex-shrink: 0;
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.18);
+  transition: transform 140ms ease, background-color 140ms ease;
+}
+
+.cu-chat-video-play:hover .cu-chat-video-play-icon {
+  transform: scale(1.06);
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.cu-chat-video-frame {
+  border-radius: 10px;
+  overflow: hidden;
+  background: #000;
+}
+
+.cu-chat-video-frame video {
+  display: block;
+  width: 100%;
+  max-height: 300px;
+  background: #000;
+}
+
+.cu-chat-video-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 2px 0;
+}
+
+.cu-chat-video-bar .cu-chat-file-meta {
+  flex: 1;
+}
+
+.cu-chat-video-actions {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cu-chat-video-action {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  opacity: 0.85;
+  cursor: pointer;
+}
+
+.cu-chat-video-action:hover:not(:disabled) {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.cu-chat-video-action:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.cu-chat-lightbox video {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  max-height: 72vh;
+  border-radius: 8px;
+  background: #000;
+}
+
+.cu-shared-rows .cu-chat-video {
+  max-width: none;
+  margin-bottom: 0;
+}
+
+.cu-shared-rows .cu-chat-video-card {
+  border-color: var(--border);
+  background: var(--surface-2, rgba(128, 128, 128, 0.08));
+}
+
+.cu-shared-rows .cu-chat-video-play-icon {
+  background: var(--accent-bg);
+  color: var(--accent-text);
+}
+
+.cu-shared-rows .cu-chat-video-action:hover:not(:disabled) {
+  background: var(--row-hover);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cu-chat-video-play-icon {
+    transition: none;
+  }
+}
