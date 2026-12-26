@@ -9,6 +9,21 @@
   min-height: 0;
 }
 
+.cu-chat {
+  isolation: isolate;
+  overflow: hidden;
+}
+
+.cu-chat::after {
+  content: '';
+  position: absolute;
+  inset: -18px;
+  pointer-events: none;
+  z-index: -1;
+  background: var(--chat-wallpaper, transparent);
+  filter: blur(var(--chat-wallpaper-blur, 0px));
+  transition: filter 200ms ease, background 200ms ease;
+}
 /* The connection and read-only state float over the messages; "Live" is for screen readers only. */
 .cu-chat-head {
   position: absolute;
@@ -168,14 +183,14 @@
 .cu-chat-bubble {
   min-width: 0;
   padding: 6px 10px 7px 12px;
-  border-radius: 14px;
+  border-radius: var(--msg-radius, 14px);
   background: var(--bubble-in);
   color: var(--text-h);
   box-shadow: 0 1px 1px rgba(0, 0, 0, 0.12);
 }
 
 .cu-chat-msg-last .cu-chat-bubble {
-  border-bottom-left-radius: 4px;
+  border-bottom-left-radius: var(--msg-tail-radius, 4px);
 }
 
 .cu-chat-msg-own .cu-chat-bubble {
@@ -184,8 +199,8 @@
 }
 
 .cu-chat-msg-own.cu-chat-msg-last .cu-chat-bubble {
-  border-bottom-left-radius: 14px;
-  border-bottom-right-radius: 4px;
+  border-bottom-left-radius: var(--msg-radius, 14px);
+  border-bottom-right-radius: var(--msg-tail-radius, 4px);
 }
 
 .cu-chat-msg-found .cu-chat-bubble {
@@ -276,7 +291,7 @@
 
 .cu-chat-msg-body {
   margin: 0;
-  font-size: 0.97rem;
+  font-size: var(--msg-font-size, 0.97rem);
   line-height: 1.4;
   white-space: pre-wrap;
   overflow-wrap: anywhere;

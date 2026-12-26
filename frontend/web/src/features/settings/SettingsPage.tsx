@@ -28,7 +28,7 @@ export function SettingsPage({ section, onNavigate }: SettingsPageProps) {
   const { user } = useAuth();
   if (!user) return null;
   return (
-    <div className="cu-settings-page">
+    <div className={section === 'appearance' ? 'cu-settings-page cu-settings-page-wide' : 'cu-settings-page'}>
       {section === undefined && <SettingsHome onNavigate={onNavigate} />}
       {section === 'profile' && (
         <>
