@@ -10,7 +10,8 @@ import org.springframework.stereotype.Service;
 /**
  * Manages Redis-backed access-token revocation ({@code auth:blacklist:{jti}}, and
  * {@code auth:session-ended:{sessionId}} for every token of a signed-out device) and
- * login failure lockout counters ({@code auth:login-fail:{email}}).
+ * login failure lockout counters ({@code auth:login-fail:{email}}), and counts requests for a
+ * password reset link ({@code auth:pw-reset:...}).
  */
 @Service
 public class AuthRedisSecurityStore {
@@ -18,6 +19,7 @@ public class AuthRedisSecurityStore {
     public static final String BLACKLIST_PREFIX = "auth:blacklist:";
     public static final String SESSION_ENDED_PREFIX = "auth:session-ended:";
     public static final String LOGIN_FAIL_PREFIX = "auth:login-fail:";
+    public static final String PASSWORD_RESET_PREFIX = "auth:pw-reset:";
     public static final int MAX_FAILED_ATTEMPTS = 5;
     public static final Duration LOCKOUT_DURATION = Duration.ofMinutes(15);
 
@@ -85,5 +87,13 @@ public class AuthRedisSecurityStore {
         }
         redisTemplate.delete(LOGIN_FAIL_PREFIX + normalizedEmail);
     }
-}
 
+    /** Counts one request for {@code who}; {@code false} once more than {@code max} came in one window. */
+    public boolean allowPasswordReset(String who, int max, Duration window) {
+        String key = PASSWORD_RESET_PREFIX + who;
+        // The expiry is set with the first request and later ones keep it, so the window always ends.
+        redisTemplate.opsForValue().setIfAbsent(key, "0", window);
+        Long count = redisTemplate.opsForValue().increment(key);
+        return count != null && count <= max;
+    }
+}

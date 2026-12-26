@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { useAuth } from '../../shared/auth/index.ts';
-import { Button, Icon } from '../ui/index.ts';
+import { BrandLogo, Button, Icon } from '../ui/index.ts';
 import './AppLayout.css';
 
 export type NavSection = 'workspace' | 'admin' | 'account';
@@ -49,8 +49,7 @@ export function AppLayout({
       <div className="cu-shell cu-shell-guest">
         <header className="cu-page-header cu-guest-header">
           <button type="button" className="cu-brand" onClick={() => onNavigate('/')}>
-            <span className="cu-brand-mark" aria-hidden="true">C</span>
-            <span>CircleUp</span>
+            <BrandLogo size={32} withName />
           </button>
           <div className="cu-guest-actions">
             <Button variant="ghost" size="sm" onClick={() => onNavigate('/login')}>

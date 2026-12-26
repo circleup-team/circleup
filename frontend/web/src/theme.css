@@ -345,6 +345,56 @@
   color-scheme: light;
 }
 
+/*
+ * The logo (BrandLogo): the ring from left to right, then the two friends. Ocean, the default, has the
+ * colours of the brand; the first purple is lighter in the dark, where the original would be lost.
+ * Every other accent gets its ring from --accent, so a new accent needs nothing here unless its accent
+ * is too dark or too pale (keep the ring at 3:1 on --panel) or close to the colour of a friend. That
+ * friend then takes the second colour of the accent, the one of --chat-doodle-tint-end.
+ */
+:root {
+  --logo-ring-start: #9448d6;
+  --logo-ring-mid: #d444e8;
+  --logo-ring-end: #f0479a;
+  --logo-person-1: #f5a215;
+  --logo-person-2: #10b8d6;
+}
+
+:root[data-theme='light'] {
+  --logo-ring-start: #5b1e8a;
+}
+
+:root[data-accent]:where(:not([data-accent='ocean'])) {
+  --logo-ring-start: color-mix(in srgb, var(--accent), white 45%);
+  --logo-ring-mid: var(--accent);
+  --logo-ring-end: color-mix(in srgb, var(--accent), black 15%);
+}
+
+:root[data-theme='light'][data-accent]:where(:not([data-accent='ocean'])) {
+  --logo-ring-start: color-mix(in srgb, var(--accent), white 15%);
+  --logo-ring-end: color-mix(in srgb, var(--accent), black 30%);
+}
+
+:root[data-theme='dark'][data-accent='violet'] { --logo-ring-end: #6f50ee; }
+:root[data-theme='dark'][data-accent='slate'] {
+  --logo-ring-mid: #8494a9;
+  --logo-ring-end: var(--accent);
+}
+:root[data-theme='light'][data-accent='amber'] {
+  --logo-ring-start: #c08203;
+  --logo-ring-mid: #a16207;
+  --logo-ring-end: #7a4a05;
+}
+
+:root[data-accent='amber'] { --logo-person-1: #7f9a55; }
+:root[data-accent='sunset'] { --logo-person-1: #b5688f; }
+:root[data-accent='coral'] { --logo-person-1: #b56a93; }
+:root[data-accent='emerald'] { --logo-person-2: #8fae5c; }
+:root[data-theme='light'][data-accent='amber'] { --logo-person-1: #6c8a24; }
+:root[data-theme='light'][data-accent='sunset'],
+:root[data-theme='light'][data-accent='coral'] { --logo-person-1: #a8487c; }
+:root[data-theme='light'][data-accent='emerald'] { --logo-person-2: #6c8a24; }
+
 /* Our own doodle wallpaper: behind a chat, and where a chat will open. */
 .cu-explore-page::before,
 .cu-no-page::before,

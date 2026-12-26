@@ -1,4 +1,5 @@
 import { AuthApiError, type LoginRequest, type RegisterRequest } from './types.ts';
+import { BRAND_NAME } from '../brand.ts';
 
 export type RegisterFieldName =
   | 'name'
@@ -30,8 +31,28 @@ export function passwordProblem(current: string, next: string, confirmation: str
   return '';
 }
 
+/** The rules of a new password, as the server checks them; empty when it is fine. */
+export function newPasswordProblem(password: string): string {
+  if (!password) return 'Password is required.';
+  if (password.length < 8 || password.length > 128) return 'Password must be between 8 and 128 characters.';
+  if (!/\d/.test(password)) return 'Password must contain at least one number.';
+  if (new TextEncoder().encode(password).length > 72) return 'This password is too long. Use a shorter one.';
+  return '';
+}
+
+export function confirmationProblem(password: string, confirmation: string): string {
+  if (!confirmation) return 'Enter the password again.';
+  return password === confirmation ? '' : 'The passwords do not match.';
+}
+
+/** Empty when the address looks right. */
+export function emailProblem(email: string): string {
+  const address = email.trim();
+  if (!address) return 'Email address is required.';
+  return address.length > 255 || !EMAIL_PATTERN.test(address) ? 'Enter a valid email address.' : '';
+}
+
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-const CONTAINS_DIGIT_PATTERN = /\d/;
 
 /**
  * Client-side validation mirroring Auth Service {@code RegisterRequest} Jakarta constraints:
@@ -69,13 +90,8 @@ export function validateRegisterInput(
     fieldErrors.phone = 'Phone number must not exceed 32 characters.';
   }
 
-  if (!input.password) {
-    fieldErrors.password = 'Password is required.';
-  } else if (input.password.length < 8 || input.password.length > 128) {
-    fieldErrors.password = 'Password must be between 8 and 128 characters.';
-  } else if (!CONTAINS_DIGIT_PATTERN.test(input.password)) {
-    fieldErrors.password = 'Password must contain at least one number.';
-  }
+  const password = newPasswordProblem(input.password);
+  if (password) fieldErrors.password = password;
 
   if (!input.dateOfBirth) {
     fieldErrors.dateOfBirth = 'Date of birth is required.';
@@ -159,7 +175,7 @@ export function presentAuthError(error: unknown, fallback = 'Authentication requ
 
   if (error.isNetworkError) {
     return {
-      summary: 'Cannot reach the CircleUp API gateway. Check your connection or HTTPS certificate trust and try again.',
+      summary: `Cannot reach the ${BRAND_NAME} API gateway. Check your connection or HTTPS certificate trust and try again.`,
       fieldErrors,
       shouldClearSession: false,
     };
@@ -221,7 +237,19 @@ export function presentAuthError(error: unknown, fallback = 'Authentication requ
       return { summary: 'Your current password is incorrect.', fieldErrors, shouldClearSession: false };
     case 'INVALID_CREDENTIALS':
       return {
-        summary: 'Invalid email address or password.',
+        summary: 'Email or password is incorrect.',
+        fieldErrors,
+        shouldClearSession: false,
+      };
+    case 'INVALID_OR_EXPIRED_TOKEN':
+      return {
+        summary: 'This reset link is invalid or has expired.',
+        fieldErrors,
+        shouldClearSession: false,
+      };
+    case 'TOO_MANY_REQUESTS':
+      return {
+        summary: 'Too many requests. Wait 15 minutes and try again.',
         fieldErrors,
         shouldClearSession: false,
       };

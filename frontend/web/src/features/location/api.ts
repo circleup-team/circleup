@@ -1,4 +1,5 @@
 import type { AuthContextValue } from '../../shared/auth/authContext.ts';
+import { BRAND_NAME } from '../../shared/brand.ts';
 
 export type Point = { lat: number; lng: number };
 export type Rules = {
@@ -32,7 +33,7 @@ export class MapError extends Error {
   status: number;
   constructor(status: number) {
     const messages: Record<number, string> = {
-      0: 'Cannot reach the CircleUp gateway. Check your connection and retry.',
+      0: `Cannot reach the ${BRAND_NAME} gateway. Check your connection and retry.`,
       401: 'Sign in again to use the map.',
       403: 'You no longer have access to this map.',
       404: 'The map or sharing session is unavailable.',

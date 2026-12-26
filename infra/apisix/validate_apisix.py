@@ -165,6 +165,13 @@ def main() -> int:
                 "/api/v1/auth/google/complete",
             }
             assert set(route["methods"]) == {"POST", "OPTIONS"}
+        elif rid == "auth-password-reset-public":
+            assert "forward-auth" not in plugins
+            assert set(route["uris"]) == {
+                "/api/v1/auth/password/forgot",
+                "/api/v1/auth/password/reset",
+            }
+            assert set(route["methods"]) == {"POST", "OPTIONS"}
         elif rid == "payment-webhook":
             assert "forward-auth" not in plugins
             assert route["methods"] == ["POST"]
@@ -201,6 +208,8 @@ def main() -> int:
         ("GET", "/api/v1/auth/public-key", "auth-public-endpoints", None),
         ("POST", "/api/v1/auth/google", "auth-google-public", "auth-service-upstream"),
         ("POST", "/api/v1/auth/google/complete", "auth-google-public", "auth-service-upstream"),
+        ("POST", "/api/v1/auth/password/forgot", "auth-password-reset-public", "auth-service-upstream"),
+        ("POST", "/api/v1/auth/password/reset", "auth-password-reset-public", "auth-service-upstream"),
         ("GET", "/api/v1/auth/verify", "auth-verify-internal-deny", None),
         ("POST", "/api/v1/auth/logout", "auth-protected-user", "auth-service-upstream"),
         ("GET", "/api/v1/auth/rules/effective", "auth-protected-user", "auth-service-upstream"),

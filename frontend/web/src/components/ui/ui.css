@@ -1112,3 +1112,42 @@
     width: 100%;
   }
 }
+
+/* The logo; its colours are the --logo-* of theme.css. */
+.cu-brand-logo {
+  display: block;
+  flex: none;
+}
+
+.cu-brand-logo * {
+  transition: fill 0.4s ease, stroke 0.4s ease, stop-color 0.4s ease;
+}
+
+:root[data-reduced-motion='true'] .cu-brand-logo * {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cu-brand-logo * {
+    transition: none;
+  }
+}
+
+.cu-brand-lockup {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5em;
+  min-width: 0;
+}
+
+.cu-brand-name {
+  color: var(--text-h);
+  font-family: var(--heading);
+  font-weight: 700;
+}
+
+.cu-empty-icon:has(.cu-brand-logo) {
+  width: auto;
+  height: auto;
+  background: none;
+}

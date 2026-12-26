@@ -92,6 +92,17 @@ services:
     networks:
       - circleup-net
 
+  # Catches the e-mails of a laptop run; read them at http://localhost:8025. Nothing is really sent.
+  # In a profile, so the server never starts it:  docker compose up -d mailpit
+  mailpit:
+    image: axllent/mailpit:v1.27
+    profiles: ["mail"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${MAILPIT_PORT:-8025}:8025"
+    networks:
+      - circleup-net
+
   minio:
     # minio/minio was removed from Docker Hub; Chainguard provides a maintained drop-in image.
     image: cgr.dev/chainguard/minio:latest

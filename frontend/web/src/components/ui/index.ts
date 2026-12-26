@@ -5,6 +5,8 @@ export { colourIndex } from './avatarColours.ts';
 export type { AvatarProps } from './Avatar.tsx';
 export { Badge } from './Badge.tsx';
 export type { BadgeProps, BadgeTone } from './Badge.tsx';
+export { BrandLogo } from './BrandLogo.tsx';
+export type { BrandLogoProps } from './BrandLogo.tsx';
 export { Button } from './Button.tsx';
 export type { ButtonProps, ButtonSize, ButtonVariant } from './Button.tsx';
 export { Card } from './Card.tsx';

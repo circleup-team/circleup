@@ -204,7 +204,7 @@ test('maps backend rule violations, duplicate conflicts, credentials, lockout, a
       status: 401,
       code: 'INVALID_CREDENTIALS',
       message: 'Invalid email or password',
-      expectedPattern: /invalid email/i,
+      expectedPattern: /email or password is incorrect/i,
     },
     {
       status: 429,

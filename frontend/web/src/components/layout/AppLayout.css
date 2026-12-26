@@ -97,18 +97,6 @@
   cursor: pointer;
 }
 
-.cu-brand-mark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  background: var(--accent);
-  color: var(--on-button);
-  font-size: 0.95rem;
-}
-
 /* Nothing open. */
 .cu-no-page {
   flex: 1;

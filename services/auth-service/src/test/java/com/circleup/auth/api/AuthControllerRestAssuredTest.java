@@ -104,6 +104,9 @@ class AuthControllerRestAssuredTest extends com.circleup.auth.grpc.AuthHttpsFixt
     private AuthAuditLogRepository authAuditLogRepository;
 
     @MockitoBean
+    private com.circleup.auth.service.PasswordResetService passwordResetService;
+
+    @MockitoBean
     private StringRedisTemplate stringRedisTemplate;
 
     private final Map<UUID, UserEntity> usersById = new ConcurrentHashMap<>();

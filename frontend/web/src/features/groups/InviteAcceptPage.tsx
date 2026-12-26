@@ -13,6 +13,7 @@ import { createGroupsClient } from './groupsClient.ts';
 import { GroupsApiError, type InviteDto, type InvitePreviewDto } from './types.ts';
 import { extractInviteToken, formatApiErrorMessage } from './validation.ts';
 import './groups.css';
+import { BRAND_NAME } from '../../shared/brand.ts';
 
 export interface InviteAcceptPageProps {
   initialToken?: string;
@@ -205,7 +206,7 @@ export function InviteAcceptPage({ initialToken = '', onNavigate }: InviteAccept
     <div className="cu-groups-stack cu-invite-accept-wrap">
       <Card
         title="Group Invite"
-        subtitle="Preview a CircleUp group invitation before accepting or declining."
+        subtitle={`Preview a ${BRAND_NAME} group invitation before accepting or declining.`}
         actions={
           <Button variant="ghost" size="sm" onClick={() => onNavigate('/groups')}>
             My groups
@@ -245,7 +246,7 @@ export function InviteAcceptPage({ initialToken = '', onNavigate }: InviteAccept
             </Button>
           }
         >
-          Sign in or create a CircleUp account, then you will come back here to accept or decline.
+          Sign in or create a {BRAND_NAME} account, then you will come back here to accept or decline.
         </Alert>
       )}
 
@@ -329,7 +330,7 @@ export function InviteAcceptPage({ initialToken = '', onNavigate }: InviteAccept
                   </Button>
                 }
               >
-                Sign in with your CircleUp account to accept or decline this invitation.
+                Sign in with your {BRAND_NAME} account to accept or decline this invitation.
               </Alert>
             ) : (
               <div className="cu-groups-actions cu-invite-actions">
@@ -357,7 +358,7 @@ export function InviteAcceptPage({ initialToken = '', onNavigate }: InviteAccept
       {isAuthenticated && !myInvitesLoading && myInvites.length > 0 && (
         <Card
           title="Pending invites for you"
-          subtitle="Direct invitations addressed to your CircleUp account."
+          subtitle={`Direct invitations addressed to your ${BRAND_NAME} account.`}
         >
           <div className="cu-groups-grid">
             {myInvites.map((item) => (

@@ -54,6 +54,13 @@ playback speed, and a virus scan (as for files). The length is what the sender's
   `user_sessions` row per sign-in (`V4__user_sessions.sql`) with the browser's name and no IP address.
   `GET /api/v1/users/me/sessions` lists them, `DELETE /api/v1/users/me/sessions/{id}` signs one out and
   `DELETE /api/v1/users/me/sessions` all the others. The refresh token is revoked and the access token refused at once.
+- `FEATURE_PASSWORD_RESET=true`: "Forgot password?" on the sign-in page e-mails a link that works once, for 30 minutes
+  (`V5__password_reset_tokens.sql`, only the SHA-256 hash of the token is kept). `POST /api/v1/auth/password/forgot`
+  answers `202` with the same text for every address; more than 3 requests in 15 minutes, for one e-mail address or from one
+  network address, get `429 TOO_MANY_REQUESTS`. `POST /api/v1/auth/password/reset` answers `400 INVALID_OR_EXPIRED_TOKEN`
+  for a link that is wrong, old, used or replaced; a reset signs the account out everywhere and writes `PASSWORD_RESET` to
+  the audit log. Accounts made with Google can set their first password this way. Locally the e-mails go to Mailpit:
+  `docker compose up -d mailpit`, then <http://localhost:8025>.
 - `FEATURE_LAST_SEEN_PRIVACY=true`: last seen for everyone who shares a group with you, or nobody
   (`/api/v1/chat/privacy`, see the Chat Service README).
 

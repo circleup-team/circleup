@@ -1,5 +1,6 @@
 import { useAuth } from '../shared/auth/index.ts';
-import { Badge, Button, Card, EmptyState } from '../components/ui/index.ts';
+import { Badge, BrandLogo, Button, Card, EmptyState } from '../components/ui/index.ts';
+import { BRAND_NAME } from '../shared/brand.ts';
 import { GroupsListPage } from '../features/groups/index.ts';
 import './shell.css';
 
@@ -24,8 +25,8 @@ export function HomePage({ onNavigate }: HomePageProps) {
 
   return (
     <div className="cu-welcome">
-      <span className="cu-brand-mark" aria-hidden="true">C</span>
-      <h1>CircleUp</h1>
+      <BrandLogo size={112} decorative />
+      <h1>{BRAND_NAME}</h1>
       <p>Chat, calls, events, photos, live location and shared expenses for your groups, in one place.</p>
       <Button size="lg" fullWidth onClick={() => onNavigate('/register')}>
         Create account
