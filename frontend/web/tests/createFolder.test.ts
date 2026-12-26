@@ -121,3 +121,25 @@ test('CreateFolderModal renders accessible form with matching max lengths when o
 
   assert.equal(renderModal(false), '');
 });
+
+test('folder item helpers classify photos, videos, and files and infer MIME types', async () => {
+  const {
+    folderItemBadgeLabel,
+    folderItemDisplayName,
+    folderItemKind,
+    resolveFolderUploadContentType,
+  } = await vite.ssrLoadModule('/src/features/media/folderItemType.ts');
+
+  assert.equal(folderItemKind({ contentType: 'image/jpeg', objectKey: 'a.jpg' }), 'PHOTO');
+  assert.equal(folderItemKind({ contentType: 'video/mp4', objectKey: 'clip.mp4' }), 'VIDEO');
+  assert.equal(folderItemKind({ contentType: 'application/octet-stream', fileName: 'demo.webm' }), 'VIDEO');
+  assert.equal(folderItemKind({ contentType: 'application/pdf', fileName: 'plan.pdf' }), 'FILE');
+
+  assert.equal(resolveFolderUploadContentType({ type: '', name: 'notes.pdf' }), 'application/pdf');
+  assert.equal(resolveFolderUploadContentType({ type: 'application/octet-stream', name: 'movie.mp4' }), 'video/mp4');
+  assert.equal(resolveFolderUploadContentType({ type: 'image/png', name: 'shot.png' }), 'image/png');
+
+  assert.equal(folderItemDisplayName({ fileName: 'report.pdf', objectKey: 'groups/g/albums/a/123.pdf' }), 'report.pdf');
+  assert.equal(folderItemDisplayName({ fileName: null, objectKey: 'groups/g/albums/a/123.jpg' }), '123.jpg');
+  assert.equal(folderItemBadgeLabel({ fileName: 'slides.pptx', objectKey: 'x.pptx' }), 'PPTX');
+});
