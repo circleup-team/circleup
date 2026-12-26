@@ -139,8 +139,9 @@ public class GoogleAuthService {
         user.setName(identity.name());
         user.setEmail(identity.email());
         user.setPhone(phone);
-        // Nobody knows this password: the account signs in with Google (or a future password reset).
+        // Nobody knows this password: the account signs in with Google until a password reset sets one.
         user.setPasswordHash(passwordEncoder.encode(randomSecret()));
+        user.setHasPassword(false);
         user.setGoogleSub(identity.subject());
         user.setDateOfBirth(request.dateOfBirth());
         user.setRegion(region);

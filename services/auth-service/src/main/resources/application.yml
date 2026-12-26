@@ -21,6 +21,18 @@ spring:
       host: ${SPRING_DATA_REDIS_HOST:localhost}
       port: ${SPRING_DATA_REDIS_PORT:6379}
       password: ${SPRING_DATA_REDIS_PASSWORD:}
+  mail:
+    # Empty host = mail is not configured; the reset link is then not sent.
+    host: ${SMTP_HOST:}
+    port: ${SMTP_PORT:587}
+    username: ${SMTP_USERNAME:}
+    password: ${SMTP_PASSWORD:}
+    properties:
+      mail.smtp.starttls.enable: ${SMTP_STARTTLS:true}
+      mail.smtp.starttls.required: ${SMTP_STARTTLS:true}
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 10000
+      mail.smtp.writetimeout: 10000
 
 server:
   port: ${SERVER_PORT:8081}
@@ -49,6 +61,13 @@ circleup:
       client-id: ${GOOGLE_CLIENT_ID:}
       jwks-uri: ${GOOGLE_JWKS_URI:https://www.googleapis.com/oauth2/v3/certs}
       signup-token-ttl: ${GOOGLE_SIGNUP_TOKEN_TTL:PT10M}
+    password-reset:
+      frontend-url: ${FRONTEND_URL:https://localhost:5173}
+      mail-from: ${MAIL_FROM:CircleUp <no-reply@circleup.local>}
+      token-ttl: ${PASSWORD_RESET_TOKEN_TTL:PT30M}
+      rate-window: ${PASSWORD_RESET_RATE_WINDOW:PT15M}
+      max-per-email: ${PASSWORD_RESET_MAX_PER_EMAIL:3}
+      max-per-ip: ${PASSWORD_RESET_MAX_PER_IP:3}
     jwt:
       key-id: ${AUTH_JWT_KEY_ID:circleup-auth-rs256}
       private-key-pem: ${AUTH_JWT_PRIVATE_KEY_PEM:}
@@ -60,6 +79,10 @@ circleup:
       allow-ephemeral-key-generation: ${AUTH_JWT_ALLOW_EPHEMERAL_KEYS:false}
 
 management:
+  health:
+    mail:
+      # A mail server that is down must not take sign-in down with it.
+      enabled: false
   endpoints:
     web:
       exposure:

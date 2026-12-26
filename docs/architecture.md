@@ -70,7 +70,7 @@ All external traffic enters `circleup-net` through **Apache APISIX (`3.9.1-debia
    - A `cors` global rule (priority `4000`) permits local/LAN frontend dev origins with `Authorization`, `Content-Type`, `Idempotency-Key`, and `Sec-WebSocket-Protocol`.
 3. **Authentication & `forward-auth`**:
    - External calls to `/api/v1/auth/verify` are blocked at priority `200` (`403`).
-   - Public auth endpoints (`/api/v1/auth/register`, `/login`, `/refresh`, `/public-key`) bypass `forward-auth`.
+   - Public auth endpoints (`/api/v1/auth/register`, `/login`, `/refresh`, `/public-key`, `/password/forgot`, `/password/reset`) bypass `forward-auth`.
    - All protected REST routes (`/api/v1/...`, `/api/...`) and WebSocket routes (`/ws/location*`, `/ws/notifications*` with `enable_websocket: true`) invoke APISIX `forward-auth` against `https://auth-service:8081/api/v1/auth/verify` (`ssl_verify: true` against `/etc/circleup/certs/ca/ca.crt`).
    - On `200 OK`, APISIX injects verified `X-User-Id`, `X-User-Role`, `X-User-Region`, and `X-User-Org` headers upstream.
    - Admin routes additionally enforce `X-User-Role == ADMIN` in a gateway `serverless-post-function` (priority `-2000`) alongside Spring Security `@EnableWebSecurity` rules.
