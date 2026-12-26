@@ -77,7 +77,7 @@ export function createMediaClient(authorizedFetch: AuthorizedFetch, apiBaseUrl: 
 
     async confirmUpload(
       groupId: string,
-      payload: { albumId: string; objectKey: string; contentType: string },
+      payload: { albumId: string; objectKey: string; contentType: string; fileName?: string },
     ): Promise<PhotoDto> {
       const res = await authorizedFetch(
         `${base}/groups/${encodeURIComponent(groupId)}/photos/confirm`,
@@ -111,11 +111,12 @@ export function uploadFileWithProgress(
   uploadUrl: string,
   file: File,
   onProgress: (percent: number) => void,
+  contentType?: string,
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('PUT', uploadUrl);
-    xhr.setRequestHeader('Content-Type', file.type);
+    xhr.setRequestHeader('Content-Type', contentType || file.type || 'application/octet-stream');
 
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable && event.total > 0) {

@@ -397,7 +397,7 @@ export const MEDIA_RULES_CONFIG: ServiceRulesConfig<MediaRuleKey> = {
       kind: 'integer', min: 1, help: 'Minimum allowed limit is 1.' },
     { key: 'maxAlbumsPerGroup', code: 'R-MED-3', label: 'Max folders per group',
       kind: 'integer', min: 1, help: 'Minimum allowed limit is 1.' },
-    { key: 'maxItemsPerAlbum', code: 'R-MED-4', label: 'Max photos per folder',
+    { key: 'maxItemsPerAlbum', code: 'R-MED-4', label: 'Max items per folder',
       kind: 'integer', min: 1, help: 'Minimum allowed limit is 1.' },
   ],
   defaults: {
