@@ -10,20 +10,23 @@ import {
   useToast,
 } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
+import { SectionHeader } from '../groups/GroupHeader.tsx';
 import { CreateAlbumModal } from './CreateAlbumModal.tsx';
 import { createMediaClient, uploadFileWithProgress } from './mediaClient.ts';
 import { formatBytes } from './formatBytes.ts';
 import type { AlbumDto, PhotoDto, StorageUsageDto } from './types.ts';
+import '../groups/groupPage.css';
 import './media.css';
 
 export interface GroupMediaPageProps {
   /** The group or personal chat. */
   groupId: string;
+  onBack?: () => void;
 }
 
 const STORAGE_SOFT_CAP_BYTES = 100 * 1024 * 1024; // 100 MB visual meter baseline
 
-export function GroupMediaPage({ groupId }: GroupMediaPageProps) {
+export function GroupMediaPage({ groupId, onBack }: GroupMediaPageProps) {
   const { authorizedFetch, apiBaseUrl, user } = useAuth();
   const { showToast } = useToast();
   const client = useMemo(
@@ -164,21 +167,47 @@ export function GroupMediaPage({ groupId }: GroupMediaPageProps) {
     }
   }
 
+  const header = (
+    <SectionHeader
+      title="Albums"
+      groupName=""
+      onBack={onBack ?? (() => window.history.back())}
+    />
+  );
+
   if (loading) {
     return (
-      <Card>
-        <Spinner size="md" label="Loading photos..." />
-      </Card>
+      <div className="cu-group-page">
+        <div className="cu-group-main">
+          {header}
+          <div className="cu-page-scroll">
+            <div className="cu-page-inner">
+              <Card>
+                <Spinner size="md" label="Loading albums..." />
+              </Card>
+            </div>
+          </div>
+        </div>
+      </div>
     );
   }
 
   if (error) {
     return (
-      <Card title="Photos unavailable">
-        <Alert tone="danger" title="Could not load photos">
-          {error}
-        </Alert>
-      </Card>
+      <div className="cu-group-page">
+        <div className="cu-group-main">
+          {header}
+          <div className="cu-page-scroll">
+            <div className="cu-page-inner">
+              <Card title="Albums unavailable">
+                <Alert tone="danger" title="Could not load albums">
+                  {error}
+                </Alert>
+              </Card>
+            </div>
+          </div>
+        </div>
+      </div>
     );
   }
 
@@ -187,7 +216,12 @@ export function GroupMediaPage({ groupId }: GroupMediaPageProps) {
   const meterPercent = Math.min(100, Math.round((usedBytes / STORAGE_SOFT_CAP_BYTES) * 100));
 
   return (
-    <div className="media-page">
+    <div className="cu-group-page">
+      <div className="cu-group-main">
+        {header}
+        <div className="cu-page-scroll">
+          <div className="cu-page-inner">
+            <div className="media-page">
       <Card
         title="Storage"
         actions={
@@ -357,6 +391,10 @@ export function GroupMediaPage({ groupId }: GroupMediaPageProps) {
           </div>
         ) : null}
       </Modal>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

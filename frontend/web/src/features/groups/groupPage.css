@@ -515,7 +515,8 @@
     flex-direction: column;
     gap: 4px;
     min-height: 56px;
-    font-size: 0.74rem;
+    padding-inline: 2px;
+    font-size: 0.72rem;
   }
 
   .cu-info-pill .cu-tab {
