@@ -11,6 +11,8 @@ import {
   type ApiErrorPayload,
   type AuthResponse,
   type AuthSession,
+  type GoogleCompleteRequest,
+  type GoogleSignInResult,
   type LoginRequest,
   type UserSummaryDto,
   type ProfileUpdate,
@@ -154,6 +156,58 @@ export class AuthClient {
     };
     const generation = this.generation;
     const authResponse = await this.requestJson<AuthResponse>('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    this.ensureCurrent(generation);
+    const session = toAuthSession(authResponse, this.nowMs());
+    this.setSession(session);
+    return session;
+  }
+
+  /**
+   * Sends a Google ID token to the server. The server verifies it; the browser never decides who the person is.
+   * Returns a session for a known (or just linked) account, or asks for the missing sign-up details.
+   */
+  async googleSignIn(credential: string): Promise<GoogleSignInResult> {
+    const generation = this.generation;
+    const response = await this.requestJson<{
+      status: string;
+      session?: AuthResponse | null;
+      signupToken?: string | null;
+      email?: string | null;
+      name?: string | null;
+    }>('/auth/google', {
+      method: 'POST',
+      body: JSON.stringify({ credential }),
+    });
+    this.ensureCurrent(generation);
+    if (response.status === 'SIGNED_IN' && response.session) {
+      const session = toAuthSession(response.session, this.nowMs());
+      this.setSession(session);
+      return { kind: 'session', session };
+    }
+    if (response.status === 'PROFILE_REQUIRED' && response.signupToken) {
+      return {
+        kind: 'profile-required',
+        signupToken: response.signupToken,
+        email: response.email ?? '',
+        name: response.name ?? '',
+      };
+    }
+    throw new AuthApiError({ status: 502, code: 'INVALID_RESPONSE', message: 'Unexpected response.' });
+  }
+
+  async googleComplete(request: GoogleCompleteRequest): Promise<AuthSession> {
+    const payload: GoogleCompleteRequest = {
+      signupToken: request.signupToken,
+      phone: request.phone.trim(),
+      dateOfBirth: request.dateOfBirth,
+      region: request.region.trim(),
+      ...(request.orgId && request.orgId.trim() ? { orgId: request.orgId.trim() } : {}),
+    };
+    const generation = this.generation;
+    const authResponse = await this.requestJson<AuthResponse>('/auth/google/complete', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
