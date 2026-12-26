@@ -426,7 +426,7 @@ test('TC-CHAT-07: a deletion is never undone by an older copy, and senders are n
   assert.equal(senderLabel(original, names, ME), 'You');
   assert.equal(senderLabel({ ...original, senderId: RAVI }, names, ME), 'Ravi Kumar');
   assert.equal(senderLabel({ ...original, senderId: 'gone' }, names, ME), 'Former member');
-  assert.equal(senderLabel({ ...original, type: 'SYSTEM', senderId: null }, names, ME), 'CircleUp');
+  assert.equal(senderLabel({ ...original, type: 'SYSTEM', senderId: null }, names, ME), 'CYou');
 
   const { requests, fetchImpl } = recordingFetch([jsonResponse(200, deleted)]);
   assert.deepEqual(await createChatClient(fetchImpl, 'https://gw').deleteMessage(GROUP, 'm-1'), deleted);

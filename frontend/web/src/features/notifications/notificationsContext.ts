@@ -7,6 +7,12 @@ export interface NotificationsContextValue {
   loading: boolean;
   error: string | null;
   socketStatus: NotificationSocketStatus;
+  /** How many there are on the server; {@code notifications} holds those loaded so far. */
+  total: number;
+  hasMore: boolean;
+  loadingMore: boolean;
+  /** Loads older ones. */
+  loadMore: () => Promise<void>;
   refresh: () => Promise<void>;
   markAsRead: (notificationId: string) => Promise<void>;
   markAllAsRead: () => Promise<void>;

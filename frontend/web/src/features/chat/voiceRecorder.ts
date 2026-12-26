@@ -1,5 +1,6 @@
 import { classifyDeviceError, describeDeviceProblem } from '../calls/callDevices.ts';
 import { measureStream, SILENCE_PEAK, type VoiceMeter } from './voiceMeter.ts';
+import { BRAND_NAME } from '../../shared/brand.ts';
 
 /** The longest voice message Chat Service takes; recording stops by itself there. */
 export const MAX_VOICE_MS = 5 * 60 * 1000;
@@ -75,7 +76,7 @@ export class VoiceRecording {
     microphoneId: string | null = null,
   ): Promise<VoiceRecording> {
     if (!env.getUserMedia) {
-      throw new Error('Browsers allow recording only on a secure address. Open CircleUp with https:// and try again.');
+      throw new Error(`Browsers allow recording only on a secure address. Open ${BRAND_NAME} with https:// and try again.`);
     }
     const { Recorder } = env;
     const format = Recorder && FORMATS.find((type) => Recorder.isTypeSupported(type));

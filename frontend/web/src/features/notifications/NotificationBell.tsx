@@ -63,7 +63,16 @@ export function NotificationBell({ onNavigate }: NotificationBellProps) {
     }
   }
 
-  async function handleMarkAllRead() {
+  async function handleMarkRead(item: NotificationDto) {
+    try {
+      await markAsRead(item.id);
+    } catch {
+      showToast({ tone: 'danger', title: 'Update failed', message: 'Could not mark the notification as read.' });
+    }
+  }
+
+  /** Empties the menu: everything becomes read, and stays on the Notifications page. */
+  async function handleClear() {
     setBusy(true);
     try {
       await markAllAsRead();
@@ -71,7 +80,7 @@ export function NotificationBell({ onNavigate }: NotificationBellProps) {
       showToast({
         tone: 'danger',
         title: 'Update failed',
-        message: 'Could not mark all notifications as read.',
+        message: 'Could not clear the notifications.',
       });
     } finally {
       setBusy(false);
@@ -79,7 +88,7 @@ export function NotificationBell({ onNavigate }: NotificationBellProps) {
   }
 
   const badgeText = unreadCount > 99 ? '99+' : String(unreadCount);
-  const previewItems = notifications.slice(0, 6);
+  const previewItems = notifications.filter((item) => !item.read);
 
   return (
     <div className="cu-notif-bell-wrap" ref={wrapRef}>
@@ -134,9 +143,9 @@ export function NotificationBell({ onNavigate }: NotificationBellProps) {
                 variant="ghost"
                 size="sm"
                 loading={busy}
-                onClick={() => void handleMarkAllRead()}
+                onClick={() => void handleClear()}
               >
-                Mark all read
+                Clear
               </Button>
             )}
           </div>
@@ -150,34 +159,25 @@ export function NotificationBell({ onNavigate }: NotificationBellProps) {
 
             {!loading && previewItems.length === 0 && (
               <div style={{ padding: 18, fontSize: '0.88rem', color: 'var(--text)' }}>
-                You are all caught up. New group invites and updates will appear here live.
+                No new notifications. Earlier ones are under View all notifications.
               </div>
             )}
 
             {previewItems.map((item) => (
               <div
                 key={item.id}
-                className={['cu-notif-item', !item.read ? 'cu-notif-item-unread' : '']
-                  .filter(Boolean)
-                  .join(' ')}
+                className="cu-notif-item cu-notif-item-unread"
               >
                 <div className="cu-notif-item-head">
                   <p className="cu-notif-item-title">{item.title}</p>
-                  {!item.read && <Badge tone="accent">New</Badge>}
                 </div>
                 <p className="cu-notif-item-msg">{item.message}</p>
                 <div className="cu-notif-item-meta">
                   <span>{new Date(item.createdAt).toLocaleString()}</span>
                   <div className="cu-notif-item-actions">
-                    {!item.read && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => void markAsRead(item.id)}
-                      >
-                        Mark read
-                      </Button>
-                    )}
+                    <Button variant="ghost" size="sm" onClick={() => void handleMarkRead(item)}>
+                      Mark read
+                    </Button>
                     <Button
                       variant="secondary"
                       size="sm"

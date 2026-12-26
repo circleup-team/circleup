@@ -175,6 +175,9 @@ class AuthGrpcMtlsServerTest {
     private AuthAuditLogRepository authAuditLogRepository;
 
     @MockitoBean
+    private com.circleup.auth.service.PasswordResetService passwordResetService;
+
+    @MockitoBean
     private StringRedisTemplate stringRedisTemplate;
 
     @Test

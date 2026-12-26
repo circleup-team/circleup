@@ -14,6 +14,7 @@ import type { CallType } from '../calls/types.ts';
 import { GroupEventsPanel } from '../events/GroupEventsPanel.tsx';
 import { eventPath } from '../events/eventLogic.ts';
 import { GroupExpensesPanel } from '../expenses/GroupExpensesPanel.tsx';
+import { LiveShareBar, LocationModal } from '../location/LocationModal.tsx';
 import { SectionHeader } from '../groups/GroupHeader.tsx';
 import { emitGroupListEvent } from '../groups/groupListEvents.ts';
 import { createGroupsClient } from '../groups/groupsClient.ts';
@@ -70,6 +71,8 @@ export function DirectChatPage({
   const [searchOpen, setSearchOpen] = useState(false);
   const [form, setForm] = useState<ChatForm | null>(null);
   const [pollOpen, setPollOpen] = useState(false);
+  const [locationOpen, setLocationOpen] = useState(false);
+  const [locationsSent, setLocationsSent] = useState(0);
   const [typingNames, setTypingNames] = useState<string[]>([]);
   const [callingType, setCallingType] = useState<CallType | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
@@ -138,6 +141,7 @@ export function DirectChatPage({
       items.push({ id: 'file', label: 'File', icon: 'file' });
     }
     if (isFlagOn('FEATURE_DIRECT_CARDS')) {
+      items.push({ id: 'location', label: 'Location', icon: 'pin', onSelect: () => setLocationOpen(true) });
       items.push(...chatFormItems(setForm));
       if (isFlagOn('FEATURE_POLLS')) {
         items.push({ id: 'poll', label: 'Poll or checklist', icon: 'poll', onSelect: () => setPollOpen(true) });
@@ -220,6 +224,7 @@ export function DirectChatPage({
     );
   }
 
+  const locationsAvailable = directChat.canSend && isFlagOn('FEATURE_DIRECT_CARDS');
   const directCallsAvailable = Boolean(calls && isFlagOn('FEATURE_DIRECT_CALLS'));
   const readOnlyReason = directChat.canSend
     ? null
@@ -291,6 +296,9 @@ export function DirectChatPage({
           onOpenProfile={() => openView('info')}
         />
 
+        {locationsAvailable && (
+          <LiveShareBar groupId={directChat.conversationId} onOpen={() => setLocationOpen(true)} />
+        )}
         <GroupChatPanel
           key={directChat.conversationId}
           groupId={directChat.conversationId}
@@ -322,10 +330,18 @@ export function DirectChatPage({
           onCloseCreatePoll={() => setPollOpen(false)}
           onSettleUp={(payeeId) => setForm({ kind: 'payment', settleWith: payeeId })}
           onOpenEvent={(eventId) => onNavigate?.(eventPath(eventId))}
+          onOpenLocation={locationsAvailable ? () => setLocationOpen(true) : undefined}
+          refreshSignal={locationsSent}
           onCall={directCallsAvailable ? (video) => void handleStartCall(video ? 'VIDEO' : 'AUDIO') : undefined}
         />
       </div>
       <ChatForms form={form} groupId={directChat.conversationId} members={members} onChange={setForm} />
+      <LocationModal
+        open={locationOpen && locationsAvailable}
+        groupId={directChat.conversationId}
+        onClose={() => setLocationOpen(false)}
+        onSent={() => setLocationsSent((n) => n + 1)}
+      />
     </div>
   );
 }

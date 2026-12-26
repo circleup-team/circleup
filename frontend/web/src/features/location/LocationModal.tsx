@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type * as Leaflet from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { Icon } from '../../components/ui/index.ts';
@@ -60,6 +61,30 @@ export function LocationModal({ open, groupId, onClose, onSent }: LocationModalP
 }
 
 /**
+ * The same window for choosing a place without sending it: no live location, and "Set place"
+ * hands over the point, with the name of the place if it was found by searching.
+ */
+export function PlacePickerModal({ point, onPick, onClose }: {
+  point: Point | null;
+  onPick: (point: Point, name: string) => void;
+  onClose: () => void;
+}) {
+  const { user, authorizedFetch } = useAuth();
+  if (!user) return null;
+  return createPortal(
+    <LocationSheet
+      groupId=""
+      userId={user.id}
+      authorizedFetch={authorizedFetch}
+      onClose={onClose}
+      onPick={onPick}
+      initialPoint={point}
+    />,
+    document.body,
+  );
+}
+
+/**
  * Slim Telegram-style top bar shown in chat while the signed-in user is sharing live location.
  */
 export function LiveShareBar({ groupId, onOpen }: { groupId: string; onOpen: () => void }) {
@@ -113,13 +138,19 @@ function LocationSheet({
   authorizedFetch,
   onClose,
   onSent,
+  onPick,
+  initialPoint = null,
 }: {
   groupId: string;
   userId: string;
   authorizedFetch: (path: string, init?: RequestInit) => Promise<Response>;
   onClose: () => void;
   onSent?: () => void;
+  onPick?: (point: Point, name: string) => void;
+  initialPoint?: Point | null;
 }) {
+  const picking = onPick !== undefined;
+  const [firstPoint] = useState(initialPoint);
   const api = useMemo(() => locationApi(groupId, authorizedFetch), [groupId, authorizedFetch]);
   const mapHostRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<Leaflet.Map | undefined>(undefined);
@@ -130,7 +161,7 @@ function LocationSheet({
 
   const [shareState, setShareState] = useState<ActiveShareState>({ tracking: false, busy: false, error: '' });
   const [selfFix, setSelfFix] = useState<SelfFix | null>(null);
-  const [pickedPoint, setPickedPoint] = useState<Point | null>(null);
+  const [pickedPoint, setPickedPoint] = useState<Point | null>(initialPoint);
   const [selectedPlace, setSelectedPlace] = useState<PlaceResult | null>(null);
   const [pickingOnMap, setPickingOnMap] = useState(false);
   const [mode, setMode] = useState<Mode>('current');
@@ -150,10 +181,11 @@ function LocationSheet({
     : (allowedDurations[0]?.minutes ?? Math.min(15, maxMinutes));
 
   useEffect(() => {
+    if (picking) return;
     const unsub = subscribeLiveShare(userId, groupId, api, setShareState);
     void refreshLiveShare(userId, groupId, api);
     return unsub;
-  }, [userId, groupId, api]);
+  }, [picking, userId, groupId, api]);
 
   useEffect(() => {
     if (!activeLive) return;
@@ -163,13 +195,16 @@ function LocationSheet({
 
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+      if (event.key !== 'Escape') return;
+      // A dialog below listens on the window and stays open.
+      event.stopPropagation();
+      onClose();
     };
-    window.addEventListener('keydown', handleKey);
+    document.addEventListener('keydown', handleKey);
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => {
-      window.removeEventListener('keydown', handleKey);
+      document.removeEventListener('keydown', handleKey);
       document.body.style.overflow = prevOverflow;
     };
   }, [onClose]);
@@ -183,8 +218,8 @@ function LocationSheet({
       .then((L) => {
         if (disposed) return;
         map = L.map(node, {
-          center: [20.5937, 78.9629],
-          zoom: 4,
+          center: firstPoint ?? [20.5937, 78.9629],
+          zoom: firstPoint ? 16 : 4,
           zoomControl: false,
           attributionControl: false,
           dragging: false,
@@ -229,7 +264,7 @@ function LocationSheet({
       setMapReady(false);
       map?.remove();
     };
-  }, []);
+  }, [firstPoint]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -391,6 +426,11 @@ function LocationSheet({
       setGeoError('Wait for your location or use Set Location on Map.');
       return;
     }
+    if (onPick) {
+      onPick(chosenPoint, selectedPlace ? formatPinLabel(selectedPlace) : '');
+      onClose();
+      return;
+    }
     setSubmitting(true);
     try {
       await api.pin(chosenPoint, selectedPlace ? formatPinLabel(selectedPlace) : '');
@@ -428,7 +468,7 @@ function LocationSheet({
     >
       <div className="cu-loc-modal" role="dialog" aria-modal="true" aria-labelledby="cu-loc-title">
         <div className="cu-loc-modal-body">
-          <h2 id="cu-loc-title" className="cu-loc-title">Location</h2>
+          <h2 id="cu-loc-title" className="cu-loc-title">{picking ? 'Event place' : 'Location'}</h2>
 
           <PlaceSearchBox
             near={selfFix}
@@ -504,12 +544,12 @@ function LocationSheet({
                 {mode === 'current' && !selectedPlace && <span className="cu-loc-option-check"><Icon name="check" size={11} /></span>}
               </span>
               <span className="cu-loc-option-text">
-                <strong>Send My Current Location</strong>
+                <strong>{picking ? 'Use My Current Location' : 'Send My Current Location'}</strong>
                 <span>{accuracyLabel}</span>
               </span>
             </button>
 
-            <button
+            {!picking && <button
               type="button"
               className={mode === 'live' ? 'cu-loc-option cu-loc-option-selected' : 'cu-loc-option'}
               onClick={() => setMode('live')}
@@ -523,7 +563,7 @@ function LocationSheet({
                 <strong>{activeLive ? 'I\'m sharing live location' : 'Share My Live Location'}</strong>
                 <span>{activeLive ? formatRemaining(activeLive.expiresAt) : 'Update your location live in chat'}</span>
               </span>
-            </button>
+            </button>}
 
             {mode === 'live' && !activeLive && (
               <div className="cu-loc-durations" role="group" aria-label="Live sharing duration">
@@ -553,7 +593,7 @@ function LocationSheet({
             disabled={busy || (mode === 'current' && !chosenPoint)}
             onClick={() => void submit()}
           >
-            {busy ? 'Sending…' : mode === 'live' ? (activeLive ? 'Done' : 'Share') : 'Send'}
+            {picking ? 'Set place' : busy ? 'Sending…' : mode === 'live' ? (activeLive ? 'Done' : 'Share') : 'Send'}
           </button>
           <button
             type="button"

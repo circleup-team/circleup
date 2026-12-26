@@ -12,6 +12,7 @@ import { emitGroupListEvent } from '../groups/groupListEvents.ts';
 import { createGroupsClient } from '../groups/groupsClient.ts';
 import { formatApiErrorMessage } from '../groups/validation.ts';
 import './exploreFriends.css';
+import { BRAND_NAME } from '../../shared/brand.ts';
 
 export type FriendSearchMode = 'email' | 'phone';
 
@@ -378,8 +379,8 @@ export function ExploreFriendsPage({
       if (response.status === 404) {
         setError(
           mode === 'email'
-            ? `No CircleUp account found for "${trimmed}".`
-            : `No CircleUp account found for "${trimmed}". Include the country code (e.g. +91…).`,
+            ? `No ${BRAND_NAME} account found for "${trimmed}".`
+            : `No ${BRAND_NAME} account found for "${trimmed}". Include the country code (e.g. +91…).`,
         );
         return;
       }
@@ -395,7 +396,7 @@ export function ExploreFriendsPage({
       const friendFirst = profile.name.trim().split(/\s+/)[0] || profile.name;
       setInviteGroupName(`${myFirst} & ${friendFirst}`);
     } catch {
-      setError('Could not reach CircleUp to search right now. Please try again.');
+      setError(`Could not reach ${BRAND_NAME} to search right now. Please try again.`);
     } finally {
       setSearching(false);
     }

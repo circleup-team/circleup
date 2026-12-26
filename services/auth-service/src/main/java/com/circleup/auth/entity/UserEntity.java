@@ -65,6 +65,10 @@ public class UserEntity {
     @Column(name = "google_sub", length = 64)
     private String googleSub;
 
+    /** {@code false} for an account made with Google whose owner never chose a password. */
+    @Column(name = "has_password", nullable = false)
+    private boolean hasPassword = true;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -203,5 +207,13 @@ public class UserEntity {
 
     public void setGoogleSub(String googleSub) {
         this.googleSub = googleSub;
+    }
+
+    public boolean isHasPassword() {
+        return hasPassword;
+    }
+
+    public void setHasPassword(boolean hasPassword) {
+        this.hasPassword = hasPassword;
     }
 }

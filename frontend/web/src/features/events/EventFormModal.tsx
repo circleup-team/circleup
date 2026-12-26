@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from 'react';
+import { useId, useRef, useState, type FormEvent } from 'react';
 import { Alert, Button, Input, Modal, useToast } from '../../components/ui/index.ts';
 import { formatApiErrorMessage } from '../groups/validation.ts';
 import {
@@ -62,6 +62,7 @@ export function EventFormFields({
 }: EventFormFieldsProps) {
   const descriptionId = useId();
   const groupSelectId = useId();
+  const searchedName = useRef('');
 
   return (
     <>
@@ -130,10 +131,21 @@ export function EventFormFields({
         maxLength={EVENT_LOCATION_MAX}
         value={values.location}
         error={fieldErrors.location}
-        hint={places ? 'Type an address or a place, or set it on the map. Members get directions in Google Maps.' : undefined}
+        hint={places ? 'Type an address or a place, or find it on the map. Members get directions in Google Maps.' : undefined}
         onChange={(e) => onChange({ location: e.target.value })}
       />
-      {places && <PlaceField point={values.point} onChange={(point) => onChange({ point })} />}
+      {places && (
+        <PlaceField
+          point={values.point}
+          onChange={(point) => onChange({ point })}
+          onPlaceName={(name) => {
+            // What the user typed ("Riya's place") stays; only an earlier search result is replaced.
+            if (values.location.trim() && values.location !== searchedName.current) return;
+            searchedName.current = name;
+            onChange({ location: name });
+          }}
+        />
+      )}
 
       <div className="cu-field">
         <label className="cu-field-label" htmlFor={descriptionId}>

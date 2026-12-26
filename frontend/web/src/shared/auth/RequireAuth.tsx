@@ -1,5 +1,6 @@
 import { useEffect, type ReactNode } from 'react';
 import { useAuth } from './useAuth.ts';
+import { BRAND_NAME } from '../brand.ts';
 
 export interface RequireAuthProps {
   children: ReactNode;
@@ -41,7 +42,7 @@ export function RequireAuth({
       <>
         {loadingFallback ?? (
           <div className="cu-auth-guard" role="status" aria-live="polite">
-            Restoring your CircleUp session...
+            Restoring your {BRAND_NAME} session...
           </div>
         )}
       </>

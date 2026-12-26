@@ -1,4 +1,5 @@
 import type { AuthContextValue } from '../../shared/auth/authContext.ts';
+import { BRAND_NAME } from '../../shared/brand.ts';
 
 export type Point = { lat: number; lng: number };
 export type Rules = {
@@ -26,18 +27,22 @@ export function current(item: Pick<Share, 'type' | 'expiresAt'>, now = Date.now(
   return item.type === 'PIN' || (item.type === 'LIVE' && Date.parse(item.expiresAt ?? '') > now);
 }
 
+const UNAVAILABLE = 'Location service is unavailable. Try again later.';
+
 export class MapError extends Error {
   status: number;
   constructor(status: number) {
     const messages: Record<number, string> = {
-      0: 'Cannot reach the CircleUp gateway. Check your connection and retry.',
+      0: `Cannot reach the ${BRAND_NAME} gateway. Check your connection and retry.`,
       401: 'Sign in again to use the map.',
-      403: 'You no longer have access to this group map.',
+      403: 'You no longer have access to this map.',
       404: 'The map or sharing session is unavailable.',
-      409: 'You already have a live share in this group.',
+      409: 'You already have a live share in this chat.',
       410: 'This sharing session ended.',
       422: 'Location rules have changed. Check the allowed duration or try again.',
-      503: 'Location service is unavailable. Try again later.',
+      502: UNAVAILABLE,
+      503: UNAVAILABLE,
+      504: UNAVAILABLE,
     };
     super(messages[status] ?? 'Could not complete the location request.');
     this.status = status;

@@ -3,6 +3,7 @@ import { Badge, Button, Card } from '../../components/ui/index.ts';
 import { useOptionalCalls } from './callsContext.ts';
 import { describeRingAlertPermission, type RingAlertPermission } from './ringAlerts.ts';
 import './calls.css';
+import { BRAND_NAME } from '../../shared/brand.ts';
 
 export interface RingAlertsPromptProps {
   onEnable: () => void;
@@ -18,7 +19,7 @@ export function RingAlertsPrompt({ onEnable, onDismiss }: RingAlertsPromptProps)
     <div className="cu-ring-prompt" role="region" aria-label="Call alerts">
       <div className="cu-ring-prompt-text">
         <strong>Hear group calls in the background</strong>
-        <span>Turn on notifications so a call rings even when CircleUp is not the open tab or app.</span>
+        <span>Turn on notifications so a call rings even when {BRAND_NAME} is not the open tab or app.</span>
       </div>
       <div className="cu-ring-prompt-actions">
         <Button variant="ghost" size="sm" onClick={onDismiss}>

@@ -9,6 +9,7 @@ import {
   type PollDto,
   type QuotedMessageDto,
 } from './types.ts';
+import { BRAND_NAME } from '../../shared/brand.ts';
 
 /** What Chat Service applies when its rules cannot be loaded (the GLOBAL defaults). */
 export const DEFAULT_CHAT_RULES: EffectiveChatRulesDto = {
@@ -300,7 +301,7 @@ export function senderLabel(
   namesById: ReadonlyMap<string, string>,
   currentUserId: string | null | undefined,
 ): string {
-  if (!message.senderId) return 'CircleUp';
+  if (!message.senderId) return BRAND_NAME;
   if (message.senderId === currentUserId) return 'You';
   return namesById.get(message.senderId) ?? 'Former member';
 }

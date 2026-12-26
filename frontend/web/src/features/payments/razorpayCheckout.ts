@@ -1,4 +1,5 @@
 import type { PaymentOrder, PaymentVerification } from './paymentsClient.ts';
+import { BRAND_NAME } from '../../shared/brand.ts';
 
 export interface RazorpayFailure {
   error?: {
@@ -84,7 +85,7 @@ export function openRazorpayCheckout(
     key: order.keyId,
     amount: order.amountPaise,
     currency: order.currency,
-    name: 'CYou',
+    name: BRAND_NAME,
     description,
     order_id: order.orderId,
     handler: onVerify,

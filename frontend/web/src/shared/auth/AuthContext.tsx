@@ -78,6 +78,11 @@ export function AuthProvider({ children, client = defaultAuthClient, initialSess
     await client.changePassword(current, next);
     setNotice('Password changed. Sign in with your new password.');
   }, [client]);
+  const forgotPassword = useCallback((email: string) => client.forgotPassword(email), [client]);
+  const resetPassword = useCallback(async (token: string, next: string) => {
+    await client.resetPassword(token, next);
+    setNotice('');
+  }, [client]);
   const logout = useCallback(async () => {
     try {
       return await client.logout();
@@ -96,7 +101,7 @@ export function AuthProvider({ children, client = defaultAuthClient, initialSess
       isAdmin: Boolean(session?.user && session.user.role === 'ADMIN' && session.user.status === 'ACTIVE'),
       isInitializing: Boolean(session && isInitializing),
       apiBaseUrl: client.apiBaseUrl,
-      profile, changePassword, rememberDestination, takeDestination,
+      profile, changePassword, forgotPassword, resetPassword, rememberDestination, takeDestination,
       login,
       register,
       googleSignIn,
@@ -105,7 +110,7 @@ export function AuthProvider({ children, client = defaultAuthClient, initialSess
       refreshSession,
       authorizedFetch,
     }),
-    [session, isInitializing, profile, changePassword, rememberDestination, takeDestination, client.apiBaseUrl, login, register, googleSignIn, googleComplete, logout, refreshSession, authorizedFetch],
+    [session, isInitializing, profile, changePassword, forgotPassword, resetPassword, rememberDestination, takeDestination, client.apiBaseUrl, login, register, googleSignIn, googleComplete, logout, refreshSession, authorizedFetch],
   );
 
   return (

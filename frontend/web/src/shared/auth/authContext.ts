@@ -15,6 +15,8 @@ export interface AuthContextValue {
   googleComplete: (request: GoogleCompleteRequest) => Promise<AuthSession>;
   profile: (update?: ProfileUpdate) => Promise<UserSummaryDto>;
   changePassword: (current: string, next: string) => Promise<void>;
+  forgotPassword: (email: string) => Promise<void>;
+  resetPassword: (token: string, newPassword: string) => Promise<void>;
   rememberDestination: (path: string) => void;
   takeDestination: () => string | null;
   logout: () => Promise<LogoutResponse | null>;

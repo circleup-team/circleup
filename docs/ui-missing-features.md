@@ -24,7 +24,8 @@ Events and payments are announced too (`FEATURE_EVENT_CARDS`, `FEATURE_PAYMENT_C
 place and who is going, with the answer buttons, and the payment card says who paid whom and how much. An event or a
 payment made while the chat is down gets no card.
 
-Personal chats have expenses, events, payments and polls as well (`FEATURE_DIRECT_CARDS`), with the same cards. They also
+Personal chats have expenses, events, payments, polls and shared locations as well (`FEATURE_DIRECT_CARDS`), with the same
+cards. Location Service takes the ID of a personal chat in place of a group ID; a block ends both people's access. They also
 show each call as a bubble that calls back when clicked (`FEATURE_CALL_MESSAGES`), can be muted
 (`FEATURE_DIRECT_CHAT_MUTE`), and have a profile page with the shared photos, files and links (`FEATURE_SHARED_MEDIA`;
 groups have these lists in their info).
@@ -53,6 +54,13 @@ playback speed, and a virus scan (as for files). The length is what the sender's
   `user_sessions` row per sign-in (`V4__user_sessions.sql`) with the browser's name and no IP address.
   `GET /api/v1/users/me/sessions` lists them, `DELETE /api/v1/users/me/sessions/{id}` signs one out and
   `DELETE /api/v1/users/me/sessions` all the others. The refresh token is revoked and the access token refused at once.
+- `FEATURE_PASSWORD_RESET=true`: "Forgot password?" on the sign-in page e-mails a link that works once, for 30 minutes
+  (`V5__password_reset_tokens.sql`, only the SHA-256 hash of the token is kept). `POST /api/v1/auth/password/forgot`
+  answers `202` with the same text for every address; more than 3 requests in 15 minutes, for one e-mail address or from one
+  network address, get `429 TOO_MANY_REQUESTS`. `POST /api/v1/auth/password/reset` answers `400 INVALID_OR_EXPIRED_TOKEN`
+  for a link that is wrong, old, used or replaced; a reset signs the account out everywhere and writes `PASSWORD_RESET` to
+  the audit log. Accounts made with Google can set their first password this way. Locally the e-mails go to Mailpit:
+  `docker compose up -d mailpit`, then <http://localhost:8025>.
 - `FEATURE_LAST_SEEN_PRIVACY=true`: last seen for everyone who shares a group with you, or nobody
   (`/api/v1/chat/privacy`, see the Chat Service README).
 
@@ -63,8 +71,8 @@ playback speed, and a virus scan (as for files). The length is what the sender's
   them again (`POST /api/v1/calls/{callId}/ring`, for people in the call only; the same person at most once in 10 seconds
   while their phone still rings). An unanswered call offers "Call again" with the same people. Call Service: `V6__ring_members.sql`.
 - `FEATURE_EVENT_PLACES=true`: an event's place can be typed, set on a map, or both. Clicking it opens Google Maps with
-  directions, to the point on the map if there is one. Events Service keeps the point (`V2__event_places.sql`). There is no
-  address search on the map: that would send what people type to an outside service.
+  directions, to the point on the map if there is one. Events Service keeps the point (`V2__event_places.sql`). The map
+  is the Location window of the chat, without live location; what is typed there goes to Photon (photon.komoot.io).
 
 ## Splitting an amount
 - `FEATURE_SPLIT_REQUESTS=true`: "View details" on expense cards in the chat (who has paid, marking a share as paid with a note) and "Send reminder" for whoever paid the bill

@@ -45,6 +45,16 @@ routes:
     priority: 50
     upstream_id: auth-service-upstream
 
+  - id: auth-password-reset-public
+    name: auth-password-reset-public
+    # "Forgot password": the caller is signed out. The e-mailed one-time token is the permission.
+    uris:
+      - /api/v1/auth/password/forgot
+      - /api/v1/auth/password/reset
+    methods: ["POST", "OPTIONS"]
+    priority: 50
+    upstream_id: auth-service-upstream
+
   - id: auth-protected-user
     name: auth-protected-user
     uris:

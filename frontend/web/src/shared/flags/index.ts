@@ -37,7 +37,8 @@ export type FeatureFlag =
   | 'FEATURE_DIRECT_CALLS'
   | 'FEATURE_DIRECT_CHAT'
   | 'FEATURE_ACTIVE_SESSIONS'
-  | 'FEATURE_LAST_SEEN_PRIVACY';
+  | 'FEATURE_LAST_SEEN_PRIVACY'
+  | 'FEATURE_PASSWORD_RESET';
 
 export function isFlagOn(flag: FeatureFlag, flags: Record<string, string> = FLAGS): boolean {
   return flags[flag] === 'true';

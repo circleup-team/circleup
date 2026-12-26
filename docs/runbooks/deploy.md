@@ -211,6 +211,25 @@ $C up -d --force-recreate auth-service
 
 To turn it off again, clear `GOOGLE_CLIENT_ID` in `.env` and repeat step 4.
 
+## "Forgot password" e-mails
+
+Without `SMTP_HOST` no e-mail is sent, and auth-service logs that a link was made, without the link. To send them, add the account of a real mail server to `.env` on the server (the password stays there, never in git), then recreate auth-service:
+
+```bash
+cat >> .env <<'EOF'
+FRONTEND_URL=https://app.beyondbug.xyz
+SMTP_HOST=<mail server>
+SMTP_PORT=587
+SMTP_USERNAME=<user name>
+SMTP_PASSWORD=<password>
+SMTP_STARTTLS=true
+MAIL_FROM="CircleUp <no-reply@beyondbug.xyz>"
+EOF
+$C up -d --force-recreate auth-service
+```
+
+`FRONTEND_URL` is where the link in the e-mail leads. Mailpit is for laptops only and never starts here. If many people share one network address (a class on the same Wi-Fi), raise `PASSWORD_RESET_MAX_PER_IP` (default 3 requests in 15 minutes). To turn the feature off, set `FEATURE_PASSWORD_RESET=false` in `config/feature-flags.env`, rebuild the web and recreate auth-service.
+
 ## Grafana (public, two locks)
 
 Grafana at `https://grafana.beyondbug.xyz` behind **two locks**: Caddy basic auth first, then Grafana's own login. Prometheus stays internal (`127.0.0.1` only). This is a server-only overlay; the main app's Caddy block is unchanged.
