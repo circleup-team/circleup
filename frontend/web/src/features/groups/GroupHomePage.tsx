@@ -696,7 +696,6 @@ export function GroupHomePage({
           onSelectMember={setSelectedMember}
           onMakeOwner={setConfirmTransferTarget}
           onRemoveMember={setConfirmRemoveTarget}
-          showShared={isFlagOn('FEATURE_SHARED_MEDIA')}
         />
       )}
 

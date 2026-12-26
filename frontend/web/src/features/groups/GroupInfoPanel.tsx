@@ -1,10 +1,8 @@
 import { useState, type ReactNode, type UIEvent } from 'react';
-import { Avatar, Icon, PopupMenu, Tabs, type MenuItem } from '../../components/ui/index.ts';
+import { Avatar, Icon, PopupMenu, type MenuItem } from '../../components/ui/index.ts';
 import { UserAvatar } from '../../shared/photos/index.ts';
 import { ProfileSections } from '../blocks/ProfileSections.tsx';
 import { membersLabel, presenceLabel, type GroupPresence } from '../chat/presence.ts';
-import { SHARED_TABS, SharedList } from '../chat/SharedMedia.tsx';
-import type { SharedKind } from '../chat/types.ts';
 import { listMembers } from './groupMembers.ts';
 import { groupSettingsMenu, type GroupSettingsChange } from './groupSettings.ts';
 import type { GroupTabId } from './groupTabs.ts';
@@ -40,18 +38,13 @@ export interface GroupInfoPanelProps {
   settings?: GroupSettingsDto;
   /** Offers Mute and Archive. */
   onChangeSettings?: (change: GroupSettingsChange) => void;
-  /** Offers the photos, files and links of the chat. */
-  showShared?: boolean;
 }
 
-type InfoTab = 'MEMBERS' | SharedKind;
-
 const ROLE_LABELS = { OWNER: 'Owner', ADMIN: 'Admin', MEMBER: '' } as const;
-/** Height of the bar the name turns into, and of the photo above it; the same as in groupPage.css. */
-const BAR_HEIGHT = 56;
+/** Height of the photo above the sticky name; the same as in groupPage.css. */
 const PHOTO_HEIGHT = 148;
 
-/** The page of a group, in the place of its chat: what can be done, its members and what was shared. */
+/** The page of a group, in the place of its chat: shortcuts to its sections and its members. */
 export function GroupInfoPanel({
   group,
   members,
@@ -76,20 +69,13 @@ export function GroupInfoPanel({
   onRemoveMember,
   settings,
   onChangeSettings,
-  showShared = false,
 }: GroupInfoPanelProps) {
-  const [tab, setTab] = useState<InfoTab>('MEMBERS');
-  /** Null while the search is closed. */
-  const [search, setSearch] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [memberMenu, setMemberMenu] = useState<string | null>(null);
   const [small, setSmall] = useState(false);
-  const [tabsStuck, setTabsStuck] = useState(false);
 
   function handleScroll({ currentTarget }: UIEvent<HTMLDivElement>) {
     setSmall(currentTarget.scrollTop >= PHOTO_HEIGHT);
-    const tabs = currentTarget.querySelector<HTMLElement>('.cu-info-tabs');
-    setTabsStuck(Boolean(tabs && tabs.getBoundingClientRect().top - currentTarget.getBoundingClientRect().top <= BAR_HEIGHT + 1));
   }
 
   const [mute, archive] = onChangeSettings ? groupSettingsMenu(settings, onChangeSettings) : [];
@@ -116,14 +102,8 @@ export function GroupInfoPanel({
       : []),
   ];
 
-  const tabs: { id: InfoTab; label: string }[] = [
-    { id: 'MEMBERS', label: 'Members' },
-    ...(showShared ? SHARED_TABS.map(({ id, label }) => ({ id, label })) : []),
-  ];
-
   const owner = members.find((member) => member.userId === group.ownerId);
-  const query = search ?? '';
-  const shown = listMembers(members, memberName, presence, query);
+  const shown = listMembers(members, memberName, presence);
 
   function manageMenu(member: GroupMemberDto): MenuItem[] {
     if (member.userId === group.ownerId || member.userId === currentUserId) return [];
@@ -203,95 +183,67 @@ export function GroupInfoPanel({
           />
         </div>
 
-        <div className={tabsStuck ? 'cu-info-tabs cu-info-tabs-stuck' : 'cu-info-tabs'}>
-          <div className="cu-info-pill">
-            {search === null ? (
-              <Tabs items={tabs} value={tab} onChange={setTab} ariaLabel="Members and what was shared" />
-            ) : (
-              <input
-                type="search"
-                autoFocus
-                aria-label={tab === 'MEMBERS' ? 'Search members' : 'Search what was shared'}
-                placeholder={`Search ${tabs.find(({ id }) => id === tab)!.label.toLowerCase()}`}
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                onKeyDown={(event) => event.key === 'Escape' && setSearch(null)}
-              />
-            )}
-            <button
-              type="button"
-              className="cu-icon-btn"
-              aria-label={search === null ? 'Search in this list' : 'Close search'}
-              onClick={() => setSearch(search === null ? '' : null)}
-            >
-              <Icon name={search === null ? 'search' : 'close'} size={20} />
-            </button>
-          </div>
-        </div>
-
         <div className="cu-info-list">
-          {tab === 'MEMBERS' ? (
-            <ul aria-label="Members">
-              {canManage && !query && (
-                <li className="cu-info-row">
-                  <button type="button" className="cu-info-member-btn" onClick={onInvite}>
-                    <span className="cu-info-add">
-                      <Icon name="userAdd" />
+          <h2 className="cu-info-members-head">
+            Members <span>{shown.length}</span>
+          </h2>
+          <ul aria-label="Members">
+            {canManage && (
+              <li className="cu-info-row">
+                <button type="button" className="cu-info-member-btn" onClick={onInvite}>
+                  <span className="cu-info-add">
+                    <Icon name="userAdd" />
+                  </span>
+                  <span className="cu-info-member-name">Add Members</span>
+                </button>
+              </li>
+            )}
+            {shown.map((member) => {
+              const manage = manageMenu(member);
+              const open = memberMenu === member.userId;
+              return (
+                <li key={member.userId} className="cu-info-row">
+                  <button type="button" className="cu-info-member-btn" onClick={() => onSelectMember(member)}>
+                    <UserAvatar
+                      id={member.userId}
+                      name={memberName(member)}
+                      size={42}
+                      online={presence.get(member.userId)?.online}
+                    />
+                    <span className="cu-info-member-name">
+                      {memberName(member)}
+                      <span className="cu-member-seen">{presenceLabel(presence.get(member.userId))}</span>
                     </span>
-                    <span className="cu-info-member-name">Add Members</span>
+                    {ROLE_LABELS[member.role] && (
+                      <small className={`cu-info-role cu-info-role-${member.role.toLowerCase()}`}>
+                        {ROLE_LABELS[member.role]}
+                      </small>
+                    )}
                   </button>
-                </li>
-              )}
-              {shown.map((member) => {
-                const manage = manageMenu(member);
-                const open = memberMenu === member.userId;
-                return (
-                  <li key={member.userId} className="cu-info-row">
-                    <button type="button" className="cu-info-member-btn" onClick={() => onSelectMember(member)}>
-                      <UserAvatar
-                        id={member.userId}
-                        name={memberName(member)}
-                        size={42}
-                        online={presence.get(member.userId)?.online}
-                      />
-                      <span className="cu-info-member-name">
-                        {memberName(member)}
-                        <span className="cu-member-seen">{presenceLabel(presence.get(member.userId))}</span>
-                      </span>
-                      {ROLE_LABELS[member.role] && (
-                        <small className={`cu-info-role cu-info-role-${member.role.toLowerCase()}`}>
-                          {ROLE_LABELS[member.role]}
-                        </small>
-                      )}
+                  {manage.length > 0 && (
+                    <button
+                      type="button"
+                      className="cu-icon-btn"
+                      aria-label={`Manage ${memberName(member)}`}
+                      aria-haspopup="menu"
+                      aria-expanded={open}
+                      onClick={() => setMemberMenu(open ? null : member.userId)}
+                    >
+                      <Icon name="more" size={20} />
                     </button>
-                    {manage.length > 0 && (
-                      <button
-                        type="button"
-                        className="cu-icon-btn"
-                        aria-label={`Manage ${memberName(member)}`}
-                        aria-haspopup="menu"
-                        aria-expanded={open}
-                        onClick={() => setMemberMenu(open ? null : member.userId)}
-                      >
-                        <Icon name="more" size={20} />
-                      </button>
-                    )}
-                    {open && (
-                      <PopupMenu
-                        label={`Manage ${memberName(member)}`}
-                        className="cu-info-menu"
-                        items={manage}
-                        onClose={() => setMemberMenu(null)}
-                      />
-                    )}
-                  </li>
-                );
-              })}
-              {shown.length === 0 && <li className="cu-shared-note">Nobody matched “{query}”.</li>}
-            </ul>
-          ) : (
-            <SharedList key={tab} conversationId={group.id} kind={tab} query={query.trim().toLowerCase()} />
-          )}
+                  )}
+                  {open && (
+                    <PopupMenu
+                      label={`Manage ${memberName(member)}`}
+                      className="cu-info-menu"
+                      items={manage}
+                      onClose={() => setMemberMenu(null)}
+                    />
+                  )}
+                </li>
+              );
+            })}
+          </ul>
         </div>
       </div>
     </section>

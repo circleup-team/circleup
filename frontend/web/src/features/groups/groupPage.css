@@ -260,8 +260,7 @@
   margin: 0 0 8px;
 }
 
-.cu-info-row,
-.cu-info-sections {
+.cu-info-row {
   position: relative;
   display: flex;
   align-items: center;
@@ -295,24 +294,28 @@
 }
 
 .cu-info-sections {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-  gap: 4px;
-  padding: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 6px 0 4px;
+  background: transparent;
 }
 
 .cu-info-sections button {
-  display: flex;
+  flex: 1 1 0;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 7px;
-  min-width: 0;
-  min-height: 46px;
-  padding: 6px 8px;
+  min-width: 108px;
+  min-height: 44px;
+  padding: 8px 16px;
   border: 0;
-  border-radius: 7px;
-  background: transparent;
+  border-radius: 999px;
+  background: var(--settings-row-bg);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.22);
   color: var(--text-h);
   font: inherit;
   font-size: 0.88rem;
@@ -320,7 +323,7 @@
   line-height: 1.2;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color 140ms ease;
+  transition: background-color 140ms ease, transform 140ms ease, box-shadow 140ms ease;
 }
 
 .cu-info-sections .cu-icon {
@@ -328,7 +331,12 @@
   color: var(--accent-text);
 }
 
-.cu-info-sections button:hover,
+.cu-info-sections button:hover {
+  background: color-mix(in srgb, var(--settings-row-bg) 88%, var(--text-h));
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
+}
+
 .cu-info-list .cu-info-row:hover {
   background: color-mix(in srgb, var(--settings-row-bg) 90%, var(--text-h));
 }
@@ -337,72 +345,22 @@
   outline: 2px solid var(--accent);
 }
 
-.cu-info-tabs {
-  position: sticky;
-  top: var(--info-bar);
-  z-index: 3;
-  display: flex;
-  justify-content: center;
-  padding: 12px var(--info-side);
-}
-
-.cu-info-tabs-stuck {
-  background: var(--info-hero);
-}
-
-.cu-info-pill {
+.cu-info-members-head {
   display: flex;
   align-items: center;
-  gap: 4px;
-  min-width: 0;
-  max-width: 100%;
-  padding: 4px;
-  border-radius: 999px;
-  background: var(--settings-row-bg);
-  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.16);
+  gap: 6px;
+  margin: 18px 0 8px;
+  padding-inline: 4px;
+  color: var(--text);
+  font-size: 0.82rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
 }
 
-.cu-info-pill .cu-tabs {
-  min-width: 0;
-}
-
-.cu-info-pill .cu-tablist {
-  gap: 2px;
-  border-bottom: 0;
-  scrollbar-width: none;
-}
-
-.cu-info-pill .cu-tab {
-  min-height: 36px;
-  padding: 6px 15px;
-  border-bottom: 0;
-  border-radius: 999px;
-  line-height: 1.2;
-}
-
-.cu-info-pill .cu-tab-active {
-  background: var(--accent-bg);
-}
-
-.cu-info-pill .cu-icon-btn {
-  flex: none;
-  width: 36px;
-  height: 36px;
-}
-
-.cu-info-pill input {
-  width: 240px;
-  min-width: 0;
-  padding: 0 14px;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: var(--text-h);
-  font: inherit;
-}
-
-.cu-info-pill input::-webkit-search-cancel-button {
-  display: none;
+.cu-info-members-head span {
+  color: color-mix(in srgb, var(--text) 75%, var(--text-h));
+  font-weight: 500;
 }
 
 /* Room below the last row for its action menu without forcing an unnecessary scrollbar. */
@@ -507,16 +465,20 @@
     --info-side: 10px;
   }
 
+  .cu-info-sections {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+
   .cu-info-sections button {
     flex-direction: column;
     gap: 4px;
-    min-height: 56px;
-    padding-inline: 2px;
-    font-size: 0.72rem;
-  }
-
-  .cu-info-pill .cu-tab {
-    padding-inline: 11px;
+    min-width: 0;
+    min-height: 58px;
+    padding: 8px 6px;
+    border-radius: 16px;
+    font-size: 0.76rem;
   }
 
   .cu-group-header {
