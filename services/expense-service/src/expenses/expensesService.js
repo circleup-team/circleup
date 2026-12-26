@@ -248,19 +248,11 @@ export function createExpensesService({ pool, rulesService, balanceCache = null,
     return (await openShares(client, groupId, expenseId)).every(({ left }) => left === 0);
   }
 
-  /** Once somebody has paid their share, an expense can grow but not shrink, and no share below what was paid. */
+  /** The amount and the split may change after a payment, but no share may go below what that person has paid. */
   async function checkPaidShares(client, groupId, current, calc) {
     const payer = String(current.paid_by).toLowerCase();
     const paid = (await openShares(client, groupId, current.id))
       .filter(({ userId, units, left }) => userId !== payer && units > left);
-    if (paid.length === 0) return;
-    if (calc.amountUnits < Number(current.amount_cents)) {
-      throw new HttpError(
-        409,
-        'Conflict',
-        `Somebody has already paid, so the amount cannot be less than ₹${formatRupees(Number(current.amount_cents))}`
-      );
-    }
     const shares = new Map(calc.splits.map((split) => [split.userId.toLowerCase(), split.shareUnits]));
     if (paid.some(({ userId, units, left }) => (shares.get(userId) ?? 0) < units - left)) {
       throw new HttpError(409, 'Conflict', 'A share cannot be less than what that person has already paid');
