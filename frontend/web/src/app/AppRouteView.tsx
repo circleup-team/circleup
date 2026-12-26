@@ -1,4 +1,5 @@
-import { Button, Card, EmptyState } from '../components/ui/index.ts';
+import { BrandLogo, Button, Card, EmptyState } from '../components/ui/index.ts';
+import { BRAND_NAME } from '../shared/brand.ts';
 import { RequireAuth } from '../shared/auth/index.ts';
 import { NotFoundPage } from './NotFoundPage.tsx';
 import { matchRoute } from './routes.tsx';
@@ -26,10 +27,16 @@ export function AppRouteView({ currentPath, onNavigate }: AppRouteViewProps) {
     return (
       <RequireAuth
         requireAdmin={Boolean(route.requiresAdmin)}
+        loadingFallback={
+          <div className="cu-loading-screen" role="status" aria-live="polite">
+            <BrandLogo size={72} decorative />
+            <p>Restoring your {BRAND_NAME} session...</p>
+          </div>
+        }
         unauthenticatedFallback={
           <Card title="Authentication required">
             <EmptyState
-              icon="!"
+              icon={<BrandLogo size={56} />}
               title={`Sign in to view ${route.label}`}
               description="This section requires an active CircleUp session."
               action={

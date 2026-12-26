@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
-import { Icon, type IconName } from '../../components/ui/index.ts';
-import { BRAND_NAME, BRAND_TAGLINE } from '../../shared/brand.ts';
+import { BrandLogo, Icon, type IconName } from '../../components/ui/index.ts';
+import { BRAND_TAGLINE } from '../../shared/brand.ts';
 import './auth.css';
 
 const FEATURES: readonly { icon: IconName; text: string }[] = [
@@ -22,8 +22,7 @@ export function AuthLayout({ title, titleId, subtitle, children }: AuthLayoutPro
     <div className="cu-auth-screen">
       <div className="cu-auth-brand">
         <p className="cu-auth-brand-name">
-          <span className="cu-auth-brand-mark" aria-hidden="true">{BRAND_NAME.charAt(0)}</span>
-          {BRAND_NAME}
+          <BrandLogo size={72} withName />
         </p>
         <p className="cu-auth-tagline">{BRAND_TAGLINE}</p>
         <ul className="cu-auth-features">

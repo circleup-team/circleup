@@ -1,4 +1,4 @@
-import { Badge, Button, Card, EmptyState } from '../components/ui/index.ts';
+import { Badge, BrandLogo, Button, Card, EmptyState } from '../components/ui/index.ts';
 import './shell.css';
 
 export interface NotFoundPageProps {
@@ -14,7 +14,7 @@ export function NotFoundPage({ currentPath, onNavigate }: NotFoundPageProps) {
       actions={<Badge tone="warning">404</Badge>}
     >
       <EmptyState
-        icon="404"
+        icon={<BrandLogo size={56} />}
         title="Route not found"
         description={`No module is registered for "${currentPath}". Choose a section below to continue.`}
         action={

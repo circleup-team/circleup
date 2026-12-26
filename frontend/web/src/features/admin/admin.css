@@ -441,3 +441,7 @@
     align-items: stretch;
   }
 }
+
+.cu-admin-brand {
+  font-size: 1.25rem;
+}
