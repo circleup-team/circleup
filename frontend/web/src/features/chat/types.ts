@@ -5,7 +5,7 @@ import type { ApiErrorPayload } from '../../shared/auth/index.ts';
  * something another service owns. Each has its own component in {@code cards/}.
  */
 export const CHAT_MESSAGE_TYPES = [
-  'TEXT', 'PHOTO', 'VOICE', 'FILE', 'POLL', 'EXPENSE', 'EVENT', 'LOCATION', 'PAYMENT', 'SYSTEM',
+  'TEXT', 'PHOTO', 'VOICE', 'FILE', 'POLL', 'EXPENSE', 'EVENT', 'LOCATION', 'PAYMENT', 'CALL', 'SYSTEM',
 ] as const;
 export type ChatMessageType = (typeof CHAT_MESSAGE_TYPES)[number];
 
@@ -50,6 +50,13 @@ export interface CreatePollRequest {
 /** How long a pin lasts, as Chat Service takes it. */
 export type PinDuration = '24h' | '7d' | 'always';
 
+/** How a call between two people went; the message's sender is who called. */
+export interface CallInfoDto {
+  video: boolean;
+  outcome: 'ANSWERED' | 'MISSED' | 'DECLINED' | 'CANCELLED';
+  durationSeconds: number;
+}
+
 /** A message as Chat Service returns it. */
 export interface ChatMessageDto {
   messageId: string;
@@ -83,6 +90,8 @@ export interface ChatMessageDto {
   pinnedUntil?: string | null;
   /** Uploaded photo or file metadata; absent on text/system/card-only or deleted messages. */
   attachment?: ChatAttachmentDto | null;
+  /** Only on a CALL. */
+  call?: CallInfoDto;
 }
 
 /** One emoji on a message and who chose it. */
@@ -114,6 +123,9 @@ export interface ChatSearchDto {
   /** Pass as {@code before} for older matches. */
   nextBefore: string | null;
 }
+
+/** What the profile of a chat lists. */
+export type SharedKind = 'MEDIA' | 'FILES' | 'LINKS';
 
 /** {@code GET .../messages/unread} and {@code PUT .../messages/read}. */
 export interface ChatUnreadDto {
@@ -150,6 +162,8 @@ export interface DirectChatDto {
   createdAt: string;
   canSend: boolean;
   readOnlyReason?: string | null;
+  /** The user gets no notifications of this chat. */
+  muted?: boolean;
 }
 
 /** {@code GET /api/v1/chat/rules/effective}: R-CHAT-1 to R-CHAT-4 for the signed-in user. */

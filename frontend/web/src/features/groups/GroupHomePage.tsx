@@ -12,6 +12,7 @@ import {
   type MenuItem,
   type TableColumn,
 } from '../../components/ui/index.ts';
+import { useOptionalRouter } from '../../app/routerContext.ts';
 import { useAuth } from '../../shared/auth/index.ts';
 import { isFlagOn } from '../../shared/flags/index.ts';
 import { MemberPhotosContext, memberPhotos } from '../../shared/photos/index.ts';
@@ -27,6 +28,11 @@ import { typingLabel } from '../chat/chatLogic.ts';
 import { membersLabel, presenceLabel } from '../chat/presence.ts';
 import { useGroupPresence } from '../chat/useGroupPresence.ts';
 import { GroupChatPanel } from '../chat/GroupChatPanel.tsx';
+import { createChatClient } from '../chat/chatClient.ts';
+import { ChatForms } from '../chat/ChatForms.tsx';
+import { chatFormItems, type ChatForm } from '../chat/chatFormItems.ts';
+import { directChatPath } from '../chat/directChatNavigation.ts';
+import { SharedMedia } from '../chat/SharedMedia.tsx';
 import { GroupFormModal } from './GroupFormModal.tsx';
 import { GroupHeader, SectionHeader } from './GroupHeader.tsx';
 import { GroupInfoPanel } from './GroupInfoPanel.tsx';
@@ -93,6 +99,8 @@ export function GroupHomePage({
     [authorizedFetch, apiBaseUrl],
   );
 
+  const navigate = useOptionalRouter()?.navigate;
+
   const { settings: groupSettings, change: changeGroupSettings } = useGroupSettings(client);
 
   const [group, setGroup] = useState<GroupDto | null>(null);
@@ -113,10 +121,8 @@ export function GroupHomePage({
   const presence = useGroupPresence(groupId);
   const groupCall = useGroupCall(groupId);
   const [typingNames, setTypingNames] = useState<string[]>([]);
-  // Set when the paperclip asked for a new expense or event: the section opens its form.
-  const [openForm, setOpenForm] = useState(false);
-  // Set by an expense card: Expenses opens at what the user owes this member.
-  const [settleWith, setSettleWith] = useState<string | null>(null);
+  // The paperclip's form that is open over the chat.
+  const [form, setForm] = useState<ChatForm | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -172,9 +178,14 @@ export function GroupHomePage({
           setInvitesError(null);
         }
       } catch (err) {
-        if (!cancelled) {
-          setError(formatApiErrorMessage(err, 'Unable to load group.'));
-        }
+        // Services name a personal chat where they name a group, so a notification can lead here.
+        const direct =
+          navigate && isFlagOn('FEATURE_DIRECT_CHAT')
+            ? await createChatClient(authorizedFetch, apiBaseUrl).getDirectChat(groupId).catch(() => null)
+            : null;
+        if (cancelled) return;
+        if (direct) navigate?.(directChatPath(direct.conversationId), { replace: true });
+        else setError(formatApiErrorMessage(err, 'Unable to load group.'));
       } finally {
         if (!cancelled) {
           setLoading(false);
@@ -185,11 +196,9 @@ export function GroupHomePage({
     return () => {
       cancelled = true;
     };
-  }, [client, groupId, currentUserId, reloadNonce]);
+  }, [client, groupId, currentUserId, reloadNonce, navigate, authorizedFetch, apiBaseUrl]);
 
-  function openTab(tab: GroupTabId, withForm = false) {
-    setOpenForm(withForm);
-    setSettleWith(null);
+  function openTab(tab: GroupTabId) {
     setSearchOpen(false);
     setInfoOpen(false);
     setActiveTab(tab);
@@ -545,12 +554,7 @@ export function GroupHomePage({
     ...(isFlagOn('FEATURE_CHAT_PHOTOS') ? [{ id: 'chat-photo', label: 'Photo in chat', icon: 'image' as const }] : []),
     ...(isFlagOn('FEATURE_CHAT_FILES') ? [{ id: 'file', label: 'File', icon: 'file' as const }] : []),
     { id: 'location', label: 'Location', icon: 'pin', onSelect: () => openTab('map') },
-    { id: 'expense', label: 'Expense', icon: 'receipt', onSelect: () => openTab('expenses', true) },
-    ...(onOpenEvent
-      ? [{ id: 'event', label: 'Event', icon: 'calendar' as const, onSelect: () => openTab('events', true) }]
-      : []),
-    // Paying a member back is under "Settle up" in Expenses.
-    { id: 'payment', label: 'Payment', icon: 'card', onSelect: () => openTab('expenses') },
+    ...chatFormItems(setForm),
     ...(isFlagOn('FEATURE_POLLS')
       ? [{ id: 'poll', label: 'Poll or checklist', icon: 'poll' as const, onSelect: () => setPollModalOpen(true) }]
       : []),
@@ -782,10 +786,10 @@ export function GroupHomePage({
     switch (tab) {
       case 'events':
         return onOpenEvent ? (
-          <GroupEventsPanel groupId={open.id} onOpenEvent={onOpenEvent} initialCreateOpen={openForm} />
+          <GroupEventsPanel groupId={open.id} onOpenEvent={onOpenEvent} />
         ) : null;
       case 'expenses':
-        return <GroupExpensesPanel groupId={open.id} members={effectiveMembers} initialAdding={openForm} settleWith={settleWith} />;
+        return <GroupExpensesPanel groupId={open.id} members={effectiveMembers} />;
       case 'payments':
         return <GroupPaymentsPanel groupId={open.id} members={effectiveMembers} currentUserId={user?.id} />;
       case 'map':
@@ -801,7 +805,7 @@ export function GroupHomePage({
 
   const page = (
     <div className={['cu-group-page', infoOpen ? 'cu-group-page-info' : ''].filter(Boolean).join(' ')}>
-      <div className="cu-group-main">
+      <div className={chatShown ? 'cu-group-main cu-group-main-chat' : 'cu-group-main'}>
         {chatShown ? (
           <GroupHeader
             id={group.id}
@@ -845,10 +849,8 @@ export function GroupHomePage({
             createPollOpen={pollModalOpen}
             onCloseCreatePoll={() => setPollModalOpen(false)}
             canPin={canManageInvites}
-            onSettleUp={(payeeId) => {
-              openTab('expenses');
-              setSettleWith(payeeId);
-            }}
+            onSettleUp={(payeeId) => setForm({ kind: 'payment', settleWith: payeeId })}
+            onOpenEvent={onOpenEvent}
           />
         ) : (
           <div className="cu-page-scroll">
@@ -888,8 +890,11 @@ export function GroupHomePage({
               : undefined
           }
           onSelectMember={setSelectedMember}
+          sharedMedia={isFlagOn('FEATURE_SHARED_MEDIA') ? <SharedMedia conversationId={group.id} /> : undefined}
         />
       )}
+
+      <ChatForms form={form} groupId={group.id} members={effectiveMembers} onChange={setForm} />
 
       <GroupFormModal
         open={editOpen}

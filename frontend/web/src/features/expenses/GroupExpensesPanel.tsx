@@ -15,12 +15,13 @@ import { loadRazorpayCheckout, openRazorpayCheckout } from '../payments/razorpay
 
 interface Props {
   groupId: string;
-  members: GroupMemberDto[];
-  /** Opens the Add expense form straight away (the chat's paperclip menu). */
-  initialAdding?: boolean;
+  members: readonly ExpenseMember[];
   /** Scrolls to what the user owes this member (an expense card in the chat). */
   settleWith?: string | null;
 }
+
+/** Someone an expense can be split with. */
+export type ExpenseMember = Pick<GroupMemberDto, 'userId' | 'displayName'>;
 
 type ExpenseClient = ReturnType<typeof createExpensesClient>;
 
@@ -38,7 +39,7 @@ function money(amount: number, currency = 'INR') {
 }
 
 function ExpenseForm({ members, onSave, busy }: {
-  members: GroupMemberDto[];
+  members: readonly ExpenseMember[];
   onSave: (draft: ExpenseDraft) => void;
   busy: boolean;
 }) {
@@ -112,7 +113,58 @@ function ExpenseForm({ members, onSave, busy }: {
   );
 }
 
-export function GroupExpensesPanel({ groupId, members, initialAdding = false, settleWith = null }: Props) {
+/** The Add expense form; a failed save can be tried again without saving the expense twice. */
+export function AddExpenseModal({ client, members, onClose, onSaved }: {
+  client: ExpenseClient;
+  members: readonly ExpenseMember[];
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const keys = useRef(new Map<string, string>());
+
+  async function save(draft: ExpenseDraft) {
+    const form = JSON.stringify(draft);
+    const key = keys.current.get(form) ?? crypto.randomUUID();
+    keys.current.set(form, key);
+    setBusy(true);
+    setError('');
+    try {
+      await client.create(draft, key);
+      onSaved();
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to save.');
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal open title="Add expense" onClose={() => { if (!busy) onClose(); }}>
+      {error && <Alert tone="danger">{error}</Alert>}
+      <ExpenseForm members={members} busy={busy} onSave={(draft) => void save(draft)} />
+    </Modal>
+  );
+}
+
+/** Expenses, balances and settling up. */
+export function GroupExpensesPanel(props: Props) {
+  return <Expenses {...props} />;
+}
+
+/** Only what has to be paid, in a window over the chat (the chat's paperclip menu and expense cards). */
+export function SettleUpModal(props: Props & { onClose: () => void; onAddExpense: () => void }) {
+  return <Expenses {...props} />;
+}
+
+function Expenses({
+  groupId,
+  members,
+  settleWith = null,
+  onClose,
+  onAddExpense,
+}: Props & { onClose?: () => void; onAddExpense?: () => void }) {
   const { authorizedFetch, apiBaseUrl, user } = useAuth();
   const client = useMemo(() => createExpensesClient(authorizedFetch, groupId), [authorizedFetch, groupId]);
   const payments = useMemo(
@@ -129,11 +181,10 @@ export function GroupExpensesPanel({ groupId, members, initialAdding = false, se
   const [requestingDebt, setRequestingDebt] = useState<string | null>(null);
   const [requestMessage, setRequestMessage] = useState('');
   const [reload, setReload] = useState(0);
-  const [adding, setAdding] = useState(initialAdding);
+  const [adding, setAdding] = useState(false);
   const [payment, setPayment] = useState<Debt | null>(null);
   const [busy, setBusy] = useState(false);
   const settlementKeys = useRef(new Map<string, string>());
-  const expenseKeys = useRef(new Map<string, string>());
   const settleRowRef = useRef<HTMLLIElement | null>(null);
 
   useEffect(() => {
@@ -185,17 +236,6 @@ export function GroupExpensesPanel({ groupId, members, initialAdding = false, se
     }
   }
 
-  // Saving the same form again after a failure is a retry of the same expense, not a second one.
-  function addExpense(draft: ExpenseDraft) {
-    const form = JSON.stringify(draft);
-    const key = expenseKeys.current.get(form) ?? crypto.randomUUID();
-    expenseKeys.current.set(form, key);
-    void save(() => client.create(draft, key), () => {
-      expenseKeys.current.delete(form);
-      setAdding(false);
-    });
-  }
-
   function settle(debt: Debt) {
     const transfer = debt.toUserId + ':' + debt.amount;
     const key = settlementKeys.current.get(transfer) ?? crypto.randomUUID();
@@ -203,6 +243,7 @@ export function GroupExpensesPanel({ groupId, members, initialAdding = false, se
     void save(() => client.settle(debt, key), () => {
       settlementKeys.current.delete(transfer);
       setPayment(null);
+      onClose?.();
     });
   }
 
@@ -281,100 +322,70 @@ export function GroupExpensesPanel({ groupId, members, initialAdding = false, se
     return userId === user?.id ? 'You' : members.find((member) => member.userId === userId)?.displayName || userId;
   }
 
-  if (loadError) return <div role="alert">{loadError} <Button onClick={refresh}>Retry</Button></div>;
-  if (!expenses || !balances) return <p role="status">Loading expenses and balances…</p>;
+  if (loadError || !expenses || !balances) {
+    const state = loadError
+      ? <div role="alert">{loadError} <Button onClick={refresh}>Retry</Button></div>
+      : <p role="status">Loading expenses and balances…</p>;
+    return onClose ? <Modal open title="Payment" onClose={onClose}>{state}</Modal> : state;
+  }
 
-  return (
-    <div className="cu-groups-stack cu-expenses">
-      <section>
-        <h3>Expenses</h3>
-        <Button onClick={() => { setActionError(''); setAdding(true); }}>Add expense</Button>
-        {expenses.items.length === 0 && <p>No expenses yet.</p>}
-        <ul>
-          {expenses.items.map((expense) => (
-            <li key={expense.id}>
-              <details>
-                <summary>
-                  {expense.title} · {money(expense.amount, expense.currency)} · Paid by {name(expense.paidBy)}
-                  {expense.status === 'CANCELLED' && ' · Cancelled'}
-                </summary>
-                <ul>
-                  {expense.splits.map((split) => (
-                    <li key={split.userId}>{name(split.userId)} · {money(split.share, expense.currency)}</li>
-                  ))}
-                </ul>
-              </details>
-            </li>
-          ))}
-        </ul>
-      </section>
-      <section>
-        <h3>Balances</h3>
+  const notices = (
+    <>
         {paymentRuleError && <Alert tone="warning" title={PAYMENTS_UNAVAILABLE}>{paymentRuleError}</Alert>}
         {paymentRule && !paymentRule.paymentsEnabled && (
           <Alert tone="info">{PAYMENTS_DISABLED}</Alert>
         )}
         {requestMessage && <Alert tone="success" onDismiss={() => setRequestMessage('')}>{requestMessage}</Alert>}
-        {balances.balances.length === 0 && <p>No balances yet.</p>}
-        <ul>
-          {balances.balances.map(({ userId, netAmount }) => (
-            <li key={userId}>
-              {name(userId)} · {netAmount < 0 ? 'Owes' : netAmount > 0 ? 'Is owed' : 'Settled'}{' '}
-              {netAmount !== 0 && money(Math.abs(netAmount), balances.currency)}
-            </li>
-          ))}
-        </ul>
-        <h4>Settle up</h4>
-        {balances.simplifiedDebts.length === 0 && <p>No outstanding payments.</p>}
-        <ul>
-          {balances.simplifiedDebts.map((debt) => (
-            <li
-              key={debt.fromUserId + ':' + debt.toUserId}
-              ref={debt.fromUserId === user?.id && debt.toUserId === settleWith ? settleRowRef : undefined}
-            >
-              {name(debt.fromUserId)} → {name(debt.toUserId)} · {money(debt.amount, balances.currency)}{' '}
-              {debt.fromUserId === user?.id && (
-                <>
-                  <Button size="sm" onClick={() => { setActionError(''); setPayment(debt); }}>
-                    Record payment
-                  </Button>{' '}
-                  {paymentRule?.paymentsEnabled && balances.currency === 'INR' && (
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      disabled={!onlinePayment(paymentRule, debt.amount, balances.currency).allowed}
-                      onClick={() => void beginCheckout(debt)}
-                    >
-                      {onlinePayment(paymentRule, debt.amount, balances.currency).allowed
-                        ? 'Pay with Razorpay'
-                        : OVER_PAYMENT_LIMIT}
-                    </Button>
-                  )}
-                </>
+    </>
+  );
+  const debts = (
+    <ul>
+      {balances.simplifiedDebts.map((debt) => (
+        <li
+          key={debt.fromUserId + ':' + debt.toUserId}
+          ref={debt.fromUserId === user?.id && debt.toUserId === settleWith ? settleRowRef : undefined}
+        >
+          {name(debt.fromUserId)} → {name(debt.toUserId)} · {money(debt.amount, balances.currency)}{' '}
+          {debt.fromUserId === user?.id && (
+            <>
+              <Button size="sm" onClick={() => { setActionError(''); setPayment(debt); }}>
+                Record payment
+              </Button>{' '}
+              {paymentRule?.paymentsEnabled && balances.currency === 'INR' && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={!onlinePayment(paymentRule, debt.amount, balances.currency).allowed}
+                  onClick={() => void beginCheckout(debt)}
+                >
+                  {onlinePayment(paymentRule, debt.amount, balances.currency).allowed
+                    ? 'Pay with Razorpay'
+                    : OVER_PAYMENT_LIMIT}
+                </Button>
               )}
-              {debt.toUserId === user?.id && paymentRule?.paymentsEnabled && (
-                <>
-                  {' '}
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    disabled={requestingDebt === debt.fromUserId + ':' + debt.toUserId}
-                    loading={requestingDebt === debt.fromUserId + ':' + debt.toUserId}
-                    onClick={() => void requestPayment(debt)}
-                  >
-                    Request payment
-                  </Button>
-                </>
-              )}
-            </li>
-          ))}
-        </ul>
-      </section>
-      {actionError && !adding && !payment && <Alert tone="danger">{actionError}</Alert>}
-      <Modal open={adding} title="Add expense" onClose={() => { if (!busy) setAdding(false); }}>
-        {actionError && adding && <Alert tone="danger">{actionError}</Alert>}
-        {adding && <ExpenseForm members={members} busy={busy} onSave={addExpense} />}
-      </Modal>
+            </>
+          )}
+          {debt.toUserId === user?.id && paymentRule?.paymentsEnabled && (
+            <>
+              {' '}
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={requestingDebt === debt.fromUserId + ':' + debt.toUserId}
+                loading={requestingDebt === debt.fromUserId + ':' + debt.toUserId}
+                onClick={() => void requestPayment(debt)}
+              >
+                Request payment
+              </Button>
+            </>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+  const problem = actionError && !payment && <Alert tone="danger">{actionError}</Alert>;
+  const paying = (
+    <>
       <Modal open={Boolean(payment)} title="Record payment" onClose={() => { if (!busy) setPayment(null); }}>
         {actionError && payment && <Alert tone="danger">{actionError}</Alert>}
         {payment && (
@@ -443,10 +454,86 @@ export function GroupExpensesPanel({ groupId, members, initialAdding = false, se
                 Try again
               </Button>
             )}
-            <Button onClick={() => setPaymentFlow(null)}>Done</Button>
+            <Button onClick={() => {
+              const paid = paymentFlow.phase === 'success';
+              setPaymentFlow(null);
+              if (paid) onClose?.();
+            }}>
+              Done
+            </Button>
           </div>
         )}
       </Modal>
+    </>
+  );
+
+  if (onClose) {
+    return (
+      <>
+        <Modal open={!payment && !paymentFlow} title="Payment" subtitle="Settle what is owed in this chat." onClose={onClose}>
+          <div className="cu-groups-stack cu-expenses">
+            {notices}
+            {balances.simplifiedDebts.length === 0 ? (
+              <>
+                <p>Nobody owes anything here. Add an expense first, then pay your share.</p>
+                <Button onClick={onAddExpense}>Add expense</Button>
+              </>
+            ) : (
+              debts
+            )}
+            {problem}
+          </div>
+        </Modal>
+        {paying}
+      </>
+    );
+  }
+
+  return (
+    <div className="cu-groups-stack cu-expenses">
+      <section>
+        <h3>Expenses</h3>
+        <Button onClick={() => { setActionError(''); setAdding(true); }}>Add expense</Button>
+        {expenses.items.length === 0 && <p>No expenses yet.</p>}
+        <ul>
+          {expenses.items.map((expense) => (
+            <li key={expense.id}>
+              <details>
+                <summary>
+                  {expense.title} · {money(expense.amount, expense.currency)} · Paid by {name(expense.paidBy)}
+                  {expense.status === 'CANCELLED' && ' · Cancelled'}
+                </summary>
+                <ul>
+                  {expense.splits.map((split) => (
+                    <li key={split.userId}>{name(split.userId)} · {money(split.share, expense.currency)}</li>
+                  ))}
+                </ul>
+              </details>
+            </li>
+          ))}
+        </ul>
+      </section>
+      <section>
+        <h3>Balances</h3>
+        {notices}
+        {balances.balances.length === 0 && <p>No balances yet.</p>}
+        <ul>
+          {balances.balances.map(({ userId, netAmount }) => (
+            <li key={userId}>
+              {name(userId)} · {netAmount < 0 ? 'Owes' : netAmount > 0 ? 'Is owed' : 'Settled'}{' '}
+              {netAmount !== 0 && money(Math.abs(netAmount), balances.currency)}
+            </li>
+          ))}
+        </ul>
+        <h4>Settle up</h4>
+        {balances.simplifiedDebts.length === 0 && <p>No outstanding payments.</p>}
+        {debts}
+      </section>
+      {problem}
+      {adding && (
+        <AddExpenseModal client={client} members={members} onClose={() => setAdding(false)} onSaved={refresh} />
+      )}
+      {paying}
     </div>
   );
 }

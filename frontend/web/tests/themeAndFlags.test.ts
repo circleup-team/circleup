@@ -125,7 +125,7 @@ test('chat doodle wallpaper SVG and CSS rules adapt across themes without blocki
   assert.equal(themeCss.match(/--chat-doodle-tint:/g)?.length, 8);
   assert.equal(themeCss.match(/--chat-doodle-tint-end:/g)?.length, 8);
   assert.match(themeCss, /--chat-doodle-opacity:/);
-  assert.match(themeCss, /\.cu-no-page::before,\s*\.cu-chat::before\s*\{[^}]*pointer-events:\s*none;[^}]*z-index:\s*0;[^}]*\/assets\/chat-doodle-pattern\.svg/s);
+  assert.match(themeCss, /\.cu-no-page::before,\s*\.cu-group-main-chat::before\s*\{[^}]*pointer-events:\s*none;[^}]*z-index:\s*0;[^}]*\/assets\/chat-doodle-pattern\.svg/s);
   assert.match(chatCss, /\.cu-chat-log\s*\{[^}]*z-index:\s*1;[^}]*background:\s*transparent;/s);
   assert.match(chatCss, /\.cu-chat-composer\s*\{[^}]*z-index:\s*2;/s);
   assert.match(chatCss, /\.cu-chat-attach-menu\s*\{[^}]*border-radius:\s*14px;[^}]*cu-attach-in\s+160ms/s);

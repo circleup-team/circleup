@@ -38,7 +38,8 @@ the per-minute limit; 503 Group Service not reachable.
 A message is a JSON object with `messageId`, `groupId`, `senderId` (null for
 SYSTEM), `type`, `body` (null once deleted), `createdAt` and `deleted`. `type` is
 `TEXT`, `SYSTEM`, `POLL` or a card: `PHOTO`, `VOICE`, `FILE`, `EXPENSE`, `EVENT`,
-`LOCATION` or `PAYMENT` (see "Cards"). A reply also has `replyTo`: `messageId`, `senderId`, `body` (the
+`LOCATION` or `PAYMENT` (see "Cards"), or `CALL` for a call between two people. A `CALL` message has `call` with
+`video`, `outcome` (`ANSWERED`, `MISSED`, `DECLINED` or `CANCELLED`) and `durationSeconds`. A reply also has `replyTo`: `messageId`, `senderId`, `body` (the
 first 200 characters, null once deleted) and `deleted` of the message it answers. A message with reactions has `reactions`:
 `[{"emoji","userIds"}]`.
 
@@ -106,6 +107,18 @@ Cards act like members' messages: they go live, notify away members and can be
 answered, pinned, reacted to and deleted by the sender. They cannot be edited or
 forwarded, and search covers only text.
 
+Direct chats take cards too (`FEATURE_DIRECT_CARDS`). An owning service checks who is
+in one with the gRPC method `GetDirectParticipants`. Call Service posts ended direct
+calls with `PostDirectCallMessage` (`FEATURE_CALL_MESSAGES`), once per call.
+
+## Shared media and mute
+
+- `GET /api/v1/groups/{groupId}/messages/shared?kind=MEDIA|FILES|LINKS&before&limit`:
+  the photos, files or messages with links of a chat, newest first
+  (`FEATURE_SHARED_MEDIA`). Works for groups and direct chats, members only.
+- `PUT /api/v1/chats/direct/{conversationId}/mute` with `{"muted":true}`: no
+  notifications from this direct chat for the caller (`FEATURE_DIRECT_CHAT_MUTE`).
+
 ## Conversations
 
 `conversations` has one row per chat, with `type` `GROUP` or `DIRECT`. A group's
@@ -119,7 +132,8 @@ Membership of every conversation is still asked of Group Service (`MembershipGua
 The `FEATURE_*` values come from `config/feature-flags.env`, shared with the web
 app. Used here: `FEATURE_READ_TICKS`, `FEATURE_TYPING_INDICATOR`,
 `FEATURE_PRESENCE`, `FEATURE_MESSAGE_REPLIES`,
-`FEATURE_MESSAGE_REACTIONS`, `FEATURE_CHAT_SEARCH`, `FEATURE_VOICE_MESSAGES`. Recreate the container after a
+`FEATURE_MESSAGE_REACTIONS`, `FEATURE_CHAT_SEARCH`, `FEATURE_VOICE_MESSAGES`,
+`FEATURE_DIRECT_CARDS`, `FEATURE_CALL_MESSAGES`, `FEATURE_SHARED_MEDIA`, `FEATURE_DIRECT_CHAT_MUTE`. Recreate the container after a
 change. A flag that is not set counts as on.
 
 ## Rules
@@ -143,6 +157,7 @@ counts), `rules` and `audit_log`. `V2` adds `messages.reply_to_id`,
 `V3` the table `message_reactions`, `V4` polls, `V5` edit, forward and pin,
 `V6` `messages.reference_id`, the card types and `conversations`.
 `V10` adds `last_seen_hidden`, one row for each user who hides their last seen.
+`V12` adds the `CALL` type with its columns, `direct_chat_mutes` and an index for shared media.
 `V9` adds `messages.pinned_until`; pins made before it stay. A job looks every 15 s
 (`circleup.chat.pins.expiry-interval`) for pins whose time is over, takes them off and sends
 `MESSAGE_UNPINNED` to the open chats.

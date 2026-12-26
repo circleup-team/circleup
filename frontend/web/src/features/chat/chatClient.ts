@@ -14,6 +14,7 @@ import {
   type GroupPresenceDto,
   type PollDto,
   type PinDuration,
+  type SharedKind,
 } from './types.ts';
 
 export type AuthorizedFetch = (pathOrUrl: string, init?: RequestInit) => Promise<Response>;
@@ -70,6 +71,8 @@ export interface ChatClient {
   markRead(groupId: string, messageId: string): Promise<ChatUnreadDto>;
   /** Messages of the whole history that contain {@code query}. */
   searchMessages(groupId: string, query: string, before?: string | null): Promise<ChatSearchDto>;
+  /** Photos, files or messages with links of the whole history, newest first. */
+  listShared(groupId: string, kind: SharedKind, before?: string | null): Promise<ChatSearchDto>;
   /** Sets your emoji on a message, in place of the one you had; null takes it off. */
   react(groupId: string, messageId: string, emoji: string | null): Promise<void>;
   /** How far the other members have read, for the read ticks. */
@@ -88,6 +91,8 @@ export interface ChatClient {
   listDirectChats(): Promise<DirectChatDto[]>;
   /** Loads metadata and send permission for one 1:1 direct conversation. */
   getDirectChat(conversationId: string): Promise<DirectChatDto>;
+  /** Turns the user's own notifications of a direct chat off or on. */
+  setDirectChatMuted(conversationId: string, muted: boolean): Promise<DirectChatDto>;
   getEffectiveRules(): Promise<EffectiveChatRulesDto>;
 }
 
@@ -206,6 +211,15 @@ export function createChatClient(authorizedFetch: AuthorizedFetch, apiBaseUrl: s
       );
     },
 
+    async listShared(groupId, kind, before) {
+      const params = new URLSearchParams({ kind, limit: '30' });
+      if (before) params.set('before', before);
+      return parseJsonOrThrow<ChatSearchDto>(
+        await authorizedFetch(messagesUrl(groupId, `/shared?${params.toString()}`)),
+        'Unable to load what was shared here.',
+      );
+    },
+
     async react(groupId, messageId, emoji) {
       const response = await authorizedFetch(
         messagesUrl(groupId, `/${encodeURIComponent(messageId)}/reaction`),
@@ -267,6 +281,14 @@ export function createChatClient(authorizedFetch: AuthorizedFetch, apiBaseUrl: s
     async getDirectChat(conversationId) {
       const response = await authorizedFetch(`${root}/chats/direct/${encodeURIComponent(conversationId)}`);
       return parseJsonOrThrow<DirectChatDto>(response, 'Unable to load direct chat.');
+    },
+
+    async setDirectChatMuted(conversationId, muted) {
+      const response = await authorizedFetch(`${root}/chats/direct/${encodeURIComponent(conversationId)}/mute`, {
+        method: 'PUT',
+        body: JSON.stringify({ muted }),
+      });
+      return parseJsonOrThrow<DirectChatDto>(response, 'Unable to change notifications of this chat.');
     },
 
     async getEffectiveRules() {

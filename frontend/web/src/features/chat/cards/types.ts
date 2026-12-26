@@ -1,3 +1,6 @@
+import type { ChatEvents } from '../../events/useChatEvents.ts';
+import type { RsvpResponse } from '../../events/types.ts';
+import type { Settlement } from '../../expenses/expensesClient.ts';
 import type { GroupExpenses } from '../../expenses/useGroupExpenses.ts';
 import type { PaymentRuleState } from '../../payments/onlinePayments.ts';
 import type { ChatMessageDto } from '../types.ts';
@@ -11,8 +14,17 @@ export interface CardHost {
   expenses?: GroupExpenses | null;
   /** Whether the user may pay online; the same rule Balances shows. */
   paymentRule?: PaymentRuleState;
-  /** Opens "Settle up" in Expenses at what the user owes this member. */
+  /** Opens "Settle up" at what the user owes this member. */
   onSettleUp?: (payeeId: string) => void;
+  /** The chat's events, kept up to date while it is open; null until loaded. */
+  events?: ChatEvents | null;
+  /** Saves the user's answer; rejects when it could not be saved. */
+  onAnswerEvent?: (eventId: string, response: RsvpResponse) => Promise<void>;
+  onOpenEvent?: (eventId: string) => void;
+  /** Payments between the members by ID; null until loaded. */
+  payments?: ReadonlyMap<string, Settlement> | null;
+  /** Calls the other person of a personal chat again. */
+  onCall?: (video: boolean) => void;
 }
 
 /** What every message component gets. Load anything else in the card itself. */

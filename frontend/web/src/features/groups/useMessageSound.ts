@@ -7,7 +7,12 @@ import type { GroupSettingsMap } from './groupSettings.ts';
 export function hasNewMessageToHear(
   before: GroupPreviews,
   after: GroupPreviews,
-  { userId, settings, openGroupId }: { userId?: string; settings: GroupSettingsMap; openGroupId?: string },
+  {
+    userId,
+    settings,
+    mutedDirectIds,
+    openGroupId,
+  }: { userId?: string; settings: GroupSettingsMap; mutedDirectIds?: ReadonlySet<string>; openGroupId?: string },
 ): boolean {
   return Object.entries(after).some(([groupId, { last }]) => {
     const known = before[groupId]?.last;
@@ -17,9 +22,11 @@ export function hasNewMessageToHear(
       known?.messageId !== last.messageId &&
       Date.parse(last.createdAt) > Date.parse(known?.createdAt ?? '1970-01-01') && // Not the one before a deleted one.
       last.type !== 'SYSTEM' &&
+      last.type !== 'CALL' && // It rang already.
       last.senderId !== userId &&
       groupId !== openGroupId &&
-      !settings.get(groupId)?.muted
+      !settings.get(groupId)?.muted &&
+      !mutedDirectIds?.has(groupId)
     );
   });
 }
@@ -54,14 +61,15 @@ export function useMessageSound(
   settings: GroupSettingsMap,
   userId: string | undefined,
   activeGroupId: string | undefined,
+  mutedDirectIds?: ReadonlySet<string>,
 ) {
   const heard = useRef(previews);
   useEffect(() => {
     const before = heard.current;
     heard.current = previews;
     const openGroupId = document.visibilityState === 'visible' ? activeGroupId : undefined;
-    if (messageSound.get() === 'on' && hasNewMessageToHear(before, previews, { userId, settings, openGroupId })) {
+    if (messageSound.get() === 'on' && hasNewMessageToHear(before, previews, { userId, settings, mutedDirectIds, openGroupId })) {
       playMessageSound();
     }
-  }, [previews, settings, userId, activeGroupId]);
+  }, [previews, settings, userId, activeGroupId, mutedDirectIds]);
 }

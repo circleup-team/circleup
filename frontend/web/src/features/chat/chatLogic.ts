@@ -1,5 +1,6 @@
 import {
   CHAT_MESSAGE_TYPES,
+  type CallInfoDto,
   type ChatMessageDto,
   type ChatMessageType,
   type ChatPollUpdatedFrame,
@@ -186,6 +187,23 @@ export function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/** "Missed Video Call", as the user sees it; {@code own} when they were the caller. */
+export function callTitle({ video, outcome }: CallInfoDto, own: boolean): string {
+  const noun = video ? 'video call' : 'call';
+  if (outcome === 'ANSWERED') return `${own ? 'Outgoing' : 'Incoming'} ${noun}`;
+  if (outcome === 'DECLINED') return `Declined ${noun}`;
+  if (own) return `${outcome === 'CANCELLED' ? 'Cancelled' : 'Outgoing'} ${noun}`;
+  return `Missed ${noun}`;
+}
+
+/** "45 sec", "4 min", "1 h 5 min". */
+export function callDuration(seconds: number): string {
+  if (seconds < 60) return `${Math.max(1, Math.round(seconds))} sec`;
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes} min`;
+  return minutes % 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${minutes / 60} h`;
 }
 
 /** Short label for a message when shown as a preview or reply quote. */

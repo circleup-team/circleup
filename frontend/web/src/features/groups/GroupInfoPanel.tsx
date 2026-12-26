@@ -30,6 +30,8 @@ export interface GroupInfoPanelProps {
   onChangeSettings?: (change: GroupSettingsChange) => void;
   /** Opens a member profile drawer/modal when clicked. */
   onSelectMember?: (member: GroupMemberDto) => void;
+  /** Photos, files and links of the chat. */
+  sharedMedia?: ReactNode;
 }
 
 const ROLE_LABELS = { OWNER: 'Owner', ADMIN: 'Admin', MEMBER: '' } as const;
@@ -54,6 +56,7 @@ export function GroupInfoPanel({
   settings,
   onChangeSettings,
   onSelectMember,
+  sharedMedia,
 }: GroupInfoPanelProps) {
   const owner = members.find((member) => member.role === 'OWNER' || member.userId === group.ownerId);
 
@@ -179,6 +182,8 @@ export function GroupInfoPanel({
           {row('leave', 'Leave group', onLeave, undefined, true)}
           {isOwner && row('trash', 'Delete group', onDelete, undefined, true)}
         </section>
+
+        {sharedMedia}
       </div>
     </aside>
   );

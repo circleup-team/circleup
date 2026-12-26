@@ -5,6 +5,8 @@ import { buildDisplayNames, displayNameFor } from '../calls/callNames.ts';
 import { useOptionalCalls } from '../calls/callsContext.ts';
 import { callPath } from '../calls/callSignals.ts';
 import type { ActiveCallDto, CallType } from '../calls/types.ts';
+import { createChatClient } from '../chat/chatClient.ts';
+import { directChatPath } from '../chat/directChatNavigation.ts';
 import { createGroupsClient } from '../groups/groupsClient.ts';
 import type { GroupDto, GroupMemberDto, GroupRole } from '../groups/types.ts';
 import { formatApiErrorMessage } from '../groups/validation.ts';
@@ -67,6 +69,8 @@ export function EventPage({ eventId, onNavigate, client: clientOverride }: Event
   const [loadError, setLoadError] = useState<{ message: string; notFound: boolean } | null>(null);
   const [group, setGroup] = useState<GroupDto | null>(null);
   const [members, setMembers] = useState<GroupMemberDto[]>([]);
+  /** Who the event is with, when it belongs to a personal chat instead of a group. */
+  const [directWith, setDirectWith] = useState<string | null>(null);
   const [rsvps, setRsvps] = useState<RsvpDto[]>([]);
   const [reminders, setReminders] = useState<ReminderDto[]>([]);
   const [rules, setRules] = useState<EffectiveEventRules | null>(null);
@@ -154,6 +158,16 @@ export function EventPage({ eventId, onNavigate, client: clientOverride }: Event
       .then((loaded) => {
         if (!cancelled) setGroup(loaded);
       })
+      .catch(async () => {
+        const [chat, contacts] = await Promise.all([
+          createChatClient(authorizedFetch, apiBaseUrl).getDirectChat(groupId),
+          groupsClient.listContacts().catch(() => []),
+        ]);
+        if (cancelled) return;
+        const name = contacts.find(({ userId }) => userId === chat.peerUserId)?.displayName ?? 'the other person';
+        setDirectWith(name);
+        setMembers([{ groupId, userId: chat.peerUserId, role: 'MEMBER', displayName: name, joinedAt: null }]);
+      })
       .catch(() => undefined);
     groupsClient
       .listGroupMembers(groupId)
@@ -164,12 +178,12 @@ export function EventPage({ eventId, onNavigate, client: clientOverride }: Event
     return () => {
       cancelled = true;
     };
-  }, [groupsClient, groupId]);
+  }, [groupsClient, groupId, authorizedFetch, apiBaseUrl]);
 
   // The group's call, if one is ringing or active.
   const callsClient = calls?.client ?? null;
   useEffect(() => {
-    if (!groupId || !callsClient) return;
+    if (!group || !groupId || !callsClient) return;
     let cancelled = false;
     callsClient
       .getActiveCall(groupId)
@@ -182,7 +196,7 @@ export function EventPage({ eventId, onNavigate, client: clientOverride }: Event
     return () => {
       cancelled = true;
     };
-  }, [callsClient, groupId, callNonce]);
+  }, [callsClient, group, groupId, callNonce]);
 
   // Follow calls of this group and changes to this event on the notification stream.
   const subscribe = calls?.subscribe;
@@ -245,6 +259,7 @@ export function EventPage({ eventId, onNavigate, client: clientOverride }: Event
   const beforeStart = isBeforeStart(event, nowMs);
   const notOver = isScheduledAndNotOver(event, nowMs);
   const organiserName = displayNameFor(event.createdBy, names, user?.id);
+  const chatPath = directWith ? directChatPath(event.groupId) : `/groups/${encodeURIComponent(event.groupId)}`;
   const startsIn = phase === 'upcoming' ? formatStartsIn(event.startsAt, nowMs) : '';
 
   async function handleAnswer(response: RsvpResponse) {
@@ -348,13 +363,13 @@ export function EventPage({ eventId, onNavigate, client: clientOverride }: Event
       if (confirm === 'cancel') {
         setEvent(await client.cancelEvent(eventId));
         loadReminders();
-        showToast({ tone: 'info', title: 'Event cancelled', message: 'Members have been told.' });
+        showToast({ tone: 'info', title: 'Event cancelled', message: 'Everyone has been told.' });
         setConfirm(null);
       } else {
         await client.deleteEvent(eventId);
         showToast({ tone: 'info', title: 'Event deleted', message: `"${event!.title}" was deleted.` });
         setConfirm(null);
-        onNavigate(`/groups/${encodeURIComponent(event!.groupId)}`);
+        onNavigate(chatPath);
       }
     } catch (err) {
       setConfirm(null);
@@ -376,11 +391,11 @@ export function EventPage({ eventId, onNavigate, client: clientOverride }: Event
     <div className="cu-events-stack">
       <Card
         title={event.title}
-        subtitle={group ? `in ${group.name}` : undefined}
+        subtitle={group ? `in ${group.name}` : directWith ? `with ${directWith}` : undefined}
         actions={
           <div className="cu-events-actions">
-            <Button variant="ghost" size="sm" onClick={() => onNavigate(`/groups/${encodeURIComponent(event.groupId)}`)}>
-              Group
+            <Button variant="ghost" size="sm" onClick={() => onNavigate(chatPath)}>
+              {directWith ? 'Chat' : 'Group'}
             </Button>
             {isManager && beforeStart && (
               <Button variant="secondary" size="sm" onClick={() => setEditOpen(true)}>
@@ -451,17 +466,19 @@ export function EventPage({ eventId, onNavigate, client: clientOverride }: Event
         </div>
 
         <div className="cu-events-stack">
-          <Card title="Call the group">
-            <EventCallPanelView
-              isManager={isManager}
-              callable={notOver}
-              activeCall={activeCall}
-              busy={callBusy}
-              onCall={(type) => void handleCall(type)}
-              onNotify={() => void handleNotify()}
-              onJoin={(callId) => (calls ? calls.openCall(callId, { autoJoin: true }) : onNavigate(callPath(callId)))}
-            />
-          </Card>
+          {!directWith && (
+            <Card title="Call the group">
+              <EventCallPanelView
+                isManager={isManager}
+                callable={notOver}
+                activeCall={activeCall}
+                busy={callBusy}
+                onCall={(type) => void handleCall(type)}
+                onNotify={() => void handleNotify()}
+                onJoin={(callId) => (calls ? calls.openCall(callId, { autoJoin: true }) : onNavigate(callPath(callId)))}
+              />
+            </Card>
+          )}
           <Card title="Reminders">
             <RemindersPanelView
               key={reminders.map((r) => r.reminderId).join(',')}
@@ -513,7 +530,7 @@ export function EventPage({ eventId, onNavigate, client: clientOverride }: Event
         <p className="cu-events-muted">
           {confirm === 'delete' && phase !== 'upcoming' && phase !== 'live'
             ? `Delete "${event.title}"?`
-            : `Members are told that "${event.title}" is cancelled.`}
+            : `Everyone is told that "${event.title}" is cancelled.`}
         </p>
       </Modal>
     </div>

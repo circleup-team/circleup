@@ -1,9 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { Avatar, Icon, PopupMenu, useNarrow, type MenuItem } from '../../components/ui/index.ts';
 import { CallButtonView, type CallButtonViewProps } from '../calls/CallButton.tsx';
-
-/** Below this the group's name would lose its room to the buttons, so they go into the menu. */
-const COMPACT_WIDTH = 480;
+import { COMPACT_WIDTH } from './headerWidth.ts';
 
 export interface GroupHeaderProps {
   id: string;

@@ -20,7 +20,16 @@ for a `FEATURE_` flag. Sizes: S is up to 2 days, M is 3 to 5 days, L is more tha
 Expenses are announced in the chat (`FEATURE_EXPENSE_CARDS`): the card shows the total, how it was split, your share and
 what you owe in total, with a button to "Settle up". An expense made while the chat is down gets no card.
 
-Payments, events and shared locations are not announced in the chat yet, but the base for it is there: the
+Events and payments are announced too (`FEATURE_EVENT_CARDS`, `FEATURE_PAYMENT_CARDS`): the event card shows the date, the
+place and who is going, with the answer buttons, and the payment card says who paid whom and how much. An event or a
+payment made while the chat is down gets no card.
+
+Personal chats have expenses, events, payments and polls as well (`FEATURE_DIRECT_CARDS`), with the same cards. They also
+show each call as a bubble that calls back when clicked (`FEATURE_CALL_MESSAGES`), can be muted
+(`FEATURE_DIRECT_CHAT_MUTE`), and have a profile page with the shared photos, files and links (`FEATURE_SHARED_MEDIA`;
+groups have these lists in their info).
+
+Shared locations are not announced in the chat yet, but the base for it is there: the
 Chat Service stores card messages (`PHOTO`, `VOICE`, `FILE`, `EXPENSE`, `EVENT`, `LOCATION`, `PAYMENT`) that the owning
 service posts with the gRPC method `PostCardMessage`, and the web app draws each with its own file in
 `frontend/web/src/features/chat/cards/`. Until a card is built, that file shows an icon and the message's preview text.
@@ -29,7 +38,8 @@ Chat Service.
 
 Voice messages are built (`FEATURE_VOICE_MESSAGES`): the microphone button records up to 5 minutes or 10 MB, in groups and
 direct chats. Media Service stores the recording as a chat attachment of kind `VOICE` (`V5__chat_voice_messages.sql`) and
-tells its type from the bytes; Chat Service keeps its length (`V11__voice_messages.sql`). Not there: a drawn waveform,
+tells its type from the bytes; Chat Service keeps its length (`V11__voice_messages.sql`). While recording, a bar shows the microphone's level; if nothing
+is heard, the app says so and offers another microphone, and a silent recording is not sent. Not there: a drawn waveform,
 playback speed, and a virus scan (as for files). The length is what the sender's app reports; the 10 MB limit is what holds.
 
 ## Direct Calls & Direct Chat Rollout

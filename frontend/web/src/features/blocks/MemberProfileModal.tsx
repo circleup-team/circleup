@@ -1,13 +1,14 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Alert, Badge, Button, Icon, Modal, Spinner, useToast } from '../../components/ui/index.ts';
+import { useState, type ReactNode } from 'react';
+import { Alert, Badge, Modal } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
 import { isFlagOn } from '../../shared/flags/index.ts';
 import { UserAvatar } from '../../shared/photos/index.ts';
 import { startOrOpenDirectCall, useOptionalCalls } from '../calls/callsContext.ts';
 import { type CallType } from '../calls/types.ts';
-import { DirectChatButton } from '../chat/DirectChatButton.tsx';
+import { useOpenDirectChat } from '../chat/useOpenDirectChat.ts';
 import { formatApiErrorMessage } from '../groups/validation.ts';
-import { createBlocksClient } from './blocksClient.ts';
+import { ProfileTiles, type ProfileTile } from './ProfileTiles.tsx';
+import { useBlockUser } from './useBlockUser.ts';
 import './blocks.css';
 
 export interface ProfileSubject {
@@ -22,7 +23,7 @@ export interface ProfileSubject {
 export interface MemberProfileModalProps {
   member: ProfileSubject | null;
   onClose: () => void;
-  /** Optional extra action buttons (e.g., direct call / direct chat in later PRs). */
+  /** Extra buttons under the tiles. */
   actions?: ReactNode;
   onBlockedChange?: (userId: string, blocked: boolean) => void;
   /** Optional pre-seeded block state for isolated tests. */
@@ -35,98 +36,76 @@ function MemberProfileContent({
   actions,
   onBlockedChange,
   initialBlockedByMe,
-}: {
-  member: ProfileSubject;
-  onClose: () => void;
-  actions?: ReactNode;
-  onBlockedChange?: (userId: string, blocked: boolean) => void;
-  initialBlockedByMe?: boolean;
-}) {
-  const { authorizedFetch, apiBaseUrl, user } = useAuth();
-  const { showToast } = useToast();
+}: Omit<MemberProfileModalProps, 'member'> & { member: ProfileSubject }) {
+  const { user } = useAuth();
   const calls = useOptionalCalls();
-  const blocksClient = useMemo(
-    () => createBlocksClient(authorizedFetch, apiBaseUrl),
-    [authorizedFetch, apiBaseUrl],
-  );
-
-  const blocksEnabled = isFlagOn('FEATURE_USER_BLOCKS');
-  const directCallsEnabled = isFlagOn('FEATURE_DIRECT_CALLS');
   const isSelf = user?.id === member.userId;
-
-  const [blockedByMe, setBlockedByMe] = useState(initialBlockedByMe ?? false);
-  const [statusLoading, setStatusLoading] = useState(
-    !isSelf && blocksEnabled && initialBlockedByMe === undefined,
-  );
-  const [busy, setBusy] = useState(false);
+  const block = useBlockUser({
+    userId: member.userId,
+    displayName: member.displayName,
+    onChanged: onBlockedChange,
+    initial: initialBlockedByMe,
+  });
+  const chat = useOpenDirectChat(member.userId, { onOpened: onClose });
   const [callingType, setCallingType] = useState<CallType | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (isSelf || !blocksEnabled || initialBlockedByMe !== undefined) return;
-    let cancelled = false;
-    blocksClient
-      .getBlockStatus(member.userId)
-      .then((res) => {
-        if (!cancelled) setBlockedByMe(res.blockedByMe);
-      })
-      .catch(() => {
-        if (!cancelled) setBlockedByMe(false);
-      })
-      .finally(() => {
-        if (!cancelled) setStatusLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [member.userId, isSelf, blocksEnabled, blocksClient, initialBlockedByMe]);
-
-  async function toggleBlock() {
-    if (isSelf || busy) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const next = blockedByMe
-        ? await blocksClient.unblockUser(member.userId)
-        : await blocksClient.blockUser(member.userId);
-      setBlockedByMe(next.blockedByMe);
-      onBlockedChange?.(member.userId, next.blockedByMe);
-      showToast({
-        tone: 'success',
-        title: next.blockedByMe ? 'User blocked' : 'User unblocked',
-        message: next.blockedByMe
-          ? `${member.displayName} is blocked and cannot call or message you.`
-          : `${member.displayName} was removed from your blocked list.`,
-      });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to update block setting.');
-    } finally {
-      setBusy(false);
-    }
-  }
+  const [callError, setCallError] = useState<string | null>(null);
+  const error = callError ?? block.error;
 
   async function startDirectCall(type: CallType) {
-    if (!calls || isSelf || callingType) return;
+    if (!calls || callingType) return;
     setCallingType(type);
-    setError(null);
+    setCallError(null);
     try {
       await startOrOpenDirectCall(calls, member.userId, type);
       onClose();
     } catch (err) {
-      setError(formatApiErrorMessage(err, 'Unable to start direct call.'));
+      setCallError(formatApiErrorMessage(err, 'Unable to start direct call.'));
     } finally {
       setCallingType(null);
     }
   }
 
+  const tiles: ProfileTile[] = [];
+  if (!isSelf && !block.blocked) {
+    if (chat.open) {
+      tiles.push({
+        id: 'chat',
+        icon: 'chat',
+        label: 'Message',
+        title: `Message ${member.displayName}`,
+        busy: chat.busy,
+        onSelect: () => void chat.open?.(),
+      });
+    }
+    if (calls && isFlagOn('FEATURE_DIRECT_CALLS')) {
+      for (const [type, icon, label] of [['AUDIO', 'phone', 'Call'], ['VIDEO', 'video', 'Video']] as const) {
+        tiles.push({
+          id: type,
+          icon,
+          label,
+          title: `${type === 'AUDIO' ? 'Audio' : 'Video'} call ${member.displayName}`,
+          busy: callingType === type,
+          disabled: callingType !== null,
+          onSelect: () => void startDirectCall(type),
+        });
+      }
+    }
+  }
+  if (block.available) {
+    tiles.push({
+      id: 'block',
+      icon: 'block',
+      label: block.blocked ? 'Unblock' : 'Block',
+      title: block.blocked ? 'Unblock user' : 'Block user',
+      busy: block.busy || block.loading,
+      danger: !block.blocked,
+      onSelect: () => void block.toggle(),
+    });
+  }
+
   return (
     <div className="cu-member-profile">
-      <UserAvatar
-        id={member.userId}
-        name={member.displayName}
-        size={84}
-        online={member.online}
-      />
+      <UserAvatar id={member.userId} name={member.displayName} size={110} online={member.online} />
       <div>
         <h3 className="cu-member-profile-name">{member.displayName}</h3>
         {member.subtitle && <p className="cu-member-profile-sub">{member.subtitle}</p>}
@@ -137,85 +116,32 @@ function MemberProfileContent({
         </Badge>
       )}
       {isSelf && <Badge tone="neutral">This is you</Badge>}
-      {blockedByMe && <Badge tone="warning">Blocked</Badge>}
+      {block.blocked && <Badge tone="warning">Blocked</Badge>}
 
       {error && (
-        <Alert tone="danger" title="Action failed" onDismiss={() => setError(null)}>
+        <Alert
+          tone="danger"
+          title="Action failed"
+          onDismiss={() => {
+            setCallError(null);
+            block.clearError();
+          }}
+        >
           {error}
         </Alert>
       )}
 
-      <div className="cu-member-profile-actions">
-        {actions}
-        {!isSelf && !blockedByMe && (
-          <DirectChatButton
-            targetUserId={member.userId}
-            displayName={member.displayName}
-            variant="primary"
-            label="Message"
-            onOpened={() => onClose()}
-          />
-        )}
-        {!isSelf && directCallsEnabled && calls && !blockedByMe && (
-          <>
-            <Button
-              variant="primary"
-              size="sm"
-              loading={callingType === 'AUDIO'}
-              disabled={busy || callingType !== null}
-              onClick={() => void startDirectCall('AUDIO')}
-            >
-              <Icon name="phone" size={16} /> Audio call
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              loading={callingType === 'VIDEO'}
-              disabled={busy || callingType !== null}
-              onClick={() => void startDirectCall('VIDEO')}
-            >
-              <Icon name="video" size={16} /> Video call
-            </Button>
-          </>
-        )}
-        {!isSelf && blocksEnabled && (
-          statusLoading ? (
-            <Spinner size="sm" label="Checking status..." />
-          ) : (
-            <Button
-              variant={blockedByMe ? 'secondary' : 'danger'}
-              size="sm"
-              loading={busy}
-              onClick={() => void toggleBlock()}
-            >
-              {blockedByMe ? 'Unblock user' : 'Block user'}
-            </Button>
-          )
-        )}
-      </div>
+      {tiles.length > 0 && <ProfileTiles tiles={tiles} />}
+      {actions}
     </div>
   );
 }
 
-export function MemberProfileModal({
-  member,
-  onClose,
-  actions,
-  onBlockedChange,
-  initialBlockedByMe,
-}: MemberProfileModalProps) {
+/** Someone's profile over the page they were picked on. */
+export function MemberProfileModal({ member, onClose, ...props }: MemberProfileModalProps) {
   return (
     <Modal open={member !== null} onClose={onClose} title="Member profile" size="sm">
-      {member && (
-        <MemberProfileContent
-          key={member.userId}
-          member={member}
-          onClose={onClose}
-          actions={actions}
-          onBlockedChange={onBlockedChange}
-          initialBlockedByMe={initialBlockedByMe}
-        />
-      )}
+      {member && <MemberProfileContent key={member.userId} member={member} onClose={onClose} {...props} />}
     </Modal>
   );
 }

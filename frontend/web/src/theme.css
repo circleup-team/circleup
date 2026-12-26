@@ -210,7 +210,7 @@
 
 /* Our own doodle wallpaper: behind a chat, and where a chat will open. */
 .cu-no-page::before,
-.cu-chat::before {
+.cu-group-main-chat::before {
   content: '';
   position: absolute;
   inset: 0;

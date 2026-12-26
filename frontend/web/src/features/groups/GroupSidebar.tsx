@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { MainMenu, type NavItem } from '../../components/layout/index.ts';
-import { Avatar, Button, Icon, PopupMenu } from '../../components/ui/index.ts';
+import { Avatar, Button, Icon, PopupMenu, type MenuItem } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
 import { isFlagOn } from '../../shared/flags/index.ts';
 import { UserAvatar } from '../../shared/photos/index.ts';
@@ -54,7 +54,7 @@ export function GroupSidebar({ currentPath, navItems, onNavigate, actions }: Gro
   const [createOpen, setCreateOpen] = useState(false);
   const [newChatOpen, setNewChatOpen] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
-  const [rowMenu, setRowMenu] = useState<{ groupId: string; x: number; y: number } | null>(null);
+  const [rowMenu, setRowMenu] = useState<{ groupId: string; direct: boolean; x: number; y: number } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -126,7 +126,11 @@ export function GroupSidebar({ currentPath, navItems, onNavigate, actions }: Gro
         row.kind === 'group' && Boolean(settings.get(row.id)?.archived),
     )
     .map((row) => row.group);
-  useMessageSound(previews, settings, user?.id, activeGroupId ?? activeDirectId);
+  const mutedDirectIds = useMemo(
+    () => new Set(directChats.filter((chat) => chat.muted).map((chat) => chat.conversationId)),
+    [directChats],
+  );
+  useMessageSound(previews, settings, user?.id, activeGroupId ?? activeDirectId, mutedDirectIds);
   const searching = Boolean(search.trim());
   // Unarchiving the last one leads back to the list.
   const inArchive = archiveOpen && !searching && archived.length > 0;
@@ -146,12 +150,36 @@ export function GroupSidebar({ currentPath, navItems, onNavigate, actions }: Gro
     changeSettings(groupId, change).catch((err) => setError(formatApiErrorMessage(err, 'Could not change this group.')));
   }
 
+  /** The menu of a row: what can be changed about a group, or the notifications of a personal chat. */
+  function rowMenuItems({ groupId, direct }: { groupId: string; direct: boolean }): MenuItem[] {
+    if (!direct) return groupSettingsMenu(settings.get(groupId), (change) => changeGroup(groupId, change));
+    const muted = mutedDirectIds.has(groupId);
+    return [
+      {
+        id: 'mute',
+        label: muted ? 'Unmute' : 'Mute',
+        icon: muted ? 'bell' : 'bellOff',
+        onSelect: () => {
+          setError(null);
+          chatClient
+            .setDirectChatMuted(groupId, !muted)
+            .then((changed) =>
+              setDirectChats((chats) =>
+                chats.map((chat) => (chat.conversationId === changed.conversationId ? changed : chat)),
+              ),
+            )
+            .catch((err) => setError(formatApiErrorMessage(err, 'Could not change this chat.')));
+        },
+      },
+    ];
+  }
+
   function renderRow(item: SidebarConversationItem) {
     const preview = previews[item.id];
     const isDirect = item.kind === 'direct';
     const active = isDirect ? item.id === activeDirectId : item.id === activeGroupId;
     const badge = formatUnreadBadge(preview?.unread ?? 0);
-    const muted = !isDirect && (settings.get(item.id)?.muted ?? false);
+    const muted = isDirect ? mutedDirectIds.has(item.id) : (settings.get(item.id)?.muted ?? false);
     return (
       <li key={item.id}>
         <button
@@ -166,15 +194,15 @@ export function GroupSidebar({ currentPath, navItems, onNavigate, actions }: Gro
             )
           }
           onContextMenu={
-            isDirect
+            !isFlagOn(isDirect ? 'FEATURE_DIRECT_CHAT_MUTE' : 'FEATURE_GROUP_MUTE_ARCHIVE')
               ? undefined
               : (event) => {
-                  if (!isFlagOn('FEATURE_GROUP_MUTE_ARCHIVE')) return;
                   event.preventDefault();
                   // The menu key opens it on the row; a mouse or a long press where it is.
                   const box = event.currentTarget.getBoundingClientRect();
                   setRowMenu({
                     groupId: item.id,
+                    direct: isDirect,
                     x: Math.max(8, Math.min(event.clientX || box.left + 40, window.innerWidth - 208)),
                     y: Math.max(8, Math.min(event.clientY || box.top + 30, window.innerHeight - 108)),
                   });
@@ -327,10 +355,10 @@ export function GroupSidebar({ currentPath, navItems, onNavigate, actions }: Gro
 
       {rowMenu && (
         <PopupMenu
-          label="Group"
+          label="Chat"
           className="cu-side-row-menu"
           style={{ left: rowMenu.x, top: rowMenu.y }}
-          items={groupSettingsMenu(settings.get(rowMenu.groupId), (change) => changeGroup(rowMenu.groupId, change))}
+          items={rowMenuItems(rowMenu)}
           onClose={() => setRowMenu(null)}
         />
       )}

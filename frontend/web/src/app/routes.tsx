@@ -170,9 +170,27 @@ export const FEATURE_MODULE_ROUTES: Record<FeatureModuleId, readonly AppRouteDef
           key={params.conversationId ?? ''}
           conversationId={params.conversationId ?? ''}
           onBackToGroups={() => navigate('/groups')}
+          onNavigate={navigate}
         />
       ),
     },
+    ...(['info', 'expenses', 'events'] as const).map((view): AppRouteDefinition => ({
+      id: `chats-direct-${view}`,
+      path: `/chats/:conversationId/${view}`,
+      label: 'Direct Chat',
+      section: 'workspace',
+      showInNav: false,
+      requiresAuth: true,
+      render: ({ params, navigate }) => (
+        <DirectChatPage
+          key={params.conversationId ?? ''}
+          conversationId={params.conversationId ?? ''}
+          view={view}
+          onBackToGroups={() => navigate('/groups')}
+          onNavigate={navigate}
+        />
+      ),
+    })),
     {
       id: 'groups-media',
       path: '/groups/:groupId/media',

@@ -1,5 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { createExpensesClient, type Debt, type Expense } from './expensesClient.ts';
+import { useCallback } from 'react';
+import { useLiveData } from '../chat/cards/useLiveData.ts';
+import { createExpensesClient, type Debt, type Expense, type Settlement } from './expensesClient.ts';
+
+type AuthorizedFetch = (path: string, init?: RequestInit) => Promise<Response>;
 
 /** The expenses of a group as they are now, shared by all its expense cards. */
 export interface GroupExpenses {
@@ -8,50 +11,22 @@ export interface GroupExpenses {
   debts: readonly Debt[];
 }
 
-/**
- * Loads the group's expenses once {@code enabled}, and again on {@code refresh}. Refreshes that come in
- * while one is loading become a single one after it, so the last answer is never older than the last
- * change. What was loaded stays when a refresh fails.
- */
-export function useGroupExpenses(
-  authorizedFetch: (path: string, init?: RequestInit) => Promise<Response>,
-  groupId: string,
-  enabled: boolean,
-): { expenses: GroupExpenses | null; refresh: () => void } {
-  const [expenses, setExpenses] = useState<GroupExpenses | null>(null);
-  const refreshRef = useRef<() => void>(() => undefined);
-
-  useEffect(() => {
-    if (!enabled) return;
+export function useGroupExpenses(authorizedFetch: AuthorizedFetch, groupId: string, enabled: boolean) {
+  const load = useCallback(async (): Promise<GroupExpenses> => {
     const client = createExpensesClient(authorizedFetch, groupId);
-    let current = true;
-    let loading = false;
-    let again = false;
-    const load = async () => {
-      if (loading) {
-        again = true;
-        return;
-      }
-      loading = true;
-      do {
-        again = false;
-        try {
-          const [{ items }, { simplifiedDebts }] = await Promise.all([client.list(), client.balances()]);
-          if (current) setExpenses({ byId: new Map(items.map((item) => [item.id, item])), debts: simplifiedDebts });
-        } catch {
-          // The cards keep what they show: they must not break the chat.
-        }
-      } while (again && current);
-      loading = false;
-    };
-    refreshRef.current = () => void load();
-    void load();
-    return () => {
-      current = false;
-      refreshRef.current = () => undefined;
-    };
-  }, [authorizedFetch, groupId, enabled]);
-
-  const refresh = useCallback(() => refreshRef.current(), []);
+    const [{ items }, { simplifiedDebts }] = await Promise.all([client.list(), client.balances()]);
+    return { byId: new Map(items.map((item) => [item.id, item])), debts: simplifiedDebts };
+  }, [authorizedFetch, groupId]);
+  const { data: expenses, refresh } = useLiveData(load, enabled);
   return { expenses, refresh };
+}
+
+/** The payments between the members by ID, for the payment cards. */
+export function useGroupPayments(authorizedFetch: AuthorizedFetch, groupId: string, enabled: boolean) {
+  const load = useCallback(async (): Promise<ReadonlyMap<string, Settlement>> => {
+    const { items } = await createExpensesClient(authorizedFetch, groupId).settlements();
+    return new Map(items.map((item) => [item.id, item]));
+  }, [authorizedFetch, groupId]);
+  const { data: payments, refresh } = useLiveData(load, enabled);
+  return { payments, refresh };
 }

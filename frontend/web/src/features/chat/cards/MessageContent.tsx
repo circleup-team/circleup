@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react';
 import type { ChatMessageType } from '../types.ts';
+import { CallCard } from './CallCard.tsx';
 import { EventCard } from './EventCard.tsx';
 import { ExpenseCard } from './ExpenseCard.tsx';
 import { FileCard } from './FileCard.tsx';
@@ -22,6 +23,7 @@ const CARDS: Record<Exclude<ChatMessageType, 'SYSTEM'>, ComponentType<MessageCar
   EVENT: EventCard,
   LOCATION: LocationCard,
   PAYMENT: PaymentCard,
+  CALL: CallCard,
 };
 
 /** What is inside a member's bubble. A type this version does not know shows its preview as text. */

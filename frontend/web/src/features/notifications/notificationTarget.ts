@@ -1,6 +1,9 @@
 import type { NotificationDto } from './types.ts';
 
-/** The page a notification opens: the invite for an invite, the group's chat for a chat message, else the group, or null. */
+/**
+ * The page a notification opens: the invite for an invite, the group's chat for a chat message, the personal chat for what
+ * happened in one, else the group, or null.
+ */
 export function resolveNotificationTarget(
   item: Pick<NotificationDto, 'notificationType' | 'groupId' | 'data'>,
 ): string | null {
@@ -11,9 +14,8 @@ export function resolveNotificationTarget(
     typeof item.data?.conversationId === 'string' ? item.data.conversationId : null;
   const callScope = typeof item.data?.callScope === 'string' ? item.data.callScope : null;
   if (
-    item.notificationType === 'CHAT_MESSAGE' &&
     dataConversationId &&
-    (callScope === 'DIRECT' || !item.groupId)
+    (callScope === 'DIRECT' || (item.notificationType === 'CHAT_MESSAGE' && !item.groupId))
   ) {
     return `/chats/${encodeURIComponent(dataConversationId)}`;
   }

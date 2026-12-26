@@ -21,6 +21,16 @@ export interface Expense {
   splits: { userId: string; share: number; outstanding?: number }[];
 }
 
+/** A payment between two members, recorded by hand or paid online. */
+export interface Settlement {
+  id: string;
+  fromUserId: string;
+  toUserId: string;
+  amount: number;
+  currency: string;
+  createdAt: string;
+}
+
 interface Balances {
   currency: string;
   balances: { userId: string; netAmount: number }[];
@@ -58,6 +68,8 @@ export function createExpensesClient(fetch: AuthorizedFetch, groupId: string) {
   return {
     list: () => request<{ items: Expense[] }>('/expenses'),
     balances: () => request<Balances>('/balances'),
+    /** The latest payments, newest first. */
+    settlements: () => request<{ items: Settlement[] }>('/settlements'),
     /** A retry with the same key returns the expense the first try saved. */
     create: (draft: ExpenseDraft, key: string) =>
       request<Expense>('/expenses', {

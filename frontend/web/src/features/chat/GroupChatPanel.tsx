@@ -24,7 +24,8 @@ import {
 import { useAuth } from '../../shared/auth/index.ts';
 import { isFlagOn } from '../../shared/flags/index.ts';
 import { UserAvatar } from '../../shared/photos/index.ts';
-import { useGroupExpenses } from '../expenses/useGroupExpenses.ts';
+import { useChatEvents } from '../events/useChatEvents.ts';
+import { useGroupExpenses, useGroupPayments } from '../expenses/useGroupExpenses.ts';
 import type { PaymentRuleState } from '../payments/onlinePayments.ts';
 import { createPaymentsClient } from '../payments/paymentsClient.ts';
 import { MessageContent, SystemMessage, type CardHost } from './cards/index.ts';
@@ -67,6 +68,7 @@ import {
   ChatApiError,
   type ChatAttachmentKind,
   type ChatMessageDto,
+  type ChatMessageType,
   type ChatSocketStatus,
   type CreatePollRequest,
   type EffectiveChatRulesDto,
@@ -245,7 +247,7 @@ export function ChatView({
   const effectiveEdit = canWrite && !recording ? onEdit : undefined;
   const effectivePin = canWrite ? onPinToggle : undefined;
   const effectiveReact = canWrite ? onReact : undefined;
-  const effectiveVotePoll = conversationKind === 'DIRECT' || !canWrite ? undefined : onVotePoll;
+  const effectiveVotePoll = canWrite ? onVotePoll : undefined;
   const check = checkDraft(draft, rules.maxMessageLength);
   const canSend = stagedAttachment ? (check.ok || check.error === null) : check.ok;
   const length = characterCount(draft.trim());
@@ -352,13 +354,13 @@ export function ChatView({
           openMessageMenu(message, event.clientX, event.clientY);
         }}
       >
-        {!own && last && (
+        {!own && last && conversationKind !== 'DIRECT' && (
           <span className="cu-chat-msg-avatar">
             <UserAvatar id={message.senderId ?? ''} name={sender} size={34} />
           </span>
         )}
         <div className="cu-chat-bubble">
-          <span className={own || !first ? 'cu-sr-only' : `cu-chat-msg-sender cu-name-${colourIndex(message.senderId ?? '')}`}>
+          <span className={own || !first || conversationKind === 'DIRECT' ? 'cu-sr-only' : `cu-chat-msg-sender cu-name-${colourIndex(message.senderId ?? '')}`}>
             {sender}
           </span>
           {!message.deleted && message.forwardedFromGroupId && (
@@ -439,7 +441,10 @@ export function ChatView({
   }
 
   return (
-    <section className="cu-chat" aria-label={conversationKind === 'DIRECT' ? 'Direct chat' : 'Group chat'}>
+    <section
+      className={conversationKind === 'DIRECT' ? 'cu-chat cu-chat-direct' : 'cu-chat'}
+      aria-label={conversationKind === 'DIRECT' ? 'Direct chat' : 'Group chat'}
+    >
       <div className={['cu-chat-head', status === 'live' ? 'cu-chat-head-live' : ''].filter(Boolean).join(' ')}>
         <span className={`cu-chat-status cu-chat-status-${status}`} role="status">
           <span className="cu-chat-status-dot" aria-hidden="true" />
@@ -533,11 +538,13 @@ export function ChatView({
         {/* The header says the same in words, for screen readers too. */}
         {typing.length > 0 && (
           <div className="cu-chat-typing" aria-hidden="true">
-            <UserAvatar id={typing[0].userId} name={typing[0].name} size={34} />
+            {conversationKind !== 'DIRECT' && <UserAvatar id={typing[0].userId} name={typing[0].name} size={34} />}
             <span className="cu-chat-typing-bubble">
-              <span className={`cu-chat-typing-name cu-name-${colourIndex(typing[0].userId)}`}>
-                {typingNames(typing.map(({ name }) => name))}
-              </span>
+              {conversationKind !== 'DIRECT' && (
+                <span className={`cu-chat-typing-name cu-name-${colourIndex(typing[0].userId)}`}>
+                  {typingNames(typing.map(({ name }) => name))}
+                </span>
+              )}
               <span className="cu-chat-typing-dots">
                 <i />
                 <i />
@@ -780,8 +787,12 @@ export interface GroupChatPanelProps {
   emptyDescription?: string;
   /** Notified when the backend refuses a write with 403 (e.g. a peer just blocked or DMs toggled off). */
   onWriteForbidden?: () => void;
-  /** Opens "Settle up" in Expenses at what the user owes this member (the expense card). */
+  /** Opens "Settle up" at what the user owes this member (the expense card). */
   onSettleUp?: (payeeId: string) => void;
+  /** Opens an event's page (the event card). */
+  onOpenEvent?: (eventId: string) => void;
+  /** Calls the other person of a personal chat again (the call bubble). */
+  onCall?: (video: boolean) => void;
 }
 
 const PAGE_SIZE = 50;
@@ -815,6 +826,8 @@ export function GroupChatPanel({
   emptyDescription,
   onWriteForbidden,
   onSettleUp,
+  onOpenEvent,
+  onCall,
 }: GroupChatPanelProps) {
   const { authorizedFetch, apiBaseUrl, user } = useAuth();
   const getSocketUrl = useChatSocketUrl();
@@ -887,6 +900,7 @@ export function GroupChatPanel({
 
   const logRef = useRef<HTMLDivElement | null>(null);
   const stickToBottomRef = useRef(true);
+  const scrollTopRef = useRef(0);
   const pendingJumpRef = useRef<string | null>(null);
   const lastMarkedRef = useRef<string | null>(null);
   const pendingSendRef = useRef<{ body: string; replyToId?: string; clientMessageId: string } | null>(null);
@@ -932,6 +946,30 @@ export function GroupChatPanel({
     groupId,
     isFlagOn('FEATURE_EXPENSE_CARDS') && messages.some(({ type }) => type === 'EXPENSE'),
   );
+  const { payments, refresh: refreshPayments } = useGroupPayments(
+    authorizedFetch,
+    groupId,
+    isFlagOn('FEATURE_PAYMENT_CARDS') && messages.some(({ type }) => type === 'PAYMENT'),
+  );
+  const {
+    events,
+    refresh: refreshEvents,
+    client: eventsClient,
+  } = useChatEvents(
+    authorizedFetch,
+    apiBaseUrl,
+    groupId,
+    isFlagOn('FEATURE_EVENT_CARDS') && messages.some(({ type }) => type === 'EVENT'),
+  );
+  /** Loads again what the cards of one type show; without a type, of all. */
+  const refreshCards = useCallback(
+    (type?: ChatMessageType) => {
+      if (!type || type === 'EXPENSE') refreshExpenses();
+      if (!type || type === 'PAYMENT') refreshPayments();
+      if (!type || type === 'EVENT') refreshEvents();
+    },
+    [refreshExpenses, refreshPayments, refreshEvents],
+  );
   const cardHost: CardHost = {
     currentUserId,
     memberName: (senderId) => senderLabel({ senderId }, namesById, currentUserId),
@@ -939,6 +977,14 @@ export function GroupChatPanel({
     expenses,
     paymentRule,
     onSettleUp,
+    events,
+    onAnswerEvent: async (eventId, response) => {
+      await eventsClient.answer(eventId, response);
+      refreshEvents();
+    },
+    onOpenEvent,
+    payments,
+    onCall,
   };
 
   useEffect(() => {
@@ -1048,8 +1094,12 @@ export function GroupChatPanel({
             previous.map((item) => (item.messageId === message.messageId ? message : item)),
           );
         }
-        // A new expense also changes what is left on the others.
-        if (message.type === 'EXPENSE') refreshExpenses();
+        // A new expense or payment also changes what is left on the other expenses.
+        if (message.type === 'EXPENSE' || message.type === 'EVENT') refreshCards(message.type);
+        if (message.type === 'PAYMENT') {
+          refreshCards('PAYMENT');
+          refreshCards('EXPENSE');
+        }
         // Whoever writes has read what came before.
         if (type === 'MESSAGE' && message.senderId) {
           const { senderId, createdAt } = message;
@@ -1065,14 +1115,12 @@ export function GroupChatPanel({
       },
       onReaction: (event) => setMessages((previous) => applyReaction(previous, event)),
       onPollUpdated: (event) => setMessages((previous) => applyPollUpdate(previous, event, currentUserIdRef.current)),
-      onCardsChanged: ({ cardType }) => {
-        if (cardType === 'EXPENSE') refreshExpenses();
-      },
+      onCardsChanged: ({ cardType }) => refreshCards(cardType),
       onStatus: setStatus,
       onServerError: (message) => setLoadError(message),
       onResubscribed: () => {
         setReloadNonce((n) => n + 1);
-        refreshExpenses();
+        refreshCards();
       },
     });
     socketRef.current = socket;
@@ -1083,7 +1131,7 @@ export function GroupChatPanel({
       typingTimers.forEach((timer) => clearTimeout(timer));
       setTypingIds([]);
     };
-  }, [groupId, getSocketUrl, refreshExpenses]);
+  }, [groupId, getSocketUrl, refreshCards]);
 
   // Keep the view at the newest message unless the user scrolled up to read; mark it read.
   useEffect(() => {
@@ -1145,11 +1193,11 @@ export function GroupChatPanel({
   useEffect(() => {
     const onFocus = () => {
       void refreshRules();
-      refreshExpenses();
+      refreshCards();
     };
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
-  }, [refreshRules, refreshExpenses]);
+  }, [refreshRules, refreshCards]);
 
   function jumpToNewest() {
     stickToBottomRef.current = true;
@@ -1484,7 +1532,10 @@ export function GroupChatPanel({
         onLogScroll={(event) => {
           const log = event.currentTarget;
           const fromBottom = log.scrollHeight - log.scrollTop - log.clientHeight;
-          stickToBottomRef.current = fromBottom < 80;
+          // Only scrolling up lets go of the end: a photo that loads also moves it away.
+          if (fromBottom < 80) stickToBottomRef.current = true;
+          else if (log.scrollTop < scrollTopRef.current) stickToBottomRef.current = false;
+          scrollTopRef.current = log.scrollTop;
           setScrolledUp(fromBottom > 300);
         }}
         attachItems={attachItems}
@@ -1530,7 +1581,7 @@ export function GroupChatPanel({
             : undefined
         }
         onVotePoll={
-          conversationKind !== 'DIRECT' && isFlagOn('FEATURE_POLLS') && canWrite
+          (conversationKind !== 'DIRECT' || isFlagOn('FEATURE_DIRECT_CARDS')) && isFlagOn('FEATURE_POLLS') && canWrite
             ? (message, optionId) => void votePoll(message, optionId)
             : undefined
         }
@@ -1612,13 +1663,7 @@ export function GroupChatPanel({
         onOpen={jumpToMessage}
         onUnpin={(target) => void changePin(target, null)}
       />
-      {conversationKind !== 'DIRECT' && (
-        <CreatePollModal
-          open={createPollOpen}
-          onClose={() => onCloseCreatePoll?.()}
-          onSubmit={createPoll}
-        />
-      )}
+      <CreatePollModal open={createPollOpen} onClose={() => onCloseCreatePoll?.()} onSubmit={createPoll} />
       <ForwardMessageModal
         message={forwardTarget}
         sourceGroupId={groupId}
