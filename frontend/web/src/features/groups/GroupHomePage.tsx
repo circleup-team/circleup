@@ -5,7 +5,6 @@ import {
   Button,
   Card,
   EmptyState,
-  Input,
   Modal,
   Table,
   useToast,
@@ -19,8 +18,6 @@ import { MemberPhotosContext, memberPhotos } from '../../shared/photos/index.ts'
 import { MemberProfileModal, type ProfileSubject } from '../blocks/index.ts';
 import { GroupMap } from '../location/GroupMap.tsx';
 import { LiveShareBar, LocationModal } from '../location/LocationModal.tsx';
-import { DirectCallButtons } from '../calls/DirectCallButtons.tsx';
-import { DirectChatButton } from '../chat/DirectChatButton.tsx';
 import { useGroupCall } from '../calls/useGroupCall.ts';
 import { GroupExpensesPanel } from '../expenses/GroupExpensesPanel.tsx';
 import { GroupPaymentsPanel } from '../payments/GroupPaymentsPanel.tsx';
@@ -33,7 +30,6 @@ import { createChatClient } from '../chat/chatClient.ts';
 import { ChatForms } from '../chat/ChatForms.tsx';
 import { chatFormItems, type ChatForm } from '../chat/chatFormItems.ts';
 import { directChatPath } from '../chat/directChatNavigation.ts';
-import { SharedMedia } from '../chat/SharedMedia.tsx';
 import { GroupFormModal } from './GroupFormModal.tsx';
 import { GroupHeader, SectionHeader } from './GroupHeader.tsx';
 import { GroupInfoPanel } from './GroupInfoPanel.tsx';
@@ -43,7 +39,7 @@ import { tabAfterRouteChange, type GroupTabId } from './groupTabs.ts';
 import { useGroupSettings } from './useGroupSettings.ts';
 import { InviteSheetModal } from './InviteSheetModal.tsx';
 import type { GroupDto, GroupMemberDto, InviteDto } from './types.ts';
-import { buildInviteShareUrl, formatApiErrorMessage, isValidUuid } from './validation.ts';
+import { buildInviteShareUrl, formatApiErrorMessage } from './validation.ts';
 import './groups.css';
 import './groupPage.css';
 
@@ -65,7 +61,6 @@ const SECTION_TITLES: Record<Exclude<GroupTabId, 'overview' | 'chat'>, string> =
   expenses: 'Expenses',
   payments: 'Payments',
   map: 'Map',
-  members: 'Members',
   invites: 'Invites',
 };
 
@@ -118,8 +113,8 @@ export function GroupHomePage({
     setRouteTab(initialTab);
     setActiveTab(tabAfterRouteChange(initialTab, activeTab));
   }
-  // /groups/:groupId opens the chat with the group's info beside it.
-  const [infoOpen, setInfoOpen] = useState(initialTab === 'overview');
+  // The group's page lies over the chat, which stays as it was underneath.
+  const [infoOpen, setInfoOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const presence = useGroupPresence(groupId);
   const groupCall = useGroupCall(groupId);
@@ -133,8 +128,6 @@ export function GroupHomePage({
 
   const [editOpen, setEditOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
-  const [manualUserId, setManualUserId] = useState('');
-  const [manualError, setManualError] = useState<string | null>(null);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false);
   const [confirmTransferTarget, setConfirmTransferTarget] = useState<string | null>(null);
@@ -249,7 +242,6 @@ export function GroupHomePage({
   const photos = useMemo(() => memberPhotos(effectiveMembers), [effectiveMembers]);
 
   const myMembership = effectiveMembers.find((member) => member.userId === user?.id);
-  const canManageMembers = isOwner || myMembership?.role === 'ADMIN';
   const canManageInvites = isOwner || myMembership?.role === 'ADMIN';
 
   async function handleDeleteGroup() {
@@ -414,85 +406,6 @@ export function GroupHomePage({
     );
   }
 
-  const memberColumns: TableColumn<GroupMemberDto>[] = [
-    {
-      key: 'member',
-      header: 'Member',
-      render: (row) => (
-        <button
-          type="button"
-          className="cu-member-row-btn"
-          onClick={() => setSelectedMember(row)}
-        >
-          <div>
-            {displayMemberName(row, user)}
-            <span className="cu-member-seen">{presenceLabel(presence.get(row.userId))}</span>
-          </div>
-        </button>
-      ),
-    },
-    {
-      key: 'role',
-      header: 'Role',
-      render: (row) => (
-        <Badge tone={row.role === 'OWNER' ? 'accent' : row.role === 'ADMIN' ? 'warning' : 'neutral'}>
-          {row.role}
-        </Badge>
-      ),
-    },
-    {
-      key: 'joinedAt',
-      header: 'Joined',
-      render: (row) => (row.joinedAt ? new Date(row.joinedAt).toLocaleDateString() : '—'),
-    },
-    {
-      key: 'actions',
-      header: 'Actions',
-      align: 'right',
-      render: (row) => {
-        const isRowOwner = row.role === 'OWNER' || row.userId === group.ownerId;
-        const isSelf = row.userId === user?.id;
-        return (
-          <div className="cu-groups-actions" style={{ justifyContent: 'flex-end' }}>
-            <DirectChatButton
-              targetUserId={row.userId}
-              displayName={displayMemberName(row, user)}
-              compact
-            />
-            <DirectCallButtons
-              targetUserId={row.userId}
-              displayName={displayMemberName(row, user)}
-              compact
-            />
-            {isOwner && !isRowOwner && (
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => setConfirmTransferTarget(row.userId)}
-              >
-                Make owner
-              </Button>
-            )}
-            {canManageMembers && !isRowOwner && !isSelf && (
-              <Button
-                variant="danger"
-                size="sm"
-                onClick={() => setConfirmRemoveTarget(row.userId)}
-              >
-                Remove
-              </Button>
-            )}
-            {isSelf && !isRowOwner && (
-              <Button variant="secondary" size="sm" onClick={() => setConfirmLeaveOpen(true)}>
-                Leave
-              </Button>
-            )}
-          </div>
-        );
-      },
-    },
-  ];
-
   const inviteColumns: TableColumn<InviteDto>[] = [
     {
       key: 'channel',
@@ -562,143 +475,6 @@ export function GroupHomePage({
       ? [{ id: 'poll', label: 'Poll or checklist', icon: 'poll' as const, onSelect: () => setPollModalOpen(true) }]
       : []),
   ];
-
-  const membersPanel = (
-        <div className="cu-groups-stack">
-          <div className="cu-groups-desktop-table">
-            <Table
-              columns={memberColumns}
-              rows={effectiveMembers}
-              rowKey={(row) => row.userId}
-              caption="Group members"
-            />
-          </div>
-
-          <div className="cu-groups-mobile-list" aria-label="Group members">
-            {effectiveMembers.map((row) => {
-              const isRowOwner = row.role === 'OWNER' || row.userId === group.ownerId;
-              const isSelf = row.userId === user?.id;
-              return (
-                <div key={row.userId} className="cu-groups-mobile-card">
-                  <div className="cu-groups-mobile-card-head">
-                    <button
-                      type="button"
-                      className="cu-member-row-btn"
-                      style={{ minWidth: 0 }}
-                      onClick={() => setSelectedMember(row)}
-                    >
-                      <div style={{ minWidth: 0 }}>
-                        <div style={{ fontWeight: 600, color: 'var(--text-h)' }}>
-                          {displayMemberName(row, user)}
-                        </div>
-                        <span className="cu-member-seen">{presenceLabel(presence.get(row.userId))}</span>
-                      </div>
-                    </button>
-                    <Badge
-                      tone={
-                        row.role === 'OWNER'
-                          ? 'accent'
-                          : row.role === 'ADMIN'
-                            ? 'warning'
-                            : 'neutral'
-                      }
-                    >
-                      {row.role}
-                    </Badge>
-                  </div>
-                  <div className="cu-groups-mobile-card-meta">
-                    Joined {row.joinedAt ? new Date(row.joinedAt).toLocaleDateString() : '—'}
-                  </div>
-                  {((isOwner || canManageMembers || isSelf) && !isRowOwner) || !isSelf ? (
-                    <div className="cu-groups-mobile-card-actions">
-                      <DirectChatButton
-                        targetUserId={row.userId}
-                        displayName={displayMemberName(row, user)}
-                      />
-                      <DirectCallButtons
-                        targetUserId={row.userId}
-                        displayName={displayMemberName(row, user)}
-                      />
-                      {isOwner && !isRowOwner && (
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => setConfirmTransferTarget(row.userId)}
-                        >
-                          Make owner
-                        </Button>
-                      )}
-                      {canManageMembers && !isRowOwner && !isSelf && (
-                        <Button
-                          variant="danger"
-                          size="sm"
-                          onClick={() => setConfirmRemoveTarget(row.userId)}
-                        >
-                          Remove
-                        </Button>
-                      )}
-                      {isSelf && !isRowOwner && (
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => setConfirmLeaveOpen(true)}
-                        >
-                          Leave
-                        </Button>
-                      )}
-                    </div>
-                  ) : null}
-                </div>
-              );
-            })}
-          </div>
-
-          {canManageMembers && (
-            <div className="cu-groups-member-form">
-              <div className="cu-groups-member-form-field">
-                <Input
-                  label="Manage member by user ID"
-                  placeholder="Paste member UUID to remove or transfer ownership"
-                  value={manualUserId}
-                  error={manualError ?? undefined}
-                  onChange={(e) => {
-                    setManualUserId(e.target.value);
-                    setManualError(null);
-                  }}
-                />
-              </div>
-              {isOwner && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => {
-                    if (!isValidUuid(manualUserId)) {
-                      setManualError('Enter a valid member UUID.');
-                      return;
-                    }
-                    setConfirmTransferTarget(manualUserId.trim());
-                  }}
-                >
-                  Transfer ownership
-                </Button>
-              )}
-              <Button
-                variant="danger"
-                size="sm"
-                onClick={() => {
-                  if (!isValidUuid(manualUserId)) {
-                    setManualError('Enter a valid member UUID.');
-                    return;
-                  }
-                  setConfirmRemoveTarget(manualUserId.trim());
-                }}
-              >
-                Remove member
-              </Button>
-            </div>
-          )}
-        </div>
-  );
 
   const invitesPanel = canManageInvites ? (
         <div className="cu-groups-stack">
@@ -797,8 +573,6 @@ export function GroupHomePage({
         return <GroupPaymentsPanel groupId={open.id} members={effectiveMembers} currentUserId={user?.id} />;
       case 'map':
         return open.id === groupId ? <GroupMap groupId={open.id} groupName={open.name} /> : null;
-      case 'members':
-        return membersPanel;
       case 'invites':
         return invitesPanel;
       default:
@@ -806,9 +580,17 @@ export function GroupHomePage({
     }
   }
 
+  const problem = actionError && (
+    <div className="cu-group-problem">
+      <Alert tone="danger" title="Action failed" onDismiss={() => setActionError(null)}>
+        {actionError}
+      </Alert>
+    </div>
+  );
+
   const page = (
-    <div className={['cu-group-page', infoOpen ? 'cu-group-page-info' : ''].filter(Boolean).join(' ')}>
-      <div className={chatShown ? 'cu-group-main cu-group-main-chat' : 'cu-group-main'}>
+    <div className="cu-group-page">
+      <div className={chatShown ? 'cu-group-main cu-group-main-chat' : 'cu-group-main'} inert={infoOpen}>
         {chatShown ? (
           <GroupHeader
             id={group.id}
@@ -831,13 +613,7 @@ export function GroupHomePage({
           />
         )}
 
-        {actionError && (
-          <div className="cu-group-problem">
-            <Alert tone="danger" title="Action failed" onDismiss={() => setActionError(null)}>
-              {actionError}
-            </Alert>
-          </div>
-        )}
+        {!infoOpen && problem}
 
         {chatShown ? (
           <>
@@ -879,12 +655,17 @@ export function GroupHomePage({
           group={group}
           members={effectiveMembers}
           memberName={(member) => displayMemberName(member, user)}
-          myRole={isOwner ? 'Owner' : (myMembership?.role ?? 'Member')}
+          currentUserId={user?.id}
           isOwner={isOwner}
-          canManageInvites={canManageInvites}
+          canManage={canManageInvites}
+          problem={problem}
           presence={presence}
           pendingInvites={invites.filter((inv) => inv.status === 'PENDING').length}
           onClose={() => setInfoOpen(false)}
+          onSearch={() => {
+            setInfoOpen(false);
+            setSearchOpen(true);
+          }}
           onOpenSection={(tab) => openTab(tab)}
           onOpenPhotos={onOpenPhotos}
           onEdit={() => setEditOpen(true)}
@@ -903,7 +684,9 @@ export function GroupHomePage({
               : undefined
           }
           onSelectMember={setSelectedMember}
-          sharedMedia={isFlagOn('FEATURE_SHARED_MEDIA') ? <SharedMedia conversationId={group.id} /> : undefined}
+          onMakeOwner={setConfirmTransferTarget}
+          onRemoveMember={setConfirmRemoveTarget}
+          showShared={isFlagOn('FEATURE_SHARED_MEDIA')}
         />
       )}
 
@@ -982,7 +765,7 @@ export function GroupHomePage({
       >
         <p className="cu-groups-desc">
           {isOwner
-            ? 'Open Members in the group info, and click "Make owner" first.'
+            ? 'Open the menu next to a member in the group info, and choose "Make owner" first.'
             : 'Your membership will be removed immediately.'}
         </p>
       </Modal>

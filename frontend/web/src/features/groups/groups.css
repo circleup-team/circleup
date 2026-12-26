@@ -138,18 +138,6 @@
   gap: 8px;
 }
 
-.cu-groups-member-form {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 10px;
-}
-
-.cu-groups-member-form-field {
-  flex: 1 1 240px;
-  min-width: 0;
-}
-
 .cu-skeleton {
   border-radius: 8px;
   background: linear-gradient(
@@ -302,16 +290,6 @@
     flex: 1 1 120px;
   }
 
-  .cu-groups-member-form {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .cu-groups-member-form-field {
-    flex: 1 1 auto;
-  }
-
-  .cu-groups-member-form > .cu-btn,
   .cu-invite-actions > .cu-btn {
     width: 100%;
   }
