@@ -11,6 +11,8 @@ import {
   type EventFormField,
   type EventFormValues,
 } from './eventLogic.ts';
+import { isFlagOn } from '../../shared/flags/index.ts';
+import { PlaceField } from './PlacePicker.tsx';
 import type { EventsClient } from './eventsClient.ts';
 import type { EventDto } from './types.ts';
 import './events.css';
@@ -44,6 +46,8 @@ export interface EventFormFieldsProps {
   groupOptions?: readonly EventGroupOption[];
   groupId?: string;
   onGroupChange?: (groupId: string) => void;
+  /** Whether a point can be chosen on the map. */
+  places?: boolean;
 }
 
 /** The fields of the event form, without the modal (rendered on its own in tests). */
@@ -54,6 +58,7 @@ export function EventFormFields({
   groupOptions,
   groupId,
   onGroupChange,
+  places = isFlagOn('FEATURE_EVENT_PLACES'),
 }: EventFormFieldsProps) {
   const descriptionId = useId();
   const groupSelectId = useId();
@@ -125,8 +130,10 @@ export function EventFormFields({
         maxLength={EVENT_LOCATION_MAX}
         value={values.location}
         error={fieldErrors.location}
+        hint={places ? 'Type an address or a place, or set it on the map. Members get directions in Google Maps.' : undefined}
         onChange={(e) => onChange({ location: e.target.value })}
       />
+      {places && <PlaceField point={values.point} onChange={(point) => onChange({ point })} />}
 
       <div className="cu-field">
         <label className="cu-field-label" htmlFor={descriptionId}>

@@ -61,6 +61,8 @@ function toRequestBody(request: EventRequest): Record<string, unknown> {
     title: request.title.trim(),
     description: optional(request.description),
     location: optional(request.location),
+    latitude: request.latitude ?? null,
+    longitude: request.longitude ?? null,
     startsAt: request.startsAt,
     endsAt: request.endsAt ?? null,
   };

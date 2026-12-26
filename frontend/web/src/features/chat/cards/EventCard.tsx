@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { Button, Icon } from '../../../components/ui/index.ts';
+import { Button } from '../../../components/ui/index.ts';
 import { isFlagOn } from '../../../shared/flags/index.ts';
 import { dateTileParts, eventPhase, formatEventSchedule, isBeforeStart, RSVP_OPTIONS, rsvpLabel } from '../../events/eventLogic.ts';
+import { EventPlace } from '../../events/EventPlace.tsx';
 import type { EventDto, RsvpResponse } from '../../events/types.ts';
 import { MessageMeta } from './MessageMeta.tsx';
 import { PreviewCard } from './PreviewCard.tsx';
@@ -62,11 +63,7 @@ export function EventCardView({
         )}
       </div>
       <div className="cu-chat-expense-details">
-        {event.location && (
-          <span className="cu-chat-event-place">
-            <Icon name="pin" size={15} /> {event.location}
-          </span>
-        )}
+        <EventPlace event={event} />
         <span>
           {going} going{maybe > 0 && ` · ${maybe} maybe`}
           {notGoing > 0 && ` · ${notGoing} can’t go`}

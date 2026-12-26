@@ -55,3 +55,13 @@ playback speed, and a virus scan (as for files). The length is what the sender's
   `DELETE /api/v1/users/me/sessions` all the others. The refresh token is revoked and the access token refused at once.
 - `FEATURE_LAST_SEEN_PRIVACY=true`: last seen for everyone who shares a group with you, or nobody
   (`/api/v1/chat/privacy`, see the Chat Service README).
+
+## Calling chosen members, ringing again, event places
+- `FEATURE_CALL_MEMBERS=true`: starting a group call asks whether to call everyone or chosen members
+  (`memberIds` in `POST /api/v1/groups/{groupId}/calls`). Members who are not chosen are neither rung nor notified, but can
+  join from the group. In a call, the People panel shows who is in it, ringing, declined, left or did not answer, and rings
+  them again (`POST /api/v1/calls/{callId}/ring`, for people in the call only; the same person at most once in 10 seconds
+  while their phone still rings). An unanswered call offers "Call again" with the same people. Call Service: `V6__ring_members.sql`.
+- `FEATURE_EVENT_PLACES=true`: an event's place can be typed, set on a map, or both. Clicking it opens Google Maps with
+  directions, to the point on the map if there is one. Events Service keeps the point (`V2__event_places.sql`). There is no
+  address search on the map: that would send what people type to an outside service.

@@ -727,7 +727,7 @@
   position: fixed;
   left: 12px;
   bottom: 12px;
-  z-index: 1050;
+  z-index: 40; /* below dialogs */
   /* Stays over the group list (AppLayout.css), never over the message box. */
   width: calc(clamp(280px, 34vw, 380px) - 24px);
   display: flex;
@@ -770,6 +770,207 @@
   .cu-call-controls .lk-button-group > .lk-button.lk-button {
     border-radius: 999px;
   }
+}
+
+/* ---------- Whom to call ---------- */
+
+.cu-call-everyone {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--accent-border);
+  border-radius: 12px;
+  background: var(--accent-bg);
+  color: var(--text-h);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cu-call-everyone:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.cu-call-everyone small {
+  display: block;
+  color: var(--text);
+}
+
+.cu-call-everyone-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+}
+
+.cu-call-pick-title {
+  margin: 16px 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.cu-call-pick-search {
+  width: 100%;
+  box-sizing: border-box;
+  margin-bottom: 6px;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text-h);
+  font: inherit;
+}
+
+.cu-call-pick-list {
+  max-height: min(320px, 38dvh);
+  margin: 0 -8px;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.cu-call-pick {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 4px 8px;
+  border-radius: 10px;
+  color: var(--text-h);
+  cursor: pointer;
+}
+
+.cu-call-pick:hover {
+  background: var(--accent-bg);
+}
+
+.cu-call-pick > span:not(.cu-avatar) {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cu-call-pick input {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  accent-color: var(--accent);
+}
+
+.cu-call-pick-none {
+  padding: 12px 8px;
+  color: var(--text);
+}
+
+/* ---------- People in the call ---------- */
+
+.cu-call-people-button,
+.cu-call-people-close {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  cursor: pointer;
+}
+
+.cu-call-people-button:hover,
+.cu-call-people-button[aria-expanded='true'] {
+  background: rgba(255, 255, 255, 0.3);
+}
+
+.cu-call-people-close {
+  background: none;
+}
+
+.cu-call-people {
+  position: absolute;
+  z-index: 6;
+  top: 68px;
+  right: 16px;
+  display: flex;
+  flex-direction: column;
+  width: min(330px, calc(100% - 32px));
+  max-height: calc(100% - 180px);
+  box-sizing: border-box;
+  padding: 8px 14px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 14px;
+  background: #1b2636;
+  color: #fff;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+.cu-call-people-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.cu-call-people-head h3 {
+  margin: 0;
+  font-size: 17px;
+  color: #fff;
+}
+
+.cu-call-people ul {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.cu-call-people li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+}
+
+.cu-call-people-name {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.cu-call-people-name strong {
+  display: block;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cu-call-people-name small {
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.cu-call-people-name small[data-state='in-call'] {
+  color: #6ee7a0;
+}
+
+.cu-call-people-name small[data-state='ringing'] {
+  color: #93c5fd;
+}
+
+.cu-call-people-all {
+  flex-shrink: 0;
+  margin-top: 10px;
 }
 
 /* One pane at a time (AppLayout.css): the prompt goes below the header, not over the message box. */

@@ -26,8 +26,8 @@ export interface CallsContextValue {
   declineIncoming: () => Promise<void>;
   /** Hides the ring without answering it (the call keeps ringing for the others). */
   dismissIncoming: () => void;
-  /** Starts a call in the group and opens the call screen. */
-  startCall: (groupId: string, type: 'AUDIO' | 'VIDEO') => Promise<void>;
+  /** Starts a call in the group, ringing everyone or only {@code memberIds}, and opens the call screen. */
+  startCall: (groupId: string, type: 'AUDIO' | 'VIDEO', memberIds?: readonly string[] | null) => Promise<void>;
   /** Starts a 1:1 personal call and opens the call screen. */
   startDirectCall: (targetUserId: string, type: 'AUDIO' | 'VIDEO', conversationId?: string | null) => Promise<void>;
   /** Opens the call screen and joins straight away. */
@@ -79,10 +79,20 @@ export async function startOrOpenDirectCall(
 }
 
 const autoJoinIntents = new Set<string>();
+const autoJoinListeners = new Set<(callId: string) => void>();
 
 /** Remembers that the call screen for {@code callId} should join without the pre-join step. */
 export function requestAutoJoin(callId: string): void {
   autoJoinIntents.add(callId);
+  for (const listener of Array.from(autoJoinListeners)) listener(callId);
+}
+
+/** For a call screen that is already open when its call is answered again; returns the unsubscribe function. */
+export function onAutoJoin(listener: (callId: string) => void): () => void {
+  autoJoinListeners.add(listener);
+  return () => {
+    autoJoinListeners.delete(listener);
+  };
 }
 
 /** Whether an auto-join was asked for; does not consume it (safe in render under StrictMode). */

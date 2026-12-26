@@ -18,6 +18,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -49,6 +50,7 @@ public class CallService {
     static final String MSG_BLOCKED = "You cannot call this user right now";
     static final String MSG_CALL_IN_PROGRESS = "This group already has a call in progress";
     static final String MSG_DIRECT_CALL_IN_PROGRESS = "You already have a call with this person";
+    static final String MSG_CHOOSE_MEMBERS = "Choose members of this group";
     static final String MSG_GROUP_UNAVAILABLE = "Could not reach Group Service. Try again";
     static final String MSG_LIVEKIT_UNAVAILABLE = "Could not reach the call server. Try again";
 
@@ -73,6 +75,8 @@ public class CallService {
     private CallRingRecorder ringRecorder;
     @Value("${FEATURE_DIRECT_CALLS:true}")
     private boolean directCallsEnabled = true;
+    @Value("${FEATURE_CALL_MEMBERS:true}")
+    private boolean chooseMembersEnabled = true;
 
     @Autowired
     public CallService(
@@ -122,7 +126,7 @@ public class CallService {
     }
 
     /**
-     * Starts a call in a group and rings every other member.
+     * Starts a call in a group and rings every other member, or only those the caller chose.
      *
      * <ol>
      *   <li>R-CALL-1 and R-CALL-4 of the caller's org and region must allow it.</li>
@@ -130,7 +134,8 @@ public class CallService {
      *   <li>The group must not already have a ringing or active call (FR-CALL-01).</li>
      *   <li>A LiveKit room is created that admits at most R-CALL-2 participants.</li>
      *   <li>The other members are rung through Group Service's NotifyGroup (FR-CALL-02). This is
-     *       best effort: the call stands if ringing fails, and members can still find it.</li>
+     *       best effort: the call stands if ringing fails, and members can still find it. A member
+     *       who was not chosen is not told, but can join from the group.</li>
      * </ol>
      *
      * @return the new call, ringing
@@ -145,11 +150,12 @@ public class CallService {
             throw new CallException(Reason.FORBIDDEN, MSG_VIDEO_NOT_ALLOWED);
         }
         requireMember(command.groupId(), command.startedBy());
+        List<UUID> chosen = command.memberIds() == null ? null : chosenMembers(command);
         if (callRepository.findOpenCall(command.groupId()).isPresent()) {
             throw new CallException(Reason.CONFLICT, MSG_CALL_IN_PROGRESS);
         }
 
-        CallEntity call = insert(new CallEntity(
+        CallEntity unsaved = new CallEntity(
                 command.groupId(),
                 "call-" + UUID.randomUUID(),
                 command.type(),
@@ -158,12 +164,21 @@ public class CallService {
                 command.orgId(),
                 command.eventId(),
                 now()
-        ));
+        );
+        CallEntity call = insert(chosen == null ? unsaved : unsaved.ringingOnlySome());
         createRoom(call, rules.maxParticipants());
         presence.callStarted(call.getId(), Duration.ofMinutes(rules.maxDurationMinutes()));
-        ring(call);
-        if (ringRecorder != null) {
-            ringRecorder.callStarted(call);
+        if (chosen == null) {
+            ring(call);
+            if (ringRecorder != null) {
+                ringRecorder.callStarted(call);
+            }
+        } else {
+            // Kept before ringing: the first decline already asks who was rung.
+            if (ringRecorder != null) {
+                ringRecorder.callStarted(call, chosen);
+            }
+            ringOnly(call, chosen);
         }
         chatAnnouncer.callStarted(call);
 
@@ -284,6 +299,27 @@ public class CallService {
         }
     }
 
+    /** The members the caller chose, without the caller. */
+    private List<UUID> chosenMembers(StartCallCommand command) {
+        if (!chooseMembersEnabled) {
+            throw new CallException(Reason.NOT_FOUND, "Calling some members is switched off");
+        }
+        List<UUID> chosen = command.memberIds().stream().distinct()
+                .filter(member -> !member.equals(command.startedBy()))
+                .toList();
+        Set<UUID> members;
+        try {
+            members = groupService.getMemberIds(command.groupId());
+        } catch (GroupServiceException ex) {
+            log.warn("Could not list the members of group {}", command.groupId(), ex);
+            throw new CallException(Reason.UNAVAILABLE, MSG_GROUP_UNAVAILABLE, ex);
+        }
+        if (chosen.isEmpty() || !members.containsAll(chosen)) {
+            throw new IllegalArgumentException(MSG_CHOOSE_MEMBERS);
+        }
+        return chosen;
+    }
+
     private void requireDirectCallAllowed(UUID callerId, UUID targetUserId) {
         boolean sharesGroup;
         boolean blocked;
@@ -342,7 +378,8 @@ public class CallService {
         return clock.instant().truncatedTo(ChronoUnit.MICROS);
     }
 
-    private void ring(CallEntity call) {
+    /** What a ring says about the call. */
+    static Map<String, String> ringData(CallEntity call) {
         Map<String, String> data = new LinkedHashMap<>();
         call.writeContextTo(data);
         data.put("callType", call.getType().name());
@@ -350,17 +387,36 @@ public class CallService {
         if (call.getEventId() != null) {
             data.put("eventId", call.getEventId().toString());
         }
-        String title = call.getType() == CallType.VIDEO ? "Incoming video call" : "Incoming audio call";
+        return data;
+    }
+
+    static String ringTitle(CallEntity call) {
+        return call.getType() == CallType.VIDEO ? "Incoming video call" : "Incoming audio call";
+    }
+
+    static String ringMessage(CallEntity call) {
+        return call.isDirect() ? "Tap to answer" : "Tap to join the group call";
+    }
+
+    private void ringOnly(CallEntity call, List<UUID> userIds) {
         try {
-            if (call.isDirect()) {
-                int rung = groupService.notifyUsers(List.of(call.getTargetUserId()), RING_NOTIFICATION_TYPE,
-                        title, "Tap to answer", data);
-                log.debug("Direct call {} rang {} user", call.getId(), rung);
-            } else {
-                int rung = groupService.notifyGroup(call.getGroupId(), RING_NOTIFICATION_TYPE, title,
-                        "Tap to join the group call", List.of(call.getStartedBy()), data);
-                log.debug("Call {} rang {} members", call.getId(), rung);
-            }
+            int rung = groupService.notifyUsers(userIds, RING_NOTIFICATION_TYPE, ringTitle(call), ringMessage(call),
+                    ringData(call));
+            log.debug("Call {} rang {} users", call.getId(), rung);
+        } catch (GroupServiceException ex) {
+            log.warn("Could not ring participants for call {}", call.getId(), ex);
+        }
+    }
+
+    private void ring(CallEntity call) {
+        if (call.isDirect()) {
+            ringOnly(call, List.of(call.getTargetUserId()));
+            return;
+        }
+        try {
+            int rung = groupService.notifyGroup(call.getGroupId(), RING_NOTIFICATION_TYPE, ringTitle(call),
+                    ringMessage(call), List.of(call.getStartedBy()), ringData(call));
+            log.debug("Call {} rang {} members", call.getId(), rung);
         } catch (GroupServiceException ex) {
             log.warn("Could not ring participants for call {}", call.getId(), ex);
         }

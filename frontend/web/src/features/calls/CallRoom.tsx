@@ -12,8 +12,9 @@ import {
 } from '@livekit/components-react';
 import '@livekit/components-styles';
 import { ConnectionState, RoomEvent, Track, type LocalTrackPublication } from 'livekit-client';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Badge, Button } from '../../components/ui/index.ts';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Badge, Button, Icon } from '../../components/ui/index.ts';
+import { isFlagOn } from '../../shared/flags/index.ts';
 import {
   canShareScreen,
   findSpeakerRoutes,
@@ -25,9 +26,12 @@ import {
 } from './callEnvironment.ts';
 import { DeviceNotices, GridToggle, SwitchCameraButton } from './CallControls.tsx';
 import { classifyDeviceError, type DeviceKind, type DeviceProblem, type DeviceProblems } from './callDevices.ts';
+import { AloneNotice, CallPeoplePanel } from './CallPeople.tsx';
+import type { CallsClient } from './callsClient.ts';
 import { CallStage } from './CallStage.tsx';
 import { classifyDisconnect, diffMediaState, type CallRoomDisconnect } from './callRoomLogic.ts';
 import { formatCallDuration } from './callSignals.ts';
+import { useCallPeople } from './useCallPeople.ts';
 import type { CallType, JoinCallResponse, UpdateMediaRequest } from './types.ts';
 import './calls.css';
 
@@ -47,6 +51,10 @@ export interface CallRoomProps {
   onDeviceError: (message: string) => void;
   /** What the browser refused before joining. */
   deviceProblems?: DeviceProblems;
+  client: CallsClient;
+  /** Everyone who may be in the call, with the user. */
+  memberIds: readonly string[];
+  onRingError: (error: unknown) => void;
 }
 
 /**
@@ -67,6 +75,9 @@ export default function CallRoom({
   onMediaChange,
   onDeviceError,
   deviceProblems,
+  client,
+  memberIds,
+  onRingError,
 }: CallRoomProps) {
   const isVideo = callType === 'VIDEO';
   // Initial devices follow what Call Service recorded for this join; changes are synced back.
@@ -98,12 +109,27 @@ export default function CallRoom({
       onDisconnected={(reason) => onDisconnected(classifyDisconnect(reason))}
     >
       <LayoutContextProvider>
-        <CallHeader
-          groupName={groupName}
-          callType={callType}
-          startedAt={join.call.startedAt}
-          ringing={join.call.status === 'RINGING'}
-        />
+        {isFlagOn('FEATURE_CALL_MEMBERS') ? (
+          <HeaderWithPeople
+            groupName={groupName}
+            callType={callType}
+            startedAt={join.call.startedAt}
+            ringing={join.call.status === 'RINGING'}
+            client={client}
+            callId={join.call.callId}
+            memberIds={memberIds}
+            names={names}
+            selfId={selfId}
+            onRingError={onRingError}
+          />
+        ) : (
+          <CallHeader
+            groupName={groupName}
+            callType={callType}
+            startedAt={join.call.startedAt}
+            ringing={join.call.status === 'RINGING'}
+          />
+        )}
         <DeviceProblemNotices problems={problems} onProblem={setProblem} />
         <CallStage selfId={selfId} names={names} isVideo={isVideo} gridOnly={gridOnly} backCamera={backCamera} />
         <div className="cu-call-controls">
@@ -191,17 +217,79 @@ function DeviceProblemNotices({
   );
 }
 
-function CallHeader({
-  groupName,
-  callType,
-  startedAt,
-  ringing,
-}: {
+interface CallHeaderProps {
   groupName: string;
   callType: CallType;
   startedAt: string;
   ringing: boolean;
+  children?: ReactNode;
+}
+
+/** The header with the People button, its panel, and the way to ring the others again. */
+function HeaderWithPeople({
+  client,
+  callId,
+  memberIds,
+  names,
+  selfId,
+  onRingError,
+  ringing,
+  ...header
+}: Omit<CallHeaderProps, 'children'> & {
+  client: CallsClient;
+  callId: string;
+  memberIds: readonly string[];
+  names: ReadonlyMap<string, string>;
+  selfId: string;
+  onRingError: (error: unknown) => void;
 }) {
+  const [open, setOpen] = useState(false);
+  const { people, known, alone, ringingIds, ring } = useCallPeople({
+    client,
+    callId,
+    memberIds,
+    watching: open,
+    onError: onRingError,
+  });
+  const connected = useConnectionState() === ConnectionState.Connected;
+  return (
+    <>
+      <CallHeader {...header} ringing={known ? people.some(({ state }) => state === 'ringing') : ringing}>
+        <button
+          type="button"
+          className="cu-call-people-button"
+          aria-label="People"
+          title="People"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          <Icon name="users" size={20} />
+        </button>
+      </CallHeader>
+      {alone && known && connected && !open && (
+        <AloneNotice
+          people={people}
+          names={names}
+          busy={ringingIds.size > 0}
+          onRing={(ids) => void ring(ids)}
+          onChoose={() => setOpen(true)}
+        />
+      )}
+      {open && (
+        <CallPeoplePanel
+          people={people}
+          names={names}
+          selfId={selfId}
+          busyIds={ringingIds}
+          onRing={(ids) => void ring(ids)}
+          onClose={() => setOpen(false)}
+        />
+      )}
+    </>
+  );
+}
+
+function CallHeader({ groupName, callType, startedAt, ringing, children }: CallHeaderProps) {
   const participants = useParticipants();
   const connectionState = useConnectionState();
   const [now, setNow] = useState(() => Date.now());
@@ -231,10 +319,11 @@ function CallHeader({
             {connectionState === ConnectionState.Reconnecting ? 'Reconnecting…' : 'Connecting…'}
           </span>
         ) : waiting ? (
-          <Badge tone="accent">Ringing members…</Badge>
+          <Badge tone="accent">Ringing…</Badge>
         ) : (
           <Badge tone="success">{Number.isFinite(startedMs) ? formatCallDuration(now - startedMs) : 'Live'}</Badge>
         )}
+        {children}
       </div>
     </div>
   );

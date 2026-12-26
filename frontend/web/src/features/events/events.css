@@ -250,6 +250,90 @@
   overflow-wrap: anywhere;
 }
 
+/* ---------- Place ---------- */
+
+.cu-event-place {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 5px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.cu-event-place .cu-icon {
+  flex: none;
+  margin-top: 2px;
+}
+
+a.cu-event-place {
+  color: var(--accent-text);
+  text-decoration: none;
+}
+
+a.cu-event-place:hover {
+  text-decoration: underline;
+}
+
+.cu-event-place small {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.cu-event-place-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.cu-event-place-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cu-event-place-set {
+  color: var(--success-text);
+  font-size: 14px;
+}
+
+.cu-event-picker {
+  margin-top: 10px;
+}
+
+.cu-event-picker-map {
+  height: 260px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+  /* Leaflet's panes stay below the dialog's own layers. */
+  isolation: isolate;
+}
+
+.cu-event-picker-map.leaflet-container {
+  cursor: crosshair;
+  font: inherit;
+}
+
+.cu-event-pin {
+  background: none;
+  border: none;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.4));
+}
+
+.cu-event-picker-hint {
+  margin: 6px 0;
+  color: var(--text);
+  font-size: 14px;
+}
+
+.cu-event-picker-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .cu-event-description {
   margin: 0;
   white-space: pre-wrap;

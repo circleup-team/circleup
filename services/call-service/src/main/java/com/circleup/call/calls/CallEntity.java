@@ -75,6 +75,14 @@ public class CallEntity {
     @Column(name = "ended_by")
     private UUID endedBy;
 
+    /** False when the caller chose whom to ring. */
+    @Column(name = "rings_everyone", nullable = false, updatable = false)
+    private boolean ringsEveryone = true;
+
+    /** When someone in the call last rang again; null if nobody did. */
+    @Column(name = "last_rung_at")
+    private Instant lastRungAt;
+
     protected CallEntity() {
         // For JPA.
     }
@@ -102,6 +110,12 @@ public class CallEntity {
         this.orgId = orgId;
         this.eventId = eventId;
         this.startedAt = startedAt;
+    }
+
+    /** Only the members the caller chose are rung. For a call that is not saved yet. */
+    CallEntity ringingOnlySome() {
+        this.ringsEveryone = false;
+        return this;
     }
 
     /** A new 1:1 personal call, ringing only the peer. */
@@ -152,6 +166,19 @@ public class CallEntity {
         if (groupId != null) {
             target.put("groupId", groupId.toString());
         }
+    }
+
+    public boolean ringsEveryone() {
+        return ringsEveryone;
+    }
+
+    public void rungAgain(Instant now) {
+        this.lastRungAt = now;
+    }
+
+    /** When the phones last started ringing. */
+    public Instant getRungAt() {
+        return lastRungAt == null ? startedAt : lastRungAt;
     }
 
     public boolean isEnded() {

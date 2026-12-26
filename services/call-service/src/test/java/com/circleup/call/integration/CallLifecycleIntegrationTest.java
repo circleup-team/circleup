@@ -13,6 +13,7 @@ import com.circleup.call.calls.CallType;
 import com.circleup.call.calls.JoinCallRequest;
 import com.circleup.call.calls.JoinCallResponse;
 import com.circleup.call.calls.StartCallCommand;
+import com.circleup.call.calls.StartCallRequest;
 import com.circleup.call.calls.UpdateMediaRequest;
 import com.circleup.call.exception.CallException;
 import com.circleup.call.exception.CallException.Reason;
@@ -280,6 +281,103 @@ class CallLifecycleIntegrationTest {
     }
 
     @Test
+    void aCallToChosenMembersRingsOnlyThemAndEndsWhenTheyDecline() {
+        CallDto call = startWith(List.of(ANNA));
+        lifecycle.join(call.callId(), user(CALLER), null);
+
+        assertThat(GROUPS.groupNotifications).as("the group is not rung").isEmpty();
+        assertThat(GROUPS.userNotifications).singleElement().satisfies(ring -> {
+            assertThat(ring.getNotificationType()).isEqualTo(CallService.RING_NOTIFICATION_TYPE);
+            assertThat(ring.getUserIdsList()).containsExactly(ANNA.toString());
+        });
+        assertThat(callService.getActiveCall(GROUP, BEN)).as("the others can still find it").isPresent();
+
+        CallDto declined = lifecycle.decline(call.callId(), ANNA);
+        assertThat(declined.endReason()).as("Ben was not asked").isEqualTo(CallEndReason.EVERYONE_DECLINED);
+        assertThat(GROUPS.groupNotifications).as("Ben hears nothing of the end either").isEmpty();
+        assertThat(GROUPS.userNotifications.getLast()).satisfies(ended -> {
+            assertThat(ended.getNotificationType()).isEqualTo(CallLifecycleService.ENDED_NOTIFICATION_TYPE);
+            assertThat(ended.getUserIdsList()).contains(ANNA.toString(), CALLER.toString())
+                    .doesNotContain(BEN.toString());
+        });
+    }
+
+    @Test
+    void onlyMembersOfTheGroupCanBeChosen() {
+        for (List<UUID> chosen : List.of(List.<UUID>of(), List.of(CALLER), List.of(ANNA, UUID.randomUUID()))) {
+            assertThat(catchThrowableOfType(IllegalArgumentException.class, () -> startWith(chosen)))
+                    .hasMessage("Choose members of this group");
+        }
+        assertThat(callService.getActiveCall(GROUP, CALLER)).isEmpty();
+    }
+
+    @Test
+    void someoneWhoDeclinedOrLeftCanBeRungAgain() {
+        CallDto call = start(CallType.VIDEO);
+        lifecycle.join(call.callId(), user(CALLER), null);
+        lifecycle.join(call.callId(), user(ANNA), null);
+        lifecycle.leave(call.callId(), ANNA);
+        lifecycle.decline(call.callId(), BEN);
+        jdbc.update("UPDATE call_rings SET rung_at = rung_at - INTERVAL '30 seconds'");
+        assertThat(lifecycle.getCall(call.callId(), CALLER).away())
+                .extracting(away -> away.userId() + ":" + (away.declinedAt() != null) + ":" + (away.leftAt() != null))
+                .containsExactlyInAnyOrder(ANNA + ":false:true", BEN + ":true:false");
+        GROUPS.userNotifications.clear();
+
+        assertThat(lifecycle.ring(call.callId(), user(CALLER), List.of(ANNA)).rungUserIds()).containsExactly(ANNA);
+        assertThat(GROUPS.userNotifications).singleElement().satisfies(ring -> {
+            assertThat(ring.getNotificationType()).isEqualTo(CallService.RING_NOTIFICATION_TYPE);
+            assertThat(ring.getUserIdsList()).containsExactly(ANNA.toString());
+            assertThat(ring.getDataMap()).containsEntry("rungBy", CALLER.toString())
+                    .containsEntry("callId", call.callId().toString());
+        });
+
+        assertThat(lifecycle.ring(call.callId(), user(CALLER), null).rungUserIds())
+                .as("everyone who is away, but not Anna twice in a row").containsExactly(BEN);
+        lifecycle.join(call.callId(), user(ANNA), null);
+        lifecycle.leave(call.callId(), ANNA);
+        assertThat(lifecycle.ring(call.callId(), user(CALLER), List.of(ANNA)).rungUserIds())
+                .as("Anna answered that ring and left").containsExactly(ANNA);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM call_declines WHERE call_id = ?", Integer.class,
+                call.callId())).as("the old decline is gone").isZero();
+    }
+
+    @Test
+    void theCallerWhoLeftCanBeRungAndDecline() {
+        CallDto call = start(CallType.AUDIO);
+        lifecycle.join(call.callId(), user(CALLER), null);
+        lifecycle.join(call.callId(), user(ANNA), null);
+        lifecycle.leave(call.callId(), CALLER);
+
+        assertThat(lifecycle.ring(call.callId(), user(ANNA), List.of(CALLER)).rungUserIds()).containsExactly(CALLER);
+        assertThat(lifecycle.decline(call.callId(), CALLER).status()).isEqualTo(CallStatus.ACTIVE);
+    }
+
+    @Test
+    void someoneNotCalledAtFirstCanBeRungLater() {
+        CallDto call = startWith(List.of(ANNA));
+        lifecycle.join(call.callId(), user(CALLER), null);
+        lifecycle.ring(call.callId(), user(CALLER), List.of(BEN));
+
+        assertThat(lifecycle.decline(call.callId(), ANNA).status()).as("Ben is ringing too")
+                .isEqualTo(CallStatus.RINGING);
+        assertThat(lifecycle.decline(call.callId(), BEN).endReason()).isEqualTo(CallEndReason.EVERYONE_DECLINED);
+    }
+
+    @Test
+    void onlySomeoneInAnOpenCallCanRingItsMembers() {
+        CallDto call = start(CallType.AUDIO);
+        assertRefused(() -> lifecycle.ring(call.callId(), user(ANNA), List.of(BEN)), Reason.CONFLICT,
+                "Join the call to ring someone");
+        lifecycle.join(call.callId(), user(CALLER), null);
+        assertThat(catchThrowableOfType(IllegalArgumentException.class,
+                () -> lifecycle.ring(call.callId(), user(CALLER), List.of(UUID.randomUUID())))).isNotNull();
+        lifecycle.end(call.callId(), CALLER);
+        assertRefused(() -> lifecycle.ring(call.callId(), user(CALLER), null), Reason.CONFLICT,
+                "This call has ended");
+    }
+
+    @Test
     void anAnsweredCallDoesNotEndWhenTheRestDecline() {
         CallDto call = start(CallType.AUDIO);
         lifecycle.join(call.callId(), user(ANNA), null);
@@ -442,6 +540,11 @@ class CallLifecycleIntegrationTest {
 
     private CallDto start(CallType type) {
         return callService.startCall(new StartCallCommand(GROUP, CALLER, type, null, "IN-KL", "org-1"));
+    }
+
+    private CallDto startWith(List<UUID> chosen) {
+        return callService.startCall(StartCallCommand.byUser(user(CALLER), GROUP,
+                new StartCallRequest(CallType.AUDIO, chosen)));
     }
 
     private static CurrentUser user(UUID userId) {

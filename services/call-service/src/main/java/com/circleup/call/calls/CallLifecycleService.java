@@ -13,9 +13,12 @@ import com.circleup.call.rules.CallRuleService;
 import com.circleup.call.rules.EffectiveCallRules;
 import com.circleup.common.security.CurrentUser;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,6 +28,7 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 /**
@@ -55,7 +59,11 @@ public class CallLifecycleService {
     static final String MSG_BLOCKED = "You cannot join this call right now";
     static final String MSG_MAY_NOT_END =
             "Only the person who started the call or a group admin can end it for everyone";
+    static final String MSG_CHOOSE_MEMBERS = "Choose members of this group";
     static final String MSG_GROUP_UNAVAILABLE = "Could not reach Group Service. Try again";
+
+    /** The same person is not rung twice within this time, unless they declined. */
+    static final Duration RING_PAUSE = Duration.ofSeconds(10);
 
     private static final Logger log = LoggerFactory.getLogger(CallLifecycleService.class);
 
@@ -69,6 +77,8 @@ public class CallLifecycleService {
     private final CallPresence presence;
     private final CallEndAnnouncer endAnnouncer;
     private final Clock clock;
+    @Value("${FEATURE_CALL_MEMBERS:true}")
+    private boolean ringMembersEnabled = true;
 
     @Autowired
     public CallLifecycleService(
@@ -166,6 +176,53 @@ public class CallLifecycleService {
     }
 
     /**
+     * Rings people who are not in the call: those who declined, left or did not answer, and members
+     * of the group who were not called. Only someone in the call can do this.
+     *
+     * @param userIds whom to ring; null for everyone who is not in the call
+     * @throws IllegalArgumentException if one of them cannot be in this call
+     * @throws CallException NOT_FOUND, FORBIDDEN, CONFLICT (ended, or not in the call), UNAVAILABLE
+     */
+    public RingResponse ring(UUID callId, CurrentUser user, List<UUID> userIds) {
+        if (!ringMembersEnabled) {
+            throw new CallException(Reason.NOT_FOUND, "Ringing again is switched off");
+        }
+        CallEntity call = find(callId);
+        requireCallAccess(call, user.userId());
+        if (!ruleService.getEffectiveRules(user.orgId(), user.region()).callsEnabled()) {
+            throw new CallException(Reason.FORBIDDEN, MSG_CALLS_DISABLED);
+        }
+        Set<UUID> others;
+        if (call.isDirect()) {
+            requireNotBlocked(call.getStartedBy(), call.getTargetUserId());
+            others = new HashSet<>(Set.of(call.getStartedBy(), call.getTargetUserId()));
+        } else {
+            try {
+                others = new HashSet<>(groupService.getMemberIds(call.getGroupId()));
+            } catch (GroupServiceException ex) {
+                log.warn("Could not list the members of group {}", call.getGroupId(), ex);
+                throw new CallException(Reason.UNAVAILABLE, MSG_GROUP_UNAVAILABLE, ex);
+            }
+        }
+        others.remove(user.userId());
+        Collection<UUID> targets = userIds == null ? others : userIds;
+        if (!others.containsAll(targets)) {
+            throw new IllegalArgumentException(MSG_CHOOSE_MEMBERS);
+        }
+
+        Instant now = now();
+        List<UUID> rung = store.ringAgain(callId, user.userId(), targets, now.minus(RING_PAUSE), now);
+        if (!rung.isEmpty()) {
+            Map<String, String> data = CallService.ringData(call);
+            data.put("rungBy", user.userId().toString());
+            notifyUsers(rung, CallService.RING_NOTIFICATION_TYPE, CallService.ringTitle(call),
+                    CallService.ringMessage(call), data);
+            log.info("{} rang {} people for call {}", user.userId(), rung.size(), callId);
+        }
+        return new RingResponse(rung);
+    }
+
+    /**
      * Turns down the ring (FR-CALL-04). The caller is told; if the call is still ringing and every
      * other member has declined, it ends. Declining twice, or declining a call that has ended,
      * changes nothing.
@@ -193,8 +250,10 @@ public class CallLifecycleService {
             Map<String, String> data = callData(after);
             data.put("userId", userId.toString());
             String declineText = after.isDirect() ? "Call declined" : "A member declined your call";
-            notifyUsers(List.of(after.getStartedBy()), DECLINED_NOTIFICATION_TYPE, "Call declined",
-                    declineText, data);
+            if (!userId.equals(after.getStartedBy())) {
+                notifyUsers(List.of(after.getStartedBy()), DECLINED_NOTIFICATION_TYPE, "Call declined",
+                        declineText, data);
+            }
         }
         if (outcome.ended()) {
             endAnnouncer.callEnded(after, null);

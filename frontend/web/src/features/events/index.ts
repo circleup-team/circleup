@@ -4,6 +4,7 @@ export { EventListItem, EventListView, EventPhaseBadge } from './EventList.tsx';
 export type { EventListItemProps, EventListViewProps } from './EventList.tsx';
 export { EventJoinNowView, EventNotices } from './EventNotices.tsx';
 export type { EventJoinNowViewProps, EventNoticesProps } from './EventNotices.tsx';
+export { EventPlace } from './EventPlace.tsx';
 export { EventPage } from './EventPage.tsx';
 export type { EventPageProps } from './EventPage.tsx';
 export { AttendeesView, EventCallPanelView, RemindersPanelView, RsvpPanelView } from './EventPanels.tsx';

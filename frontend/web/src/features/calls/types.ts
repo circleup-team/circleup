@@ -72,6 +72,16 @@ export interface ParticipantDto {
 export interface CallDetailsDto {
   call: CallDto;
   participants: ParticipantDto[];
+  /** Everyone who was rung, declined or left, and is not in the call now. */
+  away?: AwayMemberDto[];
+}
+
+/** Someone who is not in the call: when they were last rung, declined and left. */
+export interface AwayMemberDto {
+  userId: string;
+  rungAt: string | null;
+  declinedAt: string | null;
+  leftAt: string | null;
 }
 
 /** {@code POST /api/v1/calls/{callId}/join}: how the microphone and camera start out. */

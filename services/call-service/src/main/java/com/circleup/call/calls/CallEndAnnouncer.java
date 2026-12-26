@@ -8,10 +8,12 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Component;
 
 /**
@@ -32,6 +34,8 @@ public class CallEndAnnouncer {
     private final GroupServiceClient groupService;
     private final CallPresence presence;
     private CallChatAnnouncer chatAnnouncer = CallChatAnnouncer.NOOP;
+    private CallRingStore rings;
+    private CallParticipantRepository participants;
 
     public CallEndAnnouncer(LiveKitRoomClient liveKit, GroupServiceClient groupService, CallPresence presence) {
         this.liveKit = liveKit;
@@ -45,9 +49,17 @@ public class CallEndAnnouncer {
         this.chatAnnouncer = chatAnnouncer;
     }
 
+    /** Finds who a call to some members was about; without it the whole group is told of its end. */
+    @Autowired(required = false)
+    public void setPeople(CallRingStore rings, CallParticipantRepository participants) {
+        this.rings = rings;
+        this.participants = participants;
+    }
+
     /**
      * @param call    a call that has ended
-     * @param endedBy left out of the notification, since they know; null to tell every member
+     * @param endedBy left out of the notification, since they know; null to tell everyone the call
+     *                was about: the group, or whom the caller chose and who joined
      */
     public void callEnded(CallEntity call, UUID endedBy) {
         presence.callEnded(call.getId());
@@ -66,11 +78,19 @@ public class CallEndAnnouncer {
                 if (!targets.isEmpty()) {
                     groupService.notifyUsers(targets, ENDED_NOTIFICATION_TYPE, "Call ended", msg, data);
                 }
+            } else if (!call.ringsEveryone() && rings != null) {
+                Set<UUID> targets = rings.findUserIds(call.getId());
+                targets.add(call.getStartedBy());
+                targets.addAll(participants.findUserIdsByCallId(call.getId()));
+                targets.remove(endedBy);
+                if (!targets.isEmpty()) {
+                    groupService.notifyUsers(targets, ENDED_NOTIFICATION_TYPE, "Call ended", msg, data);
+                }
             } else {
                 groupService.notifyGroup(call.getGroupId(), ENDED_NOTIFICATION_TYPE, "Call ended",
                         msg, endedBy == null ? List.of() : List.of(endedBy), data);
             }
-        } catch (GroupServiceException ex) {
+        } catch (GroupServiceException | DataAccessException ex) {
             log.warn("Could not tell participants that call {} ended", call.getId(), ex);
         }
         chatAnnouncer.callEnded(call);

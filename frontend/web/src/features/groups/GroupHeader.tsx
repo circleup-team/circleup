@@ -13,10 +13,12 @@ export interface GroupHeaderProps {
   onSearch: () => void;
   /** The group's call; null when calls are not available. */
   call: Omit<CallButtonViewProps, 'compact'> | null;
+  /** The dialog that asks whom to call; kept apart from the buttons, which come and go with the width. */
+  callPicker?: ReactNode;
 }
 
 /** The bar above an open chat: who it is with, calls, search and the group's info panel. */
-export function GroupHeader({ id, name, status, infoOpen, onBack, onToggleInfo, onSearch, call }: GroupHeaderProps) {
+export function GroupHeader({ id, name, status, infoOpen, onBack, onToggleInfo, onSearch, call, callPicker }: GroupHeaderProps) {
   const headerRef = useRef<HTMLElement | null>(null);
   const compact = useNarrow(headerRef, COMPACT_WIDTH);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -76,6 +78,7 @@ export function GroupHeader({ id, name, status, infoOpen, onBack, onToggleInfo, 
       {compact && menuOpen && (
         <PopupMenu label="Chat" className="cu-group-header-menu" items={menuItems} onClose={() => setMenuOpen(false)} />
       )}
+      {callPicker}
     </header>
   );
 }

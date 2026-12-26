@@ -1,7 +1,7 @@
 # Call Service APISIX routes (owner: Person D, Task D-11; Call Service ports: REST 8082 / HTTPS).
 # Compose: infra/compose/call.compose.yml. After editing, run build-apisix-yaml.py and validate_apisix.py.
 #   call-group-scoped    POST /api/v1/groups/{groupId}/calls, GET .../calls/active
-#   call-protected-user  GET /api/v1/calls/{callId}, POST .../join|decline|leave|end, PATCH .../media,
+#   call-protected-user  GET /api/v1/calls/{callId}, POST .../join|ring|decline|leave|end, PATCH .../media,
 #                        GET /api/v1/call/rules/effective
 #   call-admin           GET /api/v1/admin/call/rules, PUT /api/v1/admin/call/rules/{scope}/{scopeId},
 #                        GET /api/v1/admin/calls/active (admin portal list of open calls, D-15)
