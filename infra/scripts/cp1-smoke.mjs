@@ -1,6 +1,7 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { assertSafeTarget } from './stack-safety.mjs';
 
 function buildRandomUser(label) {
   const tag = randomBytes(4).toString('hex');
@@ -131,6 +132,7 @@ export async function runCp1Flow({
 
 const isDirectRun = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isDirectRun) {
+  assertSafeTarget(process.env.GATEWAY_URL || 'http://127.0.0.1:9080');
   runCp1Flow().catch((err) => {
     console.error('[FAIL] CP1 flow stopped:', err.message);
     process.exit(1);

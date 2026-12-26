@@ -14,4 +14,7 @@ public interface CallParticipantRepository extends JpaRepository<CallParticipant
     List<CallParticipantEntity> findByCallIdAndLeftAtIsNullOrderByJoinedAtAsc(UUID callId);
 
     long countByCallIdAndLeftAtIsNull(UUID callId);
+
+    /** When this user first joined the call; empty if they never did. */
+    Optional<CallParticipantEntity> findFirstByCallIdAndUserIdOrderByJoinedAtAsc(UUID callId, UUID userId);
 }

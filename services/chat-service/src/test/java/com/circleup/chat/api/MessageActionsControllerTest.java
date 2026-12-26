@@ -17,6 +17,7 @@ import com.circleup.chat.messages.MessageController;
 import com.circleup.chat.messages.MessageDto;
 import com.circleup.chat.messages.MessageService;
 import com.circleup.chat.messages.MessageType;
+import com.circleup.chat.messages.PinDuration;
 import com.circleup.common.security.CurrentUser;
 import java.time.Instant;
 import java.util.List;
@@ -80,13 +81,24 @@ class MessageActionsControllerTest {
     void pinUnpinAndFetchPinnedReturnExpectedPayloads() throws Exception {
         MessageDto pinned = new MessageDto(
                 MESSAGE_ID, GROUP, USER_ID, MessageType.TEXT, "Gate 2",
-                NOW, false, null, null, null, null, null, null, NOW, USER_ID, null);
-        when(messageService.pin(CURRENT_USER, GROUP, MESSAGE_ID)).thenReturn(pinned);
+                NOW, false, null, null, null, null, null, null, NOW, USER_ID, null, null, NOW.plusSeconds(86_400), null);
+        when(messageService.pin(CURRENT_USER, GROUP, MESSAGE_ID, PinDuration.DAY)).thenReturn(pinned);
+        when(messageService.pin(CURRENT_USER, GROUP, MESSAGE_ID, PinDuration.ALWAYS)).thenReturn(pinned);
         when(messageService.pinned(USER_ID, GROUP)).thenReturn(List.of(pinned));
 
+        // Without a body, as before durations: the pin stays.
         mockMvc.perform(post("/api/chat/groups/" + GROUP + "/messages/" + MESSAGE_ID + "/pin")
                         .with(authentication(USER)))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/chat/groups/" + GROUP + "/messages/" + MESSAGE_ID + "/pin")
+                        .with(authentication(USER)).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"duration\":\"forever\"}"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/chat/groups/" + GROUP + "/messages/" + MESSAGE_ID + "/pin")
+                        .with(authentication(USER)).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"duration\":\"24h\"}"))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.pinnedUntil").value("2026-12-26T10:05:00Z"))
                 .andExpect(jsonPath("$.pinnedAt").value("2026-12-25T10:05:00Z"))
                 .andExpect(jsonPath("$.pinnedBy").value(USER_ID.toString()));
 

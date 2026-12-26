@@ -13,6 +13,7 @@ export { Drawer } from './Drawer.tsx';
 export type { DrawerProps, DrawerSide } from './Drawer.tsx';
 export { EmptyState } from './EmptyState.tsx';
 export type { EmptyStateProps } from './EmptyState.tsx';
+export { useNarrow } from './useNarrow.ts';
 export { Icon } from './Icon.tsx';
 export type { IconName } from './Icon.tsx';
 export { Input } from './Input.tsx';

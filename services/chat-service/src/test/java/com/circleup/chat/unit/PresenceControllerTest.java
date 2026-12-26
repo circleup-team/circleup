@@ -10,6 +10,8 @@ import static org.mockito.Mockito.when;
 import com.circleup.chat.exception.ChatException;
 import com.circleup.chat.grpc.client.GroupServiceClient;
 import com.circleup.chat.membership.MembershipGuard;
+import com.circleup.chat.presence.ChatPrivacyController;
+import com.circleup.chat.presence.LastSeenPrivacyStore;
 import com.circleup.chat.presence.OnlineUsers;
 import com.circleup.chat.presence.OnlineUsers.UserPresence;
 import com.circleup.chat.presence.PresenceController;
@@ -41,7 +43,7 @@ class PresenceControllerTest {
         PresenceController controller = controller(true);
 
         assertThat(controller.presence(ASHA, GROUP).members())
-                .containsExactly(new UserPresence(ASHA.userId(), false, null));
+                .containsExactly(new UserPresence(ASHA.userId(), false, null, false));
         ChatException refused = catchThrowableOfType(ChatException.class, () -> controller.presence(OUTSIDER, GROUP));
         assertThat(refused.getReason()).isEqualTo(ChatException.Reason.FORBIDDEN);
     }
@@ -56,8 +58,15 @@ class PresenceControllerTest {
         assertThat(refused.getReason()).isEqualTo(ChatException.Reason.NOT_FOUND);
     }
 
+    @Test
+    void withLastSeenPrivacyOffItsEndpointsAreNotThere() {
+        ChatPrivacyController off = new ChatPrivacyController(mock(LastSeenPrivacyStore.class), false);
+        ChatException refused = catchThrowableOfType(ChatException.class, () -> off.get(ASHA));
+        assertThat(refused.getReason()).isEqualTo(ChatException.Reason.NOT_FOUND);
+    }
+
     private PresenceController controller(boolean enabled) {
         return new PresenceController(new MembershipGuard(groups),
-                new OnlineUsers(redis, Clock.systemUTC(), Duration.ofSeconds(60), enabled));
+                new OnlineUsers(redis, Clock.systemUTC(), Duration.ofSeconds(60), enabled), mock(LastSeenPrivacyStore.class));
     }
 }

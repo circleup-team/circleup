@@ -9,26 +9,6 @@
   min-height: 0;
 }
 
-.cu-chat {
-  background-color: var(--chat-bg);
-}
-
-.cu-chat::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  z-index: 0;
-  background-color: var(--chat-doodle-tint, rgba(148, 163, 184, 1));
-  opacity: var(--chat-doodle-opacity, 0.085);
-  -webkit-mask-image: url('/assets/chat-doodle-pattern.svg');
-  mask-image: url('/assets/chat-doodle-pattern.svg');
-  -webkit-mask-repeat: repeat;
-  mask-repeat: repeat;
-  -webkit-mask-size: 320px 320px;
-  mask-size: 320px 320px;
-}
-
 /* The connection and read-only state float over the messages; "Live" is for screen readers only. */
 .cu-chat-head {
   position: absolute;
@@ -88,6 +68,9 @@
   display: flex;
   flex-direction: column;
   background: transparent;
+  /* Cards measure themselves against the chat (cqi), not the window: the chat can be a narrow pane. */
+  container-type: inline-size;
+  --card-room: calc(100cqi - 124px);
 }
 
 .cu-chat-log > * {
@@ -159,6 +142,11 @@
   gap: 4px;
   max-width: min(86%, 560px);
   padding-left: 42px;
+}
+
+/* Only one other person writes here: no avatars and names. */
+.cu-chat-direct .cu-chat-msg:not(.cu-chat-msg-own) {
+  padding-left: 0;
 }
 
 .cu-chat-msg-first {
@@ -391,6 +379,68 @@
   width: calc(100% - 32px);
   max-width: 760px;
   margin: 6px auto;
+}
+
+/* Someone is writing: three dots where their message will be. */
+.cu-chat-typing {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding-top: 6px;
+  animation: cu-fade-in 160ms ease-out;
+}
+
+.cu-chat-typing-bubble {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  max-width: min(70%, 320px);
+  padding: 6px 14px 10px 12px;
+  border-radius: 14px 14px 14px 4px;
+  background: var(--bubble-in);
+}
+
+.cu-chat-typing-name {
+  overflow: hidden;
+  font-size: 0.86rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cu-chat-typing-dots {
+  display: flex;
+  gap: 5px;
+}
+
+.cu-chat-typing-dots i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text);
+  animation: cu-typing-dot 1.2s ease-in-out infinite;
+}
+
+.cu-chat-typing-dots i:nth-child(2) {
+  animation-delay: 0.16s;
+}
+
+.cu-chat-typing-dots i:nth-child(3) {
+  animation-delay: 0.32s;
+}
+
+@keyframes cu-typing-dot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.4;
+    transform: none;
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-4px);
+  }
 }
 
 /* Reactions: chips under the text, and the row at the top of the message menu. */
@@ -759,7 +809,7 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  min-width: min(290px, 70vw);
+  min-width: min(290px, var(--card-room));
   margin-top: 2px;
 }
 
@@ -1038,6 +1088,90 @@
   height: 32px;
 }
 
+/* How long a pin lasts, and the list of pins */
+.cu-pin-durations {
+  display: flex;
+  flex-direction: column;
+}
+
+.cu-pin-duration {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 46px;
+  padding: 0 8px;
+  border-radius: 8px;
+  color: var(--text-h);
+  cursor: pointer;
+}
+
+.cu-pin-duration:hover {
+  background: var(--row-hover);
+}
+
+.cu-pin-duration input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.cu-pinned-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cu-pinned-list li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cu-pinned-list-open {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 0;
+  border-left: 3px solid var(--accent);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-h);
+  font: inherit;
+  font-size: 0.9rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cu-pinned-list-open:hover,
+.cu-pinned-list-open:focus-visible {
+  outline: 0;
+  background: var(--row-hover);
+}
+
+.cu-pinned-list-open strong {
+  color: var(--accent-text);
+  font-size: 0.82rem;
+}
+
+.cu-pinned-list-open span {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.cu-pinned-list-open small {
+  color: var(--text);
+}
+
 /* Edited / Forwarded message labels */
 .cu-chat-edited {
   font-size: 0.71rem;
@@ -1178,7 +1312,7 @@
   margin-bottom: 4px;
   border-radius: 10px;
   overflow: hidden;
-  max-width: min(320px, 70vw);
+  max-width: min(320px, var(--card-room));
 }
 
 .cu-chat-photo-btn {
@@ -1233,8 +1367,9 @@
   align-items: center;
   gap: 10px;
   width: 100%;
-  min-width: 220px;
-  max-width: min(320px, 72vw);
+  min-width: min(220px, var(--card-room));
+  max-width: min(320px, var(--card-room));
+  box-sizing: border-box;
   padding: 10px 12px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 10px;
@@ -1335,13 +1470,176 @@
   color: var(--text-muted);
 }
 
+/* Voice messages (FEATURE_VOICE_MESSAGES): the recorder in place of the message box, and the player. */
+.cu-chat-recording {
+  align-items: center;
+  gap: 8px;
+  padding-right: 14px;
+}
+
+.cu-chat-rec-dot {
+  flex-shrink: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--text);
+}
+
+.cu-chat-rec-dot-on {
+  background: var(--danger);
+  animation: cu-rec-dot 1.2s ease-in-out infinite;
+}
+
+@keyframes cu-rec-dot {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+.cu-chat-rec-time {
+  color: var(--text-h);
+  font-variant-numeric: tabular-nums;
+}
+
+.cu-chat-rec-level {
+  flex: 1 1 60px;
+  max-width: 180px;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: rgba(128, 128, 128, 0.25);
+}
+
+.cu-chat-rec-level span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--accent);
+  transform-origin: left;
+  transition: transform 100ms linear;
+}
+
+.cu-chat-rec-silent {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 0 0 6px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--danger);
+  font-size: 0.88rem;
+}
+
+.cu-chat-rec-silent select {
+  flex: 1 1 180px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 36px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text-h);
+  font: inherit;
+}
+
+.cu-chat-rec-status {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+  font-size: 0.9rem;
+}
+
+.cu-chat-voice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(260px, var(--card-room));
+  margin: 2px 0;
+}
+
+.cu-chat-voice-play {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-button);
+  cursor: pointer;
+}
+
+.cu-chat-voice-play:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.cu-chat-voice-track {
+  flex: 1;
+  min-width: 0;
+}
+
+.cu-chat-voice-track input {
+  display: block;
+  width: 100%;
+  height: 20px;
+  margin: 0;
+  appearance: none;
+  /* The played part, then the rest: a line in the middle of the box that takes the clicks. */
+  background:
+    linear-gradient(var(--accent), var(--accent)) left center / var(--played) 4px no-repeat,
+    linear-gradient(rgba(128, 128, 128, 0.45), rgba(128, 128, 128, 0.45)) center / 100% 4px no-repeat;
+  cursor: pointer;
+}
+
+.cu-chat-voice-track input::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.cu-chat-voice-track input::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.cu-chat-voice-track input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.cu-chat-voice-track span {
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cu-chat-rec-dot-on {
+    animation: none;
+  }
+}
+
 /* A message about something another service owns (cards/PreviewCard.tsx). */
 .cu-chat-card {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 10px;
-  min-width: min(220px, 60vw);
+  min-width: min(220px, var(--card-room));
 }
 
 .cu-chat-card-icon {
@@ -1372,7 +1670,7 @@
 }
 
 .cu-chat-expense {
-  width: min(290px, 66vw);
+  width: min(290px, var(--card-room));
 }
 
 .cu-chat-expense-total {
@@ -1392,6 +1690,362 @@
 }
 
 .cu-chat-expense-settle {
-  flex: 1 0 100%;
+  flex: 1 1 100%;
+  min-width: 0;
+  white-space: normal;
   margin-top: 4px;
+}
+
+.cu-chat-expense-note {
+  flex: 1 0 100%;
+  font-size: 0.8rem;
+  line-height: 1.35;
+  opacity: 0.8;
+}
+
+/* Event card: the date as a calendar leaf, answers as one row of buttons. */
+.cu-chat-event {
+  width: min(300px, var(--card-room));
+}
+
+.cu-chat-event-date {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  width: 44px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  line-height: 1.2;
+  text-align: center;
+}
+
+.cu-chat-event-date small {
+  padding: 1px 0;
+  background: var(--accent);
+  color: var(--on-button);
+  font-size: 0.68rem;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.cu-chat-event-date strong {
+  padding: 3px 0 4px;
+  font-size: 1.1rem;
+}
+
+.cu-chat-event-phase {
+  font-weight: 600;
+}
+
+.cu-chat-event-cancelled,
+.cu-chat-call-failed .cu-icon {
+  color: var(--danger-text);
+}
+
+.cu-chat-event-place,
+.cu-chat-payment-done,
+.cu-chat-call-line {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cu-chat-event-place .cu-icon,
+.cu-chat-payment-done .cu-icon {
+  flex: none;
+}
+
+.cu-chat-event-answers {
+  flex: 1 0 100%;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.cu-chat-event-answers button {
+  min-height: 34px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 9px;
+  background: color-mix(in srgb, currentColor 13%, transparent);
+  color: inherit;
+  font: inherit;
+  font-size: 0.86rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cu-chat-event-answers button:hover:not(:disabled) {
+  background: color-mix(in srgb, currentColor 22%, transparent);
+}
+
+.cu-chat-event-answers button[aria-pressed='true'] {
+  background: var(--button);
+  color: var(--on-button);
+}
+
+/* On the user's own bubble the accent can be the bubble's colour. */
+.cu-chat-msg-own .cu-chat-event-answers button[aria-pressed='true'] {
+  background: var(--bubble-out-text);
+  color: var(--bubble-out);
+}
+
+:root[data-theme='light'] .cu-chat-msg-own .cu-chat-event-answers button[aria-pressed='true'] {
+  background: var(--button);
+  color: var(--on-button);
+}
+
+.cu-chat-event-answers button:focus-visible,
+.cu-chat-call-again:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
+}
+
+.cu-chat-event-open {
+  margin-left: -10px;
+  color: inherit;
+}
+
+.cu-chat-payment,
+.cu-chat-call {
+  min-width: min(230px, var(--card-room));
+}
+
+.cu-chat-payment-done {
+  font-size: 0.82rem;
+  opacity: 0.85;
+}
+
+.cu-chat-call-again {
+  flex: 1 0 100%;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+button.cu-chat-call-again {
+  cursor: pointer;
+}
+
+.cu-chat-call-line {
+  font-size: 0.86rem;
+}
+
+.cu-chat-call-line .cu-icon {
+  flex: none;
+}
+
+.cu-chat-call-line:not(.cu-chat-call-failed) .cu-icon {
+  color: #3fae55;
+}
+
+.cu-chat-msg-own .cu-chat-call-line:not(.cu-chat-call-failed) .cu-icon {
+  color: inherit;
+}
+
+/* The profile of a personal chat, in the place of the chat. */
+.cu-profile {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--page-bg);
+}
+
+.cu-profile-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 16px calc(24px + env(safe-area-inset-bottom));
+}
+
+.cu-profile-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+}
+
+.cu-profile-top {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding-top: 24px;
+  text-align: center;
+}
+
+.cu-profile-top .cu-avatar-online::after {
+  right: 8px;
+  bottom: 8px;
+}
+
+.cu-profile-top h2 {
+  max-width: 100%;
+  margin: 12px 0 0;
+  color: var(--text-h);
+  font-size: 1.5rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.cu-profile-top p {
+  margin: 0;
+}
+
+.cu-profile-actions {
+  position: relative;
+}
+
+.cu-profile-menu {
+  top: calc(100% + 6px);
+  right: 0;
+}
+
+.cu-profile-info,
+.cu-shared {
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--panel);
+}
+
+.cu-profile-info {
+  padding: 6px;
+}
+
+.cu-profile-info .cu-popup-label {
+  overflow-wrap: anywhere;
+}
+
+.cu-profile-info small {
+  display: block;
+  color: var(--text);
+}
+
+/* Photos, files and links of a chat. */
+.cu-shared-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  padding: 4px 12px 8px;
+}
+
+.cu-shared-top .cu-tablist {
+  border-bottom: 0;
+}
+
+.cu-shared-top .cu-side-search {
+  flex: 1 1 170px;
+}
+
+.cu-shared-body {
+  min-height: 120px;
+  padding: 0 12px 12px;
+  /* What the cards of a chat measure themselves by. */
+  container-type: inline-size;
+  --card-room: 100cqi;
+}
+
+.cu-shared-body h4 {
+  margin: 10px 0 8px;
+  color: var(--text);
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.cu-shared-body ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cu-shared-note {
+  padding: 24px 8px;
+  text-align: center;
+}
+
+.cu-shared-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 4px;
+}
+
+.cu-shared-grid .cu-chat-photo {
+  max-width: none;
+  height: 100%;
+  margin: 0;
+  border-radius: 8px;
+}
+
+.cu-shared-grid .cu-chat-photo-btn img,
+.cu-shared-grid .cu-chat-photo-placeholder {
+  aspect-ratio: 1;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  max-height: none;
+  border-radius: 8px;
+  box-sizing: border-box;
+}
+
+.cu-shared-rows .cu-chat-file-btn {
+  max-width: none;
+  border-color: transparent;
+  background: transparent;
+}
+
+.cu-shared-rows .cu-chat-file-btn:hover {
+  background: var(--row-hover);
+}
+
+.cu-shared-rows .cu-chat-file-icon {
+  background: var(--accent);
+  color: var(--on-button);
+}
+
+.cu-shared-link {
+  display: flex;
+  gap: 12px;
+  padding: 9px 4px;
+}
+
+.cu-shared-link > .cu-icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--accent-text);
+}
+
+.cu-shared-link > div {
+  min-width: 0;
+}
+
+.cu-shared-link a {
+  display: block;
+  color: var(--accent-text);
+  overflow-wrap: anywhere;
+}
+
+.cu-shared-link p {
+  margin: 2px 0 0;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--text);
+  font-size: 0.86rem;
+  overflow-wrap: anywhere;
 }

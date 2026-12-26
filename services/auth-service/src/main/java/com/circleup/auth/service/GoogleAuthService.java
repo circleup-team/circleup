@@ -82,7 +82,7 @@ public class GoogleAuthService {
     }
 
     @Transactional
-    public GoogleSignInResponse signIn(String credential) {
+    public GoogleSignInResponse signIn(String credential, String userAgent) {
         GoogleIdentity identity = verifier.verify(credential);
         Instant now = Instant.now(clock);
 
@@ -110,11 +110,11 @@ public class GoogleAuthService {
             throw new AccountBlockedException(AuthService.CODE_ACCOUNT_BLOCKED, "Account is blocked");
         }
         log.info("google sign-in ok userId={}", user.getId());
-        return GoogleSignInResponse.signedIn(authService.issueTokenPair(user, now));
+        return GoogleSignInResponse.signedIn(authService.issueTokenPair(user, userAgent, now));
     }
 
     @Transactional
-    public AuthResponse complete(GoogleCompleteRequest request) {
+    public AuthResponse complete(GoogleCompleteRequest request, String userAgent) {
         Objects.requireNonNull(request, "request must not be null");
         GoogleIdentity identity = signupTokens.verify(request.signupToken());
 
@@ -152,7 +152,7 @@ public class GoogleAuthService {
 
         UserEntity saved = userRepository.saveAndFlush(user);
         log.info("google sign-up ok userId={}", saved.getId());
-        return authService.issueTokenPair(saved, now);
+        return authService.issueTokenPair(saved, userAgent, now);
     }
 
     private UserEntity linkGoogleAccount(UserEntity user, String googleSub, Instant now) {

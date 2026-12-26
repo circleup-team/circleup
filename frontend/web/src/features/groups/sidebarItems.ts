@@ -1,4 +1,4 @@
-import type { GroupSort } from '../../components/layout/index.ts';
+import type { GroupSort } from '../../shared/preferences/index.ts';
 import type { DirectChatDto } from '../chat/types.ts';
 import type { GroupPreviews } from './groupPreviews.ts';
 import type { ContactDto, GroupDto } from './types.ts';

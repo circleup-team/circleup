@@ -20,6 +20,7 @@ import com.circleup.chat.messages.MessageEntity;
 import com.circleup.chat.messages.MessageRepository;
 import com.circleup.chat.messages.MessageService;
 import com.circleup.chat.messages.MessageType;
+import com.circleup.chat.messages.PinDuration;
 import com.circleup.chat.messages.SendRateLimiter;
 import com.circleup.chat.notify.OfflineMemberNotifier;
 import com.circleup.chat.reads.ChatReadStore;
@@ -27,6 +28,7 @@ import com.circleup.chat.rules.ChatRuleService;
 import com.circleup.chat.rules.EffectiveChatRules;
 import com.circleup.common.security.CurrentUser;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -124,18 +126,23 @@ class MessageActionsServiceTest {
         MessageEntity entity = textEntity(msgId, GROUP, SENDER_ID, "Meet at gate 2");
         when(repository.findByIdAndGroupId(msgId, GROUP)).thenReturn(Optional.of(entity));
 
-        assertReason(() -> service.pin(SENDER, GROUP, msgId), Reason.FORBIDDEN);
+        assertReason(() -> service.pin(SENDER, GROUP, msgId, PinDuration.WEEK), Reason.FORBIDDEN);
 
-        MessageDto pinned = service.pin(ADMIN, GROUP, msgId);
+        MessageDto pinned = service.pin(ADMIN, GROUP, msgId, PinDuration.WEEK);
+        assertThat(pinned.pinnedUntil()).isEqualTo(ACTION_NOW.plus(Duration.ofDays(7)));
         assertThat(pinned.pinnedAt()).isEqualTo(ACTION_NOW);
+        assertThat(PinDuration.of(null).endsAt(ACTION_NOW)).isNull();
+        assertThat(PinDuration.of("24h").endsAt(ACTION_NOW)).isEqualTo(ACTION_NOW.plus(Duration.ofDays(1)));
+        assertReason(() -> PinDuration.of("1y"), Reason.BAD_REQUEST);
         assertThat(pinned.pinnedBy()).isEqualTo(ADMIN_ID);
 
-        when(repository.findPinned(GROUP)).thenReturn(List.of(entity));
+        when(repository.findPinned(GROUP, ACTION_NOW)).thenReturn(List.of(entity));
         assertThat(service.pinned(SENDER_ID, GROUP)).hasSize(1);
 
         MessageDto unpinned = service.unpin(ADMIN, GROUP, msgId);
         assertThat(unpinned.pinnedAt()).isNull();
         assertThat(unpinned.pinnedBy()).isNull();
+        assertThat(unpinned.pinnedUntil()).isNull();
 
         ArgumentCaptor<ChatEvent> eventCaptor = ArgumentCaptor.forClass(ChatEvent.class);
         verify(events, org.mockito.Mockito.times(2)).publish(eventCaptor.capture());

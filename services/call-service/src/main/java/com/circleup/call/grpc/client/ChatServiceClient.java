@@ -1,6 +1,8 @@
 package com.circleup.call.grpc.client;
 
+import com.circleup.proto.chat.v1.CallOutcome;
 import com.circleup.proto.chat.v1.ChatServiceGrpc;
+import com.circleup.proto.chat.v1.PostDirectCallMessageRequest;
 import com.circleup.proto.chat.v1.PostDirectCallSystemMessageRequest;
 import com.circleup.proto.chat.v1.PostSystemMessageRequest;
 import io.grpc.StatusRuntimeException;
@@ -31,6 +33,27 @@ public class ChatServiceClient {
                 .postSystemMessage(PostSystemMessageRequest.newBuilder()
                         .setGroupId(groupId.toString())
                         .setBody(body)
+                        .build());
+    }
+
+    /**
+     * Posts a finished call into the direct chat of its two people, as a message from the caller.
+     *
+     * @param talkedSeconds 0 unless it was answered
+     * @throws StatusRuntimeException if Chat Service refuses it or cannot be reached
+     */
+    public void postDirectCall(
+            UUID callId, UUID callerId, UUID calleeId, boolean video, CallOutcome outcome, int talkedSeconds, String text
+    ) {
+        stub.withDeadlineAfter(deadline.toMillis(), TimeUnit.MILLISECONDS)
+                .postDirectCallMessage(PostDirectCallMessageRequest.newBuilder()
+                        .setCallId(callId.toString())
+                        .setCallerId(callerId.toString())
+                        .setCalleeId(calleeId.toString())
+                        .setVideo(video)
+                        .setOutcome(outcome)
+                        .setDurationSeconds(talkedSeconds)
+                        .setText(text)
                         .build());
     }
 

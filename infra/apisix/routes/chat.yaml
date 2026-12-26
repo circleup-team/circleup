@@ -4,9 +4,10 @@
 #                        DELETE .../messages/{messageId}, GET .../messages/unread, PUT .../messages/read,
 #                        GET .../messages/reads (read ticks),
 #                        PUT and DELETE .../messages/{messageId}/reaction, GET .../messages/search?q=,
+#                        GET .../messages/shared?kind=MEDIA|FILES|LINKS,
 #                        GET /api/v1/groups/{groupId}/presence (online and last seen)
 #   chat-websocket       /ws/chat?token=<access token> (live messages, D-20)
-#   chat-protected-user  GET /api/v1/chat/rules/effective
+#   chat-protected-user  GET /api/v1/chat/rules/effective, GET|PUT /api/v1/chat/privacy
 #   chat-admin           GET /api/v1/admin/chat/rules, PUT /api/v1/admin/chat/rules/{scope}/{scopeId}
 upstreams:
   - id: chat-service-upstream
@@ -95,7 +96,7 @@ routes:
     uris:
       - /api/v1/chats/direct
       - /api/v1/chats/direct/*
-    methods: ["GET", "POST", "OPTIONS"]
+    methods: ["GET", "POST", "PUT", "OPTIONS"]
     priority: 65
     upstream_id: chat-service-upstream
     plugins:
@@ -117,7 +118,8 @@ routes:
     name: chat-protected-user
     uris:
       - /api/v1/chat/rules/effective
-    methods: ["GET", "OPTIONS"]
+      - /api/v1/chat/privacy
+    methods: ["GET", "PUT", "OPTIONS"]
     priority: 40
     upstream_id: chat-service-upstream
     plugins:

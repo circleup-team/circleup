@@ -205,6 +205,9 @@ def main() -> int:
         ("POST", "/api/v1/auth/logout", "auth-protected-user", "auth-service-upstream"),
         ("GET", "/api/v1/auth/rules/effective", "auth-protected-user", "auth-service-upstream"),
         ("GET", "/api/v1/users/me", "auth-protected-user", "auth-service-upstream"),
+        ("GET", "/api/v1/users/me/sessions", "auth-protected-user", "auth-service-upstream"),
+        ("DELETE", "/api/v1/users/me/sessions", "auth-protected-user", "auth-service-upstream"),
+        ("DELETE", "/api/v1/users/me/sessions/123", "auth-protected-user", "auth-service-upstream"),
         ("PUT", "/api/v1/admin/auth/rules/GLOBAL/GLOBAL", "auth-admin", "auth-service-upstream"),
         ("POST", "/api/v1/groups", "group-protected-user", "group-service-upstream"),
         ("POST", "/api/v1/groups/abc/members", "group-protected-user", "group-service-upstream"),
@@ -272,6 +275,7 @@ def main() -> int:
         ("POST", "/api/v1/chats/direct", "chat-direct", "chat-service-upstream"),
         ("GET", "/api/v1/chats/direct", "chat-direct", "chat-service-upstream"),
         ("GET", "/api/v1/chats/direct/c1", "chat-direct", "chat-service-upstream"),
+        ("PUT", "/api/v1/chat/privacy", "chat-protected-user", "chat-service-upstream"),
         ("GET", "/api/v1/admin/chat/rules", "chat-admin", "chat-service-upstream"),
         ("PUT", "/api/v1/admin/chat/rules/REGION/IN-KL", "chat-admin", "chat-service-upstream"),
         # D-20: delete own message, unread count, read position and the live chat socket.

@@ -8,6 +8,7 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -118,6 +119,54 @@ class InviteAcceptDeclineServiceTest {
         assertThat(memberCaptor.getValue().getUserId()).isEqualTo(inviteeId);
         assertThat(memberCaptor.getValue().getRole()).isEqualTo(GroupRole.MEMBER);
         assertThat(memberCaptor.getValue().getJoinedAt()).isEqualTo(FIXED_NOW);
+    }
+
+    @Test
+    void aLinkLetsEveryoneJoinAndStaysOpenWhenSomeoneDeclines() {
+        UUID groupId = UUID.randomUUID();
+        UUID ownerId = UUID.randomUUID();
+        InviteEntity link = new InviteEntity(
+                groupId, ownerId, null, null, "link-1", InviteStatus.PENDING, FIXED_NOW.plusSeconds(3600)
+        );
+        link.setId(UUID.randomUUID());
+        when(inviteRepository.findByToken("link-1")).thenReturn(Optional.of(link));
+        when(groupRepository.findById(groupId)).thenReturn(Optional.of(group(groupId, ownerId, "Trip", Map.of())));
+        when(rulesService.getEffectiveJoinRules(null, null))
+                .thenReturn(new RulesService.GroupJoinRules(10, Duration.ZERO, 5));
+
+        UUID first = UUID.randomUUID();
+        UUID second = UUID.randomUUID();
+        assertThat(inviteService.acceptInvite("link-1", first).inviteeUserId()).isEqualTo(first);
+        assertThat(inviteService.declineInvite("link-1", UUID.randomUUID()).status()).isEqualTo(InviteStatus.DECLINED);
+        InviteResponse joined = inviteService.acceptInvite("link-1", second);
+
+        assertThat(joined.status()).isEqualTo(InviteStatus.ACCEPTED);
+        assertThat(joined.inviteeUserId()).isEqualTo(second);
+        assertThat(link.getStatus()).isEqualTo(InviteStatus.PENDING);
+        assertThat(link.getInviteeUserId()).isNull();
+        verify(groupMemberRepository, times(2)).save(any(GroupMemberEntity.class));
+        verify(inviteRepository, never()).save(any());
+    }
+
+    @Test
+    void anEmailInviteWithoutAnAccountIsUsedUpByWhoeverAccepts() {
+        UUID groupId = UUID.randomUUID();
+        UUID ownerId = UUID.randomUUID();
+        InviteEntity invite = new InviteEntity(
+                groupId, ownerId, null, "new@example.com", "mail-1", InviteStatus.PENDING, FIXED_NOW.plusSeconds(3600)
+        );
+        invite.setId(UUID.randomUUID());
+        when(inviteRepository.findByToken("mail-1")).thenReturn(Optional.of(invite));
+        when(groupRepository.findById(groupId)).thenReturn(Optional.of(group(groupId, ownerId, "Trip", Map.of())));
+        when(rulesService.getEffectiveJoinRules(null, null))
+                .thenReturn(new RulesService.GroupJoinRules(10, Duration.ZERO, 5));
+
+        UUID userId = UUID.randomUUID();
+        assertThat(inviteService.acceptInvite("mail-1", userId).status()).isEqualTo(InviteStatus.ACCEPTED);
+
+        assertThat(invite.getStatus()).isEqualTo(InviteStatus.ACCEPTED);
+        assertThat(invite.getInviteeUserId()).isEqualTo(userId);
+        verify(inviteRepository).save(invite);
     }
 
     @Test

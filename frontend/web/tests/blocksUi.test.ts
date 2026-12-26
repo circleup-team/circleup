@@ -83,9 +83,8 @@ test('blocksClient calls /api/v1/blocks endpoints and propagates ApiError', asyn
   });
 });
 
-test('BlockedUsersPage, MemberProfileModal, SettingsModal, and /blocked-users route render cleanly', async () => {
+test('BlockedUsersPage, MemberProfileModal and /blocked-users route render cleanly', async () => {
   const { BlockedUsersPage, MemberProfileModal } = await vite.ssrLoadModule('/src/features/blocks/index.ts');
-  const { SettingsModal } = await vite.ssrLoadModule('/src/components/layout/SettingsModal.tsx');
   const { matchRoute } = await vite.ssrLoadModule('/src/app/routes.tsx');
   const { ToastProvider } = await vite.ssrLoadModule('/src/components/ui/index.ts');
   const { AuthClient, AuthProvider } = await vite.ssrLoadModule('/src/shared/auth/index.ts');
@@ -130,15 +129,4 @@ test('BlockedUsersPage, MemberProfileModal, SettingsModal, and /blocked-users ro
     }),
   );
   assert.match(unblockedProfileHtml, /Unblock user/);
-
-  const settingsHtml = renderToStaticMarkup(
-    React.createElement(SettingsModal, {
-      open: true,
-      onClose: noop,
-      sort: 'recent',
-      onSortChange: noop,
-      onNavigate: noop,
-    }),
-  );
-  assert.match(settingsHtml, /Blocked users/);
 });

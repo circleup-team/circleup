@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
 import type { NavItem, NavSection } from '../components/layout/index.ts';
 import {
-  AccountSessionPage,
   AUTH_ROUTES,
   LoginPage,
   RegisterPage,
@@ -15,6 +14,7 @@ import { EventPage, EventsHomePage } from '../features/events/index.ts';
 import { GroupHomePage, GroupsListPage, InviteAcceptPage } from '../features/groups/index.ts';
 import { GroupMediaPage } from '../features/media/index.ts';
 import { NotificationsPage } from '../features/notifications/index.ts';
+import { SETTINGS_SECTIONS, SettingsPage } from '../features/settings/index.ts';
 import { HomePage } from './FeaturePlaceholderPage.tsx';
 
 export type FeatureModuleId = 'groups' | 'calls' | 'events' | 'admin';
@@ -60,7 +60,7 @@ const authRoutes: readonly AppRouteDefinition[] = AUTH_ROUTES.map((route) => {
       render: ({ navigate }) => (
         <LoginPage
           onNavigateRegister={() => navigate('/register')}
-          onSuccess={() => navigate('/account')}
+          onSuccess={() => navigate('/groups')}
         />
       ),
     };
@@ -76,7 +76,7 @@ const authRoutes: readonly AppRouteDefinition[] = AUTH_ROUTES.map((route) => {
       render: ({ navigate }) => (
         <RegisterPage
           onNavigateLogin={() => navigate('/login')}
-          onSuccess={() => navigate('/account')}
+          onSuccess={() => navigate('/groups')}
         />
       ),
     };
@@ -84,13 +84,11 @@ const authRoutes: readonly AppRouteDefinition[] = AUTH_ROUTES.map((route) => {
   return {
     id: 'auth-account',
     path: route.path,
-    label: route.label,
+    label: 'Settings',
     section: 'account',
     showInNav: true,
     requiresAuth: route.requiresAuth,
-    render: ({ navigate }) => (
-      <AccountSessionPage onSignedOut={() => navigate('/login')} />
-    ),
+    render: ({ navigate }) => <SettingsPage onNavigate={navigate} />,
   };
 });
 
@@ -172,9 +170,27 @@ export const FEATURE_MODULE_ROUTES: Record<FeatureModuleId, readonly AppRouteDef
           key={params.conversationId ?? ''}
           conversationId={params.conversationId ?? ''}
           onBackToGroups={() => navigate('/groups')}
+          onNavigate={navigate}
         />
       ),
     },
+    ...(['info', 'expenses', 'events'] as const).map((view): AppRouteDefinition => ({
+      id: `chats-direct-${view}`,
+      path: `/chats/:conversationId/${view}`,
+      label: 'Direct Chat',
+      section: 'workspace',
+      showInNav: false,
+      requiresAuth: true,
+      render: ({ params, navigate }) => (
+        <DirectChatPage
+          key={params.conversationId ?? ''}
+          conversationId={params.conversationId ?? ''}
+          view={view}
+          onBackToGroups={() => navigate('/groups')}
+          onNavigate={navigate}
+        />
+      ),
+    })),
     {
       id: 'groups-media',
       path: '/groups/:groupId/media',
@@ -285,6 +301,19 @@ export const FEATURE_MODULE_ROUTES: Record<FeatureModuleId, readonly AppRouteDef
   ],
 };
 
+const settingsRoutes: readonly AppRouteDefinition[] = [
+  { path: '/settings', label: 'Settings', id: undefined },
+  ...SETTINGS_SECTIONS.map(({ id, label }) => ({ path: `/settings/${id}`, label, id })),
+].map(({ path, label, id }) => ({
+  id: id ? `settings-${id}` : 'settings',
+  path,
+  label,
+  section: 'account',
+  showInNav: false,
+  requiresAuth: true,
+  render: ({ navigate }) => <SettingsPage key={path} section={id} onNavigate={navigate} />,
+}));
+
 /**
  * Builds the flattened route table from core shell routes, feature modules, and auth routes.
  */
@@ -328,6 +357,7 @@ export function buildAppRoutes(
     ...modules.calls,
     ...modules.events,
     ...modules.admin,
+    ...settingsRoutes,
     ...authRoutes,
   ];
 }
