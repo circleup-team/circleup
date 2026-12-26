@@ -80,9 +80,11 @@ test('renders LoginPage and RegisterPage with all required DTO fields and access
     ),
   );
   assert.match(registerHtml, /Create your CircleUp account/);
-  for (const fieldName of ['name', 'email', 'phone', 'dateOfBirth', 'region', 'orgId', 'password']) {
+  for (const fieldName of ['name', 'email', 'phone', 'dateOfBirth', 'password']) {
     assert.ok(registerHtml.includes(`name="${fieldName}"`), `Expected field ${fieldName}`);
   }
+  assert.equal(registerHtml.includes('name="region"'), false);
+  assert.equal(registerHtml.includes('name="orgId"'), false);
   assert.match(registerHtml, /At least 8 characters/);
   assert.match(registerHtml, /Contains a number/);
 });
