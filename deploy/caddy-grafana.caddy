@@ -1,0 +1,21 @@
+# Grafana at its own hostname, behind two locks: Caddy basic auth first, then Grafana's own login.
+# Mounted into /etc/caddy/conf.d/ by the grafana-public compose overlay (server only).
+{$GRAFANA_HOST} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Robots-Tag "noindex"
+		-Server
+	}
+
+	basic_auth {
+		ops {$GRAFANA_BASIC_AUTH_HASH}
+	}
+
+	# Drop the basic-auth header so Grafana does not read it as a (failing) Grafana login.
+	reverse_proxy grafana:3000 {
+		header_up -Authorization
+	}
+}
