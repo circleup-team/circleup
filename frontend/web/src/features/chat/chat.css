@@ -146,6 +146,7 @@
   gap: 4px;
   max-width: min(86%, 560px);
   padding-left: 42px;
+  animation: cu-lift-in 190ms var(--ease-smooth, cubic-bezier(0.22, 1, 0.36, 1)) both;
 }
 
 /* Only one other person writes here: no avatars and names. */
@@ -375,6 +376,24 @@
   color: var(--text);
   box-shadow: var(--shadow);
   cursor: pointer;
+  animation: cu-hop-in 320ms var(--ease-bounce, cubic-bezier(0.22, 1.35, 0.36, 1)) both;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    transform 180ms var(--ease-spring, cubic-bezier(0.34, 1.56, 0.64, 1));
+}
+
+.cu-chat-newest:hover {
+  color: var(--text-h);
+  transform: translateY(-2px);
+}
+
+.cu-chat-newest:hover .cu-icon {
+  animation: cu-jump-down 420ms var(--ease-smooth, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.cu-chat-newest:active {
+  transform: scale(0.92);
 }
 
 .cu-chat > .cu-alert {
@@ -465,6 +484,17 @@
   font-size: 0.82rem;
   line-height: 1.4;
   cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    transform 180ms var(--ease-spring, cubic-bezier(0.34, 1.56, 0.64, 1));
+}
+
+.cu-chat-reaction:hover:not(:disabled) {
+  transform: translateY(-2px) scale(1.05);
+}
+
+.cu-chat-reaction:active:not(:disabled) {
+  transform: scale(0.92);
 }
 
 .cu-chat-reaction:disabled {
@@ -474,6 +504,7 @@
 .cu-chat-reaction-mine {
   background: var(--button);
   color: var(--on-button);
+  animation: cu-pop-spring 280ms var(--ease-spring, cubic-bezier(0.34, 1.56, 0.64, 1));
 }
 
 .cu-chat-react-row {
@@ -494,6 +525,9 @@
   font-size: 1.25rem;
   line-height: 1;
   cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    transform 190ms var(--ease-spring, cubic-bezier(0.34, 1.56, 0.64, 1));
 }
 
 .cu-chat-react-row button:hover,
@@ -501,6 +535,7 @@
 .cu-chat-react-row button[aria-pressed='true'] {
   outline: 0;
   background: var(--accent-bg);
+  transform: translateY(-3px) scale(1.16);
 }
 
 /* Composer */
@@ -573,6 +608,20 @@
   background: var(--accent);
   color: var(--on-button);
   cursor: pointer;
+  transition:
+    filter 140ms ease,
+    opacity 140ms ease,
+    transform 190ms var(--ease-spring, cubic-bezier(0.34, 1.56, 0.64, 1));
+}
+
+.cu-chat-send:hover:not(:disabled) {
+  filter: brightness(1.08);
+  transform: translateY(-2px) scale(1.04);
+}
+
+.cu-chat-send:active:not(:disabled) {
+  transform: scale(0.91);
+  transition-duration: 70ms;
 }
 
 .cu-chat-send:focus-visible {

@@ -11,13 +11,22 @@
   font-weight: 600;
   line-height: 1.2;
   cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease, transform 120ms ease;
+  transition:
+    background-color var(--dur-quick, 140ms) ease,
+    border-color var(--dur-quick, 140ms) ease,
+    opacity var(--dur-quick, 140ms) ease,
+    transform 180ms var(--ease-spring, cubic-bezier(0.34, 1.56, 0.64, 1));
   text-decoration: none;
   box-sizing: border-box;
 }
 
+.cu-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
 .cu-btn:active:not(:disabled) {
-  transform: scale(0.97);
+  transform: translateY(0) scale(0.955);
+  transition-duration: 70ms;
 }
 
 .cu-btn:focus-visible {
@@ -325,6 +334,7 @@
   color: var(--accent-text);
   font-size: 1.2rem;
   font-weight: 700;
+  animation: cu-hop-in var(--dur-pop, 360ms) var(--ease-bounce, cubic-bezier(0.22, 1.35, 0.36, 1)) both;
 }
 
 .cu-empty-title {
@@ -385,6 +395,7 @@
   color: var(--text-h);
   text-align: left;
   box-sizing: border-box;
+  animation: cu-lift-in var(--dur-base, 220ms) var(--ease-smooth, cubic-bezier(0.22, 1, 0.36, 1)) both;
 }
 
 .cu-alert-icon {
@@ -486,6 +497,7 @@
   box-shadow: var(--shadow);
   border-radius: 10px;
   background: var(--bg);
+  animation: cu-toast-drop 260ms var(--ease-bounce, cubic-bezier(0.22, 1.35, 0.36, 1)) both;
 }
 
 /* Modal */
@@ -514,7 +526,7 @@
   box-shadow: var(--shadow);
   overflow: hidden;
   text-align: left;
-  animation: cu-modal-in 160ms var(--ease-pane, cubic-bezier(0.22, 1, 0.36, 1));
+  animation: cu-modal-in 210ms var(--ease-spring, cubic-bezier(0.34, 1.56, 0.64, 1));
 }
 
 .cu-modal-sm {
@@ -827,17 +839,22 @@
   background: transparent;
   color: var(--text);
   cursor: pointer;
-  transition: background-color 140ms ease, color 140ms ease, transform 120ms ease;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    transform 190ms var(--ease-spring, cubic-bezier(0.34, 1.56, 0.64, 1));
 }
 
 .cu-icon-btn:hover:not(:disabled),
 .cu-icon-btn[aria-expanded='true'] {
   background: var(--row-hover);
   color: var(--text-h);
+  transform: translateY(-1px);
 }
 
 .cu-icon-btn:active:not(:disabled) {
-  transform: scale(0.93);
+  transform: scale(0.9);
+  transition-duration: 70ms;
 }
 
 .cu-icon-btn:focus-visible {
@@ -864,7 +881,7 @@
   box-shadow: var(--shadow);
   box-sizing: border-box;
   transform-origin: top left;
-  animation: cu-modal-in 150ms var(--ease-pane, cubic-bezier(0.22, 1, 0.36, 1));
+  animation: cu-modal-in 190ms var(--ease-spring, cubic-bezier(0.34, 1.56, 0.64, 1));
 }
 
 .cu-popup-item {
