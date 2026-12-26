@@ -25,7 +25,7 @@ Internally, `splitEngine.js` converts to exact integer hundredths to avoid JavaS
 | `GET` | `/api/v1/groups/:groupId/expenses` | Authenticated (`X-User-Id`) | Lists group expenses with rupee splits |
 | `GET` | `/api/v1/expenses/:expenseId` | Authenticated (`X-User-Id`) | Gets one expense with rupee splits |
 | `POST` | `/api/v1/expenses/:expenseId/remind` | Payer | Notifies everyone who has not paid their share; once an hour per expense (`FEATURE_SPLIT_REQUESTS`) |
-| `DELETE` | `/api/v1/expenses/:expenseId` | Payer or `ADMIN` | Marks expense `CANCELLED` |
+| `DELETE` | `/api/v1/expenses/:expenseId` | Payer or `ADMIN` | Marks expense `CANCELLED`. With `?remove=true` it also leaves the list; a fully paid one is then not cancelled, so no balance changes |
 | `GET` | `/api/v1/groups/:groupId/balances` | Authenticated (`X-User-Id`) | Returns net balances and simplified debt transfers in rupees (cached in Redis) |
 
 **gRPC RPC implemented:** `circleup.expense.v1.ExpenseService/GetRules` (other RPCs planned for B-11+).

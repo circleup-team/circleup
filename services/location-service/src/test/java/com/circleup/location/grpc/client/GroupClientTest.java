@@ -55,6 +55,17 @@ class GroupClientTest {
     }
 
     @Test
+    void onlyTheOwnerAndAdminsOfAGroupAreAdmins() {
+        for (var role : List.of("OWNER", "ADMIN", "MEMBER", "")) {
+            when(stub.isMember(any())).thenReturn(IsMemberResponse.newBuilder().setIsMember(true).setRole(role).build());
+            assertThat(client.isAdmin(id, me)).isEqualTo(role.equals("OWNER") || role.equals("ADMIN"));
+        }
+        when(stub.isMember(any())).thenReturn(IsMemberResponse.getDefaultInstance());
+        when(chat.directPeople(id)).thenReturn(Set.of(me.toString(), peer.toString()));
+        assertThat(client.isAdmin(id, me)).isFalse();
+    }
+
+    @Test
     void nobodyIsAMemberWhenTheyMayNotWriteOrThereIsNoChat() {
         when(chat.directPeople(id)).thenReturn(Set.of());
         assertThat(client.isMember(id, me)).isFalse();

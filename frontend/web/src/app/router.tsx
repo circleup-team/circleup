@@ -23,6 +23,9 @@ function readWindowPath(): string {
   return normalizePath(window.location.pathname);
 }
 
+/** Going back never leads to a page for signing in. */
+const SIGN_IN_PATH = /^\/(login|register|forgot-password|reset-password|admin\/login)(\/|$)/;
+
 export interface RouterProviderProps {
   initialPath?: string;
   children: ReactNode;
@@ -49,16 +52,25 @@ export function RouterProvider({ initialPath, children }: RouterProviderProps) {
     setCurrentPath(nextPath);
     if (typeof window !== 'undefined' && normalizePath(window.location.pathname) !== nextPath) {
       if (options?.replace) {
-        window.history.replaceState({}, '', nextPath);
+        window.history.replaceState(window.history.state, '', nextPath);
       } else {
-        window.history.pushState({}, '', nextPath);
+        const from = readWindowPath();
+        window.history.pushState(SIGN_IN_PATH.test(from) ? {} : { from }, '', nextPath);
       }
     }
   }, []);
 
+  const back = useCallback(
+    (fallback: string) => {
+      if (window.history.state?.from) window.history.back();
+      else navigate(fallback, { replace: true });
+    },
+    [navigate]
+  );
+
   const value = useMemo<RouterContextValue>(
-    () => ({ currentPath, navigate }),
-    [currentPath, navigate]
+    () => ({ currentPath, navigate, back }),
+    [currentPath, navigate, back]
   );
 
   return <RouterContext.Provider value={value}>{children}</RouterContext.Provider>;

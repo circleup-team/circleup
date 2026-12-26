@@ -69,6 +69,8 @@ export interface Expense {
   splits: ExpenseSplit[];
   createdAt?: string;
   updatedAt?: string;
+  /** Set once it was deleted: it leaves the list, but its card in the chat stays. */
+  removedAt?: string | null;
   leftoverDistributed?: number;
 }
 
@@ -401,12 +403,12 @@ export function initialSharesForEdit(expense: Expense): Record<string, string> {
   return result;
 }
 
+/** Whether the user may delete an expense; only open ones can also be edited. */
 export function canManageExpense(
-  expense: Pick<Expense, 'status' | 'paidBy'>,
+  expense: Pick<Expense, 'paidBy'>,
   currentUserId: string | null | undefined,
   userRole: string | null | undefined,
 ): boolean {
-  if (expense.status !== 'OPEN') return false;
   if (userRole === 'ADMIN') return true;
   if (!currentUserId) return false;
   return expense.paidBy.toLowerCase() === currentUserId.toLowerCase();
@@ -463,6 +465,16 @@ export function progressOf(shares: readonly ExpenseShare[]) {
     paidCount: shares.filter(({ done }) => done).length,
     percent: remainingUnits === 0 ? 100 : Math.floor((paidUnits / (paidUnits + remainingUnits)) * 100),
   };
+}
+
+/** Nothing is left to pay, so deleting it changes nobody's balance. */
+export function isFinished(expense: Expense): boolean {
+  return expense.status === 'CANCELLED' || progressOf(expenseShares(expense)).remainingUnits === 0;
+}
+
+/** The expenses on the page. A deleted one comes back if something is owed on it again. */
+export function listedExpenses(expenses: readonly Expense[]): Expense[] {
+  return expenses.filter((expense) => !expense.removedAt || !isFinished(expense));
 }
 
 export function splitPaymentDetail(

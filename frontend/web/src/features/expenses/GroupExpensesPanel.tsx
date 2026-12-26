@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import './expenses.css';
-import { Alert, Button, Icon, Modal } from '../../components/ui/index.ts';
+import { Alert, Button, Icon, Modal, PopupMenu } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
 import { isFlagOn } from '../../shared/flags/index.ts';
 import { UserAvatar } from '../../shared/photos/index.ts';
@@ -14,6 +14,8 @@ import {
   expenseShares,
   formatExpenseDate,
   formatMoney,
+  isFinished,
+  listedExpenses,
   ownOpenShares,
   progressOf,
   unitsToAmount,
@@ -33,6 +35,21 @@ interface Props {
   members: readonly ExpenseMember[];
   /** Scrolls to what the user owes this member (an expense card in the chat). */
   settleWith?: string | null;
+}
+
+/** What happens when these are deleted, for everyone in the chat. */
+function deleteNote(expenses: readonly Expense[]): string {
+  if (expenses.length > 1) return 'Your cancelled and fully paid expenses leave the list for everyone. No balance changes.';
+  const [expense] = expenses;
+  const what = `${expense.title} (${formatMoney(expense.amount, expense.currency)})`;
+  if (isFinished(expense)) return `${what} leaves the list for everyone. No balance changes.`;
+  const paid = expenseShares(expense)
+    .filter(({ split }) => split.userId !== expense.paidBy)
+    .reduce((sum, { paidUnits }) => sum + paidUnits, 0);
+  return (
+    `${what} leaves the list for everyone, and nobody owes anything for it any more.` +
+    (paid > 0 ? ` The ${formatMoney(unitsToAmount(paid), expense.currency)} already paid will count as money to give back.` : '')
+  );
 }
 
 /** The Add expense form; a failed save can be tried again without saving the expense twice. */
@@ -123,7 +140,8 @@ function Expenses({
   const [adding, setAdding] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [editing, setEditing] = useState<Expense | null>(null);
-  const [cancelling, setCancelling] = useState<Expense | null>(null);
+  const [deleting, setDeleting] = useState<Expense[] | null>(null);
+  const [menuFor, setMenuFor] = useState<string | null>(null);
   const [receiving, setReceiving] = useState<Debt | null>(null);
   const settlementKeys = useRef(new Map<string, string>());
   const settleRowRef = useRef<HTMLLIElement | null>(null);
@@ -217,8 +235,20 @@ function Expenses({
   const currency = balances.currency || 'INR';
   const debts = balances.simplifiedDebts;
   const net = balances.balances.find(({ userId }) => userId === me)?.netAmount ?? 0;
+  const listed = listedExpenses(expenses);
+  const finished = listed.filter((expense) => expense.paidBy === me && isFinished(expense));
   const openExpense = expenses.find(({ id }) => id === openId);
   const may = (amount: number, of = currency) => onlinePayment(paymentRule, amount, of);
+
+  function edit(expense: Expense) {
+    setError('');
+    setEditing(expense);
+  }
+
+  function askToDelete(items: Expense[]) {
+    setError('');
+    setDeleting(items);
+  }
 
   function payButtons(debt: Debt) {
     if (payBalances) {
@@ -321,7 +351,7 @@ function Expenses({
 
   const notices = (
     <>
-      {error && !receiving && !editing && !cancelling && (
+      {error && !receiving && !editing && !deleting && (
         <Alert tone="danger" onDismiss={() => setError('')}>{error}</Alert>
       )}
       {message && <Alert tone="success" onDismiss={() => setMessage('')}>{message}</Alert>}
@@ -409,20 +439,29 @@ function Expenses({
       {notices}
       {debts.length > 0 && debtsList}
 
-      <h2>Expenses</h2>
-      {expenses.length === 0 ? (
+      <div className="cu-exp-title">
+        <h2>Expenses</h2>
+        {finished.length > 0 && (
+          <button type="button" className="cu-exp-link-btn" onClick={() => askToDelete(finished)}>
+            Clear finished
+          </button>
+        )}
+      </div>
+      {listed.length === 0 ? (
         <p className="cu-exp-note">No expenses yet.</p>
       ) : (
         <ul className="cu-exp-rows">
-          {expenses.map((expense) => {
+          {listed.map((expense) => {
             const cancelled = expense.status === 'CANCELLED';
             const shares = expenseShares(expense);
             const { paidCount, remainingUnits } = progressOf(shares);
             const paid = remainingUnits === 0;
             const mine = shares.find(({ split }) => split.userId === me)?.remainingUnits ?? 0;
             const date = formatExpenseDate(expense.createdAt);
+            const manage = canManageExpense(expense, me, user?.role);
+            const menuOpen = menuFor === expense.id;
             return (
-              <li key={expense.id}>
+              <li key={expense.id} className={manage ? 'cu-exp-managed' : undefined}>
                 <button
                   type="button"
                   className={cancelled ? 'cu-exp-row cu-exp-cancelled' : 'cu-exp-row'}
@@ -451,6 +490,37 @@ function Expenses({
                     </small>
                   </span>
                 </button>
+                {manage && (
+                  <button
+                    type="button"
+                    className="cu-icon-btn"
+                    aria-label={`Edit or delete ${expense.title}`}
+                    aria-haspopup="menu"
+                    aria-expanded={menuOpen}
+                    onClick={() => setMenuFor(menuOpen ? null : expense.id)}
+                  >
+                    <Icon name="more" size={20} />
+                  </button>
+                )}
+                {menuOpen && (
+                  <PopupMenu
+                    label={expense.title}
+                    className="cu-exp-menu"
+                    items={[
+                      ...(cancelled
+                        ? []
+                        : [{ id: 'edit', label: 'Edit', icon: 'edit' as const, onSelect: () => edit(expense) }]),
+                      {
+                        id: 'delete',
+                        label: 'Delete',
+                        icon: 'trash' as const,
+                        danger: true,
+                        onSelect: () => askToDelete([expense]),
+                      },
+                    ]}
+                    onClose={() => setMenuFor(null)}
+                  />
+                )}
               </li>
             );
           })}
@@ -466,7 +536,7 @@ function Expenses({
           onSaved={refresh}
         />
       )}
-      {openExpense && !editing && !cancelling && (
+      {openExpense && !editing && !deleting && (
         <ExpenseDetailModal
           groupId={groupId}
           expense={openExpense}
@@ -476,14 +546,8 @@ function Expenses({
           onClose={() => setOpenId(null)}
           {...(canManageExpense(openExpense, me, user?.role)
             ? {
-                onEdit: () => {
-                  setError('');
-                  setEditing(openExpense);
-                },
-                onCancelExpense: () => {
-                  setError('');
-                  setCancelling(openExpense);
-                },
+                onEdit: openExpense.status === 'CANCELLED' ? undefined : () => edit(openExpense),
+                onDelete: () => askToDelete([openExpense]),
               }
             : {})}
         />
@@ -501,39 +565,39 @@ function Expenses({
           onSave={(draft) => void run(() => client.update(editing.id, draft), () => setEditing(null))}
         />
       )}
-      {cancelling && (
+      {deleting && (
         <Modal
           open
-          title="Cancel this expense?"
+          title={deleting.length === 1 ? 'Delete this expense?' : `Clear ${deleting.length} finished expenses?`}
           onClose={() => {
-            if (!busy) setCancelling(null);
+            if (!busy) setDeleting(null);
           }}
           footer={
             <>
-              <Button variant="secondary" disabled={busy} onClick={() => setCancelling(null)}>Keep it</Button>
+              <Button variant="secondary" disabled={busy} onClick={() => setDeleting(null)}>Keep</Button>
               <Button
                 variant="danger"
                 loading={busy}
                 disabled={busy}
                 onClick={() =>
                   void run(
-                    () => client.cancel(cancelling.id),
+                    async () => {
+                      for (const expense of deleting) await client.remove(expense.id);
+                    },
                     () => {
-                      setCancelling(null);
+                      setDeleting(null);
                       setOpenId(null);
                     },
                   )
                 }
               >
-                Cancel expense
+                {deleting.length === 1 ? 'Delete' : 'Clear'}
               </Button>
             </>
           }
         >
           {error && <Alert tone="danger">{error}</Alert>}
-          <p className="cu-exp-ask">
-            {cancelling.title} ({formatMoney(cancelling.amount, cancelling.currency)}) will no longer count in anyone’s balance.
-          </p>
+          <p className="cu-exp-ask">{deleteNote(deleting)}</p>
         </Modal>
       )}
       {windows}

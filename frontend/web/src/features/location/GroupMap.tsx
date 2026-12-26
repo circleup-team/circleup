@@ -9,7 +9,12 @@ import { mapSession } from './session.ts';
 import { MapCanvas } from './MapCanvas.tsx';
 import './location.css';
 
-type Props = { groupId: string; groupName: string };
+type Props = {
+  groupId: string;
+  groupName: string;
+  /** Group owners and admins may delete the pins of others. */
+  canDeletePins?: boolean;
+};
 type Session = ReturnType<typeof mapSession>;
 
 export function GroupMap(props: Props) {
@@ -27,7 +32,7 @@ function useLocationSocket(session: Session, group: string, enabled: boolean) {
   }, [apiBaseUrl, accessToken, enabled, group, session]);
 }
 
-function Workspace({ groupId, groupName, userId }: Props & { userId: string }) {
+function Workspace({ groupId, groupName, canDeletePins, userId }: Props & { userId: string }) {
   const { authorizedFetch } = useAuth();
   const session = useMemo(() => mapSession(groupId, userId, locationApi(groupId, authorizedFetch)),
     [groupId, userId, authorizedFetch]);
@@ -63,7 +68,7 @@ function Workspace({ groupId, groupName, userId }: Props & { userId: string }) {
       <ShareSheet key={rules.maxLiveShareDurationMinutes} session={session} live={live} max={rules.maxLiveShareDurationMinutes}
         busy={busy} tracking={tracking} />
       <MapPreview markers={markers} userId={userId} />
-      <Locations markers={markers} user={userId} busy={busy} remove={session.remove} />
+      <Locations markers={markers} user={userId} busy={busy} canDeletePins={canDeletePins} remove={session.remove} />
     </>}
   </section>;
 }
@@ -152,14 +157,14 @@ function MapPreview({ markers, userId }: { markers: Marker[]; userId: string }) 
   return <MapCanvas markers={markers} select={select} currentUserId={userId} />;
 }
 
-export function Locations({ markers, user, busy, remove }: {
-  markers: Marker[]; user: string; busy: boolean; remove: (id: string) => void;
+export function Locations({ markers, user, busy, canDeletePins = false, remove }: {
+  markers: Marker[]; user: string; busy: boolean; canDeletePins?: boolean; remove: (id: string) => void;
 }) {
-  if (!markers.length) return <p>No live positions or pins in this group yet.</p>;
+  if (!markers.length) return <p>No live positions or pins here yet.</p>;
   return <ul>{markers.map(m => <li key={m.shareId}>
     <strong>{m.type === 'LIVE' ? 'Live' : 'Pin'}</strong>
     <span>{m.name} · {m.type === 'LIVE' ? 'Until ' + new Date(m.expiresAt!).toLocaleTimeString() : m.label || 'Shared location'}</span>
-    {m.type === 'PIN' && m.userId === user &&
+    {m.type === 'PIN' && (canDeletePins || m.userId === user) &&
       <Button size="sm" variant="danger" disabled={busy} onClick={() => remove(m.shareId)}>Delete pin</Button>}
   </li>)}</ul>;
 }

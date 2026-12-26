@@ -3,7 +3,8 @@ import http from 'node:http';
 import { after, before, describe, it } from 'node:test';
 import { createApp } from '../src/app.js';
 import { GroupServiceUnavailableError } from '../src/grpc/groupClient.js';
-import { createGroupAccess } from '../src/security/groupAccess.js';
+import { ChatServiceUnavailableError } from '../src/grpc/chatClient.js';
+import { createAlbumAccess, createGroupAccess } from '../src/security/groupAccess.js';
 
 const GROUP_ID = '11111111-1111-1111-1111-111111111111';
 const ALBUM_ID = '22222222-2222-2222-2222-222222222222';
@@ -143,5 +144,34 @@ describe('media-service checks group membership through Group Service', () => {
     } finally {
       trustGateway = true;
     }
+  });
+});
+
+describe('albums of a direct chat', () => {
+  const CHAT_ID = '77777777-7777-4777-8777-777777777777';
+  const access = (canWrite, fail = false) => createAlbumAccess(
+    { memberRole: async () => null },
+    {
+      async directParticipants(id) {
+        if (fail) throw new ChatServiceUnavailableError('GetDirectParticipants', new Error('UNAVAILABLE'));
+        return id === CHAT_ID ? { userIds: [MEMBER.toUpperCase(), DOWN], canWrite } : { userIds: [], canWrite: false };
+      },
+    },
+  );
+  const refused = (code) => (err) => err.status === code;
+
+  it('are open to its two people only', async () => {
+    assert.equal(await access(true).requireMember(CHAT_ID, { userId: MEMBER }, { adding: true }), 'MEMBER');
+    await assert.rejects(access(true).requireMember(CHAT_ID, { userId: OUTSIDER }), refused(403));
+    await assert.rejects(access(true).requireMember(GROUP_ID, { userId: MEMBER }), refused(403));
+  });
+
+  it('can be seen but not added to after a block', async () => {
+    assert.equal(await access(false).requireMember(CHAT_ID, { userId: MEMBER }), 'MEMBER');
+    await assert.rejects(access(false).requireMember(CHAT_ID, { userId: MEMBER }, { adding: true }), refused(403));
+  });
+
+  it('are refused while Chat Service cannot answer', async () => {
+    await assert.rejects(access(true, true).requireMember(CHAT_ID, { userId: MEMBER }), refused(503));
   });
 });

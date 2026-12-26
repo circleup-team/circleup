@@ -14,6 +14,7 @@ import { DirectChatPage } from '../features/chat/index.ts';
 import { ContactsPage, ExploreFriendsPage } from '../features/contacts/index.ts';
 import { EventPage, EventsHomePage } from '../features/events/index.ts';
 import { GroupHomePage, GroupsListPage, InviteAcceptPage } from '../features/groups/index.ts';
+import { groupTabPath } from '../features/groups/groupTabs.ts';
 import { GroupMediaPage } from '../features/media/index.ts';
 import { NotificationsPage } from '../features/notifications/index.ts';
 import { SETTINGS_SECTIONS, SettingsPage } from '../features/settings/index.ts';
@@ -42,12 +43,6 @@ export interface AppRouteDefinition {
 export interface RouteMatch {
   route: AppRouteDefinition;
   params: Record<string, string>;
-}
-
-/** Only Chat has a path of its own; keeping it in step lets "Open chat" work from any tab. */
-function groupTabPath(groupId: string, tab: string): string {
-  const groupPath = `/groups/${encodeURIComponent(groupId)}`;
-  return tab === 'chat' ? `${groupPath}/chat` : groupPath;
 }
 
 const authRoutes: readonly AppRouteDefinition[] = AUTH_ROUTES.map((route) => {
@@ -154,43 +149,27 @@ export const FEATURE_MODULE_ROUTES: Record<FeatureModuleId, readonly AppRouteDef
       requiresAuth: true,
       render: ({ navigate }) => <ContactsPage onNavigate={navigate} />,
     },
-    {
-      id: 'groups-detail',
-      path: '/groups/:groupId',
-      label: 'Group',
-      section: 'workspace',
-      showInNav: false,
-      requiresAuth: true,
-      render: ({ params, navigate }) => (
-        <GroupHomePage
-          key={params.groupId ?? ''}
-          groupId={params.groupId ?? ''}
-          onBackToGroups={() => navigate('/groups')}
-          onOpenEvent={(eventId) => navigate(`/events/${encodeURIComponent(eventId)}`)}
-          onTabChange={(tab) => navigate(groupTabPath(params.groupId ?? '', tab))}
-          onOpenPhotos={() => navigate(`/groups/${encodeURIComponent(params.groupId ?? '')}/media`)}
-        />
-      ),
-    },
-    {
-      id: 'groups-chat',
-      path: '/groups/:groupId/chat',
-      label: 'Group Chat',
-      section: 'workspace',
-      showInNav: false,
-      requiresAuth: true,
-      render: ({ params, navigate }) => (
-        <GroupHomePage
-          key={params.groupId ?? ''}
-          groupId={params.groupId ?? ''}
-          initialTab="chat"
-          onBackToGroups={() => navigate('/groups')}
-          onOpenEvent={(eventId) => navigate(`/events/${encodeURIComponent(eventId)}`)}
-          onTabChange={(tab) => navigate(groupTabPath(params.groupId ?? '', tab))}
-          onOpenPhotos={() => navigate(`/groups/${encodeURIComponent(params.groupId ?? '')}/media`)}
-        />
-      ),
-    },
+    ...(['overview', 'chat', 'info', 'events', 'expenses', 'payments', 'map', 'invites'] as const).map(
+      (tab): AppRouteDefinition => ({
+        id: tab === 'overview' ? 'groups-detail' : `groups-detail-${tab}`,
+        path: tab === 'overview' ? '/groups/:groupId' : `/groups/:groupId/${tab}`,
+        label: tab === 'chat' ? 'Group Chat' : 'Group',
+        section: 'workspace',
+        showInNav: false,
+        requiresAuth: true,
+        render: ({ params, navigate }) => (
+          <GroupHomePage
+            key={params.groupId ?? ''}
+            groupId={params.groupId ?? ''}
+            tab={tab}
+            onBackToGroups={() => navigate('/groups')}
+            onOpenEvent={(eventId) => navigate(`/events/${encodeURIComponent(eventId)}`)}
+            onTabChange={(next) => navigate(groupTabPath(params.groupId ?? '', next))}
+            onOpenPhotos={() => navigate(`/groups/${encodeURIComponent(params.groupId ?? '')}/media`)}
+          />
+        ),
+      }),
+    ),
     {
       id: 'chats-direct',
       path: '/chats/:conversationId',
@@ -207,7 +186,7 @@ export const FEATURE_MODULE_ROUTES: Record<FeatureModuleId, readonly AppRouteDef
         />
       ),
     },
-    ...(['info', 'expenses', 'events'] as const).map((view): AppRouteDefinition => ({
+    ...(['info', 'expenses', 'payments', 'events', 'map'] as const).map((view): AppRouteDefinition => ({
       id: `chats-direct-${view}`,
       path: `/chats/:conversationId/${view}`,
       label: 'Direct Chat',
@@ -224,21 +203,15 @@ export const FEATURE_MODULE_ROUTES: Record<FeatureModuleId, readonly AppRouteDef
         />
       ),
     })),
-    {
-      id: 'groups-media',
-      path: '/groups/:groupId/media',
+    ...(['groups', 'chats'] as const).map((kind): AppRouteDefinition => ({
+      id: `${kind}-media`,
+      path: `/${kind}/:id/media`,
       label: 'Photos',
       section: 'workspace',
       showInNav: false,
       requiresAuth: true,
-      render: ({ params, navigate }) => (
-        <GroupMediaPage
-          key={params.groupId ?? ''}
-          groupId={params.groupId ?? ''}
-          onBackToGroup={() => navigate(groupTabPath(params.groupId ?? '', 'chat'))}
-        />
-      ),
-    },
+      render: ({ params }) => <GroupMediaPage key={params.id ?? ''} groupId={params.id ?? ''} />,
+    })),
     {
       id: 'invites-entry',
       path: '/invites',

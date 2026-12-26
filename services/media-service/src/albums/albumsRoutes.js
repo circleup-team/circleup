@@ -23,7 +23,7 @@ export function createAlbumsRouter(albumsService, groupAccess = noGroupAccessChe
   router.post('/api/v1/groups/:groupId/albums', requireUser, async (req, res) => {
     const groupId = validateUuid(req.params.groupId, 'groupId');
     const body = validateCreateAlbumBody(req.body);
-    await groupAccess.requireMember(groupId, req.currentUser);
+    await groupAccess.requireMember(groupId, req.currentUser, { adding: true });
     const created = await albumsService.createAlbum({
       groupId,
       userId: req.currentUser.userId,

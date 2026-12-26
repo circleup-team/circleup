@@ -93,7 +93,7 @@ export interface SectionHeaderProps {
 export function SectionHeader({ title, groupName, onBack }: SectionHeaderProps) {
   return (
     <header className="cu-page-header">
-      <button type="button" className="cu-icon-btn" aria-label="Back to chat" onClick={onBack}>
+      <button type="button" className="cu-icon-btn" aria-label="Back" onClick={onBack}>
         <Icon name="back" />
       </button>
       <span className="cu-group-section-title">

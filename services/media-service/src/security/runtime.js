@@ -3,7 +3,7 @@ import https from 'node:https';
 import { createChatClient } from '../grpc/chatClient.js';
 import { createGroupClient } from '../grpc/groupClient.js';
 import { allowAllGatewayTrust, createApisixGatewayTrust } from './gatewayTrust.js';
-import { createChatAccess, createGroupAccess, noGroupAccessCheck } from './groupAccess.js';
+import { createAlbumAccess, createChatAccess, noGroupAccessCheck } from './groupAccess.js';
 import { loadServiceTls } from './tls.js';
 
 /**
@@ -51,7 +51,7 @@ export function createSecurityRuntime(config, log = console) {
   return {
     tls,
     gatewayTrust: createApisixGatewayTrust(tls.caCertificate),
-    groupAccess: createGroupAccess(groupClient),
+    groupAccess: createAlbumAccess(groupClient, chatClient),
     chatAccess: createChatAccess(groupClient, chatClient),
     // Every connection must present a certificate issued by the CircleUp CA: APISIX, and the
     // container health check (src/healthcheck.js) with the service's own certificate.

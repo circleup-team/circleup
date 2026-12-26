@@ -68,7 +68,7 @@ export function CallStage({ selfId, names, isVideo, gridOnly, backCamera }: Call
 
   return (
     <div className="cu-call-stage" ref={stageRef} data-view={main >= 0 ? 'speaker' : 'grid'}>
-      <div className="cu-call-grid">
+      <div className="cu-call-grid" style={{ overflowY: layout.height > height + 1 ? 'auto' : 'hidden' }}>
         <div style={{ height: layout.height }} aria-hidden="true" />
         {shown.map((track, index) => {
           const rect = layout.tiles[index];

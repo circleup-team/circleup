@@ -28,7 +28,8 @@ Personal chats have expenses, events, payments, polls and shared locations as we
 cards. Location Service takes the ID of a personal chat in place of a group ID; a block ends both people's access. They also
 show each call as a bubble that calls back when clicked (`FEATURE_CALL_MESSAGES`), can be muted
 (`FEATURE_DIRECT_CHAT_MUTE`), and have a profile page with the shared photos, files and links (`FEATURE_SHARED_MEDIA`;
-groups have these lists in their info).
+groups have these lists in their info). Both pages open the photo albums, expenses, payments, events and map of the chat;
+Back leads to the page they were opened from. In a personal chat both people see the albums, and a block ends adding to them.
 
 Shared locations are not announced in the chat yet, but the base for it is there: the
 Chat Service stores card messages (`PHOTO`, `VOICE`, `FILE`, `EXPENSE`, `EVENT`, `LOCATION`, `PAYMENT`) that the owning
@@ -84,3 +85,7 @@ playback speed, and a virus scan (as for files). The length is what the sender's
   expense (`expenseId` in `POST /api/v1/payments/orders`), so the payment counts on that expense only; Expense Service says
   how much is left. Needs the payment rule to allow payments. `FEATURE_ONLINE_PAYMENTS` is still about paying whole balances
   on the Expenses page. Payment Service: `V5__payment_expense.sql`.
+- Whoever paid the bill can edit or delete an expense on the Expenses page, and "Clear finished" deletes all their cancelled and
+  fully paid ones (`DELETE /api/v1/expenses/{expenseId}?remove=true`). A deleted expense leaves the list for everyone, its
+  card in the chat stays. If something was still to be paid it is cancelled too; one that was fully paid keeps counting, so
+  no balance changes. Expense Service: `V7__remove_expenses.sql`.

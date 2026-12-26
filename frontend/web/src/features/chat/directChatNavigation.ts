@@ -3,7 +3,7 @@ import { createChatClient, type AuthorizedFetch } from './chatClient.ts';
 import type { DirectChatDto } from './types.ts';
 
 /** What of a personal chat is open; each has a path of its own. */
-export type DirectChatView = 'chat' | 'info' | 'expenses' | 'events';
+export type DirectChatView = 'chat' | 'info' | 'expenses' | 'payments' | 'events' | 'map' | 'media';
 
 export function directChatPath(conversationId: string, view: DirectChatView = 'chat'): string {
   const path = `/chats/${encodeURIComponent(conversationId)}`;

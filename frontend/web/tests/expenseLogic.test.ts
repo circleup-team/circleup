@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   canManageExpense,
+  isFinished,
+  listedExpenses,
   computeDraftSplitPreview,
   expenseShares,
   formatExpenseDate,
@@ -11,6 +13,7 @@ import {
   progressOf,
   restOfSplit,
   splitPaymentDetail,
+  type Expense,
 } from '../src/features/expenses/expenseLogic.ts';
 
 const ME = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
@@ -103,11 +106,33 @@ test('initialSharesForEdit pre-fills AMOUNT and PERCENT shares cleanly', () => {
   assert.deepEqual(pctShares, { [ME]: '33.34', [RAVI]: '33.33', [PRIYA]: '33.33' });
 });
 
-test('canManageExpense allows payer or admin only on open expenses', () => {
-  assert.equal(canManageExpense({ status: 'OPEN', paidBy: ME }, ME.toUpperCase(), 'USER'), true);
-  assert.equal(canManageExpense({ status: 'OPEN', paidBy: RAVI }, ME, 'ADMIN'), true);
-  assert.equal(canManageExpense({ status: 'OPEN', paidBy: RAVI }, ME, 'USER'), false);
-  assert.equal(canManageExpense({ status: 'CANCELLED', paidBy: ME }, ME, 'ADMIN'), false);
+test('canManageExpense allows the payer or an admin', () => {
+  assert.equal(canManageExpense({ paidBy: ME }, ME.toUpperCase(), 'USER'), true);
+  assert.equal(canManageExpense({ paidBy: RAVI }, ME, 'ADMIN'), true);
+  assert.equal(canManageExpense({ paidBy: RAVI }, ME, 'USER'), false);
+});
+
+test('a deleted expense leaves the list, unless something is owed on it again', () => {
+  const expense = (id: string, outstanding: number, over: object = {}) =>
+    ({
+      id, title: id, paidBy: ME, amount: 100, currency: 'INR', status: 'OPEN', removedAt: null,
+      splits: [
+        { userId: ME, share: 50, outstanding: 0, settled: true },
+        { userId: RAVI, share: 50, outstanding, settled: outstanding === 0 },
+      ],
+      ...over,
+    }) as Expense;
+  const removedAt = '2026-12-26T10:00:00Z';
+  const all = [
+    expense('open', 50),
+    expense('paid', 0),
+    expense('paid, deleted', 0, { removedAt }),
+    expense('cancelled', 50, { status: 'CANCELLED' }),
+    expense('cancelled, deleted', 50, { status: 'CANCELLED', removedAt }),
+    expense('owed again', 50, { removedAt }),
+  ];
+  assert.deepEqual(listedExpenses(all).map(({ id }) => id), ['open', 'paid', 'cancelled', 'owed again']);
+  assert.deepEqual(all.slice(0, 4).map(isFinished), [false, true, true, true]);
 });
 
 test('progressOf and splitPaymentDetail track payer, direct, partial, and covered shares', () => {

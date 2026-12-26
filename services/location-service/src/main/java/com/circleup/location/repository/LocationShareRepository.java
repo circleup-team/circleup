@@ -13,6 +13,9 @@ public interface LocationShareRepository extends JpaRepository<LocationShareEnti
     Optional<LocationShareEntity> findByIdAndUserIdAndType(UUID id, UUID user, ShareType type);
 
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    Optional<LocationShareEntity> findByIdAndType(UUID id, ShareType type);
+
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     Optional<LocationShareEntity> findByUserIdAndGroupIdAndTypeAndActiveTrue(UUID user, UUID group, ShareType type);
 
     @org.springframework.data.jpa.repository.Query(value = """

@@ -154,7 +154,9 @@ export default function CallRoom({
                   onDeviceError(
                     source === Track.Source.Camera
                       ? 'Could not turn the camera on. Video may not be allowed in this call.'
-                      : 'Could not change the microphone or screen share.',
+                      : source === Track.Source.ScreenShare
+                        ? 'Could not share your screen.'
+                        : 'Could not change the microphone.',
                   );
                 }
               }}

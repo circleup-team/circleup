@@ -131,7 +131,7 @@ class CallLifecycleServiceTest {
         assertThat(video.get("canPublish").asBoolean()).isTrue();
         assertThat(video.has("roomAdmin")).isFalse();
         assertThat(video.has("roomCreate")).isFalse();
-        assertThat(sources(video)).containsExactly("microphone", "camera");
+        assertThat(sources(video)).containsExactly("microphone", "camera", "screen_share", "screen_share_audio");
         JsonNode metadata = jsonMapper.readTree(claims.get("metadata").asString());
         assertThat(metadata.get("callId").asString()).isEqualTo(call.getId().toString());
         verify(presence).joined(call.getId(), MEMBER_ID);

@@ -42,6 +42,25 @@ export function createChatClient({ host, port, protoPath, deadlineMs, tls }) {
       });
     },
 
+    /**
+     * The two people of a direct chat, and whether they can still write to each other.
+     *
+     * @returns {Promise<{ userIds: string[], canWrite: boolean }>} nobody when there is no direct chat with this ID
+     * @throws {ChatServiceUnavailableError} when Chat Service cannot answer
+     */
+    directParticipants(conversationId, { orgId, region } = {}) {
+      return new Promise((resolve, reject) => {
+        client.GetDirectParticipants(
+          { conversation_id: conversationId, org_id: orgId ?? '', region: region ?? '' },
+          { deadline: new Date(Date.now() + deadlineMs) },
+          (err, response) => {
+            if (err) reject(new ChatServiceUnavailableError('GetDirectParticipants', err));
+            else resolve({ userIds: response?.user_ids ?? [], canWrite: response?.can_write === true });
+          }
+        );
+      });
+    },
+
     close() {
       client.close();
     },

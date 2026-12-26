@@ -35,7 +35,7 @@ import { GroupHeader, SectionHeader } from './GroupHeader.tsx';
 import { GroupInfoPanel } from './GroupInfoPanel.tsx';
 import { emitGroupListEvent } from './groupListEvents.ts';
 import { createGroupsClient } from './groupsClient.ts';
-import { tabAfterRouteChange, type GroupTabId } from './groupTabs.ts';
+import { groupTabPath, type GroupTabId } from './groupTabs.ts';
 import { useGroupSettings } from './useGroupSettings.ts';
 import { InviteSheetModal } from './InviteSheetModal.tsx';
 import type { GroupDto, GroupMemberDto, InviteDto } from './types.ts';
@@ -48,15 +48,14 @@ export interface GroupHomePageProps {
   onBackToGroups: () => void;
   /** Opens an event of the group; the Events tab is shown only when set. */
   onOpenEvent?: (eventId: string) => void;
-  /** The tab of the current route; {@code /groups/:groupId/chat} opens the Chat tab. */
-  initialTab?: GroupTabId;
-  /** Called when the user picks a tab, so the route can follow it. */
+  /** What of the group is open; the route says it. */
+  tab?: GroupTabId;
   onTabChange?: (tab: GroupTabId) => void;
   /** Opens the group's photo albums. */
   onOpenPhotos: () => void;
 }
 
-const SECTION_TITLES: Record<Exclude<GroupTabId, 'overview' | 'chat'>, string> = {
+const SECTION_TITLES: Record<Exclude<GroupTabId, 'overview' | 'chat' | 'info'>, string> = {
   events: 'Events',
   expenses: 'Expenses',
   payments: 'Payments',
@@ -84,7 +83,7 @@ export function GroupHomePage({
   groupId,
   onBackToGroups,
   onOpenEvent,
-  initialTab = 'overview',
+  tab: activeTab = 'overview',
   onTabChange,
   onOpenPhotos,
 }: GroupHomePageProps) {
@@ -95,7 +94,8 @@ export function GroupHomePage({
     [authorizedFetch, apiBaseUrl],
   );
 
-  const navigate = useOptionalRouter()?.navigate;
+  const router = useOptionalRouter();
+  const navigate = router?.navigate;
 
   const { settings: groupSettings, change: changeGroupSettings } = useGroupSettings(client);
 
@@ -106,15 +106,8 @@ export function GroupHomePage({
   const [pollModalOpen, setPollModalOpen] = useState(false);
   const [locationModalOpen, setLocationModalOpen] = useState(false);
   const [locationRefreshNonce, setLocationRefreshNonce] = useState(0);
-  const [activeTab, setActiveTab] = useState<GroupTabId>(initialTab);
-  // Both group routes keep this page mounted, so follow the route when it changes ("Open chat").
-  const [routeTab, setRouteTab] = useState<GroupTabId>(initialTab);
-  if (routeTab !== initialTab) {
-    setRouteTab(initialTab);
-    setActiveTab(tabAfterRouteChange(initialTab, activeTab));
-  }
   // The group's page lies over the chat, which stays as it was underneath.
-  const [infoOpen, setInfoOpen] = useState(false);
+  const infoOpen = activeTab === 'info';
   const [searchOpen, setSearchOpen] = useState(false);
   const presence = useGroupPresence(groupId);
   const groupCall = useGroupCall(groupId);
@@ -196,9 +189,12 @@ export function GroupHomePage({
 
   function openTab(tab: GroupTabId) {
     setSearchOpen(false);
-    setInfoOpen(false);
-    setActiveTab(tab);
     onTabChange?.(tab);
+  }
+
+  function backTo(tab: GroupTabId) {
+    if (router) router.back(groupTabPath(groupId, tab));
+    else onTabChange?.(tab);
   }
 
   function refreshGroupData() {
@@ -463,7 +459,7 @@ export function GroupHomePage({
     },
   ];
 
-  const chatShown = activeTab === 'chat' || activeTab === 'overview' || (activeTab === 'events' && !onOpenEvent);
+  const chatShown = activeTab === 'chat' || activeTab === 'overview' || infoOpen || (activeTab === 'events' && !onOpenEvent);
 
   const attachItems: MenuItem[] = [
     { id: 'photo', label: 'Photo to album', icon: 'image', onSelect: onOpenPhotos },
@@ -572,7 +568,7 @@ export function GroupHomePage({
       case 'payments':
         return <GroupPaymentsPanel groupId={open.id} members={effectiveMembers} currentUserId={user?.id} />;
       case 'map':
-        return open.id === groupId ? <GroupMap groupId={open.id} groupName={open.name} /> : null;
+        return open.id === groupId ? <GroupMap groupId={open.id} groupName={open.name} canDeletePins={canManageInvites} /> : null;
       case 'invites':
         return invitesPanel;
       default:
@@ -600,7 +596,7 @@ export function GroupHomePage({
             }
             infoOpen={infoOpen}
             onBack={onBackToGroups}
-            onToggleInfo={() => setInfoOpen((open) => !open)}
+            onToggleInfo={() => (infoOpen ? backTo('chat') : openTab('info'))}
             onSearch={() => setSearchOpen((open) => !open)}
             call={groupCall}
             callPicker={groupCall?.picker}
@@ -609,7 +605,7 @@ export function GroupHomePage({
           <SectionHeader
             title={SECTION_TITLES[activeTab as keyof typeof SECTION_TITLES]}
             groupName={group.name}
-            onBack={() => openTab('chat')}
+            onBack={() => backTo('info')}
           />
         )}
 
@@ -665,9 +661,10 @@ export function GroupHomePage({
           problem={problem}
           presence={presence}
           pendingInvites={invites.filter((inv) => inv.status === 'PENDING').length}
-          onClose={() => setInfoOpen(false)}
+          onClose={() => backTo('chat')}
+          onOpenChat={() => openTab('chat')}
           onSearch={() => {
-            setInfoOpen(false);
+            openTab('chat');
             setSearchOpen(true);
           }}
           onOpenSection={(tab) => openTab(tab)}

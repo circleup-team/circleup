@@ -62,6 +62,7 @@ function toExpenseJson(row, splitRows = [], { outstanding = null, settlementRows
     }),
     createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : row.created_at,
     updatedAt: row.updated_at instanceof Date ? row.updated_at.toISOString() : row.updated_at,
+    removedAt: row.removed_at instanceof Date ? row.removed_at.toISOString() : row.removed_at ?? null,
   };
 }
 
@@ -154,7 +155,7 @@ export function createExpensesService({ pool, rulesService, balanceCache = null,
         effectivePaidBy = String(current.paid_by).toLowerCase();
         const updated = await client.query(
           `UPDATE expenses SET title = $2, description = $3, amount_cents = $4,
-             currency = $5, split_type = $6, updated_at = NOW() WHERE id = $1 RETURNING *`,
+             currency = $5, split_type = $6, updated_at = NOW(), removed_at = NULL WHERE id = $1 RETURNING *`,
           [expenseId, payload.title, payload.description, calc.amountUnits, normalizedCurrency, calc.splitType]
         );
         expense = updated.rows[0];
@@ -217,6 +218,20 @@ export function createExpensesService({ pool, rulesService, balanceCache = null,
     } finally {
       client.release();
     }
+  }
+
+  /** Whether nobody has to pay anything for this expense any more. */
+  async function isPaid(client, groupId, expenseId) {
+    const { rows: expenses } = await client.query('SELECT * FROM expenses WHERE group_id = $1', [groupId]);
+    const { rows: splits } = await client.query(
+      'SELECT * FROM expense_splits WHERE expense_id = ANY($1::uuid[])',
+      [expenses.map(({ id }) => id)]
+    );
+    const { rows: payments } = await client.query('SELECT * FROM settlements WHERE group_id = $1', [groupId]);
+    const outstanding = computeOutstandingShares(expenses, splits, payments);
+    return splits
+      .filter((split) => split.expense_id === expenseId)
+      .every((split) => !outstanding.get(`${split.expense_id}:${split.user_id}`));
   }
 
   async function listGroupExpenses(groupId) {
@@ -345,8 +360,11 @@ export function createExpensesService({ pool, rulesService, balanceCache = null,
       return { remindedUserIds };
     },
 
-    // Cancel an expense (only the payer or an ADMIN).
-    async cancelExpense(expenseId, actor) {
+    /**
+     * Cancels an expense (only the payer or an ADMIN). With `remove` it also leaves the list; one that is
+     * cancelled or fully paid already only leaves the list, which changes no balance.
+     */
+    async cancelExpense(expenseId, actor, { remove = false } = {}) {
       const actorId = actor.userId.toLowerCase();
       const client = await pool.connect();
       let cancelledRow;
@@ -375,16 +393,23 @@ export function createExpensesService({ pool, rulesService, balanceCache = null,
         if (actor.role !== 'ADMIN' && String(current.paid_by).toLowerCase() !== actorId) {
           throw new HttpError(403, 'Forbidden', 'Only the payer or an admin can cancel this expense');
         }
-        if (current.status === 'CANCELLED') {
+        if (current.status === 'CANCELLED' && !remove) {
           throw new HttpError(409, 'Conflict', 'Expense is already cancelled');
         }
 
-        const expRes = await client.query(
-          `UPDATE expenses SET status = 'CANCELLED', updated_at = NOW()
-           WHERE id = $1 AND status <> 'CANCELLED'
-           RETURNING *`,
-          [expenseId]
-        );
+        const expRes = remove
+          ? await client.query(
+            `UPDATE expenses SET status = $2, updated_at = NOW(), removed_at = COALESCE(removed_at, NOW())
+             WHERE id = $1
+             RETURNING *`,
+            [expenseId, (await isPaid(client, groupId, expenseId)) ? current.status : 'CANCELLED']
+          )
+          : await client.query(
+            `UPDATE expenses SET status = 'CANCELLED', updated_at = NOW()
+             WHERE id = $1 AND status <> 'CANCELLED'
+             RETURNING *`,
+            [expenseId]
+          );
         if (expRes.rows.length === 0) {
           throw new HttpError(409, 'Conflict', 'Expense is already cancelled');
         }
