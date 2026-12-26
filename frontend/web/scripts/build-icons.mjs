@@ -52,3 +52,8 @@ function png(name, size, { background, padding = 0 } = {}) {
 png('favicon-32.png', 32);
 // iOS shows transparent parts as black and rounds the corners itself.
 png('apple-touch-icon.png', 180, { background: '#ffffff', padding: 0.1 });
+// PWA install icons.
+png('icons/icon-192.png', 192, { background: '#ffffff', padding: 0.1 });
+png('icons/icon-512.png', 512, { background: '#ffffff', padding: 0.1 });
+// Maskable icon keeps extra safe-zone padding so Android masks never clip the ring.
+png('icons/icon-maskable-512.png', 512, { background: '#ffffff', padding: 0.2 });

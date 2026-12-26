@@ -1,11 +1,4 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="440 440 1050 1050">
   <style>.stop-color-ring-start{stop-color:#5B1E8A}.stop-color-ring-mid{stop-color:#D444E8}.stop-color-ring-end{stop-color:#F0479A}.fill-person-1{fill:#F5A215}.fill-person-2{fill:#10B8D6}.stroke-person-1{stroke:#F5A215}.stroke-person-2{stroke:#10B8D6}@media (prefers-color-scheme:dark){.stop-color-ring-start{stop-color:#9448D6}}</style>
-  <defs><linearGradient id="cyouRing" x1="458" y1="0" x2="1370" y2="0" gradientUnits="userSpaceOnUse">
-    <stop offset="0" class="stop-color-ring-start"/><stop offset="0.55" class="stop-color-ring-mid"/><stop offset="1" class="stop-color-ring-end"/>
-  </linearGradient></defs>
-  <path d="M1367 656 A507 507 0 1 0 1367 1274 L1249 1160 A345 345 0 1 1 1249 770 Z" fill="url(#cyouRing)"/>
-  <circle cx="802" cy="805" r="48" class="fill-person-1"/>
-  <circle cx="1130" cy="805" r="48" class="fill-person-2"/>
-  <path d="M796 920 L796 1040 A170 170 0 0 0 976 1210" fill="none" class="stroke-person-1" stroke-width="102" stroke-linecap="butt"/><circle cx="796" cy="920" r="51" class="fill-person-1"/>
-  <path d="M1136 920 L1136 1040 A170 170 0 0 1 966 1210" fill="none" class="stroke-person-2" stroke-width="102" stroke-linecap="butt"/><circle cx="1136" cy="920" r="51" class="fill-person-2"/>
+  <defs><linearGradient id="cyouRing" x1="458" y1="0" x2="1370" y2="0" gradientUnits="userSpaceOnUse">    <stop offset="0" class="stop-color-ring-start"/><stop offset="0.55" class="stop-color-ring-mid"/><stop offset="1" class="stop-color-ring-end"/>  </linearGradient></defs>  <path d="M1367 656 A507 507 0 1 0 1367 1274 L1249 1160 A345 345 0 1 1 1249 770 Z" fill="url(#cyouRing)"/>  <circle cx="802" cy="805" r="48" class="fill-person-1"/>  <circle cx="1130" cy="805" r="48" class="fill-person-2"/>  <path d="M796 920 L796 1040 A170 170 0 0 0 976 1210" fill="none" class="stroke-person-1" stroke-width="102" stroke-linecap="butt"/><circle cx="796" cy="920" r="51" class="fill-person-1"/>  <path d="M1136 920 L1136 1040 A170 170 0 0 1 966 1210" fill="none" class="stroke-person-2" stroke-width="102" stroke-linecap="butt"/><circle cx="1136" cy="920" r="51" class="fill-person-2"/>
 </svg>
