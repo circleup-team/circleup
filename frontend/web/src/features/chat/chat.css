@@ -1443,6 +1443,27 @@
   border-radius: 8px;
   object-fit: cover;
   flex-shrink: 0;
+  display: block;
+}
+
+.cu-chat-staged-video-wrap {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #000;
+  flex-shrink: 0;
+}
+
+.cu-chat-staged-play {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.35);
+  color: #fff;
+  pointer-events: none;
 }
 
 .cu-chat-staged-icon {

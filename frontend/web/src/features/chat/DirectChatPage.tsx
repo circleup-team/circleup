@@ -144,6 +144,7 @@ export function DirectChatPage({
       items.push({ id: 'chat-photo', label: 'Photo in chat', icon: 'image' });
     }
     if (isFlagOn('FEATURE_CHAT_FILES')) {
+      items.push({ id: 'chat-video', label: 'Video in chat', icon: 'video' });
       items.push({ id: 'file', label: 'File', icon: 'file' });
     }
     if (isFlagOn('FEATURE_DIRECT_CARDS')) {

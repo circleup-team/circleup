@@ -463,7 +463,12 @@ export function GroupHomePage({
 
   const attachItems: MenuItem[] = [
     ...(isFlagOn('FEATURE_CHAT_PHOTOS') ? [{ id: 'chat-photo', label: 'Photo in chat', icon: 'image' as const }] : []),
-    ...(isFlagOn('FEATURE_CHAT_FILES') ? [{ id: 'file', label: 'File', icon: 'file' as const }] : []),
+    ...(isFlagOn('FEATURE_CHAT_FILES')
+      ? [
+          { id: 'chat-video', label: 'Video in chat', icon: 'video' as const },
+          { id: 'file', label: 'File', icon: 'file' as const },
+        ]
+      : []),
     { id: 'location', label: 'Location', icon: 'pin', onSelect: () => setLocationModalOpen(true) },
     ...chatFormItems(setForm),
     ...(isFlagOn('FEATURE_POLLS')

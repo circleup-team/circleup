@@ -65,6 +65,7 @@ import { CreatePollModal } from './CreatePollModal.tsx';
 import { EmojiPicker } from './EmojiPicker.tsx';
 import { ForwardMessageModal } from './ForwardMessageModal.tsx';
 import { PinDurationModal, PinnedListModal } from './PinModals.tsx';
+import { normalizeVideoBlob, videoFormatLabel, videoMimeType } from './videoAttachment.ts';
 import {
   ChatApiError,
   type ChatAttachmentKind,
@@ -89,10 +90,13 @@ export interface ChatMember {
 }
 
 /** A file selected from disk waiting to be uploaded and sent. */
+export type ChatAttachmentPickerKind = ChatAttachmentKind | 'VIDEO';
+
 export interface StagedAttachment {
   file: File;
   kind: ChatAttachmentKind;
   previewUrl: string | null;
+  previewType?: 'image' | 'video' | null;
 }
 
 export interface ChatViewProps {
@@ -143,7 +147,7 @@ export interface ChatViewProps {
   /** File or photo staged above the composer before sending. */
   stagedAttachment?: StagedAttachment | null;
   onClearStagedAttachment?: () => void;
-  onPickAttachment?: (kind: ChatAttachmentKind) => void;
+  onPickAttachment?: (kind: ChatAttachmentPickerKind) => void;
   /** Recording voice messages; without it there is no microphone button. */
   voice?: VoiceControls;
   /** Newest pinned message shown in the banner under the chat header. */
@@ -622,32 +626,62 @@ export function ChatView({
                 ? `${length} / ${rules.maxMessageLength}`
                 : 'Enter to send, Shift+Enter for a new line'}
           </span>
-          {stagedAttachment && (
-            <div className="cu-chat-staged">
-              {stagedAttachment.previewUrl ? (
-                <img src={stagedAttachment.previewUrl} alt="" className="cu-chat-staged-thumb" />
-              ) : (
-                <span className="cu-chat-staged-icon" aria-hidden="true">
-                  <Icon name={stagedAttachment.kind === 'IMAGE' ? 'image' : 'file'} size={22} />
-                </span>
-              )}
-              <div className="cu-chat-staged-text">
-                <strong>{stagedAttachment.file.name}</strong>
-                <span>
-                  {stagedAttachment.kind === 'IMAGE' ? 'Photo' : 'File'} · {formatFileSize(stagedAttachment.file.size)}
-                </span>
+          {stagedAttachment && (() => {
+            const stagedVideoMime = stagedAttachment.kind === 'FILE'
+              ? videoMimeType({
+                  kind: 'FILE',
+                  contentType: stagedAttachment.file.type,
+                  fileName: stagedAttachment.file.name,
+                })
+              : null;
+            const isStagedVideo = stagedAttachment.previewType === 'video' || Boolean(stagedVideoMime);
+            return (
+              <div className="cu-chat-staged">
+                {stagedAttachment.previewUrl ? (
+                  isStagedVideo ? (
+                    <span className="cu-chat-staged-video-wrap" aria-hidden="true">
+                      <video
+                        src={stagedAttachment.previewUrl}
+                        className="cu-chat-staged-thumb"
+                        muted
+                        playsInline
+                        preload="metadata"
+                      />
+                      <span className="cu-chat-staged-play">
+                        <Icon name="play" size={14} />
+                      </span>
+                    </span>
+                  ) : (
+                    <img src={stagedAttachment.previewUrl} alt="" className="cu-chat-staged-thumb" />
+                  )
+                ) : (
+                  <span className="cu-chat-staged-icon" aria-hidden="true">
+                    <Icon name={stagedAttachment.kind === 'IMAGE' ? 'image' : isStagedVideo ? 'video' : 'file'} size={22} />
+                  </span>
+                )}
+                <div className="cu-chat-staged-text">
+                  <strong>{stagedAttachment.file.name}</strong>
+                  <span>
+                    {stagedAttachment.kind === 'IMAGE'
+                      ? 'Photo'
+                      : isStagedVideo
+                        ? `Video${stagedVideoMime ? ` (${videoFormatLabel(stagedVideoMime)})` : ''}`
+                        : 'File'}{' '}
+                    · {formatFileSize(stagedAttachment.file.size)}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="cu-icon-btn"
+                  aria-label="Remove attachment"
+                  disabled={sending}
+                  onClick={() => onClearStagedAttachment?.()}
+                >
+                  <Icon name="close" size={20} />
+                </button>
               </div>
-              <button
-                type="button"
-                className="cu-icon-btn"
-                aria-label="Remove attachment"
-                disabled={sending}
-                onClick={() => onClearStagedAttachment?.()}
-              >
-                <Icon name="close" size={20} />
-              </button>
-            </div>
-          )}
+            );
+          })()}
           {editingMessage ? (
             <div className="cu-chat-reply cu-chat-editing-banner">
               <Icon name="edit" size={20} />
@@ -721,6 +755,9 @@ export function ChatView({
                     items={attachItems.map((item) => {
                       if (item.id === 'chat-photo' && onPickAttachment && !item.onSelect) {
                         return { ...item, onSelect: () => onPickAttachment('IMAGE') };
+                      }
+                      if (item.id === 'chat-video' && onPickAttachment && !item.onSelect) {
+                        return { ...item, onSelect: () => onPickAttachment('VIDEO') };
                       }
                       if (item.id === 'file' && onPickAttachment && !item.onSelect) {
                         return { ...item, onSelect: () => onPickAttachment('FILE') };
@@ -870,6 +907,7 @@ export function GroupChatPanel({
   const [reloadNonce, setReloadNonce] = useState(0);
 
   const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const videoInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const clearStaged = useCallback(() => {
@@ -884,19 +922,38 @@ export function GroupChatPanel({
   }, [clearStaged]);
 
   const handleFileChosen = useCallback(
-    (kind: ChatAttachmentKind, file: File | undefined) => {
+    (pickerKind: ChatAttachmentPickerKind, file: File | undefined) => {
       if (!file) return;
       if (file.size === 0) {
         setSendError('The selected file is empty.');
         return;
       }
+      const detectedVideoMime =
+        pickerKind === 'VIDEO' || pickerKind === 'FILE'
+          ? videoMimeType({ kind: 'FILE', contentType: file.type, fileName: file.name })
+          : null;
+      if (pickerKind === 'VIDEO' && !detectedVideoMime) {
+        setSendError('Only MP4 and WebM videos can be sent with Video in chat.');
+        return;
+      }
+      const uploadKind: ChatAttachmentKind = pickerKind === 'VIDEO' ? 'FILE' : pickerKind;
       setSendError(null);
       setStaged((prev) => {
         if (prev?.previewUrl) URL.revokeObjectURL(prev.previewUrl);
+        let previewUrl: string | null = null;
+        let previewType: 'image' | 'video' | null = null;
+        if (uploadKind === 'IMAGE') {
+          previewUrl = URL.createObjectURL(file);
+          previewType = 'image';
+        } else if (detectedVideoMime) {
+          previewUrl = URL.createObjectURL(normalizeVideoBlob(file, detectedVideoMime));
+          previewType = 'video';
+        }
         return {
           file,
-          kind,
-          previewUrl: kind === 'IMAGE' ? URL.createObjectURL(file) : null,
+          kind: uploadKind,
+          previewUrl,
+          previewType,
         };
       });
     },
@@ -1548,6 +1605,17 @@ export function GroupChatPanel({
         }}
       />
       <input
+        ref={videoInputRef}
+        type="file"
+        accept="video/mp4,video/webm,.mp4,.webm"
+        className="cu-sr-only"
+        aria-label="Choose a video to send in chat"
+        onChange={(event) => {
+          handleFileChosen('VIDEO', event.target.files?.[0]);
+          event.target.value = '';
+        }}
+      />
+      <input
         ref={fileInputRef}
         type="file"
         className="cu-sr-only"
@@ -1564,6 +1632,7 @@ export function GroupChatPanel({
         onClearStagedAttachment={clearStaged}
         onPickAttachment={(kind) => {
           if (kind === 'IMAGE') photoInputRef.current?.click();
+          else if (kind === 'VIDEO') videoInputRef.current?.click();
           else fileInputRef.current?.click();
         }}
         onLogScroll={(event) => {
