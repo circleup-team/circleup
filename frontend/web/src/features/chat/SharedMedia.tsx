@@ -6,7 +6,7 @@ import { createChatClient } from './chatClient.ts';
 import { linksIn, sharedByMonth } from './chatDisplay.ts';
 import type { ChatMessageDto, ChatSearchDto, SharedKind } from './types.ts';
 
-const TABS: readonly { id: SharedKind; label: string; empty: string }[] = [
+export const SHARED_TABS: readonly { id: SharedKind; label: string; empty: string }[] = [
   { id: 'MEDIA', label: 'Media', empty: 'Photos sent in this chat show up here.' },
   { id: 'FILES', label: 'Files', empty: 'Files sent in this chat show up here.' },
   { id: 'LINKS', label: 'Links', empty: 'Links sent in this chat show up here.' },
@@ -26,7 +26,7 @@ export function SharedMedia({ conversationId }: { conversationId: string }) {
     <section className="cu-shared" aria-label="Shared in this chat">
       <div className="cu-shared-top">
         <Tabs
-          items={TABS.map(({ id, label }) => ({ id, label }))}
+          items={SHARED_TABS.map(({ id, label }) => ({ id, label }))}
           value={kind}
           onChange={setKind}
           ariaLabel="What was shared"
@@ -42,7 +42,8 @@ export function SharedMedia({ conversationId }: { conversationId: string }) {
   );
 }
 
-function SharedList({ conversationId, kind, query }: { conversationId: string; kind: SharedKind; query: string }) {
+/** One kind of what was shared; give it a new key when the kind or the chat changes. */
+export function SharedList({ conversationId, kind, query }: { conversationId: string; kind: SharedKind; query: string }) {
   const { authorizedFetch, apiBaseUrl } = useAuth();
   const client = useMemo(() => createChatClient(authorizedFetch, apiBaseUrl), [authorizedFetch, apiBaseUrl]);
   const [list, setList] = useState<ChatSearchDto | null>(null);
@@ -81,7 +82,7 @@ function SharedList({ conversationId, kind, query }: { conversationId: string; k
   }, [searchOlder, list]);
 
   const shown = (list?.items ?? []).filter((message) => !query || matches(message, query));
-  const tab = TABS.find(({ id }) => id === kind)!;
+  const tab = SHARED_TABS.find(({ id }) => id === kind)!;
 
   return (
     <div className="cu-shared-body" role="tabpanel" aria-label={tab.label} aria-busy={wanted !== null}>

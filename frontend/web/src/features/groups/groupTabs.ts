@@ -1,4 +1,4 @@
-export type GroupTabId = 'overview' | 'chat' | 'events' | 'expenses' | 'payments' | 'map' | 'members' | 'invites';
+export type GroupTabId = 'overview' | 'chat' | 'events' | 'expenses' | 'payments' | 'map' | 'invites';
 
 /**
  * The tab to show once the route's tab changed while the group page stayed open. Only Chat has a
