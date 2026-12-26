@@ -20,6 +20,8 @@ export interface CardHost {
   paymentRule?: PaymentRuleState;
   /** Opens "Settle up" at what the user owes this member. */
   onSettleUp?: (payeeId: string) => void;
+  /** Opens one expense: who has paid, marking shares as paid, reminders. */
+  onOpenExpense?: (expenseId: string) => void;
   /** Opens the group's Map tab (the location card). */
   onOpenLocation?: () => void;
   /** The chat's events, kept up to date while it is open; null until loaded. */

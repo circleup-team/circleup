@@ -644,7 +644,11 @@ export function GroupHomePage({
         ) : (
           <div className="cu-page-scroll">
             <div className="cu-page-inner">
-              <Card key={`${group.id}-${activeTab}`}>{renderSection(activeTab, group)}</Card>
+              {activeTab === 'expenses' ? (
+                renderSection(activeTab, group)
+              ) : (
+                <Card key={`${group.id}-${activeTab}`}>{renderSection(activeTab, group)}</Card>
+              )}
             </div>
           </div>
         )}

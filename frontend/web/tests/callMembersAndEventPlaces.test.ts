@@ -116,6 +116,7 @@ test('the call dialog offers everyone and each member', async () => {
     people: [{ userId: ANNA, name: 'Anna' }, { userId: BEN, name: 'Ben' }],
   }));
   assert.match(html, /Call everyone/);
+  assert.match(html, /aria-label="Search people to call"/);
   assert.match(html, /Anna/);
   assert.equal(html.match(/type="checkbox"/g)?.length, 2);
   assert.match(html, /disabled=""[^>]*>[^<]*(<[^>]*>)*Call selected/);

@@ -20,7 +20,7 @@ Represent, store, split, and aggregate **all INR monetary amounts internally and
    - Exchange rule limits and ledger aggregates strictly in `int64` minor units (`max_expense_amount_cents`, `net_balance_cents`, `total_expenses_cents`) so Java and Node.js consumers never serialize float money values across service boundaries.
 3. **Deterministic Split & Conversion Boundary (`services/expense-service/src/expenses/splitEngine.js`)**:
    - Parse REST decimal inputs (validated up to 2 decimal places via `/^\d+(?:\.\d{1,2})?$/`) directly by string splitting (`parseRupeesToUnits`) into exact integer hundredths (`paise`) — never multiplying floats by `100`.
-   - For `EQUAL` and `PERCENT` splits, use integer floor division (`Math.floor`) and distribute any remaining individual paise deterministically (first-N / largest-remainder allocation) so `sum(participant.units) === totalUnits` is an exact mathematical invariant.
+   - For `EQUAL`, `PERCENT` and `SHARES` splits, use integer floor division (`Math.floor`) and distribute any remaining individual paise deterministically (first-N / largest-remainder allocation) so `sum(participant.units) === totalUnits` is an exact mathematical invariant.
    - Convert minor units back to rupees (`toRupees` / `formatRupees`) only at the JSON presentation boundary.
 
 ## Alternatives Considered

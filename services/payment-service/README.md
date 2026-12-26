@@ -13,6 +13,7 @@ The first matching ORG, REGION or GLOBAL row supplies both settings.
 
 1. Send an authenticated `POST /api/v1/payments/orders` with a UUID
    `Idempotency-Key` header and JSON `{"groupId":"<uuid>","payeeId":"<uuid>"}`.
+   Add `"expenseId":"<uuid>"` to pay the share of one expense instead of the balance.
    Expense supplies the amount in paise. Keep the same key on retry.
    The result includes paymentId, orderId, keyId, amountPaise, currency
    and status. Only open Checkout for CREATED orders.

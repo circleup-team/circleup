@@ -102,11 +102,12 @@ test('TC-EXP-05, 07, 08: boundary expense, cached balances and retry-safe settle
   assert.deepEqual(JSON.parse(await redis.get(cacheKey)), before);
 
   const key = randomUUID();
-  function settle(amount, { user = debtor, retryKey = key } = {}) {
-    return request('/settlements', { method: 'POST', user, key: retryKey, body: { toUserId: payer, amount } });
+  function settle(amount, { user = payer, retryKey = key } = {}) {
+    return request('/settlements', { method: 'POST', user, key: retryKey, body: { fromUserId: debtor, toUserId: payer, amount } });
   }
   assert.equal((await settle(250, { user: null })).status, 401);
   assert.equal((await settle(250, { user: outsider })).status, 403);
+  assert.equal((await settle(250, { user: debtor })).status, 403, 'nobody clears their own debt');
   assert.equal((await settle(250, { retryKey: '' })).status, 400);
   assert.equal((await settle(250.01)).status, 409);
 

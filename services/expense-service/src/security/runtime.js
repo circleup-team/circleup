@@ -35,6 +35,7 @@ export function createSecurityRuntime(config, log = console) {
       gatewayTrust: allowAllGatewayTrust,
       groupAccess: noGroupAccessCheck,
       chatClient: null,
+      groupClient: null,
       createHttpServer: (app) => http.createServer(app),
       close() {},
     };
@@ -55,6 +56,7 @@ export function createSecurityRuntime(config, log = console) {
   return {
     tls,
     chatClient,
+    groupClient,
     gatewayTrust: createApisixGatewayTrust(tls.caCertificate),
     groupAccess: createGroupAccess(groupClient, config.directCardsEnabled ? chatClient : null),
     // Every connection must present a certificate issued by the CircleUp CA: APISIX, and the

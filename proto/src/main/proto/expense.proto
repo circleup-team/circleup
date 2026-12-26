@@ -10,7 +10,8 @@ option java_outer_classname = "ExpenseProto";
 
 // Offered by Expense Service (gRPC port TBD in T-02). Owner: Person B.
 service ExpenseService {
-  // Payment Service only. Positive INR paise owed by payer to payee, zero if none.
+  // Payment Service only. Positive INR paise owed by payer to payee, zero if none. With an
+  // expense_id: what the payer still owes on that expense, zero if the payee did not pay for it.
   rpc GetPairBalance(GetPairBalanceRequest) returns (GetPairBalanceResponse);
   // Replay the same payment UUID to recover the same settlement receipt.
   rpc RecordSettlement(RecordSettlementRequest) returns (RecordSettlementResponse);
@@ -89,6 +90,8 @@ message GetPairBalanceRequest {
   string group_id = 1;
   string payer_id = 2;
   string payee_id = 3;
+  // Optional: one expense instead of the balance between the two.
+  string expense_id = 4;
 }
 
 message GetPairBalanceResponse {
@@ -102,6 +105,8 @@ message RecordSettlementRequest {
   string payee_id = 3;
   int64 amount_cents = 4;
   string payment_id = 5;
+  // Optional: the expense this pays a share of.
+  string expense_id = 6;
 }
 
 message RecordSettlementResponse {

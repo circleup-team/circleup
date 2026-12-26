@@ -73,3 +73,14 @@ playback speed, and a virus scan (as for files). The length is what the sender's
 - `FEATURE_EVENT_PLACES=true`: an event's place can be typed, set on a map, or both. Clicking it opens Google Maps with
   directions, to the point on the map if there is one. Events Service keeps the point (`V2__event_places.sql`). The map
   is the Location window of the chat, without live location; what is typed there goes to Photon (photon.komoot.io).
+
+## Splitting an amount
+- `FEATURE_SPLIT_REQUESTS=true`: "View details" on expense cards in the chat (who has paid, marking a share as paid with a note) and "Send reminder" for whoever paid the bill
+  (`POST /api/v1/expenses/{expenseId}/remind`, once an hour for each expense; members who have not paid get a notification).
+  The form asks for the amount first, then splits it evenly, by amounts, by shares or by percentages. Expense Service:
+  `V6__split_shares_reminders.sql`. Marking a share as paid only records it: no money moves. Only
+  the person who received the money can do it (whoever paid the bill), not the one who owes and not a group admin.
+- `FEATURE_SHARE_PAYMENTS=true`: "Pay" on the user's own share, with Razorpay. The order names the
+  expense (`expenseId` in `POST /api/v1/payments/orders`), so the payment counts on that expense only; Expense Service says
+  how much is left. Needs the payment rule to allow payments. `FEATURE_ONLINE_PAYMENTS` is still about paying whole balances
+  on the Expenses page. Payment Service: `V5__payment_expense.sql`.

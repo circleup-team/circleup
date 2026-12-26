@@ -112,7 +112,7 @@ export function createSettlementsRouter({ pool, balanceCache, groupAccess, redis
       throw new HttpError(400, 'Bad Request', 'note max length is 300 characters');
     }
 
-    const groupRole = await groupAccess.requireMember(groupId, req.currentUser);
+    await groupAccess.requireMember(groupId, req.currentUser);
     await assertThirdPartyMembers(groupAccess, groupId, actorId, [
       { id: fromUserId, label: 'payer' },
       { id: toUserId, label: 'recipient' },
@@ -132,7 +132,6 @@ export function createSettlementsRouter({ pool, balanceCache, groupAccess, redis
         note,
         recordedBy: actorId,
         actor: req.currentUser,
-        groupRole,
         payer: { ...req.currentUser, userId: fromUserId },
       },
     );
@@ -142,7 +141,12 @@ export function createSettlementsRouter({ pool, balanceCache, groupAccess, redis
   return router;
 }
 
-/** @param payer who paid, with `orgId` and `region` for the chat rules when they are known */
+/**
+ * Records money that changed hands. Only whoever received it may say so (`actor`): someone who owes cannot
+ * clear their own debt. Payment Service has no actor, as Razorpay has confirmed its payments.
+ *
+ * @param payer who paid, with `orgId` and `region` for the chat rules when they are known
+ */
 export async function recordSettlement(
   { pool, balanceCache, redisClient, chatCards = noExpenseCards },
   {
@@ -156,7 +160,6 @@ export async function recordSettlement(
     note = null,
     recordedBy = null,
     actor = null,
-    groupRole = null,
     payer = { userId: fromUserId },
   },
 ) {
@@ -166,7 +169,6 @@ export async function recordSettlement(
   const normalizedExpense = normalizeOptionalId(expenseId);
   const normalizedRecordedBy = normalizeOptionalId(recordedBy);
   const actorId = actor?.userId ? actor.userId.toLowerCase() : null;
-  const isAdmin = Boolean(actor && (actor.role === 'ADMIN' || groupRole === 'OWNER' || groupRole === 'ADMIN'));
 
   const cacheKey = settlementCacheKey(groupId, normalizedFrom, key);
   if (redisClient?.isReady) {
@@ -228,13 +230,8 @@ export async function recordSettlement(
         if (normalizedTo !== expensePayer) {
           throw new HttpError(400, 'Bad Request', 'Expense share payments must be paid to the expense payer');
         }
-        const isExpensePayer = Boolean(actorId && actorId === expensePayer);
-        if (actorId && actorId !== normalizedFrom && !isExpensePayer && !isAdmin) {
-          throw new HttpError(
-            403,
-            'Forbidden',
-            'Only the payer, the person paying, or an admin can mark this share as paid',
-          );
+        if (actorId && actorId !== expensePayer) {
+          throw new HttpError(403, 'Forbidden', 'Only the person who paid this expense can mark a share as paid');
         }
 
         const shareOwnerId = normalizedBehalf || normalizedFrom;
@@ -266,12 +263,8 @@ export async function recordSettlement(
           );
         }
       } else {
-        if (actorId && actorId !== normalizedFrom && actorId !== normalizedTo && !isAdmin) {
-          throw new HttpError(
-            403,
-            'Forbidden',
-            'Only the sender, recipient, or an admin can record this payment',
-          );
+        if (actorId && actorId !== normalizedTo) {
+          throw new HttpError(403, 'Forbidden', 'Only the person who received this payment can record it');
         }
         const debtOwnerId = normalizedBehalf || normalizedFrom;
         const { simplifiedDebts } = await createBalancesService({ pool: client }).getGroupBalances(groupId);

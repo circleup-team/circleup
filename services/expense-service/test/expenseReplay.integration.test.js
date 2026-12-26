@@ -77,8 +77,8 @@ test('a retried expense is saved once, and each expense keeps its own payment st
   const [theirs] = await listed();
   assert.equal((await call(`/expenses/${theirs.id}`, { method: 'DELETE', user: ravi })).status, 200);
 
-  // Ravi pays, then the same expense is added again on purpose: the paid one stays settled.
-  const pay = { method: 'POST', user: ravi, key: randomUUID(), body: { toUserId: asha, amount: left(first.id && (await listed()).find(({ id }) => id === first.id), ravi) } };
+  // Ravi pays Asha, who records it, then the same expense is added again on purpose: the paid one stays settled.
+  const pay = { method: 'POST', user: asha, key: randomUUID(), body: { fromUserId: ravi, toUserId: asha, amount: left(first.id && (await listed()).find(({ id }) => id === first.id), ravi) } };
   assert.equal((await call(`/groups/${group}/settlements`, pay)).status, 201);
   const second = await (await add(randomUUID())).json();
   const items = await listed();

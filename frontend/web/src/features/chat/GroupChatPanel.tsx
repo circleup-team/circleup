@@ -25,6 +25,7 @@ import { useAuth } from '../../shared/auth/index.ts';
 import { isFlagOn } from '../../shared/flags/index.ts';
 import { UserAvatar } from '../../shared/photos/index.ts';
 import { useChatEvents } from '../events/useChatEvents.ts';
+import { ExpenseDetailModal } from '../expenses/ExpenseDetailModal.tsx';
 import { useGroupExpenses, useGroupPayments } from '../expenses/useGroupExpenses.ts';
 import type { PaymentRuleState } from '../payments/onlinePayments.ts';
 import { createPaymentsClient } from '../payments/paymentsClient.ts';
@@ -84,6 +85,7 @@ import './chat.css';
 export interface ChatMember {
   userId: string;
   displayName?: string | null;
+  role?: 'OWNER' | 'ADMIN' | 'MEMBER';
 }
 
 /** A file selected from disk waiting to be uploaded and sent. */
@@ -976,6 +978,8 @@ export function GroupChatPanel({
     },
     [refreshExpenses, refreshPayments, refreshEvents],
   );
+  const [openExpenseId, setOpenExpenseId] = useState<string | null>(null);
+  const openExpense = openExpenseId ? expenses?.byId.get(openExpenseId) : undefined;
   const cardHost: CardHost = {
     currentUserId,
     memberName: (senderId) => senderLabel({ senderId }, namesById, currentUserId),
@@ -985,6 +989,7 @@ export function GroupChatPanel({
     expenses,
     paymentRule,
     onSettleUp,
+    onOpenExpense: isFlagOn('FEATURE_SPLIT_REQUESTS') ? setOpenExpenseId : undefined,
     onOpenLocation,
     events,
     onAnswerEvent: async (eventId, response) => {
@@ -1695,6 +1700,19 @@ export function GroupChatPanel({
         onOpen={jumpToMessage}
         onUnpin={(target) => void changePin(target, null)}
       />
+      {openExpense && (
+        <ExpenseDetailModal
+          groupId={groupId}
+          expense={openExpense}
+          memberName={cardHost.memberName}
+          paymentRule={paymentRule}
+          onChanged={() => {
+            refreshCards('EXPENSE');
+            refreshCards('PAYMENT');
+          }}
+          onClose={() => setOpenExpenseId(null)}
+        />
+      )}
       <CreatePollModal open={createPollOpen} onClose={() => onCloseCreatePoll?.()} onSubmit={createPoll} />
       <ForwardMessageModal
         message={forwardTarget}

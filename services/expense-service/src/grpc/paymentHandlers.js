@@ -1,5 +1,6 @@
 import grpc from '@grpc/grpc-js';
 import { createBalancesService } from '../balances/balancesService.js';
+import { computeOutstandingShares } from '../balances/outstandingShares.js';
 import { recordSettlement } from '../balances/settlementsRoutes.js';
 import { validateUuid } from '../expenses/expensesValidation.js';
 import { parseRupeesToUnits } from '../expenses/splitEngine.js';
@@ -11,6 +12,25 @@ const codes = {
   409: grpc.status.FAILED_PRECONDITION,
   503: grpc.status.UNAVAILABLE,
 };
+
+/** What the member still owes on one expense, if the payee paid for it. */
+async function shareBalance(pool, { groupId, fromUserId, toUserId }, expenseId) {
+  const { rows: expenses } = await pool.query('SELECT * FROM expenses WHERE group_id = $1', [groupId]);
+  const expense = expenses.find((row) => String(row.id).toLowerCase() === expenseId);
+  if (!expense || expense.status === 'CANCELLED' || String(expense.paid_by).toLowerCase() !== toUserId) {
+    return { amount_cents: 0, currency: 'INR' };
+  }
+  const { rows: splits } = await pool.query(
+    'SELECT * FROM expense_splits WHERE expense_id = ANY($1::uuid[])',
+    [expenses.map((row) => row.id)],
+  );
+  const { rows: settlements } = await pool.query('SELECT * FROM settlements WHERE group_id = $1', [groupId]);
+  const outstanding = computeOutstandingShares(expenses, splits, settlements);
+  return {
+    amount_cents: outstanding.get(`${expense.id}:${fromUserId}`) ?? 0,
+    currency: String(expense.currency ?? 'INR').trim(),
+  };
+}
 
 export function paymentHandlers(deps) {
   function authenticated(handler) {
@@ -35,7 +55,11 @@ export function paymentHandlers(deps) {
   }
 
   return {
-    GetPairBalance: authenticated(async ({ groupId, fromUserId, toUserId }) => {
+    GetPairBalance: authenticated(async ({ groupId, fromUserId, toUserId }, req) => {
+      if (req.expense_id) {
+        const expenseId = validateUuid(req.expense_id, 'expense_id').toLowerCase();
+        return shareBalance(deps.pool, { groupId, fromUserId, toUserId }, expenseId);
+      }
       // Bypass the read cache when quoting an order.
       const { simplifiedDebts } = await createBalancesService({ pool: deps.pool }).getGroupBalances(groupId);
       const debt = simplifiedDebts.find(d => d.fromUserId === fromUserId && d.toUserId === toUserId);
@@ -46,6 +70,17 @@ export function paymentHandlers(deps) {
       const units = req.amount_cents;
       if (!Number.isSafeInteger(units) || units <= 0) {
         throw new HttpError(400, 'Invalid amount', 'Expected positive integer paise');
+      }
+      if (req.expense_id) {
+        const expenseId = validateUuid(req.expense_id, 'expense_id').toLowerCase();
+        try {
+          const { id } = await recordSettlement(deps, { ...pair, units, key, expenseId, note: 'Paid online' });
+          return { settlement_id: id };
+        } catch (err) {
+          // The money is already here. If the share was marked as paid or the expense was cancelled
+          // meanwhile, it still counts towards the balance between the two.
+          if (!(err instanceof HttpError) || ![404, 409].includes(err.status)) throw err;
+        }
       }
       const { id } = await recordSettlement(deps, { ...pair, units, key });
       return { settlement_id: id };
