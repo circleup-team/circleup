@@ -109,12 +109,6 @@
   border-radius: 14px;
 }
 
-@media (max-width: 1080px) {
-  .cu-info-sections {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-
 @media (max-width: 767px) {
   .cu-group-main-chat > .cu-group-header {
     margin: calc(8px + env(safe-area-inset-top)) 8px 4px;
