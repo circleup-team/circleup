@@ -31,13 +31,12 @@ async function page(over: object = {}): Promise<string> {
         createdAt: '2026-12-01T09:00:00Z', updatedAt: '2026-12-01T09:00:00Z',
       },
       members: MEMBERS, memberName: nameOf, currentUserId: 'o', isOwner: true, canManage: true, pendingInvites: 0,
-      onClose: noop, onOpenChat: noop, onSearch: noop, onOpenSection: noop, onOpenPhotos: noop, onOpenAlbums: noop, onEdit: noop, onInvite: noop, onLeave: noop,
+      onClose: noop, onSearch: noop, onOpenSection: noop, onOpenPhotos: noop, onOpenAlbums: noop, onEdit: noop, onInvite: noop, onLeave: noop,
       onDelete: noop, onSelectMember: noop, onMakeOwner: noop, onRemoveMember: noop, onChangeSettings: noop, showShared: true,
       ...over,
     }),
   );
 }
-const tiles = (html: string) => [...html.matchAll(/class="cu-tile".*?<span>(.*?)<\/span>/g)].map((found) => found[1]);
 const managed = (html: string) => [...html.matchAll(/aria-label="Manage (.*?)"/g)].map((found) => found[1]);
 
 test('members are listed by role, then who is online, then name, and can be searched', () => {
@@ -47,9 +46,11 @@ test('members are listed by role, then who is online, then name, and can be sear
   assert.deepEqual(names('nobody'), []);
 });
 
-test('the owner sees every action and can manage everyone else', async () => {
+test('the owner sees a top-right More menu instead of action tiles and can manage everyone else', async () => {
   const html = await page();
-  assert.deepEqual(tiles(html), ['Open Group', 'Search', 'Leave', 'Mute', 'More']);
+  assert.doesNotMatch(html, /class="cu-tile"/);
+  assert.doesNotMatch(html, /Open Group/);
+  assert.match(html, /class="cu-icon-btn cu-info-more"[^>]*aria-label="More"[^>]*aria-haspopup="menu"/);
   assert.match(html, /Beach and food/);
   assert.match(html, /Photos.*Albums.*Expenses.*Payments.*Events.*Map/s);
   assert.match(html, /Members.*Media.*Files.*Links/s);
@@ -57,9 +58,10 @@ test('the owner sees every action and can manage everyone else', async () => {
   assert.deepEqual(managed(html), ['Meera', 'Bala', 'Zoya']);
 });
 
-test('a plain member cannot invite or manage, and hidden features leave no tiles or tabs', async () => {
+test('a plain member cannot invite or manage, and hidden features leave no tabs', async () => {
   const html = await page({ isOwner: false, canManage: false, currentUserId: 'b', onChangeSettings: undefined, showShared: false });
-  assert.deepEqual(tiles(html), ['Open Group', 'Search', 'Leave']);
+  assert.doesNotMatch(html, /class="cu-tile"/);
+  assert.match(html, /class="cu-icon-btn cu-info-more"[^>]*aria-label="More"/);
   assert.doesNotMatch(html, /Add Members/);
   assert.doesNotMatch(html, />Media</);
   assert.deepEqual(managed(html), []);

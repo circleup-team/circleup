@@ -671,7 +671,6 @@ export function GroupHomePage({
           presence={presence}
           pendingInvites={invites.filter((inv) => inv.status === 'PENDING').length}
           onClose={() => backTo('chat')}
-          onOpenChat={() => openTab('chat')}
           onSearch={() => {
             openTab('chat');
             setSearchOpen(true);
