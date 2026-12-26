@@ -93,7 +93,7 @@ export interface ChatMember {
 }
 
 /** A file selected from disk waiting to be uploaded and sent. */
-export type ChatAttachmentPickerKind = ChatAttachmentKind | 'VIDEO';
+export type ChatAttachmentPickerKind = ChatAttachmentKind | 'VIDEO' | 'MEDIA';
 
 export interface StagedAttachment {
   id: string;
@@ -762,6 +762,9 @@ export function ChatView({
                     label="Attach"
                     className="cu-chat-attach-menu"
                     items={attachItems.map((item) => {
+                      if (item.id === 'chat-media' && onPickAttachment && !item.onSelect) {
+                        return { ...item, onSelect: () => onPickAttachment('MEDIA') };
+                      }
                       if (item.id === 'chat-photo' && onPickAttachment && !item.onSelect) {
                         return { ...item, onSelect: () => onPickAttachment('IMAGE') };
                       }
@@ -916,6 +919,7 @@ export function GroupChatPanel({
   const [reloadNonce, setReloadNonce] = useState(0);
 
   const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const mediaInputRef = useRef<HTMLInputElement | null>(null);
   const videoInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -964,6 +968,24 @@ export function GroupChatPanel({
       return { id: crypto.randomUUID(), file, kind, previewUrl, previewType };
     });
     if (added.length > 0) setStaged((previous) => [...previous, ...added]);
+  }
+
+  function stageMediaFiles(files: readonly File[]) {
+    const chosen: { kind: ChatAttachmentKind; file: File }[] = [];
+    let unsupported = false;
+    for (const file of files) {
+      if (PHOTO_TYPES.includes(file.type)) {
+        chosen.push({ kind: 'IMAGE', file });
+      } else if (videoMimeType({ kind: 'FILE', contentType: file.type, fileName: file.name })) {
+        chosen.push({ kind: 'FILE', file });
+      } else {
+        unsupported = true;
+      }
+    }
+    if (chosen.length > 0) stageFiles(chosen);
+    if (unsupported) {
+      setSendError('Only JPEG, PNG, WebP, GIF photos and MP4 or WebM videos can be sent with Photo / video.');
+    }
   }
 
   const [reads, setReads] = useState<ReadPositions>(NO_READS);
@@ -1613,7 +1635,8 @@ export function GroupChatPanel({
   const voice = useVoiceRecorder({ enabled: canWrite, send: sendVoice, onError: setSendError });
 
   const offered = (id: string) => Boolean(attachItems?.some((item) => item.id === id && !item.soon));
-  const takesPhotos = offered('chat-photo');
+  const takesMedia = offered('chat-media');
+  const takesPhotos = offered('chat-photo') || takesMedia;
   const takesFiles = offered('file');
   const panelRef = useRef<HTMLDivElement | null>(null);
   const dropping = useFileDrop(
@@ -1653,6 +1676,18 @@ export function GroupChatPanel({
           }}
         />
       )}
+      <input
+        ref={mediaInputRef}
+        type="file"
+        multiple
+        accept={[...PHOTO_TYPES, 'video/mp4', 'video/webm', '.mp4', '.webm'].join(',')}
+        className="cu-sr-only"
+        aria-label="Choose a photo or video to send in chat"
+        onChange={(event) => {
+          stageMediaFiles([...(event.target.files ?? [])]);
+          event.target.value = '';
+        }}
+      />
       <input
         ref={photoInputRef}
         type="file"
@@ -1694,7 +1729,8 @@ export function GroupChatPanel({
           if (item) unstage(item);
         }}
         onPickAttachment={(kind) => {
-          if (kind === 'IMAGE') photoInputRef.current?.click();
+          if (kind === 'MEDIA') mediaInputRef.current?.click();
+          else if (kind === 'IMAGE') photoInputRef.current?.click();
           else if (kind === 'VIDEO') videoInputRef.current?.click();
           else fileInputRef.current?.click();
         }}
