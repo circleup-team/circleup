@@ -3,9 +3,9 @@ import { Alert, Button, Icon, Modal } from '../../components/ui/index.ts';
 import { UserAvatar } from '../../shared/photos/index.ts';
 import {
   computeDraftSplitPreview,
-  editLimits,
   formatMoney,
   initialSharesForEdit,
+  paidByOthers,
   parseUnits,
   restOfSplit,
   unitsToAmount,
@@ -92,15 +92,14 @@ export function SplitForm({
   const amountValid = parseUnits(amount) !== null;
 
   const remaining = unitsToAmount(Math.abs(preview.remainingUnits));
-  const limits = useMemo(() => (editing ? editLimits(editing) : null), [editing]);
-  const tooLow = limits !== null && preview.totalUnits !== null && preview.totalUnits < limits.minUnits;
+  const paid = useMemo(() => (editing ? paidByOthers(editing) : null), [editing]);
   // Somebody whose share would be less than they have already paid.
-  const cut = limits && preview.isValid && !tooLow
-    ? [...limits.paid].find(([userId, units]) => Math.round((preview.sharesByUser[userId] ?? 0) * 100) < units)
+  const cut = paid && preview.isValid
+    ? [...paid].find(([userId, units]) => Math.round((preview.sharesByUser[userId] ?? 0) * 100) < units)
     : undefined;
-  const canSave = preview.isValid && !tooLow && !cut;
+  const canSave = preview.isValid && !cut;
   const status = cut
-    ? `${memberName(cut[0])} already paid ${formatMoney(unitsToAmount(cut[1]), currency)}`
+    ? `${memberName(cut[0])} already paid ${formatMoney(unitsToAmount(cut[1]), currency)}, so their share can’t be less`
     : chosen.length === 0
       ? preview.error
       : preview.totalUnits === null || preview.remainingUnits === 0
@@ -230,12 +229,6 @@ export function SplitForm({
             />
           </span>
         </label>
-        {limits && (
-          <p className={tooLow ? 'cu-split-limit cu-split-limit-low' : 'cu-split-limit'} role={tooLow ? 'alert' : undefined}>
-            {formatMoney(unitsToAmount(limits.paidUnits), currency)} already paid, so the amount can’t be less than{' '}
-            {formatMoney(unitsToAmount(limits.minUnits), currency)}.
-          </p>
-        )}
 
         {step === 'split' && (
           <>
