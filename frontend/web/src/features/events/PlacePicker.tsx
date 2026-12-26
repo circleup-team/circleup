@@ -56,6 +56,11 @@ export function PlacePicker({ point, onChange, onPlaceName, onClose }: PlacePick
   const [firstPoint] = useState(point);
   const touched = useRef(point !== null);
   const change = useRef(onChange);
+  // On a phone the search results would open below what is visible of the form.
+  useEffect(() => {
+    host.current?.parentElement?.scrollIntoView({ block: 'start' });
+  }, []);
+
   useEffect(() => {
     change.current = onChange;
   }, [onChange]);
