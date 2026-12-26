@@ -1,9 +1,14 @@
 import { useFormFeedback } from './useFormFeedback.ts';
+import { AuthField, AuthFooter, FormError, PasswordField, SubmitButton } from './AuthFields.tsx';
+import { AuthLayout } from './AuthLayout.tsx';
 import { GoogleSignInButton } from './GoogleSignInButton.tsx';
 import { GoogleCompleteProfile } from './GoogleCompleteProfile.tsx';
 import { RouterContext } from '../../app/routerContext.ts';
 import { useContext, useId, useRef, useState, type FormEvent } from 'react';
+import { BRAND_NAME } from '../../shared/brand.ts';
+import { isFlagOn } from '../../shared/flags/index.ts';
 import {
+  emailProblem,
   presentAuthError,
   useAuth,
   validateLoginInput,
@@ -18,6 +23,8 @@ export interface LoginPageProps {
   onSuccess?: (session: AuthSession) => void;
   /** Invoked when user clicks Create account. */
   onNavigateRegister?: () => void;
+  /** Invoked when user clicks Forgot password?; the link is hidden while the feature is off. */
+  onForgotPassword?: () => void;
   /** Optional notice shown above form (e.g. after sign-out or expired session). */
   notice?: string;
   admin?: boolean;
@@ -26,7 +33,7 @@ export interface LoginPageProps {
 /**
  * Login page authenticating email and password via {@code POST /api/v1/auth/login}.
  */
-export function LoginPage({ onSuccess, onNavigateRegister, notice, admin = false }: LoginPageProps) {
+export function LoginPage({ onSuccess, onNavigateRegister, onForgotPassword, notice, admin = false }: LoginPageProps) {
   const { login, googleSignIn, takeDestination, isAdmin, isAuthenticated, isInitializing, logout } = useAuth();
   const router = useContext(RouterContext);
   const submitting = useRef(false);
@@ -36,7 +43,9 @@ export function LoginPage({ onSuccess, onNavigateRegister, notice, admin = false
   const [password, setPassword] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<LoginFieldName, string>>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const form = useFormFeedback(fieldErrors, submitError);
+  // Changes with every refused submit, so only that moves the focus to the problem, not a check on blur.
+  const [attempt, setAttempt] = useState({});
+  const form = useFormFeedback(attempt, null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [googlePending, setGooglePending] = useState<GoogleProfileRequired | null>(null);
 
@@ -60,6 +69,7 @@ export function LoginPage({ onSuccess, onNavigateRegister, notice, admin = false
       else setGooglePending(result);
     } catch (err) {
       setSubmitError(presentAuthError(err, 'Google sign-in failed. Please try again.').summary);
+      setAttempt({});
     } finally {
       submitting.current = false;
       setIsSubmitting(false);
@@ -74,6 +84,7 @@ export function LoginPage({ onSuccess, onNavigateRegister, notice, admin = false
     const validation = validateLoginInput({ email, password });
     if (!validation.isValid) {
       setFieldErrors(validation.fieldErrors);
+      setAttempt({});
       return;
     }
 
@@ -99,6 +110,7 @@ export function LoginPage({ onSuccess, onNavigateRegister, notice, admin = false
     } catch (err) {
       const presented = presentAuthError(err, 'Unable to sign in. Check your credentials and try again.');
       setSubmitError(presented.summary);
+      setAttempt({});
       if (presented.fieldErrors.email || presented.fieldErrors.password) {
         setFieldErrors({
           email: presented.fieldErrors.email,
@@ -135,108 +147,58 @@ export function LoginPage({ onSuccess, onNavigateRegister, notice, admin = false
   }
 
   if (googlePending) {
-    return (
-      <main className="cu-auth-page">
-        <section className="cu-auth-card">
-          <GoogleCompleteProfile info={googlePending} onSession={finishGoogle} onCancel={() => setGooglePending(null)} />
-        </section>
-      </main>
-    );
+    return <GoogleCompleteProfile info={googlePending} onSession={finishGoogle} onCancel={() => setGooglePending(null)} />;
   }
 
   return (
-    <main className="cu-auth-page">
-      <section className="cu-auth-card" aria-labelledby={`${baseId}-title`}>
-        <header className="cu-auth-header">
-          <h1 id={`${baseId}-title`} className="cu-auth-title">
-            {admin ? 'Administrator sign in' : 'Sign in to CircleUp'}
-          </h1>
-          <p className="cu-auth-subtitle">Enter your account email and password to continue.</p>
-        </header>
+    <AuthLayout title={admin ? 'Administrator sign in' : `Sign in to ${BRAND_NAME}`} titleId={`${baseId}-title`}>
+      {notice && <p className="cu-auth-notice" role="status">{notice}</p>}
 
-        <form ref={form} aria-busy={isSubmitting} className="cu-auth-form" onSubmit={handleSubmit} noValidate>
-          {notice && (
-            <div className="cu-auth-banner cu-auth-banner-info" role="status">
-              {notice}
-            </div>
+      {!admin && <GoogleSignInButton onCredential={(c) => void handleGoogleCredential(c)} disabled={isSubmitting} />}
+
+      <form ref={form} aria-busy={isSubmitting} className="cu-auth-fields" onSubmit={handleSubmit} noValidate>
+        <AuthField
+          id={`${baseId}-email`}
+          name="email"
+          label="Email"
+          type="email"
+          autoCapitalize="none"
+          spellCheck={false}
+          autoComplete="email"
+          disabled={isSubmitting}
+          value={email}
+          error={fieldErrors.email}
+          onChange={(value) => {
+            setEmail(value);
+            setFieldErrors((old) => ({ ...old, email: undefined }));
+          }}
+          onLeave={() => setFieldErrors((old) => ({ ...old, email: emailProblem(email) || undefined }))}
+        />
+        <PasswordField
+          id={`${baseId}-password`}
+          name="password"
+          label="Password"
+          autoComplete="current-password"
+          disabled={isSubmitting}
+          value={password}
+          error={fieldErrors.password}
+          onChange={(value) => {
+            setPassword(value);
+            setFieldErrors((old) => ({ ...old, password: undefined }));
+          }}
+          aside={!admin && isFlagOn('FEATURE_PASSWORD_RESET') && (
+            <button type="button" className="cu-auth-link" disabled={isSubmitting} onClick={onForgotPassword}>
+              Forgot password?
+            </button>
           )}
+        />
+        <SubmitButton loading={isSubmitting} busyText="Signing in…">Sign in</SubmitButton>
+        <FormError>{submitError}</FormError>
+      </form>
 
-          {submitError && (
-            <div className="cu-auth-banner cu-auth-banner-error" role="alert" tabIndex={-1}>
-              {submitError}
-            </div>
-          )}
-
-          <div className="cu-auth-field">
-            <label className="cu-auth-label" htmlFor={`${baseId}-email`}>
-              Email
-            </label>
-            <input
-              id={`${baseId}-email`}
-              name="email"
-              type="email" autoCapitalize="none" spellCheck={false}
-              autoComplete="email"
-              required
-              disabled={isSubmitting}
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              aria-invalid={Boolean(fieldErrors.email)}
-              aria-describedby={fieldErrors.email ? `${baseId}-email-error` : undefined}
-              className={`cu-auth-input${fieldErrors.email ? ' cu-auth-input-invalid' : ''}`}
-              placeholder="alex@example.com"
-            />
-            {fieldErrors.email && (
-              <span id={`${baseId}-email-error`} className="cu-auth-field-error" role="alert">
-                {fieldErrors.email}
-              </span>
-            )}
-          </div>
-
-          <div className="cu-auth-field">
-            <label className="cu-auth-label" htmlFor={`${baseId}-password`}>
-              Password
-            </label>
-            <input
-              id={`${baseId}-password`}
-              name="password"
-              type="password"
-              autoComplete="current-password"
-              required
-              disabled={isSubmitting}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              aria-invalid={Boolean(fieldErrors.password)}
-              aria-describedby={fieldErrors.password ? `${baseId}-password-error` : undefined}
-              className={`cu-auth-input${fieldErrors.password ? ' cu-auth-input-invalid' : ''}`}
-              placeholder="Your password"
-            />
-            {fieldErrors.password && (
-              <span id={`${baseId}-password-error`} className="cu-auth-field-error" role="alert">
-                {fieldErrors.password}
-              </span>
-            )}
-          </div>
-
-          <button type="submit" className="cu-auth-button cu-auth-button-primary" disabled={isSubmitting}>
-            {isSubmitting ? 'Signing in...' : 'Sign in'}
-          </button>
-        </form>
-
-        {!admin && <GoogleSignInButton onCredential={(c) => void handleGoogleCredential(c)} disabled={isSubmitting} />}
-
-        {!admin && <footer className="cu-auth-footer">
-          <span>New to CircleUp?</span>
-          <button
-            type="button"
-            className="cu-auth-link-button"
-            disabled={isSubmitting}
-            onClick={onNavigateRegister}
-          >
-            Create an account
-          </button>
-        </footer>}
-      </section>
-    </main>
+      {!admin && (
+        <AuthFooter text="New here?" link="Create an account" disabled={isSubmitting} onClick={onNavigateRegister} />
+      )}
+    </AuthLayout>
   );
 }
-

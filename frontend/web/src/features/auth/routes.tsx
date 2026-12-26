@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import { RequireAuth, useAuth } from '../../shared/auth/index.ts';
 import { AccountSessionPage } from './AccountSessionPage.tsx';
+import { ForgotPasswordPage } from './ForgotPasswordPage.tsx';
 import { LoginPage } from './LoginPage.tsx';
 import { RegisterPage } from './RegisterPage.tsx';
-import type { AuthRoutePath } from './routeConfig.ts';
+import { ResetPasswordPage } from './ResetPasswordPage.tsx';
+import { AUTH_ROUTES, type AuthRoutePath } from './routeConfig.ts';
 
 export interface AuthFeatureRouterProps {
   /** Initial route path override (defaults to current window pathname when valid, else /login). */
@@ -17,10 +19,7 @@ function resolveRouteFromLocation(fallback: AuthRoutePath): AuthRoutePath {
     return fallback;
   }
   const pathname = window.location.pathname;
-  if (pathname === '/register' || pathname === '/login' || pathname === '/account') {
-    return pathname;
-  }
-  return fallback;
+  return AUTH_ROUTES.find((route) => route.path === pathname)?.path ?? fallback;
 }
 
 /**
@@ -63,6 +62,14 @@ export function AuthFeatureRouter({ initialPath = '/login', onAuthenticated }: A
     );
   }
 
+  if (route === '/forgot-password') {
+    return <ForgotPasswordPage onNavigateLogin={() => navigate('/login')} />;
+  }
+
+  if (route === '/reset-password') {
+    return <ResetPasswordPage onRequestLink={() => navigate('/forgot-password')} />;
+  }
+
   if (route === '/account' || (route === '/login' && isAuthenticated)) {
     return (
       <RequireAuth
@@ -70,6 +77,7 @@ export function AuthFeatureRouter({ initialPath = '/login', onAuthenticated }: A
           <LoginPage
             notice={notice ?? 'Please sign in to access your account.'}
             onNavigateRegister={() => navigate('/register')}
+            onForgotPassword={() => navigate('/forgot-password')}
             onSuccess={() => {
               onAuthenticated?.();
               navigate('/account');
@@ -88,6 +96,7 @@ export function AuthFeatureRouter({ initialPath = '/login', onAuthenticated }: A
     <LoginPage
       notice={notice}
       onNavigateRegister={() => navigate('/register')}
+      onForgotPassword={() => navigate('/forgot-password')}
       onSuccess={() => {
         onAuthenticated?.();
         navigate('/account');

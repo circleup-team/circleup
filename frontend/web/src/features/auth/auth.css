@@ -31,39 +31,16 @@
   color: var(--text-h);
 }
 
-.cu-auth-subtitle {
-  margin: 0;
-  font-size: 0.92rem;
-  color: var(--text);
-}
-
 .cu-auth-form {
   display: flex;
   flex-direction: column;
   gap: 14px;
 }
 
-.cu-auth-row {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-
 .cu-auth-field {
   display: flex;
   flex-direction: column;
   gap: 5px;
-}
-
-.cu-auth-label {
-  font-size: 0.85rem;
-  font-weight: 600;
-  color: var(--text-h);
-}
-
-.cu-auth-optional {
-  font-weight: 400;
-  color: var(--text);
 }
 
 .cu-auth-input {
@@ -82,34 +59,6 @@
 .cu-auth-input:focus {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
-}
-
-.cu-auth-input-invalid {
-  border-color: var(--danger);
-}
-
-.cu-auth-field-error {
-  font-size: 0.8rem;
-  line-height: 1.4;
-  color: var(--danger-text);
-}
-
-.cu-auth-hint-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 14px;
-  margin: 2px 0 0;
-  padding: 0;
-  list-style: none;
-  font-size: 0.78rem;
-}
-
-.cu-auth-hint-ok {
-  color: var(--success-text);
-}
-
-.cu-auth-hint-pending {
-  color: var(--text);
 }
 
 .cu-auth-banner {
@@ -158,17 +107,6 @@
   cursor: not-allowed;
 }
 
-.cu-auth-footer {
-  margin-top: 18px;
-  padding-top: 14px;
-  border-top: 1px solid var(--border);
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  font-size: 0.88rem;
-}
-
 .cu-auth-link-button {
   border: none;
   background: none;
@@ -215,14 +153,6 @@
   .cu-auth-card {
     padding: 18px 14px;
   }
-
-  .cu-auth-row {
-    grid-template-columns: 1fr;
-  }
-
-  .cu-auth-footer {
-    flex-wrap: wrap;
-  }
 }
 
 @media (max-width: 420px) {
@@ -259,7 +189,6 @@
   .cu-auth-actions > button { flex: 1 1 10rem; }
 }
 @media (max-width: 420px) {
-  .cu-auth-footer { flex-direction: column; gap: 0; padding-top: 10px; }
   .cu-auth-title { font-size: 1.4rem; }
   .cu-auth-dl dd { margin-bottom: 8px; }
   .cu-auth-actions { flex-direction: column; }
@@ -270,41 +199,480 @@
 .cu-profile-photo .cu-auth-button { width: auto; }
 .cu-profile-photo .cu-auth-banner { flex-basis: 100%; margin: 0; }
 
-.cu-google {
-  display: flex;
-  flex-direction: column;
+/* ---- The signed-out pages: sign in, create account, forgot and reset password. ---- */
+.cu-auth-screen {
+  /* White on the plain accents is too faint for text, so buttons here use a darker shade of each. */
+  --auth-button: #1b6fcc;
+  --auth-faint: #a3b3c4;
+  --auth-control-border: #5f7286;
+  display: grid;
+  grid-template-columns: minmax(0, 420px) minmax(0, 420px);
   align-items: center;
-  gap: 12px;
-  margin-top: 16px;
+  justify-content: center;
+  gap: 80px;
+  min-height: calc(100dvh - var(--shell-header-height, 60px) - 64px);
+  color: var(--text-h);
+  text-align: left;
 }
 
-.cu-google-divider {
+:root[data-theme='light'] .cu-auth-screen {
+  --auth-faint: #55626e;
+  --auth-control-border: #84919d;
+}
+
+:root[data-accent='violet'] .cu-auth-screen { --auth-button: #6b4ce6; }
+:root[data-accent='emerald'] .cu-auth-screen { --auth-button: #047857; }
+:root[data-accent='coral'] .cu-auth-screen { --auth-button: #c23a20; }
+:root[data-accent='sunset'] .cu-auth-screen { --auth-button: #c2410c; }
+:root[data-accent='amber'] .cu-auth-screen { --auth-button: #96590a; }
+:root[data-accent='rose'] .cu-auth-screen { --auth-button: #be185d; }
+
+/* Slate is grey, and a grey button looks switched off, so these pages keep the brand blue. */
+:root[data-accent='slate'] .cu-auth-screen {
+  --accent: #3390ec;
+  --accent-text: #6ab3f3;
+}
+:root[data-theme='light'][data-accent='slate'] .cu-auth-screen { --accent-text: #1c6fb8; }
+
+.cu-auth-brand p,
+.cu-auth-panel p {
+  margin: 0;
+}
+
+.cu-auth-brand-name {
   display: flex;
   align-items: center;
+  gap: 16px;
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.cu-auth-brand-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: var(--auth-button);
+  color: #ffffff;
+  font-size: 1.75rem;
+}
+
+.cu-auth-brand .cu-auth-tagline {
+  margin-top: 16px;
+  color: var(--auth-faint);
+  font-size: 1.1rem;
+}
+
+.cu-auth-features {
+  display: grid;
+  gap: 16px;
+  margin: 32px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cu-auth-features li {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.cu-auth-features .cu-icon {
+  flex-shrink: 0;
+  color: var(--accent-text);
+}
+
+.cu-auth-panel {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 420px;
+  min-width: 0;
+  padding: 32px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+}
+
+.cu-auth-panel-title {
+  margin: 0 0 24px;
+  color: var(--text-h);
+  font-size: 1.4rem;
+  font-weight: 700;
+  letter-spacing: 0;
+  line-height: 1.3;
+}
+
+.cu-auth-panel .cu-auth-panel-subtitle {
+  margin: -16px 0 24px;
+  color: var(--auth-faint);
+  font-size: 0.92rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.cu-auth-fields {
+  display: grid;
+  gap: 16px;
+}
+
+.cu-auth-group {
+  position: relative;
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cu-auth-name {
+  justify-self: start;
+  color: var(--text-h);
+  font-size: 0.88rem;
+  font-weight: 600;
+  line-height: 24px;
+}
+
+.cu-auth-control {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 48px;
+  padding: 0 16px;
+  border: 1px solid var(--auth-control-border);
+  border-radius: 8px;
+  background: var(--search-bg);
+  color: var(--text-h);
+  font: inherit;
+  font-size: 1rem;
+}
+
+.cu-auth-control:focus-visible {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent);
+  outline-offset: 0;
+}
+
+.cu-auth-control[aria-invalid='true'] {
+  border-color: var(--danger-text);
+}
+
+.cu-auth-control:disabled {
+  opacity: 0.7;
+}
+
+/* Browsers paint autofilled fields in their own pale colour. */
+.cu-auth-control:-webkit-autofill {
+  -webkit-text-fill-color: var(--text-h);
+  box-shadow: inset 0 0 0 60px var(--search-bg);
+  caret-color: var(--text-h);
+}
+
+.cu-auth-password {
+  position: relative;
+}
+
+.cu-auth-password .cu-auth-control {
+  padding-right: 56px;
+}
+
+.cu-auth-password .cu-auth-control::-ms-reveal {
+  display: none;
+}
+
+.cu-auth-eye {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--auth-faint);
+  cursor: pointer;
+}
+
+.cu-auth-eye:hover {
+  color: var(--text-h);
+}
+
+/* A crossed-out eye while the password can be read. */
+.cu-auth-eye-on::after {
+  content: '';
+  position: absolute;
+  width: 24px;
+  height: 2px;
+  background: currentColor;
+  transform: rotate(-45deg);
+}
+
+.cu-auth-aside {
+  position: absolute;
+  top: -10px;
+  right: 0;
+}
+
+.cu-auth-link {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-text);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cu-auth-link:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.cu-auth-screen :is(.cu-auth-link, .cu-auth-eye, .cu-auth-google-button):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 0;
+  border-radius: 8px;
+}
+
+.cu-auth-phone {
+  display: flex;
+  gap: 8px;
+}
+
+.cu-auth-country {
+  position: relative;
+  flex: 0 0 96px;
+}
+
+.cu-auth-country select {
+  appearance: none;
+  color: transparent;
+  cursor: pointer;
+}
+
+.cu-auth-country option {
+  background: var(--panel);
+  color: var(--text-h);
+}
+
+.cu-auth-country-code {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 8px 0 16px;
+  pointer-events: none;
+}
+
+.cu-auth-rules {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  color: var(--auth-faint);
+  font-size: 0.85rem;
+  line-height: 16px;
+  list-style: none;
+}
+
+.cu-auth-rules li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cu-auth-rule-mark {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+}
+
+.cu-auth-rule-met {
+  color: var(--success-text);
+}
+
+.cu-auth-rule-met .cu-auth-rule-mark {
+  border: 0;
+}
+
+.cu-auth-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--danger-text);
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+
+.cu-auth-error .cu-icon,
+.cu-auth-form-error .cu-icon {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.cu-auth-form-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px 16px;
+  border-radius: 8px;
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+
+.cu-auth-form-error:focus {
+  outline: none;
+}
+
+.cu-auth-submit {
+  min-height: 48px;
+  margin-top: 8px;
+  background: var(--auth-button);
+}
+
+.cu-auth-submit:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.cu-auth-submit:active:not(:disabled) {
+  filter: brightness(0.9);
+}
+
+.cu-auth-submit:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+.cu-auth-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  column-gap: 8px;
+  margin-top: 16px;
+  color: var(--auth-faint);
+  font-size: 0.9rem;
+}
+
+.cu-auth-panel .cu-auth-notice {
+  margin-bottom: 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--accent-border);
+  border-radius: 8px;
+  background: var(--accent-bg);
+  font-size: 0.9rem;
+}
+
+.cu-auth-panel .cu-auth-done {
+  margin-bottom: 16px;
+  line-height: 1.5;
+}
+
+.cu-auth-note {
+  color: var(--auth-faint);
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+.cu-auth-google {
+  display: grid;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.cu-auth-google-host {
+  display: flex;
+  justify-content: center;
+  min-height: 44px;
+  /* Google's frame gets a white box around it on a dark page otherwise. */
+  color-scheme: light;
+}
+
+.cu-auth-google-disabled {
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+/* Looks like the button that Google draws. */
+.cu-auth-google-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   gap: 12px;
   width: 100%;
-  color: inherit;
-  opacity: 0.7;
+  min-height: 48px;
+  border: 1px solid #747775;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #1f1f1f;
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.cu-auth-google-button:hover:not(:disabled) {
+  filter: brightness(0.97);
+}
+
+.cu-auth-google-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.cu-auth-or {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  color: var(--auth-faint);
   font-size: 0.85rem;
 }
 
-.cu-google-divider::before,
-.cu-google-divider::after {
+.cu-auth-or::before,
+.cu-auth-or::after {
   content: '';
   flex: 1;
   height: 1px;
-  background: currentColor;
-  opacity: 0.35;
+  background: var(--border);
 }
 
-.cu-google-button {
-  min-height: 44px;
-  width: 100%;
-  display: flex;
-  justify-content: center;
+@media (max-width: 1000px) {
+  .cu-auth-screen { gap: 40px; }
 }
 
-.cu-google-button-disabled {
-  pointer-events: none;
-  opacity: 0.6;
+/* One column: only the logo and the name stay above the form. */
+@media (max-width: 767px) {
+  .cu-auth-screen {
+    grid-template-columns: minmax(0, 420px);
+    align-content: center;
+    gap: 16px;
+  }
+
+  .cu-auth-brand-name {
+    justify-content: center;
+    gap: 8px;
+    font-size: 1.25rem;
+  }
+
+  .cu-auth-brand-mark {
+    width: 32px;
+    height: 32px;
+    font-size: 1rem;
+  }
+
+  .cu-auth-tagline,
+  .cu-auth-features {
+    display: none;
+  }
+
+  .cu-auth-panel { padding: 24px 16px; }
 }

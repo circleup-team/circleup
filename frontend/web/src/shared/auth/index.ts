@@ -7,6 +7,9 @@ export type { AuthProviderProps } from './AuthContext.tsx';
 export { RequireAuth } from './RequireAuth.tsx';
 export type { RequireAuthProps } from './RequireAuth.tsx';
 export {
+  confirmationProblem,
+  emailProblem,
+  newPasswordProblem,
   presentAuthError,
   validateLoginInput,
   validateRegisterInput,
@@ -17,6 +20,7 @@ export type {
   PresentedAuthError,
   RegisterFieldName,
 } from './errorMapping.ts';
+export { COUNTRIES, DEFAULT_COUNTRY, callingCode, fullPhoneNumber, phoneProblem } from './phoneNumber.ts';
 export {
   AUTH_SESSION_STORAGE_KEY,
   decodeJwtClaims,

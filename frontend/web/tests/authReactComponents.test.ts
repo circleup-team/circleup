@@ -131,7 +131,7 @@ test('AccountSessionPage and AuthFeatureRouter display user summary without expo
 
   assert.deepEqual(
     AUTH_ROUTES.map((r: { path: string }) => r.path),
-    ['/login', '/register', '/account'],
+    ['/login', '/register', '/forgot-password', '/reset-password', '/account'],
   );
 
   const client = new AuthClient({ storage: new MemoryStorage() });

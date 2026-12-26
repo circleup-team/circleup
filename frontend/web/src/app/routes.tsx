@@ -2,8 +2,10 @@ import type { ReactNode } from 'react';
 import type { NavItem, NavSection } from '../components/layout/index.ts';
 import {
   AUTH_ROUTES,
+  ForgotPasswordPage,
   LoginPage,
   RegisterPage,
+  ResetPasswordPage,
 } from '../features/auth/index.ts';
 import { AdminPortalPage } from '../features/admin/index.ts';
 import { BlockedUsersPage } from '../features/blocks/index.ts';
@@ -60,6 +62,7 @@ const authRoutes: readonly AppRouteDefinition[] = AUTH_ROUTES.map((route) => {
       render: ({ navigate }) => (
         <LoginPage
           onNavigateRegister={() => navigate('/register')}
+          onForgotPassword={() => navigate('/forgot-password')}
           onSuccess={() => navigate('/')}
         />
       ),
@@ -79,6 +82,20 @@ const authRoutes: readonly AppRouteDefinition[] = AUTH_ROUTES.map((route) => {
           onSuccess={() => navigate('/explore')}
         />
       ),
+    };
+  }
+  if (route.path === '/forgot-password' || route.path === '/reset-password') {
+    const forgot = route.path === '/forgot-password';
+    return {
+      id: forgot ? 'auth-forgot-password' : 'auth-reset-password',
+      path: route.path,
+      label: route.label,
+      section: 'account',
+      showInNav: false,
+      requiresAuth: route.requiresAuth,
+      render: ({ navigate }) => forgot
+        ? <ForgotPasswordPage onNavigateLogin={() => navigate('/login')} />
+        : <ResetPasswordPage onRequestLink={() => navigate('/forgot-password')} />,
     };
   }
   return {
