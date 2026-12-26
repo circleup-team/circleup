@@ -789,6 +789,10 @@ export interface GroupChatPanelProps {
   onWriteForbidden?: () => void;
   /** Opens "Settle up" at what the user owes this member (the expense card). */
   onSettleUp?: (payeeId: string) => void;
+  /** Opens the group's Map tab (the location card). */
+  onOpenLocation?: () => void;
+  /** Increment to silently pull new messages (e.g. right after sharing a location from a modal). */
+  refreshSignal?: number;
   /** Opens an event's page (the event card). */
   onOpenEvent?: (eventId: string) => void;
   /** Calls the other person of a personal chat again (the call bubble). */
@@ -826,10 +830,12 @@ export function GroupChatPanel({
   emptyDescription,
   onWriteForbidden,
   onSettleUp,
+  onOpenLocation,
+  refreshSignal = 0,
   onOpenEvent,
   onCall,
 }: GroupChatPanelProps) {
-  const { authorizedFetch, apiBaseUrl, user } = useAuth();
+  const { authorizedFetch, apiBaseUrl, accessToken, user } = useAuth();
   const getSocketUrl = useChatSocketUrl();
   const client = useMemo(() => createChatClient(authorizedFetch, apiBaseUrl), [authorizedFetch, apiBaseUrl]);
   const currentUserId = user?.id ?? null;
@@ -974,9 +980,12 @@ export function GroupChatPanel({
     currentUserId,
     memberName: (senderId) => senderLabel({ senderId }, namesById, currentUserId),
     authorizedFetch,
+    apiBaseUrl,
+    accessToken,
     expenses,
     paymentRule,
     onSettleUp,
+    onOpenLocation,
     events,
     onAnswerEvent: async (eventId, response) => {
       await eventsClient.answer(eventId, response);
@@ -1046,6 +1055,29 @@ export function GroupChatPanel({
       cancelled = true;
     };
   }, [client, groupId, reloadNonce, refreshRules]);
+
+  // Silently merge newest messages when triggered externally (e.g. right after sending a location card).
+  useEffect(() => {
+    if (!refreshSignal) return;
+    let cancelled = false;
+    const pull = () => {
+      client
+        .listMessages(groupId, { limit: PAGE_SIZE })
+        .then((history) => {
+          if (cancelled) return;
+          stickToBottomRef.current = true;
+          setMessages((previous) => mergeMessages(previous, history.items));
+          setLoadError(null);
+        })
+        .catch(() => undefined);
+    };
+    pull();
+    const followUp = setTimeout(pull, 650);
+    return () => {
+      cancelled = true;
+      clearTimeout(followUp);
+    };
+  }, [client, groupId, refreshSignal]);
 
   // How far the others have read; again after a reconnect and when someone joins or leaves.
   const memberKey = useMemo(() => members.map((member) => member.userId).sort().join(), [members]);

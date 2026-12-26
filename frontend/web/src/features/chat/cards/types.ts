@@ -10,12 +10,18 @@ export interface CardHost {
   currentUserId: string | null;
   memberName: (userId: string) => string;
   authorizedFetch: (path: string, init?: RequestInit) => Promise<Response>;
+  /** Base URL of the CircleUp gateway, for live WebSocket subscriptions inside cards. */
+  apiBaseUrl?: string;
+  /** Current access token, for live WebSocket subscriptions inside cards. */
+  accessToken?: string | null;
   /** The group's expenses, kept up to date while the chat is open; null until loaded. */
   expenses?: GroupExpenses | null;
   /** Whether the user may pay online; the same rule Balances shows. */
   paymentRule?: PaymentRuleState;
   /** Opens "Settle up" at what the user owes this member. */
   onSettleUp?: (payeeId: string) => void;
+  /** Opens the group's Map tab (the location card). */
+  onOpenLocation?: () => void;
   /** The chat's events, kept up to date while it is open; null until loaded. */
   events?: ChatEvents | null;
   /** Saves the user's answer; rejects when it could not be saved. */

@@ -9,7 +9,7 @@ import { AdminPortalPage } from '../features/admin/index.ts';
 import { BlockedUsersPage } from '../features/blocks/index.ts';
 import { CallPage, CallsHomePage } from '../features/calls/index.ts';
 import { DirectChatPage } from '../features/chat/index.ts';
-import { ContactsPage } from '../features/contacts/index.ts';
+import { ContactsPage, ExploreFriendsPage } from '../features/contacts/index.ts';
 import { EventPage, EventsHomePage } from '../features/events/index.ts';
 import { GroupHomePage, GroupsListPage, InviteAcceptPage } from '../features/groups/index.ts';
 import { GroupMediaPage } from '../features/media/index.ts';
@@ -60,7 +60,7 @@ const authRoutes: readonly AppRouteDefinition[] = AUTH_ROUTES.map((route) => {
       render: ({ navigate }) => (
         <LoginPage
           onNavigateRegister={() => navigate('/register')}
-          onSuccess={() => navigate('/groups')}
+          onSuccess={() => navigate('/')}
         />
       ),
     };
@@ -76,7 +76,7 @@ const authRoutes: readonly AppRouteDefinition[] = AUTH_ROUTES.map((route) => {
       render: ({ navigate }) => (
         <RegisterPage
           onNavigateLogin={() => navigate('/login')}
-          onSuccess={() => navigate('/groups')}
+          onSuccess={() => navigate('/explore')}
         />
       ),
     };
@@ -107,6 +107,22 @@ export const FEATURE_MODULE_ROUTES: Record<FeatureModuleId, readonly AppRouteDef
       requiresAuth: true,
       render: ({ navigate }) => (
         <GroupsListPage
+          onNavigate={navigate}
+          onOpenGroup={(groupId) => navigate(groupTabPath(groupId, 'chat'))}
+          onOpenInvites={() => navigate('/invites')}
+        />
+      ),
+    },
+    {
+      id: 'explore-friends',
+      path: '/explore',
+      label: 'Explore friends',
+      section: 'workspace',
+      showInNav: true,
+      requiresAuth: true,
+      render: ({ navigate }) => (
+        <ExploreFriendsPage
+          onNavigate={navigate}
           onOpenGroup={(groupId) => navigate(groupTabPath(groupId, 'chat'))}
           onOpenInvites={() => navigate('/invites')}
         />

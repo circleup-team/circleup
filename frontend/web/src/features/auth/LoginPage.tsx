@@ -42,8 +42,11 @@ export function LoginPage({ onSuccess, onNavigateRegister, notice, admin = false
 
   function finishGoogle(session: AuthSession) {
     const destination = takeDestination();
-    if (router && destination) router.navigate(destination, { replace: true });
-    else onSuccess?.(session);
+    if (router && destination && destination !== '/account' && destination !== '/login' && destination !== '/register') {
+      router.navigate(destination, { replace: true });
+    } else {
+      onSuccess?.(session);
+    }
   }
 
   async function handleGoogleCredential(credential: string) {
@@ -81,8 +84,18 @@ export function LoginPage({ onSuccess, onNavigateRegister, notice, admin = false
       const session = await login({ email: email.trim(), password });
       const destination = takeDestination();
       if (admin && (session.user.role !== 'ADMIN' || session.user.status !== 'ACTIVE')) return;
-      if (router && destination && (!admin || destination.startsWith('/admin/'))) router.navigate(destination, { replace: true });
-      else onSuccess?.(session);
+      if (
+        router &&
+        destination &&
+        destination !== '/account' &&
+        destination !== '/login' &&
+        destination !== '/register' &&
+        (!admin || destination.startsWith('/admin/'))
+      ) {
+        router.navigate(destination, { replace: true });
+      } else {
+        onSuccess?.(session);
+      }
     } catch (err) {
       const presented = presentAuthError(err, 'Unable to sign in. Check your credentials and try again.');
       setSubmitError(presented.summary);

@@ -32,6 +32,8 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${LOCATION_DB_PASSWORD:-location_pass}
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_PORT: 6379
+      CHAT_GRPC_HOST: chat-service
+      CHAT_GRPC_PORT: ${CHAT_GRPC_PORT:-9088}
     volumes:
       - ../certs/ca/ca.crt:/etc/circleup/certs/ca/ca.crt:ro
       - ../certs/location-service/location-service.crt:/etc/circleup/certs/location-service/location-service.crt:ro

@@ -18,6 +18,7 @@ import { isFlagOn } from '../../shared/flags/index.ts';
 import { MemberPhotosContext, memberPhotos } from '../../shared/photos/index.ts';
 import { MemberProfileModal, type ProfileSubject } from '../blocks/index.ts';
 import { GroupMap } from '../location/GroupMap.tsx';
+import { LiveShareBar, LocationModal } from '../location/LocationModal.tsx';
 import { DirectCallButtons } from '../calls/DirectCallButtons.tsx';
 import { DirectChatButton } from '../chat/DirectChatButton.tsx';
 import { useGroupCall } from '../calls/useGroupCall.ts';
@@ -108,6 +109,8 @@ export function GroupHomePage({
   const [invites, setInvites] = useState<InviteDto[]>([]);
   const [invitesError, setInvitesError] = useState<string | null>(null);
   const [pollModalOpen, setPollModalOpen] = useState(false);
+  const [locationModalOpen, setLocationModalOpen] = useState(false);
+  const [locationRefreshNonce, setLocationRefreshNonce] = useState(0);
   const [activeTab, setActiveTab] = useState<GroupTabId>(initialTab);
   // Both group routes keep this page mounted, so follow the route when it changes ("Open chat").
   const [routeTab, setRouteTab] = useState<GroupTabId>(initialTab);
@@ -553,7 +556,7 @@ export function GroupHomePage({
     { id: 'photo', label: 'Photo to album', icon: 'image', onSelect: onOpenPhotos },
     ...(isFlagOn('FEATURE_CHAT_PHOTOS') ? [{ id: 'chat-photo', label: 'Photo in chat', icon: 'image' as const }] : []),
     ...(isFlagOn('FEATURE_CHAT_FILES') ? [{ id: 'file', label: 'File', icon: 'file' as const }] : []),
-    { id: 'location', label: 'Location', icon: 'pin', onSelect: () => openTab('map') },
+    { id: 'location', label: 'Location', icon: 'pin', onSelect: () => setLocationModalOpen(true) },
     ...chatFormItems(setForm),
     ...(isFlagOn('FEATURE_POLLS')
       ? [{ id: 'poll', label: 'Poll or checklist', icon: 'poll' as const, onSelect: () => setPollModalOpen(true) }]
@@ -836,22 +839,27 @@ export function GroupHomePage({
         )}
 
         {chatShown ? (
-          <GroupChatPanel
-            key={group.id}
-            groupId={group.id}
-            members={effectiveMembers}
-            onUnreadChange={(count) => emitGroupListEvent({ type: 'unread', groupId: group.id, count })}
-            onLastMessage={(message) => emitGroupListEvent({ type: 'last-message', groupId: group.id, message })}
-            onTypingChange={setTypingNames}
-            attachItems={attachItems}
-            searchOpen={searchOpen}
-            onCloseSearch={() => setSearchOpen(false)}
-            createPollOpen={pollModalOpen}
-            onCloseCreatePoll={() => setPollModalOpen(false)}
-            canPin={canManageInvites}
-            onSettleUp={(payeeId) => setForm({ kind: 'payment', settleWith: payeeId })}
-            onOpenEvent={onOpenEvent}
-          />
+          <>
+            <LiveShareBar groupId={group.id} onOpen={() => setLocationModalOpen(true)} />
+            <GroupChatPanel
+              key={group.id}
+              groupId={group.id}
+              members={effectiveMembers}
+              onUnreadChange={(count) => emitGroupListEvent({ type: 'unread', groupId: group.id, count })}
+              onLastMessage={(message) => emitGroupListEvent({ type: 'last-message', groupId: group.id, message })}
+              onTypingChange={setTypingNames}
+              attachItems={attachItems}
+              searchOpen={searchOpen}
+              onCloseSearch={() => setSearchOpen(false)}
+              createPollOpen={pollModalOpen}
+              onCloseCreatePoll={() => setPollModalOpen(false)}
+              canPin={canManageInvites}
+              onSettleUp={(payeeId) => setForm({ kind: 'payment', settleWith: payeeId })}
+              onOpenEvent={onOpenEvent}
+              onOpenLocation={() => setLocationModalOpen(true)}
+              refreshSignal={locationRefreshNonce}
+            />
+          </>
         ) : (
           <div className="cu-page-scroll">
             <div className="cu-page-inner">
@@ -1066,6 +1074,16 @@ export function GroupHomePage({
             : null
         }
         onClose={() => setSelectedMember(null)}
+      />
+
+      <LocationModal
+        open={locationModalOpen}
+        groupId={group.id}
+        onClose={() => setLocationModalOpen(false)}
+        onSent={() => {
+          setLocationRefreshNonce((n) => n + 1);
+          if (!chatShown) openTab('chat');
+        }}
       />
     </div>
   );
