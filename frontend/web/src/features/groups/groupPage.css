@@ -132,7 +132,6 @@
   animation: cu-pane-enter 160ms ease-out;
   --info-bar: 56px;
   --info-photo: 148px;
-  --info-actions: 96px;
   --info-side: max(16px, calc((100% - 900px) / 2));
   --info-hero: color-mix(in srgb, var(--settings-bg) 88%, var(--text));
 }
@@ -145,6 +144,13 @@
   position: absolute;
   top: calc(8px + env(safe-area-inset-top));
   left: 8px;
+  z-index: 5;
+}
+
+.cu-info-more {
+  position: absolute;
+  top: calc(8px + env(safe-area-inset-top));
+  right: 8px;
   z-index: 5;
 }
 
@@ -163,7 +169,7 @@
   content: '';
   position: absolute;
   inset: 0 0 auto;
-  height: calc(var(--info-photo) + var(--info-bar) + var(--info-actions));
+  height: calc(var(--info-photo) + var(--info-bar) + 12px);
   background: radial-gradient(
     90% 100% at 50% 40%,
     color-mix(in srgb, var(--settings-bg) 72%, var(--text)),
@@ -225,29 +231,6 @@
   line-height: 1.3;
 }
 
-.cu-info-actions {
-  position: relative;
-  z-index: 3;
-  height: var(--info-actions);
-  padding: 10px var(--info-side) 12px;
-  box-sizing: border-box;
-}
-
-.cu-info-actions .cu-tiles {
-  height: 100%;
-  gap: 8px;
-}
-
-.cu-info-actions .cu-tile {
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--text-h) 9%, transparent);
-  color: var(--text-h);
-}
-
-.cu-info-actions .cu-tile:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--text-h) 15%, transparent);
-}
-
 .cu-info-menu {
   top: calc(100% - 4px);
   right: 8px;
@@ -255,8 +238,9 @@
   transform-origin: top right;
 }
 
-.cu-info-actions .cu-info-menu {
-  right: var(--info-side);
+.cu-info-top-menu {
+  top: calc(52px + env(safe-area-inset-top));
+  right: 8px;
 }
 
 .cu-info-cards,
@@ -269,7 +253,7 @@
 .cu-info-cards {
   position: relative;
   gap: 8px;
-  padding: 14px var(--info-side) 2px;
+  padding: 24px var(--info-side) 2px;
 }
 
 .cu-info-cards .cu-group-problem {

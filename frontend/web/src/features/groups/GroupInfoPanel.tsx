@@ -2,7 +2,6 @@ import { useState, type ReactNode, type UIEvent } from 'react';
 import { Avatar, Icon, PopupMenu, Tabs, type MenuItem } from '../../components/ui/index.ts';
 import { UserAvatar } from '../../shared/photos/index.ts';
 import { ProfileSections } from '../blocks/ProfileSections.tsx';
-import { ProfileTiles, type ProfileTile } from '../blocks/ProfileTiles.tsx';
 import { membersLabel, presenceLabel, type GroupPresence } from '../chat/presence.ts';
 import { SHARED_TABS, SharedList } from '../chat/SharedMedia.tsx';
 import type { SharedKind } from '../chat/types.ts';
@@ -26,7 +25,6 @@ export interface GroupInfoPanelProps {
   problem?: ReactNode;
   /** Back to where this page was opened from. */
   onClose: () => void;
-  onOpenChat: () => void;
   /** Opens the chat with its search. */
   onSearch: () => void;
   onOpenSection: (tab: GroupTabId) => void;
@@ -65,7 +63,6 @@ export function GroupInfoPanel({
   presence = new Map(),
   problem,
   onClose,
-  onOpenChat,
   onSearch,
   onOpenSection,
   onOpenPhotos,
@@ -96,9 +93,11 @@ export function GroupInfoPanel({
   }
 
   const [mute, archive] = onChangeSettings ? groupSettingsMenu(settings, onChangeSettings) : [];
-  const muted = settings?.muted ?? false;
 
   const menu: MenuItem[] = [
+    { id: 'search', label: 'Search', icon: 'search', onSelect: onSearch },
+    ...(mute ? [mute] : []),
+    ...(archive ? [archive] : []),
     ...(canManage
       ? [
           {
@@ -111,38 +110,9 @@ export function GroupInfoPanel({
         ]
       : []),
     ...(isOwner ? [{ id: 'edit', label: 'Edit group', icon: 'edit' as const, onSelect: onEdit }] : []),
-    ...(archive ? [archive] : []),
+    { id: 'leave', label: 'Leave group', icon: 'leave', divider: true, onSelect: onLeave },
     ...(isOwner
-      ? [{ id: 'delete', label: 'Delete group', icon: 'trash' as const, danger: true, divider: true, onSelect: onDelete }]
-      : []),
-  ];
-
-  const tiles: ProfileTile[] = [
-    { id: 'chat', icon: 'chat', label: 'Open Group', onSelect: onOpenChat },
-    { id: 'search', icon: 'search', label: 'Search', title: 'Search messages', onSelect: onSearch },
-    { id: 'leave', icon: 'leave', label: 'Leave', title: 'Leave group', onSelect: onLeave },
-    ...(mute
-      ? [
-          {
-            id: 'mute',
-            icon: muted ? ('bellOff' as const) : ('bell' as const),
-            label: mute.label,
-            title: muted ? 'Turn notifications on' : 'Turn notifications off',
-            onSelect: () => mute.onSelect?.(),
-          },
-        ]
-      : []),
-    ...(menu.length > 0
-      ? [
-          {
-            id: 'more',
-            icon: 'more' as const,
-            label: 'More',
-            title: 'More actions',
-            expanded: menuOpen,
-            onSelect: () => setMenuOpen(!menuOpen),
-          },
-        ]
+      ? [{ id: 'delete', label: 'Delete group', icon: 'trash' as const, danger: true, onSelect: onDelete }]
       : []),
   ];
 
@@ -180,6 +150,20 @@ export function GroupInfoPanel({
       <button type="button" className="cu-icon-btn cu-info-back" aria-label="Back" autoFocus onClick={onClose}>
         <Icon name="back" />
       </button>
+      <button
+        type="button"
+        className="cu-icon-btn cu-info-more"
+        aria-label="More"
+        title="More actions"
+        aria-haspopup="menu"
+        aria-expanded={menuOpen}
+        onClick={() => setMenuOpen(!menuOpen)}
+      >
+        <Icon name="more" />
+      </button>
+      {menuOpen && (
+        <PopupMenu label="More" className="cu-info-menu cu-info-top-menu" items={menu} onClose={() => setMenuOpen(false)} />
+      )}
       <div className="cu-info-scroll" onScroll={handleScroll}>
         <div className="cu-info-photo">
           <Avatar id={group.id} name={group.name} size={112} />
@@ -187,12 +171,6 @@ export function GroupInfoPanel({
         <div className={small ? 'cu-info-name cu-info-name-small' : 'cu-info-name'}>
           <h1 title={group.name}>{group.name}</h1>
           <p>{membersLabel(group.memberCount, presence)}</p>
-        </div>
-        <div className="cu-info-actions">
-          <ProfileTiles tiles={tiles} />
-          {menuOpen && (
-            <PopupMenu label="More" className="cu-info-menu" items={menu} onClose={() => setMenuOpen(false)} />
-          )}
         </div>
 
         <div className="cu-info-cards">
