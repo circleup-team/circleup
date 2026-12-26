@@ -2424,14 +2424,16 @@ button.cu-chat-call-again {
   padding: 6px;
 }
 
+.cu-profile .cu-info-sections {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
 .cu-profile .cu-info-sections button {
   background: var(--panel);
 }
 
 @media (min-width: 768px) {
   .cu-profile .cu-info-sections button {
-    flex: 1 1 calc(33.333% - 8px);
-    min-width: 120px;
     padding: 8px 14px;
     font-size: 0.86rem;
   }
