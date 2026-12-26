@@ -1,0 +1,116 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { createServer, type ViteDevServer } from 'vite';
+
+let vite: ViteDevServer;
+test.before(async () => {
+  vite = await createServer({
+    server: { middlewareMode: true, hmr: false },
+    appType: 'custom',
+    optimizeDeps: { noDiscovery: true },
+  });
+});
+test.after(async () => {
+  await vite.close();
+});
+
+const baseAttachment = {
+  attachmentId: 'att-1',
+  groupId: 'grp-1',
+  uploadedBy: 'usr-1',
+  kind: 'FILE' as const,
+  fileName: 'trip.mp4',
+  contentType: 'video/mp4',
+  sizeBytes: 2_400_000,
+  url: '/api/v1/chat-attachments/att-1',
+  thumbnailUrl: null,
+  createdAt: '2026-12-27T01:00:00Z',
+};
+
+async function renderAttachment(attachment: Record<string, unknown>): Promise<string> {
+  const { AuthClient, AuthProvider } = await vite.ssrLoadModule('/src/shared/auth/index.ts');
+  const { ChatAttachmentView } = await vite.ssrLoadModule('/src/features/chat/ChatAttachmentView.tsx');
+  return renderToStaticMarkup(
+    React.createElement(
+      AuthProvider,
+      { client: new AuthClient({ storage: null }), initialSession: null },
+      React.createElement(ChatAttachmentView, { attachment }),
+    ),
+  );
+}
+
+test('videoMimeType recognizes supported MP4 and WebM FILE attachments only', async () => {
+  const { normalizeVideoBlob, videoFormatLabel, videoMimeType } = await vite.ssrLoadModule(
+    '/src/features/chat/videoAttachment.ts',
+  );
+
+  assert.equal(videoMimeType({ kind: 'FILE', contentType: 'video/mp4', fileName: 'clip.mp4' }), 'video/mp4');
+  assert.equal(
+    videoMimeType({ kind: 'FILE', contentType: 'video/webm; codecs=vp9,opus', fileName: 'demo.webm' }),
+    'video/webm',
+  );
+  assert.equal(
+    videoMimeType({ kind: 'FILE', contentType: 'application/octet-stream', fileName: 'holiday.MP4' }),
+    'video/mp4',
+  );
+  assert.equal(videoMimeType({ kind: 'FILE', contentType: '', fileName: 'capture.webm' }), 'video/webm');
+
+  assert.equal(videoMimeType({ kind: 'FILE', contentType: 'application/pdf', fileName: 'notes.pdf' }), null);
+  assert.equal(videoMimeType({ kind: 'FILE', contentType: 'video/quicktime', fileName: 'clip.mov' }), null);
+  assert.equal(videoMimeType({ kind: 'IMAGE', contentType: 'video/mp4', fileName: 'clip.mp4' }), null);
+  assert.equal(videoMimeType({ kind: 'VOICE', contentType: 'audio/webm', fileName: 'voice.webm' }), null);
+
+  assert.equal(videoFormatLabel('video/mp4'), 'MP4');
+  assert.equal(videoFormatLabel('video/webm'), 'WEBM');
+
+  const rawOctet = new Blob(['abc'], { type: 'application/octet-stream' });
+  assert.equal(normalizeVideoBlob(rawOctet, 'video/mp4').type, 'video/mp4');
+
+  const alreadyTyped = new Blob(['abc'], { type: 'video/webm' });
+  assert.equal(normalizeVideoBlob(alreadyTyped, 'video/webm'), alreadyTyped);
+});
+
+test('MP4 and WebM chat attachments render click-to-play video card with expand and download controls', async () => {
+  const mp4Html = await renderAttachment(baseAttachment);
+  assert.match(mp4Html, /cu-chat-video-card/);
+  assert.match(mp4Html, /aria-label="Play video trip\.mp4"/);
+  assert.match(mp4Html, /aria-label="Open video trip\.mp4"/);
+  assert.match(mp4Html, /aria-label="Download trip\.mp4"/);
+  assert.match(mp4Html, /2\.3 MB · MP4/);
+  assert.doesNotMatch(mp4Html, /<video/);
+
+  const webmHtml = await renderAttachment({
+    ...baseAttachment,
+    attachmentId: 'att-2',
+    fileName: 'screen.webm',
+    contentType: 'application/octet-stream',
+    sizeBytes: 512_000,
+  });
+  assert.match(webmHtml, /cu-chat-video-card/);
+  assert.match(webmHtml, /500 KB · WEBM/);
+});
+
+test('non-video files and images retain existing rendering', async () => {
+  const pdfHtml = await renderAttachment({
+    ...baseAttachment,
+    attachmentId: 'att-3',
+    fileName: 'notes.pdf',
+    contentType: 'application/pdf',
+    sizeBytes: 120_000,
+  });
+  assert.match(pdfHtml, /cu-chat-file-btn/);
+  assert.doesNotMatch(pdfHtml, /cu-chat-video-card/);
+
+  const photoHtml = await renderAttachment({
+    ...baseAttachment,
+    attachmentId: 'att-4',
+    kind: 'IMAGE',
+    fileName: 'sunset.jpg',
+    contentType: 'image/jpeg',
+    thumbnailUrl: '/api/v1/chat-attachments/att-4/thumbnail',
+  });
+  assert.match(photoHtml, /cu-chat-photo/);
+  assert.doesNotMatch(photoHtml, /cu-chat-video-card/);
+});
