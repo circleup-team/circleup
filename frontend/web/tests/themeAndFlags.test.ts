@@ -94,7 +94,7 @@ test('accent theme, appearance sliders, wallpaper, name color, and reduced motio
     setMessageCornerRadius(18);
     setMessageFontSize(17);
     setInterfaceScale('comfortable');
-    setChatWallpaper({ id: 'aurora-tide', pattern: false, color: true, blurred: true });
+    setChatWallpaper({ id: 'starfleet', pattern: false, color: true, blurred: true });
     setNameColor('violet');
 
     assert.equal(store.get('circleup.accent'), 'coral');
@@ -110,14 +110,25 @@ test('accent theme, appearance sliders, wallpaper, name color, and reduced motio
     assert.equal(cssVars.get('--msg-font-size'), '17px');
     assert.equal(cssVars.get('--ui-scale'), '1.06');
     assert.equal(cssVars.get('--chat-doodle-opacity'), '0');
-    assert.equal(cssVars.get('--chat-wallpaper-blur'), '12px');
-    assert.ok(cssVars.get('--chat-wallpaper')?.includes('linear-gradient'));
+    assert.equal(cssVars.get('--chat-wallpaper'), undefined);
+    assert.equal(cssVars.get('--chat-wallpaper-mask'), "url('/assets/wallpapers/starfleet.svg')");
+    assert.equal(cssVars.get('--chat-doodle-tint'), '#4b6cb7');
+    assert.equal(cssVars.get('--chat-doodle-tint-end'), '#7f57a8');
+    assert.ok(cssVars.get('--chat-doodle-gradient')?.includes('linear-gradient'));
+    assert.equal(cssVars.get('--chat-wallpaper-blur'), '0px');
     assert.equal(getNameColor(), 'violet');
     assert.ok(cssVars.get('--profile-accent-color'));
+
+    setChatWallpaper({ id: 'frost', pattern: true, color: true, blurred: true });
+    assert.equal(cssVars.get('--chat-doodle-opacity'), '0.3');
+    assert.equal(cssVars.get('--chat-wallpaper-blur'), '3px');
+    assert.equal(cssVars.get('--chat-wallpaper'), undefined);
 
     resetChatWallpaper();
     assert.equal(getChatWallpaper().id, 'doodle-classic');
     assert.equal(cssVars.get('--chat-wallpaper'), undefined);
+    assert.equal(cssVars.get('--chat-wallpaper-mask'), undefined);
+    assert.equal(cssVars.get('--chat-doodle-gradient'), undefined);
     assert.equal(cssVars.get('--chat-wallpaper-blur'), '0px');
   } finally {
     if (previousWindow === undefined) delete (globalThis as Record<string, unknown>).window;
@@ -201,8 +212,14 @@ test('Appearance has live preview, horizontal theme cards, sub-views, group orde
       }),
     );
     assert.match(wallpaperHtml, /Reset Chat Wallpaper/);
-    assert.match(wallpaperHtml, /Classic CircleUp/);
-    assert.match(wallpaperHtml, /Aurora Tide/);
+    assert.match(wallpaperHtml, /Frost/);
+    assert.match(wallpaperHtml, /Playful Doodles/);
+    assert.match(wallpaperHtml, /Starfleet/);
+    assert.match(wallpaperHtml, /Calculus/);
+    assert.match(wallpaperHtml, /Twilight Art/);
+    assert.match(wallpaperHtml, /Alchemy/);
+    assert.match(wallpaperHtml, /Arcade/);
+    assert.match(wallpaperHtml, /Astro Cat/);
     assert.match(wallpaperHtml, /cu-wallpaper-grid/);
 
     const nameColorHtml = renderToStaticMarkup(
@@ -225,11 +242,19 @@ test('Appearance has live preview, horizontal theme cards, sub-views, group orde
 test('chat doodle wallpaper SVG and CSS rules adapt across themes without blocking interaction', () => {
   const svg = readFileSync(new URL('../public/assets/chat-doodle-pattern.svg', import.meta.url), 'utf8');
   const chatCss = readFileSync(new URL('../src/features/chat/chat.css', import.meta.url), 'utf8');
+  const groupPageCss = readFileSync(new URL('../src/features/groups/groupPage.css', import.meta.url), 'utf8');
   const themeCss = readFileSync(new URL('../src/theme.css', import.meta.url), 'utf8');
   const settingsCss = readFileSync(new URL('../src/features/settings/settings.css', import.meta.url), 'utf8');
 
   assert.match(svg, /viewBox="0 0 840 840"/);
   assert.match(svg, /fill="none"/);
+
+  for (const name of ['frost', 'doodles', 'starfleet', 'calculus', 'twilight', 'alchemy', 'arcade', 'astro']) {
+    const tileSvg = readFileSync(new URL(`../public/assets/wallpapers/${name}.svg`, import.meta.url), 'utf8');
+    assert.match(tileSvg, /viewBox="0 0 360 360"/);
+    assert.match(tileSvg, /fill="none"/);
+    assert.match(tileSvg, /stroke-width="1\.3/);
+  }
 
   // Every colour theme has its own gradient, dark and light.
   assert.equal(themeCss.match(/--chat-doodle-tint:/g)?.length, 8);
@@ -239,7 +264,9 @@ test('chat doodle wallpaper SVG and CSS rules adapt across themes without blocki
   assert.match(themeCss, /--settings-row-bg:/);
   assert.match(themeCss, /--accent-primary:/);
   assert.match(themeCss, /\.cu-no-page::before,\s*\.cu-group-main-chat::before\s*\{[^}]*pointer-events:\s*none;[^}]*z-index:\s*0;[^}]*\/assets\/chat-doodle-pattern\.svg/s);
-  assert.match(chatCss, /\.cu-chat::after\s*\{[^}]*pointer-events:\s*none;[^}]*var\(--chat-wallpaper/s);
+  assert.doesNotMatch(chatCss, /var\(--chat-wallpaper/);
+  assert.match(chatCss, /\.cu-chat-composer-box\s*\{[^}]*backdrop-filter:\s*blur\(12px\);/s);
+  assert.match(groupPageCss, /\.cu-group-main-chat > \.cu-group-header\s*\{[^}]*backdrop-filter:\s*blur\(12px\);/s);
   assert.match(chatCss, /\.cu-chat-log\s*\{[^}]*z-index:\s*1;[^}]*background:\s*transparent;/s);
   assert.match(chatCss, /\.cu-chat-composer\s*\{[^}]*z-index:\s*2;/s);
   assert.match(chatCss, /\.cu-chat-attach-menu\s*\{[^}]*border-radius:\s*14px;[^}]*cu-attach-in\s+160ms/s);

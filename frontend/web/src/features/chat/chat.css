@@ -13,17 +13,6 @@
   isolation: isolate;
   overflow: hidden;
 }
-
-.cu-chat::after {
-  content: '';
-  position: absolute;
-  inset: -18px;
-  pointer-events: none;
-  z-index: -1;
-  background: var(--chat-wallpaper, transparent);
-  filter: blur(var(--chat-wallpaper-blur, 0px));
-  transition: filter 200ms ease, background 200ms ease;
-}
 /* The connection and read-only state float over the messages; "Live" is for screen readers only. */
 .cu-chat-head {
   position: absolute;
@@ -539,7 +528,9 @@
   min-width: 0;
   padding: 5px 6px;
   border-radius: 16px;
-  background: var(--panel);
+  background: color-mix(in srgb, var(--panel) 84%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
 }
 
 .cu-chat-input {

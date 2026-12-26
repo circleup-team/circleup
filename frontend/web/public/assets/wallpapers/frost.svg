@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="360" viewBox="0 0 360 360" fill="none" stroke="#000000" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">
+  <!-- Tile 1: Frost — dense ornate layered snowflakes, crystal stars, and snow dots -->
+  <g transform="translate(64 62)">
+    <path d="M0 -34 V34 M-29.4 -17 L29.4 17 M-29.4 17 L29.4 -17" />
+    <polygon points="0,-13 11.2,-6.5 11.2,6.5 0,13 -11.2,6.5 -11.2,-6.5" />
+    <path d="M-7 -24 L0 -17 L7 -24 M-7 24 L0 17 L7 24 M-24 -6 L-15 -8.5 L-17 -17 M24 6 L15 8.5 L17 17 M-24 6 L-15 8.5 L-17 17 M24 -6 L15 -8.5 L17 -17" />
+    <path d="M-4 -30 L0 -25 L4 -30 M-4 30 L0 25 L4 30 M-28 -11 L-22 -12.5 L-23.5 -18.5 M28 11 L22 12.5 L23.5 18.5 M-28 11 L-22 12.5 L-23.5 18.5 M28 -11 L22 -12.5 L23.5 -18.5" />
+    <circle cx="0" cy="0" r="4" />
+  </g>
+  <g transform="translate(172 48) rotate(12)">
+    <path d="M0 -24 V24 M-21 -12 L21 12 M-21 12 L21 -12" />
+    <path d="M-6 -16 L0 -10 L6 -16 M-6 16 L0 10 L6 16 M-17 -4 L-9 -5 L-10 -13 M17 4 L9 5 L10 13 M-17 4 L-9 5 L-10 13 M17 -4 L9 -5 L10 -13" />
+    <circle cx="0" cy="-28" r="1.8" /><circle cx="0" cy="28" r="1.8" />
+    <circle cx="-24" cy="-14" r="1.8" /><circle cx="24" cy="14" r="1.8" />
+    <circle cx="-24" cy="14" r="1.8" /><circle cx="24" cy="-14" r="1.8" />
+  </g>
+  <g transform="translate(292 68)">
+    <path d="M0 -30 V30 M-26 -15 L26 15 M-26 15 L26 -15" />
+    <polygon points="0,-16 6,-6 16,0 6,6 0,16 -6,6 -16,0 -6,-6" />
+    <circle cx="0" cy="0" r="3" />
+    <path d="M-5 -24 L0 -19 L5 -24 M-5 24 L0 19 L5 24 M-23 -8 L-17 -10 L-18 -16 M23 8 L17 10 L18 16 M-23 8 L-17 10 L-18 16 M23 -8 L17 -10 L18 -16" />
+  </g>
+  <g transform="translate(24 148)">
+    <path d="M0 -18 V18 M-15.6 -9 L15.6 9 M-15.6 9 L15.6 -9" />
+    <circle cx="0" cy="0" r="3" />
+  </g>
+  <g transform="translate(126 144) rotate(18)">
+    <path d="M0 -32 L7 -10 L28 -16 L13 3 L26 22 L4 14 L-6 33 L-10 11 L-31 12 L-14 -4 L-23 -24 L-3 -13 Z" />
+    <path d="M0 -20 V20 M-17 -10 L17 10 M-17 10 L17 -10" />
+    <circle cx="0" cy="0" r="5" />
+  </g>
+  <g transform="translate(248 158)">
+    <path d="M0 -32 V32 M-27.7 -16 L27.7 16 M-27.7 16 L27.7 -16" />
+    <polygon points="0,-11 9.5,-5.5 9.5,5.5 0,11 -9.5,5.5 -9.5,-5.5" />
+    <path d="M-8 -22 L0 -15 L8 -22 M-8 22 L0 15 L8 22 M-23 -4 L-13 -7.5 L-15 -17 M23 4 L13 7.5 L15 17 M-23 4 L-13 7.5 L-15 17 M23 -4 L13 -7.5 L15 -17" />
+  </g>
+  <g transform="translate(332 146)">
+    <path d="M0 -16 V16 M-14 -8 L14 8 M-14 8 L14 -8" />
+    <circle cx="0" cy="0" r="2.5" />
+  </g>
+  <g transform="translate(64 236) rotate(8)">
+    <path d="M0 -26 V26 M-22.5 -13 L22.5 13 M-22.5 13 L22.5 -13" />
+    <path d="M-6 -19 L0 -13 L6 -19 M-6 19 L0 13 L6 19 M-20 -5 L-12 -7 L-14 -15 M20 5 L12 7 L14 15 M-20 5 L-12 7 L-14 15 M20 -5 L12 -7 L14 -15" />
+    <circle cx="0" cy="0" r="4" />
+  </g>
+  <g transform="translate(174 232)">
+    <path d="M0 -20 L5 -5 L20 0 L5 5 L0 20 L-5 5 L-20 0 L-5 -5 Z" />
+    <path d="M-11 -11 L11 11 M-11 11 L11 -11" />
+    <circle cx="0" cy="0" r="3.5" />
+  </g>
+  <g transform="translate(298 242) rotate(24)">
+    <path d="M0 -28 V28 M-24.2 -14 L24.2 14 M-24.2 14 L24.2 -14" />
+    <polygon points="0,-10 8.6,-5 8.6,5 0,10 -8.6,5 -8.6,-5" />
+    <path d="M-6 -20 L0 -14 L6 -20 M-6 20 L0 14 L6 20" />
+  </g>
+  <g transform="translate(120 314)">
+    <path d="M0 -30 V30 M-26 -15 L26 15 M-26 15 L26 -15" />
+    <path d="M-7 -21 L0 -14 L7 -21 M-7 21 L0 14 L7 21 M-22 -6 L-13 -8 L-15 -16 M22 6 L13 8 L15 16 M-22 6 L-13 8 L-15 16 M22 -6 L13 -8 L15 -16" />
+    <polygon points="0,-8 7,-4 7,4 0,8 -7,4 -7,-4" />
+  </g>
+  <g transform="translate(232 316) rotate(14)">
+    <path d="M0 -24 V24 M-21 -12 L21 12 M-21 12 L21 -12" />
+    <path d="M-5 -16 L0 -11 L5 -16 M-5 16 L0 11 L5 16" />
+    <circle cx="0" cy="0" r="3.5" />
+  </g>
+  <g transform="translate(38 318)">
+    <path d="M0 -16 V16 M-14 -8 L14 8 M-14 8 L14 -8" />
+    <circle cx="0" cy="0" r="2.2" />
+  </g>
+  <g transform="translate(324 316)">
+    <path d="M0 -18 L4 -4 L18 0 L4 4 L0 18 L-4 4 L-18 0 L-4 -4 Z" />
+  </g>
+  <circle cx="116" cy="40" r="2" /><circle cx="232" cy="44" r="2.2" /><circle cx="186" cy="108" r="2" />
+  <circle cx="72" cy="120" r="2.2" /><circle cx="316" cy="116" r="1.8" /><circle cx="186" cy="176" r="2" />
+  <circle cx="118" cy="210" r="1.8" /><circle cx="236" cy="230" r="2.2" /><circle cx="48" cy="282" r="1.8" />
+  <circle cx="176" cy="296" r="2" /><circle cx="280" cy="294" r="1.8" /><circle cx="342" cy="276" r="1.8" />
+</svg>

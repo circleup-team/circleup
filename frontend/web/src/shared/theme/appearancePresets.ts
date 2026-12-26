@@ -14,14 +14,14 @@ export type InterfaceScale = 'compact' | 'default' | 'comfortable';
 
 export type WallpaperId =
   | 'doodle-classic'
-  | 'aurora-tide'
-  | 'twilight-horizon'
-  | 'forest-canopy'
-  | 'warm-dusk'
-  | 'rose-mist'
-  | 'midnight-ink'
-  | 'copper-ember'
-  | 'arctic-breeze';
+  | 'frost'
+  | 'doodles'
+  | 'starfleet'
+  | 'calculus'
+  | 'twilight'
+  | 'alchemy'
+  | 'arcade'
+  | 'astro';
 
 export interface WallpaperPreference {
   id: WallpaperId;
@@ -154,64 +154,112 @@ export const ACCENT_PRESETS: readonly AccentPreset[] = [
 export interface WallpaperPreset {
   id: WallpaperId;
   label: string;
+  maskUrl: string;
+  maskSize: string;
   darkGradient: string;
   lightGradient: string;
+  darkStrokeStart: string;
+  darkStrokeEnd: string;
+  lightStrokeStart: string;
+  lightStrokeEnd: string;
 }
 
 export const WALLPAPER_PRESETS: readonly WallpaperPreset[] = [
   {
-    id: 'doodle-classic',
-    label: 'Classic CircleUp',
-    darkGradient: 'none',
-    lightGradient: 'none',
+    id: 'frost',
+    label: 'Frost',
+    maskUrl: '/assets/wallpapers/frost.svg',
+    maskSize: '360px 360px',
+    darkGradient: 'linear-gradient(135deg, #22d3ee 0%, #38bdf8 45%, #3b82f6 100%)',
+    lightGradient: 'linear-gradient(135deg, #0284c7 0%, #2563eb 100%)',
+    darkStrokeStart: '#22d3ee',
+    darkStrokeEnd: '#3b82f6',
+    lightStrokeStart: '#0284c7',
+    lightStrokeEnd: '#2563eb',
   },
   {
-    id: 'aurora-tide',
-    label: 'Aurora Tide',
-    darkGradient: 'radial-gradient(circle at 18% 20%, rgba(20, 184, 166, 0.34), transparent 55%), radial-gradient(circle at 84% 78%, rgba(56, 189, 248, 0.28), transparent 55%), linear-gradient(145deg, #0b1924 0%, #102a36 52%, #0c1f2c 100%)',
-    lightGradient: 'radial-gradient(circle at 18% 20%, rgba(45, 212, 191, 0.28), transparent 55%), radial-gradient(circle at 84% 78%, rgba(56, 189, 248, 0.24), transparent 55%), linear-gradient(145deg, #e0f2fe 0%, #ccffbf 52%, #e6f4f1 100%)',
+    id: 'doodles',
+    label: 'Playful Doodles',
+    maskUrl: '/assets/wallpapers/doodles.svg',
+    maskSize: '360px 360px',
+    darkGradient: 'linear-gradient(135deg, #7c8fd6 0%, #9ab0e8 55%, #667bc4 100%)',
+    lightGradient: 'linear-gradient(135deg, #4355a4 0%, #5b6fc2 100%)',
+    darkStrokeStart: '#7c8fd6',
+    darkStrokeEnd: '#667bc4',
+    lightStrokeStart: '#4355a4',
+    lightStrokeEnd: '#5b6fc2',
   },
   {
-    id: 'twilight-horizon',
-    label: 'Twilight Horizon',
-    darkGradient: 'radial-gradient(circle at 22% 18%, rgba(129, 140, 248, 0.36), transparent 54%), radial-gradient(circle at 80% 82%, rgba(192, 132, 252, 0.26), transparent 58%), linear-gradient(150deg, #111328 0%, #1f1b3f 54%, #15142b 100%)',
-    lightGradient: 'radial-gradient(circle at 22% 18%, rgba(165, 180, 252, 0.38), transparent 54%), radial-gradient(circle at 80% 82%, rgba(216, 180, 254, 0.34), transparent 58%), linear-gradient(150deg, #eef2ff 0%, #f3e8ff 54%, #e8ecf9 100%)',
+    id: 'starfleet',
+    label: 'Starfleet',
+    maskUrl: '/assets/wallpapers/starfleet.svg',
+    maskSize: '360px 360px',
+    darkGradient: 'linear-gradient(135deg, #4b6cb7 0%, #6859b8 52%, #7f57a8 100%)',
+    lightGradient: 'linear-gradient(135deg, #3b4f91 0%, #5c3e91 100%)',
+    darkStrokeStart: '#4b6cb7',
+    darkStrokeEnd: '#7f57a8',
+    lightStrokeStart: '#3b4f91',
+    lightStrokeEnd: '#5c3e91',
   },
   {
-    id: 'forest-canopy',
-    label: 'Forest Canopy',
-    darkGradient: 'radial-gradient(circle at 25% 24%, rgba(16, 185, 129, 0.3), transparent 56%), radial-gradient(circle at 75% 75%, rgba(132, 204, 22, 0.2), transparent 55%), linear-gradient(145deg, #0b1913 0%, #132c20 55%, #0d1d16 100%)',
-    lightGradient: 'radial-gradient(circle at 25% 24%, rgba(52, 211, 153, 0.28), transparent 56%), radial-gradient(circle at 75% 75%, rgba(163, 230, 53, 0.24), transparent 55%), linear-gradient(145deg, #ecfdf5 0%, #dcfce7 55%, #f0fdf4 100%)',
+    id: 'calculus',
+    label: 'Calculus',
+    maskUrl: '/assets/wallpapers/calculus.svg',
+    maskSize: '360px 360px',
+    darkGradient: 'linear-gradient(135deg, #22c55e 0%, #a3e635 45%, #eab308 82%, #14b8a6 100%)',
+    lightGradient: 'linear-gradient(135deg, #15803d 0%, #65a30d 55%, #0f766e 100%)',
+    darkStrokeStart: '#22c55e',
+    darkStrokeEnd: '#eab308',
+    lightStrokeStart: '#15803d',
+    lightStrokeEnd: '#0f766e',
   },
   {
-    id: 'warm-dusk',
-    label: 'Warm Dusk',
-    darkGradient: 'radial-gradient(circle at 18% 22%, rgba(249, 115, 22, 0.32), transparent 55%), radial-gradient(circle at 82% 76%, rgba(244, 63, 94, 0.28), transparent 56%), linear-gradient(145deg, #1d1216 0%, #2d1921 52%, #1a1218 100%)',
-    lightGradient: 'radial-gradient(circle at 18% 22%, rgba(251, 146, 60, 0.28), transparent 55%), radial-gradient(circle at 82% 76%, rgba(251, 113, 133, 0.24), transparent 56%), linear-gradient(145deg, #fff7ed 0%, #ffe4e6 52%, #fef2f2 100%)',
+    id: 'twilight',
+    label: 'Twilight Art',
+    maskUrl: '/assets/wallpapers/twilight.svg',
+    maskSize: '360px 360px',
+    darkGradient: 'linear-gradient(135deg, #f472b6 0%, #d946ef 45%, #6366f1 100%)',
+    lightGradient: 'linear-gradient(135deg, #db2777 0%, #9333ea 55%, #4f46e5 100%)',
+    darkStrokeStart: '#f472b6',
+    darkStrokeEnd: '#6366f1',
+    lightStrokeStart: '#db2777',
+    lightStrokeEnd: '#4f46e5',
   },
   {
-    id: 'rose-mist',
-    label: 'Rose Mist',
-    darkGradient: 'radial-gradient(circle at 78% 22%, rgba(236, 72, 153, 0.3), transparent 52%), radial-gradient(circle at 24% 80%, rgba(168, 85, 247, 0.26), transparent 55%), linear-gradient(140deg, #1a111f 0%, #2c162d 55%, #191020 100%)',
-    lightGradient: 'radial-gradient(circle at 78% 22%, rgba(244, 114, 182, 0.28), transparent 52%), radial-gradient(circle at 24% 80%, rgba(192, 132, 252, 0.24), transparent 55%), linear-gradient(140deg, #fdf2f8 0%, #fae8ff 55%, #f5f3ff 100%)',
+    id: 'alchemy',
+    label: 'Alchemy',
+    maskUrl: '/assets/wallpapers/alchemy.svg',
+    maskSize: '360px 360px',
+    darkGradient: 'linear-gradient(135deg, #d99b52 0%, #b5844b 52%, #7e7788 100%)',
+    lightGradient: 'linear-gradient(135deg, #9a6523 0%, #78552b 55%, #524d5c 100%)',
+    darkStrokeStart: '#d99b52',
+    darkStrokeEnd: '#7e7788',
+    lightStrokeStart: '#9a6523',
+    lightStrokeEnd: '#524d5c',
   },
   {
-    id: 'midnight-ink',
-    label: 'Midnight Ink',
-    darkGradient: 'radial-gradient(circle at 30% 20%, rgba(59, 130, 246, 0.22), transparent 52%), radial-gradient(circle at 76% 78%, rgba(100, 116, 139, 0.22), transparent 56%), linear-gradient(150deg, #090d14 0%, #111827 52%, #0a0f18 100%)',
-    lightGradient: 'radial-gradient(circle at 30% 20%, rgba(147, 197, 253, 0.3), transparent 52%), radial-gradient(circle at 76% 78%, rgba(203, 213, 225, 0.36), transparent 56%), linear-gradient(150deg, #f1f5f9 0%, #e2e8f0 52%, #eef2f6 100%)',
+    id: 'arcade',
+    label: 'Arcade',
+    maskUrl: '/assets/wallpapers/arcade.svg',
+    maskSize: '360px 360px',
+    darkGradient: 'linear-gradient(135deg, #ec4899 0%, #8b5cf6 34%, #06b6d4 66%, #84cc16 100%)',
+    lightGradient: 'linear-gradient(135deg, #db2777 0%, #6d28d9 36%, #0284c7 68%, #4d7c0f 100%)',
+    darkStrokeStart: '#ec4899',
+    darkStrokeEnd: '#84cc16',
+    lightStrokeStart: '#db2777',
+    lightStrokeEnd: '#4d7c0f',
   },
   {
-    id: 'copper-ember',
-    label: 'Copper Ember',
-    darkGradient: 'radial-gradient(circle at 20% 25%, rgba(234, 179, 8, 0.26), transparent 54%), radial-gradient(circle at 80% 76%, rgba(217, 119, 6, 0.24), transparent 54%), linear-gradient(145deg, #1b150d 0%, #2b1f10 54%, #18130c 100%)',
-    lightGradient: 'radial-gradient(circle at 20% 25%, rgba(250, 204, 21, 0.26), transparent 54%), radial-gradient(circle at 80% 76%, rgba(251, 191, 36, 0.24), transparent 54%), linear-gradient(145deg, #fefce8 0%, #fef3c7 54%, #fffbeb 100%)',
-  },
-  {
-    id: 'arctic-breeze',
-    label: 'Arctic Breeze',
-    darkGradient: 'radial-gradient(circle at 24% 20%, rgba(34, 211, 238, 0.28), transparent 52%), radial-gradient(circle at 78% 78%, rgba(96, 165, 250, 0.26), transparent 55%), linear-gradient(145deg, #0b1822 0%, #102536 52%, #0d1d2a 100%)',
-    lightGradient: 'radial-gradient(circle at 24% 20%, rgba(103, 232, 249, 0.3), transparent 52%), radial-gradient(circle at 78% 78%, rgba(147, 197, 253, 0.3), transparent 55%), linear-gradient(145deg, #ecfeff 0%, #e0f2fe 52%, #eff6ff 100%)',
+    id: 'astro',
+    label: 'Astro Cat',
+    maskUrl: '/assets/wallpapers/astro.svg',
+    maskSize: '360px 360px',
+    darkGradient: 'linear-gradient(135deg, #c2855c 0%, #9b6b68 55%, #636e82 100%)',
+    lightGradient: 'linear-gradient(135deg, #9a5b32 0%, #744947 55%, #475569 100%)',
+    darkStrokeStart: '#c2855c',
+    darkStrokeEnd: '#636e82',
+    lightStrokeStart: '#9a5b32',
+    lightStrokeEnd: '#475569',
   },
 ];
 

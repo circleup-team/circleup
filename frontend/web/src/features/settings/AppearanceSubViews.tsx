@@ -12,7 +12,7 @@ import {
   NAME_COLOR_PRESETS,
   WALLPAPER_PRESETS,
   resetChatWallpaper,
-  resolveWallpaperBackground,
+  resolveWallpaperPattern,
   setAccentTheme,
   setChatWallpaper,
   setMessageCornerRadius,
@@ -34,7 +34,7 @@ export interface AppearanceLivePreviewProps {
   nameColor: NameColorId;
 }
 
-/** Full-width doodle wallpaper chat preview with quoted reply and solid accent outgoing bubble. */
+/** Full-width 2-layer pattern preview: solid dark/light base + gradient-tinted vector doodles. */
 export function AppearanceLivePreview({
   dark,
   accent,
@@ -43,26 +43,30 @@ export function AppearanceLivePreview({
   wallpaper,
   nameColor,
 }: AppearanceLivePreviewProps) {
-  const gradient = resolveWallpaperBackground(wallpaper, dark);
+  const resolved = resolveWallpaperPattern(wallpaper, dark);
   const accentDot = ACCENT_PRESETS.find((item) => item.id === accent)?.dot ?? '#2b85f0';
   const customNameColor = NAME_COLOR_PRESETS.find((item) => item.id === nameColor)?.color;
   const replyColor = customNameColor ?? accentDot;
   const tailRadius = `${Math.max(4, Math.round(msgRadius / 3))}px`;
 
   return (
-    <div className="cu-appearance-preview" aria-label="Appearance live preview">
-      <div
-        className="cu-appearance-preview-bg"
-        aria-hidden="true"
-        style={{
-          background: gradient === 'none' ? 'var(--chat-bg)' : gradient,
-          filter: wallpaper.blurred && gradient !== 'none' ? 'blur(10px)' : 'none',
-        }}
-      />
+    <div
+      className="cu-appearance-preview"
+      aria-label="Appearance live preview"
+      style={{ backgroundColor: resolved.baseColor }}
+    >
       <div
         className="cu-appearance-preview-doodle"
         aria-hidden="true"
-        style={{ opacity: wallpaper.pattern ? undefined : 0 }}
+        style={{
+          background: resolved.strokeGradient,
+          opacity: resolved.opacity,
+          filter: resolved.blurPx ? `blur(${resolved.blurPx}px)` : 'none',
+          WebkitMaskImage: `url('${resolved.maskUrl}')`,
+          maskImage: `url('${resolved.maskUrl}')`,
+          WebkitMaskSize: '260px 260px',
+          maskSize: '260px 260px',
+        }}
       />
       <div
         className="cu-preview-msg cu-preview-msg-in"
@@ -270,26 +274,40 @@ export function ChatWallpaperSubView({
         <div className="cu-wallpaper-grid" role="list" aria-label="Built-in chat wallpapers">
           {WALLPAPER_PRESETS.map((preset) => {
             const active = wallpaper.id === preset.id;
-            const tileBg = dark ? preset.darkGradient : preset.lightGradient;
+            const resolvedTile = resolveWallpaperPattern(
+              { id: preset.id, pattern: true, color: true, blurred: false },
+              dark,
+            );
             return (
               <button
                 key={preset.id}
                 type="button"
                 role="listitem"
+                aria-label={preset.label}
                 aria-pressed={active}
+                title={preset.label}
                 className={['cu-wallpaper-tile', active ? 'cu-wallpaper-tile-active' : '']
                   .filter(Boolean)
                   .join(' ')}
-                style={tileBg === 'none' ? undefined : { background: tileBg }}
+                style={{ backgroundColor: resolvedTile.baseColor }}
                 onClick={() => openTilePreview(preset.id)}
               >
-                <span className="cu-wallpaper-tile-pattern" aria-hidden="true" />
+                <span
+                  className="cu-wallpaper-tile-pattern"
+                  aria-hidden="true"
+                  style={{
+                    background: resolvedTile.strokeGradient,
+                    opacity: dark ? 0.78 : 0.5,
+                    WebkitMaskImage: `url('${resolvedTile.maskUrl}')`,
+                    maskImage: `url('${resolvedTile.maskUrl}')`,
+                  }}
+                />
                 {active && (
                   <span className="cu-wallpaper-tile-check" aria-hidden="true">
-                    <Icon name="check" size={14} />
+                    <Icon name="check" size={16} />
                   </span>
                 )}
-                <span className="cu-wallpaper-tile-label">{preset.label}</span>
+                <span className="cu-sr-only">{preset.label}</span>
               </button>
             );
           })}
