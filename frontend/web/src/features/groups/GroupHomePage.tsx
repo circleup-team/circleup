@@ -462,7 +462,6 @@ export function GroupHomePage({
   const chatShown = activeTab === 'chat' || activeTab === 'overview' || infoOpen || (activeTab === 'events' && !onOpenEvent);
 
   const attachItems: MenuItem[] = [
-    { id: 'photo', label: 'Photo to album', icon: 'image', onSelect: onOpenPhotos },
     ...(isFlagOn('FEATURE_CHAT_PHOTOS') ? [{ id: 'chat-photo', label: 'Photo in chat', icon: 'image' as const }] : []),
     ...(isFlagOn('FEATURE_CHAT_FILES') ? [{ id: 'file', label: 'File', icon: 'file' as const }] : []),
     { id: 'location', label: 'Location', icon: 'pin', onSelect: () => setLocationModalOpen(true) },
