@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useOptionalRouter } from '../../app/routerContext.ts';
 import { Alert, Badge, Button, Card, Modal, Spinner, useToast } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
 import { buildDisplayNames, displayNameFor } from '../calls/callNames.ts';
@@ -63,6 +64,7 @@ function sortReminders(items: ReminderDto[]): ReminderDto[] {
 export function EventPage({ eventId, onNavigate, client: clientOverride }: EventPageProps) {
   const { authorizedFetch, apiBaseUrl, user } = useAuth();
   const { showToast } = useToast();
+  const router = useOptionalRouter();
   const calls = useOptionalCalls();
   const client = useEventsClient(clientOverride);
   const groupsClient = useMemo(() => createGroupsClient(authorizedFetch, apiBaseUrl), [authorizedFetch, apiBaseUrl]);
@@ -371,7 +373,8 @@ export function EventPage({ eventId, onNavigate, client: clientOverride }: Event
         await client.deleteEvent(eventId);
         showToast({ tone: 'info', title: 'Event deleted', message: `"${event!.title}" was deleted.` });
         setConfirm(null);
-        onNavigate(chatPath);
+        if (router) router.back(chatPath);
+        else onNavigate(chatPath);
       }
     } catch (err) {
       setConfirm(null);

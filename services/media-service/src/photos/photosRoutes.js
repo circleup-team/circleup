@@ -19,7 +19,7 @@ export function createPhotosRouter(photosService, groupAccess = noGroupAccessChe
   router.post('/api/v1/groups/:groupId/photos/upload-url', requireUser, async (req, res) => {
     const groupId = validateUuid(req.params.groupId, 'groupId');
     const body = validateUploadUrlBody(req.body);
-    await groupAccess.requireMember(groupId, req.currentUser);
+    await groupAccess.requireMember(groupId, req.currentUser, { adding: true });
     const result = await photosService.createUploadUrl({
       groupId,
       actor: req.currentUser,
@@ -32,7 +32,7 @@ export function createPhotosRouter(photosService, groupAccess = noGroupAccessChe
   router.post('/api/v1/groups/:groupId/photos/confirm', requireUser, async (req, res) => {
     const groupId = validateUuid(req.params.groupId, 'groupId');
     const body = validateConfirmPhotoBody(req.body);
-    await groupAccess.requireMember(groupId, req.currentUser);
+    await groupAccess.requireMember(groupId, req.currentUser, { adding: true });
     const saved = await photosService.confirmUpload({
       groupId,
       actor: req.currentUser,

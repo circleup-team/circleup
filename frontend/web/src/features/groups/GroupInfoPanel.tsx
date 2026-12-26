@@ -1,6 +1,7 @@
 import { useState, type ReactNode, type UIEvent } from 'react';
-import { Avatar, Icon, PopupMenu, Tabs, type IconName, type MenuItem } from '../../components/ui/index.ts';
+import { Avatar, Icon, PopupMenu, Tabs, type MenuItem } from '../../components/ui/index.ts';
 import { UserAvatar } from '../../shared/photos/index.ts';
+import { ProfileSections } from '../blocks/ProfileSections.tsx';
 import { ProfileTiles, type ProfileTile } from '../blocks/ProfileTiles.tsx';
 import { membersLabel, presenceLabel, type GroupPresence } from '../chat/presence.ts';
 import { SHARED_TABS, SharedList } from '../chat/SharedMedia.tsx';
@@ -23,9 +24,10 @@ export interface GroupInfoPanelProps {
   presence?: GroupPresence;
   /** What went wrong with the last action. */
   problem?: ReactNode;
-  /** Back to the chat. */
+  /** Back to where this page was opened from. */
   onClose: () => void;
-  /** Back to the chat, with its search open. */
+  onOpenChat: () => void;
+  /** Opens the chat with its search. */
   onSearch: () => void;
   onOpenSection: (tab: GroupTabId) => void;
   onOpenPhotos: () => void;
@@ -62,6 +64,7 @@ export function GroupInfoPanel({
   presence = new Map(),
   problem,
   onClose,
+  onOpenChat,
   onSearch,
   onOpenSection,
   onOpenPhotos,
@@ -113,7 +116,7 @@ export function GroupInfoPanel({
   ];
 
   const tiles: ProfileTile[] = [
-    { id: 'chat', icon: 'chat', label: 'Open Group', onSelect: onClose },
+    { id: 'chat', icon: 'chat', label: 'Open Group', onSelect: onOpenChat },
     { id: 'search', icon: 'search', label: 'Search', title: 'Search messages', onSelect: onSearch },
     { id: 'leave', icon: 'leave', label: 'Leave', title: 'Leave group', onSelect: onLeave },
     ...(mute
@@ -139,14 +142,6 @@ export function GroupInfoPanel({
           },
         ]
       : []),
-  ];
-
-  const sections: [IconName, string, () => void][] = [
-    ['image', 'Photos', onOpenPhotos],
-    ['receipt', 'Expenses', () => onOpenSection('expenses')],
-    ['card', 'Payments', () => onOpenSection('payments')],
-    ['calendar', 'Events', () => onOpenSection('events')],
-    ['pin', 'Map', () => onOpenSection('map')],
   ];
 
   const tabs: { id: InfoTab; label: string }[] = [
@@ -180,7 +175,7 @@ export function GroupInfoPanel({
 
   return (
     <section className="cu-info" aria-label="Group info">
-      <button type="button" className="cu-icon-btn cu-info-back" aria-label="Back to chat" autoFocus onClick={onClose}>
+      <button type="button" className="cu-icon-btn cu-info-back" aria-label="Back" autoFocus onClick={onClose}>
         <Icon name="back" />
       </button>
       <div className="cu-info-scroll" onScroll={handleScroll}>
@@ -216,14 +211,10 @@ export function GroupInfoPanel({
               <small>Created{owner && ` · Owner: ${memberName(owner)}`}</small>
             </span>
           </div>
-          <nav className="cu-info-sections" aria-label="Parts of this group">
-            {sections.map(([icon, label, onSelect]) => (
-              <button key={label} type="button" onClick={onSelect}>
-                <Icon name={icon} />
-                <span>{label}</span>
-              </button>
-            ))}
-          </nav>
+          <ProfileSections
+            label="Parts of this group"
+            onOpen={(section) => (section === 'photos' ? onOpenPhotos() : onOpenSection(section))}
+          />
         </div>
 
         <div className={tabsStuck ? 'cu-info-tabs cu-info-tabs-stuck' : 'cu-info-tabs'}>

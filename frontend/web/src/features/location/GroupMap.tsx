@@ -155,7 +155,7 @@ function MapPreview({ markers, userId }: { markers: Marker[]; userId: string }) 
 export function Locations({ markers, user, busy, remove }: {
   markers: Marker[]; user: string; busy: boolean; remove: (id: string) => void;
 }) {
-  if (!markers.length) return <p>No live positions or pins in this group yet.</p>;
+  if (!markers.length) return <p>No live positions or pins here yet.</p>;
   return <ul>{markers.map(m => <li key={m.shareId}>
     <strong>{m.type === 'LIVE' ? 'Live' : 'Pin'}</strong>
     <span>{m.name} · {m.type === 'LIVE' ? 'Until ' + new Date(m.expiresAt!).toLocaleTimeString() : m.label || 'Shared location'}</span>

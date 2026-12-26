@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { test } from 'node:test';
 import pg from 'pg';
 import { createApp } from '../src/app.js';
+import { createBalancesService } from '../src/balances/balancesService.js';
 import { createSettlementsRouter } from '../src/balances/settlementsRoutes.js';
 import { createExpensesService } from '../src/expenses/expensesService.js';
 import { runMigrations } from '../src/migrate.js';
@@ -86,4 +87,24 @@ test('a retried expense is saved once, and each expense keeps its own payment st
   assert.equal(left(items.find(({ id }) => id === second.id), ravi), 166.67);
   assert.equal(refreshed.length, 2, 'the cancellation and the payment refreshed the cards');
   assert.deepEqual(payments.map(Number), [166.67], 'the payment got one card');
+
+  // Deleting: a paid expense only leaves the list, an open one is cancelled as well.
+  const balance = async () => (await createBalancesService({ pool }).getGroupBalances(group)).balances;
+  const remove = (id, user = asha) => call(`/expenses/${id}?remove=true`, { method: 'DELETE', user });
+  const meeraPays = { fromUserId: meera, toUserId: asha, amount: 166.66, expenseId: first.id };
+  assert.equal((await call(`/groups/${group}/settlements`, { method: 'POST', key: randomUUID(), body: meeraPays })).status, 201);
+  assert.equal((await remove(first.id, ravi)).status, 403, 'only the payer may delete');
+
+  const before = await balance();
+  const gone = await (await remove(first.id)).json();
+  assert.equal(gone.status, 'OPEN');
+  assert.ok(gone.removedAt);
+  assert.deepEqual(await balance(), before, 'deleting a paid expense changes no balance');
+
+  assert.equal((await (await remove(second.id)).json()).status, 'CANCELLED');
+  assert.ok((await balance()).every(({ netAmount }) => netAmount === 0), 'nobody owes for a deleted expense');
+  assert.equal((await remove(second.id)).status, 200, 'deleting twice is fine');
+  assert.equal((await remove(theirs.id, ravi)).status, 200, 'a cancelled one can leave the list');
+  assert.equal((await call(`/expenses/${theirs.id}`, { method: 'DELETE', user: ravi })).status, 409);
+  assert.ok((await listed()).every(({ removedAt }) => removedAt));
 });

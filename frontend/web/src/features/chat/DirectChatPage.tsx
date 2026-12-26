@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useOptionalRouter } from '../../app/routerContext.ts';
 import {
   Alert,
   Button,
@@ -15,6 +16,8 @@ import { GroupEventsPanel } from '../events/GroupEventsPanel.tsx';
 import { eventPath } from '../events/eventLogic.ts';
 import { GroupExpensesPanel } from '../expenses/GroupExpensesPanel.tsx';
 import { LiveShareBar, LocationModal } from '../location/LocationModal.tsx';
+import { GroupMap } from '../location/GroupMap.tsx';
+import { GroupPaymentsPanel } from '../payments/GroupPaymentsPanel.tsx';
 import { SectionHeader } from '../groups/GroupHeader.tsx';
 import { emitGroupListEvent } from '../groups/groupListEvents.ts';
 import { createGroupsClient } from '../groups/groupsClient.ts';
@@ -43,6 +46,8 @@ export interface DirectChatPageProps {
   onNavigate?: (path: string) => void;
 }
 
+const SECTION_TITLES = { expenses: 'Expenses', payments: 'Payments', events: 'Events', map: 'Map' } as const;
+
 const DEFAULT_BLOCKED_NOTE =
   'You can still read the chat, but new messages cannot be sent in this conversation.';
 
@@ -54,6 +59,7 @@ export function DirectChatPage({
 }: DirectChatPageProps) {
   const { authorizedFetch, apiBaseUrl, user } = useAuth();
   const { showToast } = useToast();
+  const router = useOptionalRouter();
   const calls = useOptionalCalls();
   const chatClient = useMemo(
     () => createChatClient(authorizedFetch, apiBaseUrl),
@@ -152,6 +158,11 @@ export function DirectChatPage({
 
   const openView = (next: DirectChatView) => onNavigate?.(directChatPath(conversationId, next));
 
+  function backTo(previous: DirectChatView) {
+    if (router) router.back(directChatPath(conversationId, previous));
+    else openView(previous);
+  }
+
   async function toggleMute() {
     if (!directChat) return;
     try {
@@ -240,8 +251,13 @@ export function DirectChatPage({
         contact={contact}
         callingType={callingType}
         onCall={directCallsAvailable ? (type) => void handleStartCall(type) : undefined}
-        onBack={() => openView('chat')}
-        onOpenSection={isFlagOn('FEATURE_DIRECT_CARDS') ? openView : undefined}
+        onBack={() => backTo('chat')}
+        onOpenChat={() => openView('chat')}
+        onOpenSection={
+          isFlagOn('FEATURE_DIRECT_CARDS')
+            ? (section) => openView(section === 'photos' ? 'media' : section)
+            : undefined
+        }
         onOpenGroup={(groupId) => onNavigate?.(`/groups/${encodeURIComponent(groupId)}/chat`)}
         onToggleMute={isFlagOn('FEATURE_DIRECT_CHAT_MUTE') ? toggleMute : undefined}
         onBlockedChange={() => {
@@ -252,14 +268,14 @@ export function DirectChatPage({
     );
   }
 
-  if (view === 'expenses' || view === 'events') {
+  if (view !== 'chat' && view !== 'media') {
     return (
       <div className="cu-group-page">
         <div className="cu-group-main">
           <SectionHeader
-            title={view === 'expenses' ? 'Expenses' : 'Events'}
+            title={SECTION_TITLES[view]}
             groupName={peerName}
-            onBack={() => openView('chat')}
+            onBack={() => backTo('info')}
           />
           <div className="cu-page-scroll">
             <div className="cu-page-inner">
@@ -267,10 +283,16 @@ export function DirectChatPage({
                 <GroupExpensesPanel groupId={conversationId} members={members} />
               ) : (
                 <Card>
-                  <GroupEventsPanel
-                    groupId={conversationId}
-                    onOpenEvent={(eventId) => onNavigate?.(eventPath(eventId))}
-                  />
+                  {view === 'events' && (
+                    <GroupEventsPanel
+                      groupId={conversationId}
+                      onOpenEvent={(eventId) => onNavigate?.(eventPath(eventId))}
+                    />
+                  )}
+                  {view === 'payments' && (
+                    <GroupPaymentsPanel groupId={conversationId} members={members} currentUserId={user?.id} />
+                  )}
+                  {view === 'map' && <GroupMap groupId={conversationId} groupName={peerName} />}
                 </Card>
               )}
             </div>

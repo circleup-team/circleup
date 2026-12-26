@@ -2331,6 +2331,11 @@ button.cu-chat-call-again {
   padding: 6px;
 }
 
+.cu-profile .cu-info-sections {
+  border-radius: 14px;
+  background: var(--panel);
+}
+
 .cu-profile-info .cu-popup-label {
   overflow-wrap: anywhere;
 }

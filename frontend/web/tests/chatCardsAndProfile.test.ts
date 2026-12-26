@@ -170,14 +170,19 @@ test('the profile of a personal chat has equal tiles, the groups in common and w
             chat: { conversationId: CONV, peerUserId: RAVI, createdAt: '', canSend: true, muted: false },
             name: 'Ravi Kumar', status: 'online', online: true,
             contact: { userId: RAVI, displayName: 'Ravi Kumar', sharedGroupCount: 3, primarySharedGroupId: 'g', primarySharedGroupName: 'Goa Trip' },
-            onCall: noop, onBack: noop, onOpenSection: noop, onToggleMute: async () => undefined,
+            onCall: noop, onBack: noop, onOpenChat: noop, onOpenSection: noop, onToggleMute: async () => undefined,
             ...over,
           }))));
   const html = profile();
   assert.deepEqual(
     [...html.matchAll(/class="cu-tile".*?<span>(.*?)<\/span>/g)].map((found) => found[1]),
-    ['Open Chat', 'Call', 'Video Call', 'Mute', 'More'],
+    ['Open Chat', 'Call', 'Video Call', 'Mute'],
   );
+  const sections = (page: string) =>
+    [...(/class="cu-info-sections".*?<\/nav>/s.exec(page)?.[0] ?? '').matchAll(/<span>(.*?)<\/span>/g)].map((found) => found[1]);
+  assert.deepEqual(sections(html), ['Photos', 'Expenses', 'Payments', 'Events', 'Map']);
+  const blocked = profile({ chat: { conversationId: CONV, peerUserId: RAVI, createdAt: '', canSend: false, muted: false } });
+  assert.deepEqual(sections(blocked), ['Photos', 'Expenses', 'Payments', 'Events'], 'no map after a block');
   assert.match(html, /Goa Trip and 2 more/);
   assert.match(html, /Media.*Files.*Links/s);
   assert.match(profile({ chat: { conversationId: CONV, peerUserId: RAVI, createdAt: '', canSend: true, muted: true } }), /Unmute/);

@@ -12,7 +12,7 @@ import { NotificationBell, NotificationsProvider } from './features/notification
 import { AuthProvider, useAuth } from './shared/auth/index.ts';
 
 function WebShell() {
-  const { currentPath, navigate } = useRouter();
+  const { currentPath, navigate, back } = useRouter();
   const { isAuthenticated } = useAuth();
   const matched = matchRoute(currentPath);
 
@@ -23,9 +23,9 @@ function WebShell() {
           pageTitle={matched?.route.label ?? 'Page not found'}
           currentPath={currentPath}
           onNavigate={navigate}
+          onBack={back}
           fill={
-        matched?.route.id === 'groups-detail' ||
-        matched?.route.id === 'groups-chat' ||
+        matched?.route.id.startsWith('groups-detail') ||
         matched?.route.id.startsWith('chats-direct')
       }
           sidebar={

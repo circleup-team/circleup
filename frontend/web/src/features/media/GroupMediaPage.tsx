@@ -17,13 +17,13 @@ import type { AlbumDto, PhotoDto, StorageUsageDto } from './types.ts';
 import './media.css';
 
 export interface GroupMediaPageProps {
+  /** The group or personal chat. */
   groupId: string;
-  onBackToGroup: () => void;
 }
 
 const STORAGE_SOFT_CAP_BYTES = 100 * 1024 * 1024; // 100 MB visual meter baseline
 
-export function GroupMediaPage({ groupId, onBackToGroup }: GroupMediaPageProps) {
+export function GroupMediaPage({ groupId }: GroupMediaPageProps) {
   const { authorizedFetch, apiBaseUrl, user } = useAuth();
   const { showToast } = useToast();
   const client = useMemo(
@@ -71,7 +71,7 @@ export function GroupMediaPage({ groupId, onBackToGroup }: GroupMediaPageProps) 
         setError(null);
       } catch (err) {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'Unable to load group media.');
+          setError(err instanceof Error ? err.message : 'Unable to load the photos.');
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -196,22 +196,15 @@ export function GroupMediaPage({ groupId, onBackToGroup }: GroupMediaPageProps) 
   if (loading) {
     return (
       <Card>
-        <Spinner size="md" label="Loading group media..." />
+        <Spinner size="md" label="Loading photos..." />
       </Card>
     );
   }
 
   if (error) {
     return (
-      <Card
-        title="Media unavailable"
-        actions={
-          <Button variant="secondary" size="sm" onClick={onBackToGroup}>
-            Back to group
-          </Button>
-        }
-      >
-        <Alert tone="danger" title="Could not load media">
+      <Card title="Photos unavailable">
+        <Alert tone="danger" title="Could not load photos">
           {error}
         </Alert>
       </Card>
@@ -225,12 +218,9 @@ export function GroupMediaPage({ groupId, onBackToGroup }: GroupMediaPageProps) 
   return (
     <div className="media-page">
       <Card
-        title="Group Media & Storage"
+        title="Storage"
         actions={
           <div className="media-header-actions">
-            <Button variant="secondary" size="sm" onClick={onBackToGroup}>
-              Back to group
-            </Button>
             <Button size="sm" onClick={() => setCreateOpen(true)}>
               New album
             </Button>
@@ -244,7 +234,7 @@ export function GroupMediaPage({ groupId, onBackToGroup }: GroupMediaPageProps) 
           </span>
           <Badge tone="neutral">{meterPercent}% of 100 MB view</Badge>
         </div>
-        <div className="media-progress-track" aria-label="Group storage usage">
+        <div className="media-progress-track" aria-label="Storage usage">
           <div className="media-progress-fill" style={{ width: `${meterPercent}%` }} />
         </div>
       </Card>
@@ -253,7 +243,7 @@ export function GroupMediaPage({ groupId, onBackToGroup }: GroupMediaPageProps) 
         {albums.length === 0 ? (
           <EmptyState
             title="No albums yet"
-            description="Create an album to start uploading group photos."
+            description="Create an album to start adding photos."
             action={<Button onClick={() => setCreateOpen(true)}>Create album</Button>}
           />
         ) : (

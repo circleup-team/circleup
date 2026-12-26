@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Alert, Badge, Icon, PopupMenu, type MenuItem } from '../../components/ui/index.ts';
 import { isFlagOn } from '../../shared/flags/index.ts';
 import { UserAvatar } from '../../shared/photos/index.ts';
+import { ProfileSections, type ProfileSection } from '../blocks/ProfileSections.tsx';
 import { ProfileTiles, type ProfileTile } from '../blocks/ProfileTiles.tsx';
 import { useBlockUser } from '../blocks/useBlockUser.ts';
 import type { CallType } from '../calls/types.ts';
@@ -19,8 +20,10 @@ export interface DirectProfileProps {
   callingType?: CallType | null;
   /** Without it calls are not offered. */
   onCall?: (type: CallType) => void;
+  /** Back to where this page was opened from. */
   onBack: () => void;
-  onOpenSection?: (section: 'expenses' | 'events') => void;
+  onOpenChat: () => void;
+  onOpenSection?: (section: ProfileSection) => void;
   onOpenGroup?: (groupId: string) => void;
   onToggleMute?: () => Promise<void>;
   onBlockedChange?: () => void;
@@ -36,6 +39,7 @@ export function DirectProfile({
   callingType = null,
   onCall,
   onBack,
+  onOpenChat,
   onOpenSection,
   onOpenGroup,
   onToggleMute,
@@ -47,12 +51,6 @@ export function DirectProfile({
   const muted = chat.muted ?? false;
 
   const menu: MenuItem[] = [
-    ...(onOpenSection
-      ? [
-          { id: 'expenses', label: 'Expenses', icon: 'receipt' as const, onSelect: () => onOpenSection('expenses') },
-          { id: 'events', label: 'Events', icon: 'calendar' as const, onSelect: () => onOpenSection('events') },
-        ]
-      : []),
     ...(block.available && !block.loading
       ? [
           {
@@ -67,7 +65,7 @@ export function DirectProfile({
   ];
 
   const tiles: ProfileTile[] = [
-    { id: 'chat', icon: 'chat', label: 'Open Chat', onSelect: onBack },
+    { id: 'chat', icon: 'chat', label: 'Open Chat', onSelect: onOpenChat },
     ...(onCall
       ? ([['AUDIO', 'phone', 'Call'], ['VIDEO', 'video', 'Video Call']] as const).map(([type, icon, label]) => ({
           id: type,
@@ -114,7 +112,7 @@ export function DirectProfile({
   return (
     <div className="cu-profile">
       <header className="cu-page-header">
-        <button type="button" className="cu-icon-btn" aria-label="Back to chat" onClick={onBack}>
+        <button type="button" className="cu-icon-btn" aria-label="Back" onClick={onBack}>
           <Icon name="back" />
         </button>
         <h1 className="cu-page-title">Profile</h1>
@@ -157,6 +155,15 @@ export function DirectProfile({
                 </span>
               </button>
             </section>
+          )}
+
+          {onOpenSection && (
+            <ProfileSections
+              label="Parts of this chat"
+              // Nobody sees where the other is after one of them blocked the other.
+              hidden={chat.canSend ? [] : ['map']}
+              onOpen={onOpenSection}
+            />
           )}
 
           {isFlagOn('FEATURE_SHARED_MEDIA') && <SharedMedia conversationId={chat.conversationId} />}

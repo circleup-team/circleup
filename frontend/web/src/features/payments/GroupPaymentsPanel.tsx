@@ -6,7 +6,7 @@ import { createPaymentsClient, type PaymentDirection, type PaymentEntry } from '
 
 interface Props {
   groupId: string;
-  members: GroupMemberDto[];
+  members: readonly Pick<GroupMemberDto, 'userId' | 'displayName'>[];
   currentUserId?: string;
 }
 
@@ -101,7 +101,7 @@ export function GroupPaymentsPanel({ groupId, members, currentUserId }: Props) {
     <div className="cu-groups-stack">
       <Card
         title="Payments"
-        subtitle="Payment activity for this group. Only your own transactions are shown."
+        subtitle="Only your own transactions are shown."
         actions={<Button variant="secondary" size="sm" onClick={() => setReload((value) => value + 1)} disabled={loading}>Refresh</Button>}
       >
         <form className="cu-groups-actions" onSubmit={applyFilters}>
@@ -138,7 +138,7 @@ export function GroupPaymentsPanel({ groupId, members, currentUserId }: Props) {
           rowKey={(entry) => entry.paymentId}
           loading={loading}
           emptyTitle="No payments yet"
-          emptyDescription="Completed and in-progress payments for this group will appear here."
+          emptyDescription="Completed and in-progress payments will appear here."
           caption="Group payment history"
         />
       </div>
@@ -147,7 +147,7 @@ export function GroupPaymentsPanel({ groupId, members, currentUserId }: Props) {
         {!loading && !error && rows.length === 0 && (
           <EmptyState
             title="No payments yet"
-            description="Completed and in-progress payments for this group will appear here."
+            description="Completed and in-progress payments will appear here."
           />
         )}
         {!loading &&

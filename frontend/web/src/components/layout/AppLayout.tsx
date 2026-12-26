@@ -17,6 +17,8 @@ export interface AppLayoutProps {
   pageTitle: string;
   currentPath: string;
   onNavigate: (path: string) => void;
+  /** Back to where the page was opened from, for pages that open from several places. */
+  onBack?: (fallback: string) => void;
   /** The left panel: menu, search and group list. */
   sidebar: ReactNode;
   /** The page draws its own header and fills the panel (an open group). */
@@ -27,7 +29,7 @@ export interface AppLayoutProps {
 /** Where the back arrow of a page leads: one level up, or to the group list. */
 function parentPath(path: string): string {
   const [first, id, rest] = path.split('/').filter(Boolean);
-  if (first === 'groups' && id && rest) return `/groups/${id}/chat`;
+  if ((first === 'groups' || first === 'chats') && id && rest) return `/${first}/${id}/info`;
   if ((first === 'events' || first === 'calls' || first === 'settings') && id) return `/${first}`;
   if (first === 'blocked-users') return '/settings/privacy';
   return '/groups';
@@ -38,6 +40,7 @@ export function AppLayout({
   pageTitle,
   currentPath,
   onNavigate,
+  onBack = onNavigate,
   sidebar,
   fill = false,
   children,
@@ -69,6 +72,7 @@ export function AppLayout({
 
   const showsList = currentPath === '/' || currentPath === '/groups';
   const parent = parentPath(currentPath);
+  const opensFromChats = /^\/(groups|chats|events)\/[^/]+/.test(currentPath);
 
   return (
     <div className={['cu-shell', showsList ? 'cu-shell-list' : 'cu-shell-page'].join(' ')}>
@@ -85,7 +89,7 @@ export function AppLayout({
                 type="button"
                 className={['cu-icon-btn', parent === '/groups' ? 'cu-phone-only' : ''].filter(Boolean).join(' ')}
                 aria-label="Back"
-                onClick={() => onNavigate(parent)}
+                onClick={() => (opensFromChats ? onBack : onNavigate)(parent)}
               >
                 <Icon name="back" />
               </button>

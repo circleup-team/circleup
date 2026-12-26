@@ -28,11 +28,11 @@ export interface ExpenseDetailModalProps {
   onClose: () => void;
   /** Given on the Expenses page, to whoever may change this expense. */
   onEdit?: () => void;
-  onCancelExpense?: () => void;
+  onDelete?: () => void;
 }
 
 /** One split request: how much is in, who has paid, marking shares as paid and reminding the others. */
-export function ExpenseDetailModal({ groupId, expense, memberName, paymentRule = null, onChanged, onClose, onEdit, onCancelExpense }: ExpenseDetailModalProps) {
+export function ExpenseDetailModal({ groupId, expense, memberName, paymentRule = null, onChanged, onClose, onEdit, onDelete }: ExpenseDetailModalProps) {
   const { authorizedFetch, apiBaseUrl, user } = useAuth();
   const client = useMemo(() => createExpensesClient(authorizedFetch, groupId), [authorizedFetch, groupId]);
   const payments = useMemo(() => createPaymentsClient(authorizedFetch, apiBaseUrl), [authorizedFetch, apiBaseUrl]);
@@ -106,10 +106,10 @@ export function ExpenseDetailModal({ groupId, expense, memberName, paymentRule =
         if (!checkout.busy) onClose();
       }}
       footer={
-        onEdit && onCancelExpense && !checkout.flow ? (
+        onDelete && !checkout.flow ? (
           <>
-            <Button variant="ghost" className="cu-split-cancel" onClick={onCancelExpense}>Cancel expense</Button>
-            <Button variant="secondary" onClick={onEdit}>Edit</Button>
+            <Button variant="ghost" className="cu-split-cancel" onClick={onDelete}>Delete</Button>
+            {onEdit && <Button variant="secondary" onClick={onEdit}>Edit</Button>}
           </>
         ) : undefined
       }

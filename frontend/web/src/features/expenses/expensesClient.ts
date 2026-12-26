@@ -87,8 +87,9 @@ export function createExpensesClient(fetch: AuthorizedFetch, groupId: string) {
         },
         '',
       ),
-    cancel: (expenseId: string) =>
-      request<Expense>('/expenses/' + encodeURIComponent(expenseId), { method: 'DELETE' }, ''),
+    /** Takes an expense out of the list, and cancels it if something is still to be paid. */
+    remove: (expenseId: string) =>
+      request<Expense>('/expenses/' + encodeURIComponent(expenseId) + '?remove=true', { method: 'DELETE' }, ''),
     /** Notifies everyone who has not paid their share; the payer only, once an hour. */
     remind: (expenseId: string) =>
       request<{ remindedUserIds: string[] }>(

@@ -62,6 +62,42 @@ export function createChatAccess(groupClient, chatClient) {
 }
 
 /**
+ * As {@link createGroupAccess}, for albums: the ID may also be a direct chat (GetDirectParticipants).
+ * Its two people see its albums; adding to them ends when one of them blocks the other.
+ *
+ * @param {{ memberRole(groupId: string, userId: string): Promise<string|null> }} groupClient
+ * @param {{ directParticipants(conversationId: string, user: object):
+ *           Promise<{ userIds: string[], canWrite: boolean }> }} chatClient
+ */
+export function createAlbumAccess(groupClient, chatClient) {
+  const groupAccess = createGroupAccess(groupClient);
+  return {
+    enforcing: true,
+    async requireMember(conversationId, user, { adding = false } = {}) {
+      try {
+        return await groupAccess.requireMember(conversationId, user);
+      } catch (refused) {
+        if (!(refused instanceof HttpError) || refused.status !== 403) throw refused;
+        let direct;
+        try {
+          direct = await chatClient.directParticipants(conversationId, user);
+        } catch (err) {
+          if (err instanceof ChatServiceUnavailableError) {
+            throw new HttpError(503, 'Service Unavailable', 'Chat membership could not be checked; try again shortly');
+          }
+          throw err;
+        }
+        if (!direct.userIds.some((id) => id.toLowerCase() === user.userId.toLowerCase())) throw refused;
+        if (adding && !direct.canWrite) {
+          throw new HttpError(403, 'Forbidden', 'You cannot add photos to this conversation');
+        }
+        return 'MEMBER';
+      }
+    },
+  };
+}
+
+/**
  * No membership check. Used by unit tests that build the app with fake services, and by
  * local development without certificates (CIRCLEUP_INSECURE_DEV=true). The server never
  * uses it when certificates are configured.
