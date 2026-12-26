@@ -114,3 +114,45 @@ test('non-video files and images retain existing rendering', async () => {
   assert.match(photoHtml, /cu-chat-photo/);
   assert.doesNotMatch(photoHtml, /cu-chat-video-card/);
 });
+test('staged MP4 video renders a thumbnail video preview with format label before sending', async () => {
+  const { ChatView } = await vite.ssrLoadModule('/src/features/chat/GroupChatPanel.tsx');
+  const noop = () => undefined;
+  const videoFile = new File(['video-bytes'], 'holiday.mp4', { type: 'video/mp4' });
+  const html = renderToStaticMarkup(
+    React.createElement(ChatView, {
+      messages: [],
+      loading: false,
+      error: null,
+      loadingOlder: false,
+      hasMore: false,
+      draft: '',
+      rules: { chatEnabled: true, maxMessageLength: 4000, maxMessagesPerMinute: 30, directMessagesEnabled: true },
+      sending: false,
+      sendError: null,
+      memberName: () => 'You',
+      onDraftChange: noop,
+      onSend: noop,
+      onLoadOlder: noop,
+      onRetry: noop,
+      stagedAttachments: [
+        {
+          id: 'staged-1',
+          file: videoFile,
+          kind: 'FILE',
+          previewUrl: 'blob:staged-video-preview',
+          previewType: 'video',
+        },
+      ],
+      attachItems: [
+        { id: 'chat-photo', label: 'Photo in chat', icon: 'image' },
+        { id: 'chat-video', label: 'Video in chat', icon: 'video' },
+        { id: 'file', label: 'File', icon: 'file' },
+      ],
+    }),
+  );
+
+  assert.match(html, /cu-chat-staged-video-wrap/);
+  assert.match(html, /<video[^>]*src="blob:staged-video-preview"[^>]*muted/);
+  assert.match(html, /holiday\.mp4/);
+  assert.match(html, /Video \(MP4\)/);
+});
