@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useAuth } from '../../shared/auth/index.ts';
 import { isFlagOn } from '../../shared/flags/index.ts';
+import { useInstallPrompt } from '../../shared/pwa/index.ts';
 import { setThemeMode, useTheme } from '../../shared/theme/index.ts';
 import { UserAvatar } from '../../shared/photos/index.ts';
 import { Icon, PopupMenu, type IconName, type MenuItem } from '../ui/index.ts';
@@ -34,6 +35,7 @@ export function MainMenu({
   const [open, setOpen] = useState(false);
   const { user, isAdmin } = useAuth();
   const { dark } = useTheme();
+  const { canInstall, install } = useInstallPrompt();
 
   const pages: MenuItem[] = navItems
     .filter(
@@ -63,6 +65,9 @@ export function MainMenu({
     { id: 'new-group', label: 'New group', icon: 'users', onSelect: onNewGroup, divider: !showNewChat },
     ...pages,
     { id: 'settings', label: 'Settings', icon: 'settings', onSelect: () => onNavigate('/settings'), divider: true },
+    ...(canInstall
+      ? [{ id: 'install-app', label: 'Install app', icon: 'download' as const, onSelect: () => void install() }]
+      : []),
     {
       id: 'theme',
       label: dark ? 'Light mode' : 'Dark mode',
