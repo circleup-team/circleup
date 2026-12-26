@@ -33,12 +33,6 @@ export interface CallDto {
   conversationId?: string | null;
 }
 
-export interface StartDirectCallRequest {
-  targetUserId: string;
-  type: CallType;
-  conversationId?: string | null;
-}
-
 /** {@code GET /api/v1/groups/{groupId}/calls/active}: the call plus who is in it now. */
 export interface ActiveCallDto extends CallDto {
   participantIds: string[];
@@ -105,9 +99,6 @@ export interface UpdateMediaRequest {
   muted?: boolean;
   videoOn?: boolean;
 }
-
-/** Notification types Call Service sends through Group Service (NotifyGroup / NotifyUsers). */
-export type CallNotificationType = 'CALL_RINGING' | 'CALL_ENDED' | 'CALL_DECLINED';
 
 /** A ring delivered over {@code /ws/notifications} ({@code CALL_RINGING}). */
 export interface IncomingCall {

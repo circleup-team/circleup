@@ -443,14 +443,3 @@ export function matchRoute(
   }
   return undefined;
 }
-
-export function findRoute(path: string): AppRouteDefinition | undefined {
-  return matchRoute(path)?.route;
-}
-
-export function isNavPathActive(currentPath: string, navPath: string): boolean {
-  if (navPath === '/') {
-    return currentPath === '/';
-  }
-  return currentPath === navPath || currentPath.startsWith(`${navPath}/`);
-}

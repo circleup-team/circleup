@@ -167,16 +167,3 @@ export async function stopLiveShare(
   }
 }
 
-export function stopLocalLiveShareWatch(userId: string, groupId: string) {
-  const id = key(userId, groupId);
-  const entry = entries.get(id);
-  if (!entry) return;
-  entry.watcher.stop();
-  if (entry.stopTimer) {
-    clearInterval(entry.stopTimer);
-    entry.stopTimer = null;
-  }
-  if (entry.listeners.size === 0) entries.delete(id);
-  else set(entry, { tracking: false });
-}
-
