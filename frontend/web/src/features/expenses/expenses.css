@@ -164,6 +164,11 @@ button.cu-exp-row:focus-visible {
   flex: 1 1 100%;
 }
 
+/* Green whatever the theme colour is: Slate would make it look disabled. */
+.cu-btn-primary.cu-pay-btn {
+  background: #15803d;
+}
+
 .cu-exp-note,
 .cu-exp-ask {
   margin: 0;

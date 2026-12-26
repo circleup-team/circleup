@@ -225,7 +225,7 @@ function Expenses({
       const { allowed, reason } = may(debt.amount);
       if (!allowed) return reason === PAYMENTS_DISABLED ? null : reason && <small>{reason}</small>;
       return (
-        <Button size="sm" onClick={() => void checkout.begin({ payeeId: debt.toUserId, amount: debt.amount })}>
+        <Button size="sm" className="cu-pay-btn" onClick={() => void checkout.begin({ payeeId: debt.toUserId, amount: debt.amount })}>
           Pay {formatMoney(debt.amount, currency)}
         </Button>
       );
@@ -241,6 +241,7 @@ function Expenses({
         <Button
           key={expense.id}
           size="sm"
+          className="cu-pay-btn"
           onClick={() =>
             void checkout.begin({ payeeId: expense.paidBy, amount: unitsToAmount(units), expenseId: expense.id })
           }

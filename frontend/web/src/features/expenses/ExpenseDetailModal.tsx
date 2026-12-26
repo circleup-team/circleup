@@ -242,6 +242,7 @@ export function ExpenseDetailModal({ groupId, expense, memberName, paymentRule =
                     {online?.allowed && (
                       <Button
                         size="sm"
+                        className="cu-pay-btn"
                         onClick={() =>
                           void checkout.begin({
                             payeeId: expense.paidBy,
