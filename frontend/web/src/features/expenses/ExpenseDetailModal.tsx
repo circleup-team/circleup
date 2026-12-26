@@ -26,7 +26,7 @@ export interface ExpenseDetailModalProps {
   paymentRule?: PaymentRuleState;
   onChanged: () => void;
   onClose: () => void;
-  /** Given on the Expenses page, to whoever may change this expense. */
+  /** Given to whoever may do it. */
   onEdit?: () => void;
   onDelete?: () => void;
 }
@@ -106,10 +106,10 @@ export function ExpenseDetailModal({ groupId, expense, memberName, paymentRule =
         if (!checkout.busy) onClose();
       }}
       footer={
-        onDelete && !checkout.flow ? (
+        (onEdit || onDelete) && !checkout.flow ? (
           <>
-            <Button variant="ghost" className="cu-split-cancel" onClick={onDelete}>Delete</Button>
-            {onEdit && <Button variant="secondary" onClick={onEdit}>Edit</Button>}
+            {onDelete && <Button variant="ghost" className="cu-split-cancel" onClick={onDelete}>Delete</Button>}
+            {onEdit && <Button onClick={onEdit}>Edit</Button>}
           </>
         ) : undefined
       }

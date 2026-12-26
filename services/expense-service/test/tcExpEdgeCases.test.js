@@ -132,7 +132,7 @@ describe('TC-EXP-02 to TC-EXP-06 edge cases', () => {
     );
   });
 
-  it('TC-EXP-06: cancelExpense allows ADMIN, blocks double-cancel, normalizes UUID case, and returns 404 when missing', async () => {
+  it('TC-EXP-06: cancelExpense is for the creator, blocks double-cancel, normalizes UUID case, and returns 404 when missing', async () => {
     const makePool = (handler) => ({
       async connect() {
         return {
@@ -180,12 +180,14 @@ describe('TC-EXP-02 to TC-EXP-06 edge cases', () => {
       }),
       rulesService: {},
     });
-    const cancelled = await adminSvc.cancelExpense(EXPENSE_ID, { userId: U2, role: 'ADMIN' });
-    assert.equal(cancelled.status, 'CANCELLED');
-    assert.equal(cancelled.amount, 100);
+    await assert.rejects(
+      () => adminSvc.cancelExpense(EXPENSE_ID, { userId: U2, role: 'ADMIN' }, { isAdmin: true }),
+      (err) => err.status === 403 && /fully paid/.test(err.message)
+    );
 
     const payerCancelled = await adminSvc.cancelExpense(EXPENSE_ID, { userId: U1, role: 'USER' });
     assert.equal(payerCancelled.status, 'CANCELLED');
+    assert.equal(payerCancelled.amount, 100);
 
     const alreadyCancelledSvc = createExpensesService({
       pool: makePool((sql) => {

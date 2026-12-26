@@ -49,10 +49,10 @@ test('a retried expense is saved once, and each expense keeps its own payment st
   const server = app.listen(0, '127.0.0.1');
   t.after(() => new Promise((resolve) => server.close(resolve)));
   await once(server, 'listening');
-  const call = (path, { user = asha, method = 'GET', key, body } = {}) =>
+  const call = (path, { user = asha, role = 'USER', method = 'GET', key, body } = {}) =>
     fetch(`http://127.0.0.1:${server.address().port}/api/v1${path}`, {
       method,
-      headers: { 'Content-Type': 'application/json', 'X-User-Id': user, ...(key ? { 'Idempotency-Key': key } : {}) },
+      headers: { 'Content-Type': 'application/json', 'X-User-Id': user, 'X-User-Role': role, ...(key ? { 'Idempotency-Key': key } : {}) },
       body: body && JSON.stringify(body),
     });
   const dinner = {
@@ -90,10 +90,24 @@ test('a retried expense is saved once, and each expense keeps its own payment st
 
   // Deleting: a paid expense only leaves the list, an open one is cancelled as well.
   const balance = async () => (await createBalancesService({ pool }).getGroupBalances(group)).balances;
-  const remove = (id, user = asha) => call(`/expenses/${id}?remove=true`, { method: 'DELETE', user });
+  const remove = (id, user = asha, role = 'USER') => call(`/expenses/${id}?remove=true`, { method: 'DELETE', user, role });
   const meeraPays = { fromUserId: meera, toUserId: asha, amount: 166.66, expenseId: first.id };
   assert.equal((await call(`/groups/${group}/settlements`, { method: 'POST', key: randomUUID(), body: meeraPays })).status, 201);
-  assert.equal((await remove(first.id, ravi)).status, 403, 'only the payer may delete');
+  assert.equal((await remove(first.id, ravi)).status, 403, 'others may not delete');
+  assert.equal((await remove(second.id, meera, 'ADMIN')).status, 403, 'an admin may not delete an unpaid one');
+  assert.equal((await remove(theirs.id, meera, 'ADMIN')).status, 403, 'nor a cancelled one');
+  assert.equal((await call(`/expenses/${first.id}`, { method: 'DELETE', user: meera, role: 'ADMIN' })).status, 403, 'nor cancel');
+
+  // Made by Ravi, paid by Asha: only Ravi may change it.
+  const forAsha = await (await add(randomUUID(), { paidBy: asha, participants: [{ userId: asha }] }, ravi)).json();
+  assert.equal(forAsha.createdBy, ravi);
+  const edit = (user, role) =>
+    call(`/expenses/${forAsha.id}`, { method: 'PUT', user, role, body: { ...dinner, title: 'lunch', participants: [{ userId: asha }] } });
+  assert.equal((await edit(asha)).status, 403);
+  assert.equal((await edit(meera, 'ADMIN')).status, 403);
+  assert.equal((await edit(ravi)).status, 200);
+  assert.equal((await remove(forAsha.id, asha)).status, 403);
+  assert.equal((await remove(forAsha.id, meera, 'ADMIN')).status, 200, 'an admin deletes a fully paid one');
 
   const before = await balance();
   const gone = await (await remove(first.id)).json();

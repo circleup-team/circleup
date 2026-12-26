@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  canManageExpense,
+  canDeleteExpense,
+  canEditExpense,
   isFinished,
   listedExpenses,
   computeDraftSplitPreview,
@@ -106,10 +107,28 @@ test('initialSharesForEdit pre-fills AMOUNT and PERCENT shares cleanly', () => {
   assert.deepEqual(pctShares, { [ME]: '33.34', [RAVI]: '33.33', [PRIYA]: '33.33' });
 });
 
-test('canManageExpense allows the payer or an admin', () => {
-  assert.equal(canManageExpense({ paidBy: ME }, ME.toUpperCase(), 'USER'), true);
-  assert.equal(canManageExpense({ paidBy: RAVI }, ME, 'ADMIN'), true);
-  assert.equal(canManageExpense({ paidBy: RAVI }, ME, 'USER'), false);
+test('only the creator edits an expense; an admin may delete it once it is fully paid', () => {
+  const expense = (outstanding: number, over: object = {}) =>
+    ({
+      id: 'e', title: 'e', paidBy: RAVI, createdBy: ME, amount: 100, currency: 'INR', status: 'OPEN', removedAt: null,
+      splits: [
+        { userId: RAVI, share: 50, outstanding: 0, settled: true },
+        { userId: ME, share: 50, outstanding, settled: outstanding === 0 },
+      ],
+      ...over,
+    }) as Expense;
+  const [open, paid] = [expense(50), expense(0)];
+  assert.equal(canEditExpense(open, ME.toUpperCase()), true);
+  assert.equal(canEditExpense(open, RAVI), false, 'paying the bill is not enough');
+  assert.equal(canEditExpense(expense(50, { createdBy: undefined }), RAVI), true, 'an older server only names the payer');
+  assert.equal(canEditExpense(expense(50, { status: 'CANCELLED' }), ME), false);
+
+  assert.equal(canDeleteExpense(open, ME, false), true);
+  assert.equal(canDeleteExpense(open, PRIYA, true), false);
+  assert.equal(canDeleteExpense(paid, PRIYA, true), true);
+  assert.equal(canDeleteExpense(paid, PRIYA, false), false);
+  assert.equal(canDeleteExpense(expense(50, { status: 'CANCELLED' }), PRIYA, true), false);
+  assert.equal(canDeleteExpense(expense(0, { removedAt: '2026-12-26T10:00:00Z' }), ME, true), false, 'already deleted');
 });
 
 test('a deleted expense leaves the list, unless something is owed on it again', () => {

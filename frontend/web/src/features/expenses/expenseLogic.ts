@@ -61,6 +61,8 @@ export interface Expense {
   title: string;
   description?: string | null;
   paidBy: string;
+  /** Who may edit it; missing in answers of an older server. */
+  createdBy?: string;
   amount: number;
   currency: string;
   status: string;
@@ -403,15 +405,22 @@ export function initialSharesForEdit(expense: Expense): Record<string, string> {
   return result;
 }
 
-/** Whether the user may delete an expense; only open ones can also be edited. */
-export function canManageExpense(
-  expense: Pick<Expense, 'paidBy'>,
-  currentUserId: string | null | undefined,
-  userRole: string | null | undefined,
+/** Whoever made the expense, also when somebody else paid the bill. */
+export function isCreator(expense: Pick<Expense, 'paidBy' | 'createdBy'>, userId: string | null | undefined): boolean {
+  return Boolean(userId) && (expense.createdBy ?? expense.paidBy).toLowerCase() === userId!.toLowerCase();
+}
+
+export function canEditExpense(
+  expense: Pick<Expense, 'paidBy' | 'createdBy' | 'status'>,
+  userId: string | null | undefined,
 ): boolean {
-  if (userRole === 'ADMIN') return true;
-  if (!currentUserId) return false;
-  return expense.paidBy.toLowerCase() === currentUserId.toLowerCase();
+  return expense.status !== 'CANCELLED' && isCreator(expense, userId);
+}
+
+/** Whoever made it, or an admin once it is fully paid. Not again for one that is already deleted. */
+export function canDeleteExpense(expense: Expense, userId: string | null | undefined, isAdmin: boolean): boolean {
+  if (expense.removedAt && isFinished(expense)) return false;
+  return isCreator(expense, userId) || (isAdmin && expense.status !== 'CANCELLED' && isFinished(expense));
 }
 
 export function getSplitPaidAndRemaining(

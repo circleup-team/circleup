@@ -85,7 +85,8 @@ playback speed, and a virus scan (as for files). The length is what the sender's
   expense (`expenseId` in `POST /api/v1/payments/orders`), so the payment counts on that expense only; Expense Service says
   how much is left. Needs the payment rule to allow payments. `FEATURE_ONLINE_PAYMENTS` is still about paying whole balances
   on the Expenses page. Payment Service: `V5__payment_expense.sql`.
-- Whoever paid the bill can edit or delete an expense on the Expenses page, and "Clear finished" deletes all their cancelled and
+- Whoever created an expense can edit or delete it, from its card in the chat or on the Expenses page. The owner and admins of
+  the group can only delete it, once it is fully paid; everyone else can view it and pay. The creator's "Clear finished" deletes all their cancelled and
   fully paid ones (`DELETE /api/v1/expenses/{expenseId}?remove=true`). A deleted expense leaves the list for everyone, its
   card in the chat stays. If something was still to be paid it is cancelled too; one that was fully paid keeps counting, so
   no balance changes. Expense Service: `V7__remove_expenses.sql`.

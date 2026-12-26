@@ -9,6 +9,8 @@ const GROUP_ID = '11111111-1111-1111-1111-111111111111';
 const EXPENSE_ID = '22222222-2222-2222-2222-222222222222';
 const MEMBER = '33333333-3333-3333-3333-333333333333';
 const OUTSIDER = '55555555-5555-5555-5555-555555555555';
+const GROUP_ADMIN = '77777777-7777-7777-7777-777777777777';
+const OWNER = '88888888-8888-8888-8888-888888888888';
 const DOWN = '66666666-6666-6666-6666-666666666666';
 
 describe('expense-service checks group membership through Group Service', () => {
@@ -39,8 +41,8 @@ describe('expense-service checks group membership through Group Service', () => 
         calls.push('updateExpense');
         return expense;
       },
-      async cancelExpense() {
-        calls.push('cancelExpense');
+      async cancelExpense(id, actor, { isAdmin }) {
+        calls.push(isAdmin ? 'cancelExpense as admin' : 'cancelExpense');
         return { ...expense, status: 'CANCELLED' };
       },
     };
@@ -53,7 +55,7 @@ describe('expense-service checks group membership through Group Service', () => 
     const groupClient = {
       async memberRole(groupId, userId) {
         if (userId === DOWN) throw new GroupServiceUnavailableError('IsMember', new Error('UNAVAILABLE'));
-        return groupId === GROUP_ID && userId === MEMBER ? 'MEMBER' : null;
+        return (groupId === GROUP_ID && { [MEMBER]: 'MEMBER', [GROUP_ADMIN]: 'ADMIN', [OWNER]: 'OWNER' }[userId]) || null;
       },
     };
 
@@ -116,8 +118,17 @@ describe('expense-service checks group membership through Group Service', () => 
     assert.equal(res.status, 200);
   });
 
-  it('lets a platform admin cancel an expense of another group, but not read the group', async () => {
+  it('tells the service whether an admin or the owner of the group deletes an expense', async () => {
+    for (const [userId, call] of [[MEMBER, 'cancelExpense'], [GROUP_ADMIN, 'cancelExpense as admin'], [OWNER, 'cancelExpense as admin']]) {
+      assert.equal((await send('DELETE', `/api/v1/expenses/${EXPENSE_ID}?remove=true`, userId)).status, 200);
+      assert.deepEqual(calls, [call]);
+    }
+  });
+
+  it('lets a platform admin delete an expense of another group, but not edit it or read the group', async () => {
     assert.equal((await send('DELETE', `/api/v1/expenses/${EXPENSE_ID}`, OUTSIDER, { role: 'ADMIN' })).status, 200);
+    assert.deepEqual(calls, ['cancelExpense as admin']);
+    assert.equal((await send('PUT', `/api/v1/expenses/${EXPENSE_ID}`, OUTSIDER, { role: 'ADMIN', body: newExpense })).status, 403);
     assert.equal((await send('GET', `/api/v1/groups/${GROUP_ID}/balances`, OUTSIDER, { role: 'ADMIN' })).status, 403);
   });
 

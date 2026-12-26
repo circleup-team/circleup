@@ -80,13 +80,11 @@ export function createExpensesRouter(expensesService, groupAccess = noGroupAcces
     const expenseId = validateUuid(req.params.expenseId, 'expenseId');
     const actor = req.currentUser;
     const expense = await expensesService.getExpense(expenseId);
-    if (actor.role !== 'ADMIN') await groupAccess.requireMember(expense.groupId, actor);
+    await groupAccess.requireMember(expense.groupId, actor);
     const payload = validateCreateExpenseBody(req.body, expense.paidBy);
-    if (actor.role !== 'ADMIN') {
-      await groupAccess.requireMember(expense.groupId, actor, peopleOf(payload));
-    }
+    await groupAccess.requireMember(expense.groupId, actor, peopleOf(payload));
     await assertGroupMembers(groupAccess, expense.groupId, actor, payload, {
-      actorConfirmed: actor.role !== 'ADMIN',
+      actorConfirmed: true,
       checkPayer: false,
     });
     res.json(await expensesService.updateExpense({ expenseId, groupId: expense.groupId, actor, payload }));
@@ -102,12 +100,14 @@ export function createExpensesRouter(expensesService, groupAccess = noGroupAcces
   // Cancels an expense; ?remove=true also takes it out of the list.
   router.delete('/api/v1/expenses/:expenseId', requireUser, async (req, res) => {
     const expenseId = validateUuid(req.params.expenseId, 'expenseId');
-    // Platform admins may cancel expenses of groups they are not in.
-    if (groupAccess.enforcing && req.currentUser.role !== 'ADMIN') {
+    // Platform admins may delete fully paid expenses of groups they are not in.
+    let isAdmin = req.currentUser.role === 'ADMIN';
+    if (groupAccess.enforcing && !isAdmin) {
       const expense = await expensesService.getExpense(expenseId);
-      await groupAccess.requireMember(expense.groupId, req.currentUser);
+      isAdmin = ['OWNER', 'ADMIN'].includes(await groupAccess.requireMember(expense.groupId, req.currentUser));
     }
-    res.json(await expensesService.cancelExpense(expenseId, req.currentUser, { remove: req.query.remove === 'true' }));
+    const remove = req.query.remove === 'true';
+    res.json(await expensesService.cancelExpense(expenseId, req.currentUser, { remove, isAdmin }));
   });
 
   return router;

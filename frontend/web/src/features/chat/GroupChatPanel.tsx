@@ -26,6 +26,8 @@ import { isFlagOn } from '../../shared/flags/index.ts';
 import { UserAvatar } from '../../shared/photos/index.ts';
 import { useChatEvents } from '../events/useChatEvents.ts';
 import { ExpenseDetailModal } from '../expenses/ExpenseDetailModal.tsx';
+import { createExpensesClient } from '../expenses/expensesClient.ts';
+import { useExpenseActions } from '../expenses/useExpenseActions.tsx';
 import { useGroupExpenses, useGroupPayments } from '../expenses/useGroupExpenses.ts';
 import type { PaymentRuleState } from '../payments/onlinePayments.ts';
 import { createPaymentsClient } from '../payments/paymentsClient.ts';
@@ -76,6 +78,7 @@ import {
   type PinDuration,
 } from './types.ts';
 import { useChatSocketUrl } from './useChatSocketUrl.ts';
+import { useFileDrop } from './useFileDrop.ts';
 import { useVoiceRecorder, type VoiceControls } from './useVoiceRecorder.ts';
 import { VoiceComposer } from './VoiceComposer.tsx';
 import type { VoiceClip } from './voiceRecorder.ts';
@@ -90,6 +93,7 @@ export interface ChatMember {
 
 /** A file selected from disk waiting to be uploaded and sent. */
 export interface StagedAttachment {
+  id: string;
   file: File;
   kind: ChatAttachmentKind;
   previewUrl: string | null;
@@ -140,9 +144,9 @@ export interface ChatViewProps {
   cardHost?: CardHost;
   /** The quote of a reply was clicked. */
   onOpenQuote?: (messageId: string) => void;
-  /** File or photo staged above the composer before sending. */
-  stagedAttachment?: StagedAttachment | null;
-  onClearStagedAttachment?: () => void;
+  /** Files and photos staged above the composer before sending, one message each. */
+  stagedAttachments?: readonly StagedAttachment[];
+  onUnstageAttachment?: (id: string) => void;
   onPickAttachment?: (kind: ChatAttachmentKind) => void;
   /** Recording voice messages; without it there is no microphone button. */
   voice?: VoiceControls;
@@ -221,8 +225,8 @@ export function ChatView({
   onVotePoll,
   cardHost,
   onOpenQuote,
-  stagedAttachment = null,
-  onClearStagedAttachment,
+  stagedAttachments = [],
+  onUnstageAttachment,
   onPickAttachment,
   pinnedMessage = null,
   canPin = false,
@@ -251,7 +255,8 @@ export function ChatView({
   const effectiveReact = canWrite ? onReact : undefined;
   const effectiveVotePoll = canWrite ? onVotePoll : undefined;
   const check = checkDraft(draft, rules.maxMessageLength);
-  const canSend = stagedAttachment ? (check.ok || check.error === null) : check.ok;
+  const hasStaged = stagedAttachments.length > 0;
+  const canSend = hasStaged ? (check.ok || check.error === null) : check.ok;
   const length = characterCount(draft.trim());
   const nearLimit = length > rules.maxMessageLength * 0.9;
 
@@ -622,30 +627,34 @@ export function ChatView({
                 ? `${length} / ${rules.maxMessageLength}`
                 : 'Enter to send, Shift+Enter for a new line'}
           </span>
-          {stagedAttachment && (
-            <div className="cu-chat-staged">
-              {stagedAttachment.previewUrl ? (
-                <img src={stagedAttachment.previewUrl} alt="" className="cu-chat-staged-thumb" />
-              ) : (
-                <span className="cu-chat-staged-icon" aria-hidden="true">
-                  <Icon name={stagedAttachment.kind === 'IMAGE' ? 'image' : 'file'} size={22} />
-                </span>
-              )}
-              <div className="cu-chat-staged-text">
-                <strong>{stagedAttachment.file.name}</strong>
-                <span>
-                  {stagedAttachment.kind === 'IMAGE' ? 'Photo' : 'File'} · {formatFileSize(stagedAttachment.file.size)}
-                </span>
-              </div>
-              <button
-                type="button"
-                className="cu-icon-btn"
-                aria-label="Remove attachment"
-                disabled={sending}
-                onClick={() => onClearStagedAttachment?.()}
-              >
-                <Icon name="close" size={20} />
-              </button>
+          {hasStaged && (
+            <div className="cu-chat-staged-list">
+              {stagedAttachments.map(({ id, file, kind, previewUrl }) => (
+                <div key={id} className="cu-chat-staged">
+                  {previewUrl ? (
+                    <img src={previewUrl} alt="" className="cu-chat-staged-thumb" />
+                  ) : (
+                    <span className="cu-chat-staged-icon" aria-hidden="true">
+                      <Icon name={kind === 'IMAGE' ? 'image' : 'file'} size={22} />
+                    </span>
+                  )}
+                  <div className="cu-chat-staged-text">
+                    <strong>{file.name}</strong>
+                    <span>
+                      {kind === 'IMAGE' ? 'Photo' : 'File'} · {formatFileSize(file.size)}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="cu-icon-btn"
+                    aria-label={`Remove ${file.name}`}
+                    disabled={sending}
+                    onClick={() => onUnstageAttachment?.(id)}
+                  >
+                    <Icon name="close" size={20} />
+                  </button>
+                </div>
+              ))}
             </div>
           )}
           {editingMessage ? (
@@ -695,7 +704,7 @@ export function ChatView({
                   id="cu-chat-draft"
                   className="cu-chat-input"
                   rows={1}
-                  placeholder={stagedAttachment ? 'Add a caption…' : 'Message'}
+                  placeholder={hasStaged ? 'Add a caption…' : 'Message'}
                   value={draft}
                   aria-invalid={!check.ok && check.error !== null}
                   aria-describedby="cu-chat-count"
@@ -732,7 +741,7 @@ export function ChatView({
                 )}
                 {menu === 'emoji' && <EmojiPicker onPick={insertEmoji} onClose={() => setMenu(null)} />}
               </div>
-              {draft.trim() || stagedAttachment || editingMessage || !voice ? (
+              {draft.trim() || hasStaged || editingMessage || !voice ? (
                 <button
                   type="submit"
                   className="cu-chat-send"
@@ -802,6 +811,9 @@ export interface GroupChatPanelProps {
 }
 
 const PAGE_SIZE = 50;
+/** What is shown as a photo; other pictures go as files. */
+const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+const MAX_STAGED = 10;
 /** A jump to an old message loads at most this many pages of 100 to reach it. */
 const MAX_JUMP_PAGES = 30;
 
@@ -864,7 +876,7 @@ export function GroupChatPanel({
   const [pinClock, setPinClock] = useState(() => Date.now());
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
-  const [staged, setStaged] = useState<StagedAttachment | null>(null);
+  const [staged, setStaged] = useState<readonly StagedAttachment[]>([]);
   const [confirmDelete, setConfirmDelete] = useState<ChatMessageDto | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
@@ -872,36 +884,38 @@ export function GroupChatPanel({
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const clearStaged = useCallback(() => {
-    setStaged((prev) => {
-      if (prev?.previewUrl) URL.revokeObjectURL(prev.previewUrl);
-      return null;
-    });
+  const previewUrlsRef = useRef(new Set<string>());
+
+  useEffect(() => {
+    const urls = previewUrlsRef.current;
+    return () => urls.forEach((url) => URL.revokeObjectURL(url));
   }, []);
 
-  useEffect(() => () => {
-    clearStaged();
-  }, [clearStaged]);
+  function unstage({ id, previewUrl }: Pick<StagedAttachment, 'id' | 'previewUrl'>) {
+    if (previewUrl) {
+      URL.revokeObjectURL(previewUrl);
+      previewUrlsRef.current.delete(previewUrl);
+    }
+    setStaged((previous) => previous.filter((item) => item.id !== id));
+  }
 
-  const handleFileChosen = useCallback(
-    (kind: ChatAttachmentKind, file: File | undefined) => {
-      if (!file) return;
-      if (file.size === 0) {
-        setSendError('The selected file is empty.');
-        return;
-      }
-      setSendError(null);
-      setStaged((prev) => {
-        if (prev?.previewUrl) URL.revokeObjectURL(prev.previewUrl);
-        return {
-          file,
-          kind,
-          previewUrl: kind === 'IMAGE' ? URL.createObjectURL(file) : null,
-        };
-      });
-    },
-    [],
-  );
+  function stageFiles(chosen: readonly { kind: ChatAttachmentKind; file: File }[]) {
+    const usable = chosen.filter(({ file }) => file.size > 0);
+    const room = usable.slice(0, Math.max(0, MAX_STAGED - staged.length));
+    setSendError(
+      usable.length < chosen.length
+        ? 'Empty files cannot be sent.'
+        : room.length < usable.length
+          ? `You can send up to ${MAX_STAGED} files at a time.`
+          : null,
+    );
+    const added = room.map(({ kind, file }) => {
+      const previewUrl = kind === 'IMAGE' ? URL.createObjectURL(file) : null;
+      if (previewUrl) previewUrlsRef.current.add(previewUrl);
+      return { id: crypto.randomUUID(), file, kind, previewUrl };
+    });
+    if (added.length > 0) setStaged((previous) => [...previous, ...added]);
+  }
 
   const [reads, setReads] = useState<ReadPositions>(NO_READS);
   const [typingIds, setTypingIds] = useState<readonly string[]>([]);
@@ -980,6 +994,19 @@ export function GroupChatPanel({
   );
   const [openExpenseId, setOpenExpenseId] = useState<string | null>(null);
   const openExpense = openExpenseId ? expenses?.byId.get(openExpenseId) : undefined;
+  const expensesClient = useMemo(() => createExpensesClient(authorizedFetch, groupId), [authorizedFetch, groupId]);
+  const expenseChanged = () => {
+    refreshCards('EXPENSE');
+    refreshCards('PAYMENT');
+  };
+  const expenseActions = useExpenseActions({
+    client: expensesClient,
+    members,
+    user,
+    memberName: (senderId) => senderLabel({ senderId }, namesById, currentUserId),
+    onChanged: expenseChanged,
+    onDeleted: () => setOpenExpenseId(null),
+  });
   const cardHost: CardHost = {
     currentUserId,
     memberName: (senderId) => senderLabel({ senderId }, namesById, currentUserId),
@@ -1346,25 +1373,31 @@ export function GroupChatPanel({
       }
       return;
     }
-    if (staged) {
+    if (staged.length > 0) {
       if (!check.ok && check.error !== null) return;
-      const caption = check.ok ? check.body : '';
+      // The caption and the reply go with the first one. What fails stays above the composer.
+      let caption = check.ok ? check.body : '';
+      let replyToId = replyingTo?.messageId;
       setSending(true);
       setSendError(null);
       try {
-        const uploaded = await client.uploadAttachment(groupId, staged.file, staged.kind);
-        const sent = await client.sendMessage(groupId, caption, crypto.randomUUID(), replyingTo?.messageId, {
-          attachmentId: uploaded.attachmentId,
-          kind: uploaded.kind,
-          fileName: uploaded.fileName,
-          contentType: uploaded.contentType,
-          sizeBytes: uploaded.sizeBytes,
-        });
-        stickToBottomRef.current = true;
-        setMessages((previous) => mergeMessages(previous, [sent]));
-        setDraft('');
-        setReplyingTo(null);
-        clearStaged();
+        for (const item of staged) {
+          const uploaded = await client.uploadAttachment(groupId, item.file, item.kind);
+          const sent = await client.sendMessage(groupId, caption, crypto.randomUUID(), replyToId, {
+            attachmentId: uploaded.attachmentId,
+            kind: uploaded.kind,
+            fileName: uploaded.fileName,
+            contentType: uploaded.contentType,
+            sizeBytes: uploaded.sizeBytes,
+          });
+          stickToBottomRef.current = true;
+          setMessages((previous) => mergeMessages(previous, [sent]));
+          setDraft('');
+          setReplyingTo(null);
+          unstage(item);
+          caption = '';
+          replyToId = undefined;
+        }
       } catch (err) {
         setSendError(err instanceof Error ? err.message : 'Unable to send the attachment.');
         if (err instanceof ChatApiError && err.status === 403) {
@@ -1519,8 +1552,32 @@ export function GroupChatPanel({
   const canWrite = rulesWritable && !readOnlyReason;
   const voice = useVoiceRecorder({ enabled: canWrite, send: sendVoice, onError: setSendError });
 
+  const offered = (id: string) => Boolean(attachItems?.some((item) => item.id === id && !item.soon));
+  const takesPhotos = offered('chat-photo');
+  const takesFiles = offered('file');
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const dropping = useFileDrop(
+    panelRef,
+    canWrite && !sending && !editingMessage && voice.phase === 'idle' && (takesPhotos || takesFiles),
+    ({ files, folders }) => {
+      const chosen = files.flatMap((file): { kind: ChatAttachmentKind; file: File }[] => {
+        if (takesPhotos && PHOTO_TYPES.includes(file.type)) return [{ kind: 'IMAGE', file }];
+        return takesFiles ? [{ kind: 'FILE', file }] : [];
+      });
+      stageFiles(chosen);
+      if (folders) setSendError('Folders cannot be sent. Drop the files inside instead.');
+      else if (chosen.length < files.length) setSendError('Only photos can be sent here.');
+    },
+  );
+
   return (
-    <div className="cu-chat-panel">
+    <div className="cu-chat-panel" ref={panelRef}>
+      {dropping && (
+        <div className="cu-chat-drop" aria-hidden="true">
+          <Icon name={takesFiles ? 'file' : 'image'} size={36} />
+          <strong>{takesFiles ? 'Drop photos and files here' : 'Drop photos here'}</strong>
+        </div>
+      )}
       {searchOpen && (
         <ChatSearch
           messages={messages}
@@ -1539,11 +1596,11 @@ export function GroupChatPanel({
       <input
         ref={photoInputRef}
         type="file"
-        accept="image/jpeg,image/png,image/webp,image/gif"
+        accept={PHOTO_TYPES.join(',')}
         className="cu-sr-only"
         aria-label="Choose a photo to send in chat"
         onChange={(event) => {
-          handleFileChosen('IMAGE', event.target.files?.[0]);
+          stageFiles([...(event.target.files ?? [])].map((file) => ({ kind: 'IMAGE', file })));
           event.target.value = '';
         }}
       />
@@ -1553,15 +1610,18 @@ export function GroupChatPanel({
         className="cu-sr-only"
         aria-label="Choose a file to send in chat"
         onChange={(event) => {
-          handleFileChosen('FILE', event.target.files?.[0]);
+          stageFiles([...(event.target.files ?? [])].map((file) => ({ kind: 'FILE', file })));
           event.target.value = '';
         }}
       />
       <ChatView
         logRef={logRef}
         voice={isFlagOn('FEATURE_VOICE_MESSAGES') ? voice : undefined}
-        stagedAttachment={staged}
-        onClearStagedAttachment={clearStaged}
+        stagedAttachments={staged}
+        onUnstageAttachment={(id) => {
+          const item = staged.find((entry) => entry.id === id);
+          if (item) unstage(item);
+        }}
         onPickAttachment={(kind) => {
           if (kind === 'IMAGE') photoInputRef.current?.click();
           else fileInputRef.current?.click();
@@ -1700,19 +1760,19 @@ export function GroupChatPanel({
         onOpen={jumpToMessage}
         onUnpin={(target) => void changePin(target, null)}
       />
-      {openExpense && (
+      {openExpense && !expenseActions.active && (
         <ExpenseDetailModal
           groupId={groupId}
           expense={openExpense}
           memberName={cardHost.memberName}
           paymentRule={paymentRule}
-          onChanged={() => {
-            refreshCards('EXPENSE');
-            refreshCards('PAYMENT');
-          }}
+          onChanged={expenseChanged}
           onClose={() => setOpenExpenseId(null)}
+          onEdit={expenseActions.editFor(openExpense)}
+          onDelete={expenseActions.deleteFor(openExpense)}
         />
       )}
+      {expenseActions.windows}
       <CreatePollModal open={createPollOpen} onClose={() => onCloseCreatePoll?.()} onSubmit={createPoll} />
       <ForwardMessageModal
         message={forwardTarget}
