@@ -2403,19 +2403,8 @@ button.cu-chat-call-again {
   padding: 6px;
 }
 
-.cu-profile .cu-info-sections {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-
 .cu-profile .cu-info-sections button {
   background: var(--panel);
-}
-
-@media (min-width: 768px) {
-  .cu-profile .cu-info-sections button {
-    padding: 8px 14px;
-    font-size: 0.86rem;
-  }
 }
 
 .cu-profile-info .cu-popup-label {

@@ -24,7 +24,9 @@ export function ProfileSections({ label, onOpen, hidden = [] }: ProfileSectionsP
     <nav className="cu-info-sections" aria-label={label}>
       {SECTIONS.filter(([id]) => !hidden.includes(id)).map(([id, icon, name]) => (
         <button key={id} type="button" onClick={() => onOpen(id)}>
-          <Icon name={icon} />
+          <span className="cu-info-section-icon" aria-hidden="true">
+            <Icon name={icon} size={16} />
+          </span>
           <span>{name}</span>
         </button>
       ))}
