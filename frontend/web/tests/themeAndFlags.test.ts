@@ -84,6 +84,8 @@ test('accent theme, appearance sliders, wallpaper, name color, and reduced motio
 
     assert.equal(dataset.theme, 'light');
     assert.equal(dataset.accent, 'emerald');
+    assert.equal(getMessageCornerRadius(), 14, 'nothing saved: the default, not the smallest');
+    assert.equal(getMessageFontSize(), 15);
     assert.equal(dataset.reducedMotion, 'true');
     assert.equal(getAccentTheme(), 'emerald');
     assert.equal(getReducedMotion(), true);
@@ -122,6 +124,7 @@ test('accent theme, appearance sliders, wallpaper, name color, and reduced motio
     setChatWallpaper({ id: 'frost', pattern: true, color: true, blurred: true });
     assert.equal(cssVars.get('--chat-doodle-opacity'), '0.3');
     assert.equal(cssVars.get('--chat-wallpaper-blur'), '3px');
+    assert.match(cssVars.get('--chat-bg') ?? '', /^#(0a0c10|f2f4f7)$/);
     assert.equal(cssVars.get('--chat-wallpaper'), undefined);
 
     resetChatWallpaper();
@@ -129,6 +132,7 @@ test('accent theme, appearance sliders, wallpaper, name color, and reduced motio
     assert.equal(cssVars.get('--chat-wallpaper'), undefined);
     assert.equal(cssVars.get('--chat-wallpaper-mask'), undefined);
     assert.equal(cssVars.get('--chat-doodle-gradient'), undefined);
+    assert.equal(cssVars.get('--chat-bg'), undefined);
     assert.equal(cssVars.get('--chat-wallpaper-blur'), '0px');
   } finally {
     if (previousWindow === undefined) delete (globalThis as Record<string, unknown>).window;
@@ -259,7 +263,9 @@ test('chat doodle wallpaper SVG and CSS rules adapt across themes without blocki
   // Every colour theme has its own gradient, dark and light.
   assert.equal(themeCss.match(/--chat-doodle-tint:/g)?.length, 8);
   assert.equal(themeCss.match(/--chat-doodle-tint-end:/g)?.length, 8);
-  assert.match(themeCss, /--chat-doodle-opacity:/);
+  // The default wallpaper: its strength in dark and in light, on black in dark.
+  assert.deepEqual([...themeCss.matchAll(/--chat-doodle-opacity: ([\d.]+);/g)].map((m) => m[1]), ['0.52', '0.24']);
+  assert.equal(themeCss.match(/--chat-bg: #000000;/g)?.length, 4);
   assert.match(themeCss, /--settings-bg:/);
   assert.match(themeCss, /--settings-row-bg:/);
   assert.match(themeCss, /--accent-primary:/);
