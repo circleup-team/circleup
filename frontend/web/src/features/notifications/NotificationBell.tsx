@@ -4,6 +4,7 @@ import { useNotifications } from './notificationsContext.ts';
 import { resolveNotificationTarget } from './notificationTarget.ts';
 import type { NotificationDto } from './types.ts';
 import './notifications.css';
+import { clockOptions } from '../../shared/preferences/index.ts';
 
 export interface NotificationBellProps {
   onNavigate: (path: string) => void;
@@ -173,7 +174,7 @@ export function NotificationBell({ onNavigate }: NotificationBellProps) {
                 </div>
                 <p className="cu-notif-item-msg">{item.message}</p>
                 <div className="cu-notif-item-meta">
-                  <span>{new Date(item.createdAt).toLocaleString()}</span>
+                  <span>{new Date(item.createdAt).toLocaleString(undefined, clockOptions())}</span>
                   <div className="cu-notif-item-actions">
                     <Button variant="ghost" size="sm" onClick={() => void handleMarkRead(item)}>
                       Mark read

@@ -15,6 +15,7 @@ import {
 } from './eventLogic.ts';
 import type { ReminderDto, RsvpCounts, RsvpDto, RsvpResponse } from './types.ts';
 import './events.css';
+import { clockOptions } from '../../shared/preferences/index.ts';
 
 // ---------- RSVP ----------
 
@@ -196,6 +197,7 @@ export function RemindersPanelView({
                     month: 'short',
                     hour: '2-digit',
                     minute: '2-digit',
+                    ...clockOptions(),
                   })}
                 </span>
               </span>

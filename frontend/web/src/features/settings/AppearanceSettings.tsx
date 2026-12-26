@@ -1,6 +1,6 @@
 import { useRef, useState, type CSSProperties, type WheelEvent } from 'react';
 import { Icon } from '../../components/ui/index.ts';
-import { groupSort, usePreference, type GroupSort } from '../../shared/preferences/index.ts';
+import { groupSort, timeFormat, usePreference, type GroupSort, type TimeFormat } from '../../shared/preferences/index.ts';
 import {
   ACCENT_PRESETS,
   INTERFACE_SCALE_LABELS,
@@ -40,6 +40,7 @@ export function AppearanceSettings() {
     nameColor,
   } = useTheme();
   const sort = usePreference(groupSort);
+  const clock = usePreference(timeFormat);
   const [view, setView] = useState<AppearanceView>('home');
   const [navDir, setNavDir] = useState<'forward' | 'back' | null>(null);
   const [scaleExpanded, setScaleExpanded] = useState(false);
@@ -329,6 +330,17 @@ export function AppearanceSettings() {
               <option value="recent">Latest message</option>
               <option value="createdAt">Newest group</option>
               <option value="name">Name (A-Z)</option>
+            </select>
+          </label>
+          <label className="cu-settings-choice cu-settings-select">
+            <span>Time format</span>
+            <select
+              className="cu-groups-select"
+              value={clock}
+              onChange={(event) => timeFormat.set(event.target.value as TimeFormat)}
+            >
+              <option value="24h">24-hour (14:05)</option>
+              <option value="12h">12-hour (2:05 PM)</option>
             </select>
           </label>
           <Switch

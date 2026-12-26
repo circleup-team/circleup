@@ -1,5 +1,6 @@
 import type { GroupRole } from '../groups/types.ts';
 import type { EventDto, EventRequest, RsvpCounts, RsvpResponse } from './types.ts';
+import { clockOptions } from '../../shared/preferences/index.ts';
 
 // ---------- Paths ----------
 
@@ -317,7 +318,7 @@ export function formatEventSchedule(
   const { locale, timeZone } = options;
   const start = new Date(event.startsAt);
   const day = new Intl.DateTimeFormat(locale, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone });
-  const time = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', timeZone });
+  const time = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', timeZone, ...clockOptions() });
   if (!event.endsAt) {
     return `${day.format(start)} · ${time.format(start)}`;
   }
@@ -332,6 +333,7 @@ export function formatEventSchedule(
     hour: '2-digit',
     minute: '2-digit',
     timeZone,
+    ...clockOptions(),
   });
   return `${dayTime.format(start)} – ${dayTime.format(end)}`;
 }

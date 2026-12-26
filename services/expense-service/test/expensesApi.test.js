@@ -36,6 +36,7 @@ describe('expense-service REST API (rupee split engine)', () => {
               return { rows: [{ group_id: GROUP_ID }] };
             }
             if (sql.includes('FOR UPDATE')) return { rows: [fakeExpenseRow] };
+            if (sql.startsWith('SELECT * FROM expenses WHERE group_id')) return { rows: [fakeExpenseRow] };
             if (sql.includes('UPDATE expenses SET title')) {
               return { rows: [{ ...fakeExpenseRow, title: params[1], amount_cents: params[3] }] };
             }

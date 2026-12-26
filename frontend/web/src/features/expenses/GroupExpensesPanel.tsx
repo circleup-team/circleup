@@ -10,10 +10,10 @@ import { createPaymentsClient } from '../payments/paymentsClient.ts';
 import { OnlineCheckoutStatus, useOnlineCheckout } from '../payments/OnlineCheckout.tsx';
 import { ExpenseDetailModal } from './ExpenseDetailModal.tsx';
 import {
-  canManageExpense,
   expenseShares,
   formatExpenseDate,
   formatMoney,
+  isCreator,
   isFinished,
   listedExpenses,
   ownOpenShares,
@@ -21,6 +21,7 @@ import {
   unitsToAmount,
 } from './expenseLogic.ts';
 import { SplitForm } from './SplitForm.tsx';
+import { useExpenseActions } from './useExpenseActions.tsx';
 import { createExpensesClient, type Balances, type Debt, type Expense, type ExpenseDraft } from './expensesClient.ts';
 
 /** Someone an expense can be split with (group member or direct-chat participant). */
@@ -33,23 +34,6 @@ type ExpenseClient = ReturnType<typeof createExpensesClient>;
 interface Props {
   groupId: string;
   members: readonly ExpenseMember[];
-  /** Scrolls to what the user owes this member (an expense card in the chat). */
-  settleWith?: string | null;
-}
-
-/** What happens when these are deleted, for everyone in the chat. */
-function deleteNote(expenses: readonly Expense[]): string {
-  if (expenses.length > 1) return 'Your cancelled and fully paid expenses leave the list for everyone. No balance changes.';
-  const [expense] = expenses;
-  const what = `${expense.title} (${formatMoney(expense.amount, expense.currency)})`;
-  if (isFinished(expense)) return `${what} leaves the list for everyone. No balance changes.`;
-  const paid = expenseShares(expense)
-    .filter(({ split }) => split.userId !== expense.paidBy)
-    .reduce((sum, { paidUnits }) => sum + paidUnits, 0);
-  return (
-    `${what} leaves the list for everyone, and nobody owes anything for it any more.` +
-    (paid > 0 ? ` The ${formatMoney(unitsToAmount(paid), expense.currency)} already paid will count as money to give back.` : '')
-  );
 }
 
 /** The Add expense form; a failed save can be tried again without saving the expense twice. */
@@ -111,7 +95,7 @@ export function GroupExpensesPanel(props: Props) {
   return <Expenses {...props} />;
 }
 
-/** Only what has to be paid, in a window over the chat (the chat's paperclip menu and expense cards). */
+/** Only what has to be paid, in a window over the chat (the chat's paperclip menu). */
 export function SettleUpModal(props: Props & { onClose: () => void; onAddExpense: () => void }) {
   return <Expenses {...props} />;
 }
@@ -119,7 +103,6 @@ export function SettleUpModal(props: Props & { onClose: () => void; onAddExpense
 function Expenses({
   groupId,
   members,
-  settleWith = null,
   onClose,
   onAddExpense,
 }: Props & { onClose?: () => void; onAddExpense?: () => void }) {
@@ -139,18 +122,19 @@ function Expenses({
   const [busy, setBusy] = useState(false);
   const [adding, setAdding] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
-  const [editing, setEditing] = useState<Expense | null>(null);
-  const [deleting, setDeleting] = useState<Expense[] | null>(null);
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [receiving, setReceiving] = useState<Debt | null>(null);
   const settlementKeys = useRef(new Map<string, string>());
-  const settleRowRef = useRef<HTMLLIElement | null>(null);
   const refresh = () => setReload((value) => value + 1);
   const checkout = useOnlineCheckout(payments, groupId, refresh);
-
-  useEffect(() => {
-    if (settleWith && balances) settleRowRef.current?.scrollIntoView({ block: 'center' });
-  }, [settleWith, balances]);
+  const actions = useExpenseActions({
+    client,
+    members,
+    user,
+    memberName: name,
+    onChanged: refresh,
+    onDeleted: () => setOpenId(null),
+  });
 
   useEffect(() => {
     let current = true;
@@ -236,19 +220,9 @@ function Expenses({
   const debts = balances.simplifiedDebts;
   const net = balances.balances.find(({ userId }) => userId === me)?.netAmount ?? 0;
   const listed = listedExpenses(expenses);
-  const finished = listed.filter((expense) => expense.paidBy === me && isFinished(expense));
+  const finished = listed.filter((expense) => isCreator(expense, me) && isFinished(expense));
   const openExpense = expenses.find(({ id }) => id === openId);
   const may = (amount: number, of = currency) => onlinePayment(paymentRule, amount, of);
-
-  function edit(expense: Expense) {
-    setError('');
-    setEditing(expense);
-  }
-
-  function askToDelete(items: Expense[]) {
-    setError('');
-    setDeleting(items);
-  }
 
   function payButtons(debt: Debt) {
     if (payBalances) {
@@ -298,7 +272,6 @@ function Expenses({
           <li
             key={`${debt.fromUserId}:${debt.toUserId}`}
             className="cu-exp-row cu-exp-debt"
-            ref={owing && debt.toUserId === settleWith ? settleRowRef : undefined}
           >
             <UserAvatar id={other} name={name(other)} size={42} />
             <span className="cu-exp-text">
@@ -351,7 +324,7 @@ function Expenses({
 
   const notices = (
     <>
-      {error && !receiving && !editing && !deleting && (
+      {error && !receiving && (
         <Alert tone="danger" onDismiss={() => setError('')}>{error}</Alert>
       )}
       {message && <Alert tone="success" onDismiss={() => setMessage('')}>{message}</Alert>}
@@ -442,7 +415,7 @@ function Expenses({
       <div className="cu-exp-title">
         <h2>Expenses</h2>
         {finished.length > 0 && (
-          <button type="button" className="cu-exp-link-btn" onClick={() => askToDelete(finished)}>
+          <button type="button" className="cu-exp-link-btn" onClick={() => actions.askToDelete(finished)}>
             Clear finished
           </button>
         )}
@@ -458,7 +431,9 @@ function Expenses({
             const paid = remainingUnits === 0;
             const mine = shares.find(({ split }) => split.userId === me)?.remainingUnits ?? 0;
             const date = formatExpenseDate(expense.createdAt);
-            const manage = canManageExpense(expense, me, user?.role);
+            const edit = actions.editFor(expense);
+            const remove = actions.deleteFor(expense);
+            const manage = edit || remove;
             const menuOpen = menuFor === expense.id;
             return (
               <li key={expense.id} className={manage ? 'cu-exp-managed' : undefined}>
@@ -494,7 +469,7 @@ function Expenses({
                   <button
                     type="button"
                     className="cu-icon-btn"
-                    aria-label={`Edit or delete ${expense.title}`}
+                    aria-label={`${edit ? 'Edit or delete' : 'Delete'} ${expense.title}`}
                     aria-haspopup="menu"
                     aria-expanded={menuOpen}
                     onClick={() => setMenuFor(menuOpen ? null : expense.id)}
@@ -507,16 +482,10 @@ function Expenses({
                     label={expense.title}
                     className="cu-exp-menu"
                     items={[
-                      ...(cancelled
-                        ? []
-                        : [{ id: 'edit', label: 'Edit', icon: 'edit' as const, onSelect: () => edit(expense) }]),
-                      {
-                        id: 'delete',
-                        label: 'Delete',
-                        icon: 'trash' as const,
-                        danger: true,
-                        onSelect: () => askToDelete([expense]),
-                      },
+                      ...(edit ? [{ id: 'edit', label: 'Edit', icon: 'edit' as const, onSelect: edit }] : []),
+                      ...(remove
+                        ? [{ id: 'delete', label: 'Delete', icon: 'trash' as const, danger: true, onSelect: remove }]
+                        : []),
                     ]}
                     onClose={() => setMenuFor(null)}
                   />
@@ -536,7 +505,7 @@ function Expenses({
           onSaved={refresh}
         />
       )}
-      {openExpense && !editing && !deleting && (
+      {openExpense && !actions.active && (
         <ExpenseDetailModal
           groupId={groupId}
           expense={openExpense}
@@ -544,62 +513,11 @@ function Expenses({
           paymentRule={paymentRule}
           onChanged={refresh}
           onClose={() => setOpenId(null)}
-          {...(canManageExpense(openExpense, me, user?.role)
-            ? {
-                onEdit: openExpense.status === 'CANCELLED' ? undefined : () => edit(openExpense),
-                onDelete: () => askToDelete([openExpense]),
-              }
-            : {})}
+          onEdit={actions.editFor(openExpense)}
+          onDelete={actions.deleteFor(openExpense)}
         />
       )}
-      {editing && (
-        <SplitForm
-          members={members}
-          currentUserId={me}
-          currency={editing.currency || currency}
-          editing={editing}
-          busy={busy}
-          error={error}
-          memberName={name}
-          onCancel={() => setEditing(null)}
-          onSave={(draft) => void run(() => client.update(editing.id, draft), () => setEditing(null))}
-        />
-      )}
-      {deleting && (
-        <Modal
-          open
-          title={deleting.length === 1 ? 'Delete this expense?' : `Clear ${deleting.length} finished expenses?`}
-          onClose={() => {
-            if (!busy) setDeleting(null);
-          }}
-          footer={
-            <>
-              <Button variant="secondary" disabled={busy} onClick={() => setDeleting(null)}>Keep</Button>
-              <Button
-                variant="danger"
-                loading={busy}
-                disabled={busy}
-                onClick={() =>
-                  void run(
-                    async () => {
-                      for (const expense of deleting) await client.remove(expense.id);
-                    },
-                    () => {
-                      setDeleting(null);
-                      setOpenId(null);
-                    },
-                  )
-                }
-              >
-                {deleting.length === 1 ? 'Delete' : 'Clear'}
-              </Button>
-            </>
-          }
-        >
-          {error && <Alert tone="danger">{error}</Alert>}
-          <p className="cu-exp-ask">{deleteNote(deleting)}</p>
-        </Modal>
-      )}
+      {actions.windows}
       {windows}
     </div>
   );

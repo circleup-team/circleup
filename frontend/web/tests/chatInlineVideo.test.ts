@@ -114,7 +114,6 @@ test('non-video files and images retain existing rendering', async () => {
   assert.match(photoHtml, /cu-chat-photo/);
   assert.doesNotMatch(photoHtml, /cu-chat-video-card/);
 });
-
 test('staged MP4 video renders a thumbnail video preview with format label before sending', async () => {
   const { ChatView } = await vite.ssrLoadModule('/src/features/chat/GroupChatPanel.tsx');
   const noop = () => undefined;
@@ -135,12 +134,15 @@ test('staged MP4 video renders a thumbnail video preview with format label befor
       onSend: noop,
       onLoadOlder: noop,
       onRetry: noop,
-      stagedAttachment: {
-        file: videoFile,
-        kind: 'FILE',
-        previewUrl: 'blob:staged-video-preview',
-        previewType: 'video',
-      },
+      stagedAttachments: [
+        {
+          id: 'staged-1',
+          file: videoFile,
+          kind: 'FILE',
+          previewUrl: 'blob:staged-video-preview',
+          previewType: 'video',
+        },
+      ],
       attachItems: [
         { id: 'chat-photo', label: 'Photo in chat', icon: 'image' },
         { id: 'chat-video', label: 'Video in chat', icon: 'video' },

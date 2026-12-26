@@ -351,7 +351,6 @@ export function DirectChatPage({
           canPin
           createPollOpen={pollOpen}
           onCloseCreatePoll={() => setPollOpen(false)}
-          onSettleUp={(payeeId) => setForm({ kind: 'payment', settleWith: payeeId })}
           onOpenEvent={(eventId) => onNavigate?.(eventPath(eventId))}
           onOpenLocation={locationsAvailable ? () => setLocationOpen(true) : undefined}
           refreshSignal={locationsSent}

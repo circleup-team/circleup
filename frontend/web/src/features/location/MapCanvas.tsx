@@ -4,6 +4,7 @@ import 'leaflet/dist/leaflet.css';
 import { Button } from '../../components/ui/index.ts';
 import type { Marker, Point } from './api.ts';
 import { fitMarkers, resizeMap } from './resizeMap.ts';
+import { formatClock } from '../../shared/preferences/index.ts';
 
 type Canvas = { L: typeof Leaflet; map: Leaflet.Map };
 type SelfFix = Point & { accuracy?: number };
@@ -239,7 +240,7 @@ export function MapCanvas({
       layer.setLatLng(point);
       const popup = document.createElement('div');
       popup.textContent = m.name + ' · ' + (m.type === 'PIN' ? m.label || 'Pin'
-        : 'Live until ' + new Date(m.expiresAt!).toLocaleTimeString());
+        : 'Live until ' + formatClock(new Date(m.expiresAt!)));
       if (layer.getPopup()) layer.setPopupContent(popup);
       else layer.bindPopup(popup, {
         maxWidth: 128, maxHeight: 104, autoPanPaddingTopLeft: [60, 8],

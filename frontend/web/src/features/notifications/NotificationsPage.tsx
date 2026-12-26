@@ -12,6 +12,7 @@ import { useNotifications } from './notificationsContext.ts';
 import { resolveNotificationTarget } from './notificationTarget.ts';
 import type { NotificationDto } from './types.ts';
 import './notifications.css';
+import { clockOptions } from '../../shared/preferences/index.ts';
 
 export interface NotificationsPageProps {
   onNavigate: (path: string) => void;
@@ -193,7 +194,7 @@ export function NotificationsPage({ onNavigate }: NotificationsPageProps) {
                 </div>
                 <p className="cu-notif-item-msg">{item.message}</p>
                 <div className="cu-notif-item-meta">
-                  <span>{new Date(item.createdAt).toLocaleString()}</span>
+                  <span>{new Date(item.createdAt).toLocaleString(undefined, clockOptions())}</span>
                   <div className="cu-notif-item-actions">
                     {target && (
                       <Button

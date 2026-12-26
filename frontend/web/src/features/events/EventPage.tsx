@@ -43,6 +43,7 @@ import {
 } from './types.ts';
 import { useEventsClient } from './useEventsClient.ts';
 import './events.css';
+import { clockOptions } from '../../shared/preferences/index.ts';
 
 export interface EventPageProps {
   eventId: string;
@@ -428,7 +429,7 @@ export function EventPage({ eventId, onNavigate, client: clientOverride }: Event
           </div>
           {phase === 'cancelled' && (
             <Alert tone="warning" title="Cancelled">
-              This event was called off{event.cancelledAt ? ` on ${new Date(event.cancelledAt).toLocaleString()}` : ''}.
+              This event was called off{event.cancelledAt ? ` on ${new Date(event.cancelledAt).toLocaleString(undefined, clockOptions())}` : ''}.
             </Alert>
           )}
           <dl className="cu-event-details">

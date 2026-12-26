@@ -195,6 +195,7 @@
   line-height: 22px;
   text-align: center;
   box-sizing: border-box;
+  animation: cu-badge-jump 320ms var(--ease-bounce, cubic-bezier(0.22, 1.35, 0.36, 1)) both;
 }
 
 .cu-count-muted {

@@ -49,10 +49,10 @@ test('a retried expense is saved once, and each expense keeps its own payment st
   const server = app.listen(0, '127.0.0.1');
   t.after(() => new Promise((resolve) => server.close(resolve)));
   await once(server, 'listening');
-  const call = (path, { user = asha, method = 'GET', key, body } = {}) =>
+  const call = (path, { user = asha, role = 'USER', method = 'GET', key, body } = {}) =>
     fetch(`http://127.0.0.1:${server.address().port}/api/v1${path}`, {
       method,
-      headers: { 'Content-Type': 'application/json', 'X-User-Id': user, ...(key ? { 'Idempotency-Key': key } : {}) },
+      headers: { 'Content-Type': 'application/json', 'X-User-Id': user, 'X-User-Role': role, ...(key ? { 'Idempotency-Key': key } : {}) },
       body: body && JSON.stringify(body),
     });
   const dinner = {
@@ -90,10 +90,24 @@ test('a retried expense is saved once, and each expense keeps its own payment st
 
   // Deleting: a paid expense only leaves the list, an open one is cancelled as well.
   const balance = async () => (await createBalancesService({ pool }).getGroupBalances(group)).balances;
-  const remove = (id, user = asha) => call(`/expenses/${id}?remove=true`, { method: 'DELETE', user });
+  const remove = (id, user = asha, role = 'USER') => call(`/expenses/${id}?remove=true`, { method: 'DELETE', user, role });
   const meeraPays = { fromUserId: meera, toUserId: asha, amount: 166.66, expenseId: first.id };
   assert.equal((await call(`/groups/${group}/settlements`, { method: 'POST', key: randomUUID(), body: meeraPays })).status, 201);
-  assert.equal((await remove(first.id, ravi)).status, 403, 'only the payer may delete');
+  assert.equal((await remove(first.id, ravi)).status, 403, 'others may not delete');
+  assert.equal((await remove(second.id, meera, 'ADMIN')).status, 403, 'an admin may not delete an unpaid one');
+  assert.equal((await remove(theirs.id, meera, 'ADMIN')).status, 403, 'nor a cancelled one');
+  assert.equal((await call(`/expenses/${first.id}`, { method: 'DELETE', user: meera, role: 'ADMIN' })).status, 403, 'nor cancel');
+
+  // Made by Ravi, paid by Asha: only Ravi may change it.
+  const forAsha = await (await add(randomUUID(), { paidBy: asha, participants: [{ userId: asha }] }, ravi)).json();
+  assert.equal(forAsha.createdBy, ravi);
+  const edit = (user, role) =>
+    call(`/expenses/${forAsha.id}`, { method: 'PUT', user, role, body: { ...dinner, title: 'lunch', participants: [{ userId: asha }] } });
+  assert.equal((await edit(asha)).status, 403);
+  assert.equal((await edit(meera, 'ADMIN')).status, 403);
+  assert.equal((await edit(ravi)).status, 200);
+  assert.equal((await remove(forAsha.id, asha)).status, 403);
+  assert.equal((await remove(forAsha.id, meera, 'ADMIN')).status, 200, 'an admin deletes a fully paid one');
 
   const before = await balance();
   const gone = await (await remove(first.id)).json();
@@ -107,4 +121,21 @@ test('a retried expense is saved once, and each expense keeps its own payment st
   assert.equal((await remove(theirs.id, ravi)).status, 200, 'a cancelled one can leave the list');
   assert.equal((await call(`/expenses/${theirs.id}`, { method: 'DELETE', user: ravi })).status, 409);
   assert.ok((await listed()).every(({ removedAt }) => removedAt));
+
+  // Once Ravi has paid his part, the amount can grow but not shrink, and his share stays above what he paid.
+  const trip = await (await add(randomUUID(), { title: 'trip', amount: 300 })).json();
+  const change = (amount, participants = dinner.participants, splitType = 'EQUAL') =>
+    call(`/expenses/${trip.id}`, { method: 'PUT', body: { title: 'trip', amount, splitType, participants } });
+  assert.equal((await change(270)).status, 200, 'nobody has paid yet');
+  assert.equal((await change(300)).status, 200);
+  const raviPays = { fromUserId: ravi, toUserId: asha, amount: 100, expenseId: trip.id };
+  assert.equal((await call(`/groups/${group}/settlements`, { method: 'POST', key: randomUUID(), body: raviPays })).status, 201);
+  const refused = await change(299.99);
+  assert.equal(refused.status, 409);
+  assert.match(JSON.stringify(await refused.json()), /cannot be less than/);
+  assert.equal((await change(600, [{ userId: asha }, { userId: meera }])).status, 409, 'whoever paid stays in it');
+  const exact = [[asha, 300], [ravi, 99], [meera, 201]].map(([userId, amount]) => ({ userId, amount }));
+  assert.equal((await change(600, exact, 'AMOUNT')).status, 409, 'nor less than was paid');
+  assert.equal((await change(600)).status, 200, 'more is fine');
+  assert.equal(left((await listed()).find(({ id }) => id === trip.id), ravi), 100);
 });
