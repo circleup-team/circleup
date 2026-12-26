@@ -1,5 +1,6 @@
 import { useRef, useState, type CSSProperties, type WheelEvent } from 'react';
-import { isFlagOn } from '../../shared/flags/index.ts';
+import { Icon } from '../../components/ui/index.ts';
+import { groupSort, usePreference, type GroupSort } from '../../shared/preferences/index.ts';
 import {
   ACCENT_PRESETS,
   INTERFACE_SCALE_LABELS,
@@ -14,53 +15,19 @@ import {
   setReducedMotion,
   setThemeMode,
   useTheme,
-  type ThemeMode,
 } from '../../shared/theme/index.ts';
-import { Icon, Modal, type IconName } from '../ui/index.ts';
+import { THEMES } from './appearanceChoices.ts';
 import {
   AppearanceLivePreview,
   ChatThemesSubView,
   ChatWallpaperSubView,
   NameColorSubView,
-} from './SettingsAppearanceViews.tsx';
-import './settings.css';
-
-export type GroupSort = 'recent' | 'createdAt' | 'name';
+} from './AppearanceSubViews.tsx';
+import { Switch } from './Switch.tsx';
 
 type AppearanceView = 'home' | 'chatThemes' | 'wallpaper' | 'nameColor';
 
-const THEMES: readonly { mode: ThemeMode; label: string }[] = [
-  { mode: 'system', label: 'System' },
-  { mode: 'dark', label: 'Dark' },
-  { mode: 'light', label: 'Light' },
-];
-
-const LINKS: readonly { path: string; label: string; icon: IconName; visible?: () => boolean }[] = [
-  { path: '/account', label: 'Profile and password', icon: 'user' },
-  { path: '/notifications', label: 'Notifications', icon: 'bell' },
-  { path: '/calls', label: 'Call alerts and ringtone', icon: 'phone' },
-  {
-    path: '/blocked-users',
-    label: 'Blocked users',
-    icon: 'shield',
-    visible: () => isFlagOn('FEATURE_USER_BLOCKS'),
-  },
-];
-
-export interface SettingsModalProps {
-  open: boolean;
-  onClose: () => void;
-  sort: GroupSort;
-  onSortChange: (sort: GroupSort) => void;
-  onNavigate: (path: string) => void;
-}
-
-function SettingsContent({
-  sort,
-  onSortChange,
-  onClose,
-  onNavigate,
-}: Omit<SettingsModalProps, 'open'>) {
+export function AppearanceSettings() {
   const {
     mode,
     dark,
@@ -72,6 +39,7 @@ function SettingsContent({
     wallpaper,
     nameColor,
   } = useTheme();
+  const sort = usePreference(groupSort);
   const [view, setView] = useState<AppearanceView>('home');
   const [navDir, setNavDir] = useState<'forward' | 'back' | null>(null);
   const [scaleExpanded, setScaleExpanded] = useState(false);
@@ -106,7 +74,6 @@ function SettingsContent({
           msgRadius={msgRadius}
           msgFontSize={msgFontSize}
           onBack={() => goTo('home', 'back')}
-          onClose={onClose}
         />
       </div>
     );
@@ -122,7 +89,6 @@ function SettingsContent({
           msgFontSize={msgFontSize}
           wallpaper={wallpaper}
           onBack={() => goTo('home', 'back')}
-          onClose={onClose}
         />
       </div>
     );
@@ -135,7 +101,6 @@ function SettingsContent({
           dark={dark}
           nameColor={nameColor}
           onBack={() => goTo('home', 'back')}
-          onClose={onClose}
         />
       </div>
     );
@@ -146,26 +111,6 @@ function SettingsContent({
 
   return (
     <div key="home" className={['cu-appearance-shell', animClass].filter(Boolean).join(' ')}>
-      <div className="cu-appearance-header">
-        <button
-          type="button"
-          className="cu-appearance-back"
-          aria-label="Back"
-          onClick={onClose}
-        >
-          <Icon name="chevronLeft" size={20} />
-        </button>
-        <h3 className="cu-appearance-title">Appearance</h3>
-        <button
-          type="button"
-          className="cu-icon-close"
-          aria-label="Close dialog"
-          onClick={onClose}
-        >
-          ×
-        </button>
-      </div>
-
       <AppearanceLivePreview
         dark={dark}
         accent={accent}
@@ -179,7 +124,7 @@ function SettingsContent({
         ref={cardsRowRef}
         className="cu-theme-cards-row"
         role="group"
-        aria-label="Chat themes"
+        aria-label="Colour theme"
         onWheel={handleCardsWheel}
       >
         {ACCENT_PRESETS.map((item) => {
@@ -220,8 +165,7 @@ function SettingsContent({
       </div>
 
       <div className="cu-settings-groups">
-        {/* Group 1: Navigation rows */}
-        <div className="cu-settings-group">
+        <div className="cu-settings-pill-group">
           <button
             type="button"
             className="cu-settings-pill-row"
@@ -256,8 +200,7 @@ function SettingsContent({
           </button>
         </div>
 
-        {/* Group 2: Theme toggles */}
-        <div className="cu-settings-group">
+        <div className="cu-settings-pill-group">
           <button
             type="button"
             role="switch"
@@ -291,8 +234,7 @@ function SettingsContent({
           </button>
         </div>
 
-        {/* Group 3: Scale */}
-        <div className="cu-settings-group">
+        <div className="cu-settings-pill-group">
           <button
             type="button"
             aria-expanded={scaleExpanded}
@@ -329,26 +271,21 @@ function SettingsContent({
         </div>
       </div>
 
-      {/* Preserved appearance & account settings */}
       <div className="cu-settings-more">
-        <div className="cu-settings-segmented" role="radiogroup" aria-label="Theme mode">
-          {THEMES.map((theme) => {
-            const selected = mode === theme.mode;
-            return (
-              <button
-                key={theme.mode}
-                type="button"
-                role="radio"
-                aria-checked={selected}
-                className={['cu-settings-seg-btn', selected ? 'cu-settings-seg-btn-active' : '']
-                  .filter(Boolean)
-                  .join(' ')}
-                onClick={() => setThemeMode(theme.mode)}
-              >
-                {theme.label}
-              </button>
-            );
-          })}
+        <div className="cu-settings-segmented" role="radiogroup" aria-label="Theme">
+          {THEMES.map((theme) => (
+            <button
+              key={theme.mode}
+              type="button"
+              role="radio"
+              aria-checked={mode === theme.mode}
+              className={`cu-settings-seg-btn${mode === theme.mode ? ' cu-settings-seg-btn-active' : ''}`}
+              onClick={() => setThemeMode(theme.mode)}
+            >
+              <Icon name={theme.icon} size={18} />
+              {theme.label}
+            </button>
+          ))}
         </div>
 
         <label className="cu-slider-card">
@@ -381,68 +318,27 @@ function SettingsContent({
           />
         </label>
 
-        <div className="cu-settings-toggle-row">
-          <div>
-            <span className="cu-settings-label">Reduced motion</span>
-            <span className="cu-settings-hint">Simplify transitions and animations</span>
-          </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={reducedMotion}
-            aria-label="Reduced motion"
-            className={['cu-switch', reducedMotion ? 'cu-switch-on' : ''].filter(Boolean).join(' ')}
-            onClick={() => setReducedMotion(!reducedMotion)}
-          >
-            <span className="cu-switch-thumb" />
-          </button>
-        </div>
-
-        <label className="cu-settings-row">
-          Sort groups by
-          <select
-            className="cu-groups-select"
-            value={sort}
-            onChange={(event) => onSortChange(event.target.value as GroupSort)}
-          >
-            <option value="recent">Latest message</option>
-            <option value="createdAt">Newest group</option>
-            <option value="name">Name (A-Z)</option>
-          </select>
-        </label>
-
-        <div className="cu-settings-links">
-          {LINKS.filter((link) => (link.visible ? link.visible() : true)).map((link) => (
-            <button
-              key={link.path}
-              type="button"
-              className="cu-popup-item"
-              onClick={() => {
-                onClose();
-                onNavigate(link.path);
-              }}
+        <section className="cu-settings-group">
+          <label className="cu-settings-choice cu-settings-select">
+            <span>Sort groups by</span>
+            <select
+              className="cu-groups-select"
+              value={sort}
+              onChange={(event) => groupSort.set(event.target.value as GroupSort)}
             >
-              <Icon name={link.icon} />
-              <span className="cu-popup-label">{link.label}</span>
-            </button>
-          ))}
-        </div>
+              <option value="recent">Latest message</option>
+              <option value="createdAt">Newest group</option>
+              <option value="name">Name (A-Z)</option>
+            </select>
+          </label>
+          <Switch
+            label="Reduced motion"
+            hint="Fewer transitions and animations"
+            on={reducedMotion}
+            onChange={setReducedMotion}
+          />
+        </section>
       </div>
     </div>
-  );
-}
-
-export function SettingsModal({ open, onClose, sort, onSortChange, onNavigate }: SettingsModalProps) {
-  return (
-    <Modal open={open} onClose={onClose} title="Settings" size="lg" className="cu-settings-modal" hideHeader>
-      {open && (
-        <SettingsContent
-          sort={sort}
-          onSortChange={onSortChange}
-          onClose={onClose}
-          onNavigate={onNavigate}
-        />
-      )}
-    </Modal>
   );
 }

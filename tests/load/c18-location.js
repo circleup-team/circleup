@@ -5,11 +5,13 @@ import ws from 'k6/ws';
 import { Counter, Trend } from 'k6/metrics';
 import { SharedArray } from 'k6/data';
 import exec from 'k6/execution';
+import { assertLocalBase } from './local-only.mjs';
 
 // One isolated synthetic group, 500 existing LIVE sessions and a distinct observer.
 const owners = new SharedArray('owners', () =>
   validateFixtures(JSON.parse(open(__ENV.OWNERS_FILE)), __ENV.GROUP_ID, __ENV.VIEWER_TOKEN));
 const base = __ENV.BASE || 'https://localhost:9443';
+assertLocalBase(base, __ENV);
 const latency = new Trend('position_delivery_ms', true);
 const preconnect = __ENV.PRECONNECT === '1';
 const connected = new Counter('observer_connected');

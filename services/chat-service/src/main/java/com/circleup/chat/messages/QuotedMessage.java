@@ -17,11 +17,12 @@ public record QuotedMessage(UUID messageId, UUID senderId, String body, boolean 
         }
         String text = entity.getBody();
         if (text == null || text.isBlank()) {
-            text = entity.getType() == MessageType.PHOTO
-                    ? "Photo"
-                    : entity.getType() == MessageType.FILE
-                            ? "File: " + (entity.getAttachmentFileName() == null ? "file" : entity.getAttachmentFileName())
-                            : "";
+            text = switch (entity.getType()) {
+                case PHOTO -> "Photo";
+                case VOICE -> "Voice message";
+                case FILE -> "File: " + (entity.getAttachmentFileName() == null ? "file" : entity.getAttachmentFileName());
+                default -> "";
+            };
         }
         return new QuotedMessage(entity.getId(), entity.getSenderId(), preview(text), false);
     }

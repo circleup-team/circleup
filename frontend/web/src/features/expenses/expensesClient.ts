@@ -17,7 +17,18 @@ export interface Expense {
   status: string;
   /** null on expenses made before it was stored. */
   splitType?: SplitMode | null;
-  splits: { userId: string; share: number }[];
+  /** outstanding: what the member still owes on this expense; only in the group's list. */
+  splits: { userId: string; share: number; outstanding?: number }[];
+}
+
+/** A payment between two members, recorded by hand or paid online. */
+export interface Settlement {
+  id: string;
+  fromUserId: string;
+  toUserId: string;
+  amount: number;
+  currency: string;
+  createdAt: string;
 }
 
 interface Balances {
@@ -45,8 +56,8 @@ export function debtToSettle(debts: readonly Debt[], userId: string | null, paye
 export function createExpensesClient(fetch: AuthorizedFetch, groupId: string) {
   const path = '/groups/' + encodeURIComponent(groupId);
 
-  async function request<T>(route: string, init?: RequestInit, base = path): Promise<T> {
-    const response = await fetch(base + route, init);
+  async function request<T>(route: string, init?: RequestInit): Promise<T> {
+    const response = await fetch(path + route, init);
     if (!response.ok) {
       const body = await response.json().catch(() => null) as { message?: string } | null;
       throw new Error(body?.message || 'Expense request failed (' + response.status + ').');
@@ -56,12 +67,14 @@ export function createExpensesClient(fetch: AuthorizedFetch, groupId: string) {
 
   return {
     list: () => request<{ items: Expense[] }>('/expenses'),
-    get: (expenseId: string) => request<Expense>('/expenses/' + encodeURIComponent(expenseId), undefined, ''),
     balances: () => request<Balances>('/balances'),
-    create: (draft: ExpenseDraft) =>
+    /** The latest payments, newest first. */
+    settlements: () => request<{ items: Settlement[] }>('/settlements'),
+    /** A retry with the same key returns the expense the first try saved. */
+    create: (draft: ExpenseDraft, key: string) =>
       request<Expense>('/expenses', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
         body: JSON.stringify({ ...draft, currency: 'INR' }),
       }),
     settle: (debt: Debt, key: string) =>

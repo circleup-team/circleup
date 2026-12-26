@@ -43,6 +43,8 @@ import org.springframework.stereotype.Service;
 @Service
 public class MessageService {
 
+    public static final int MAX_VOICE_MS = 5 * 60 * 1000;
+
     public static final int DEFAULT_PAGE_SIZE = 50;
     public static final int MAX_PAGE_SIZE = 100;
     /** Longest SYSTEM message, in characters (the most R-CHAT-2 allows a member). */
@@ -52,6 +54,8 @@ public class MessageService {
     public static final int MAX_CARD_PREVIEW_LENGTH = 300;
 
     public static final int MAX_SEARCH_LENGTH = 100;
+    /** Pins ended in one run of {@link PinExpiryJob}. */
+    static final int MAX_EXPIRED_PINS = 200;
     /** Later than any message: where a search without {@code before} starts. */
     private static final Instant END_OF_TIME = Instant.parse("9999-01-01T00:00:00Z");
     private static final Logger log = LoggerFactory.getLogger(MessageService.class);
@@ -76,6 +80,12 @@ public class MessageService {
     private boolean photosOn = true;
     @Value("${FEATURE_CHAT_FILES:true}")
     private boolean filesOn = true;
+    @Value("${FEATURE_SHARED_MEDIA:true}")
+    private boolean sharedOn = true;
+    @Value("${FEATURE_DIRECT_CARDS:true}")
+    private boolean directCards = true;
+    @Value("${FEATURE_VOICE_MESSAGES:true}")
+    private boolean voiceOn = true;
     @Value("${FEATURE_EDIT_MESSAGE:true}")
     private boolean editEnabled = true;
     @Value("${FEATURE_PIN_MESSAGE:true}")
@@ -191,7 +201,7 @@ public class MessageService {
     }
 
     /**
-     * Stores a {@code PHOTO} or {@code FILE} message pointing at an attachment already uploaded to
+     * Stores a {@code PHOTO}, {@code FILE} or {@code VOICE} message pointing at an attachment already uploaded to
      * Media Service, with an optional caption.
      */
     public SendResult sendAttachment(
@@ -217,8 +227,17 @@ public class MessageService {
                 throw new ChatException(Reason.NOT_FOUND, "Chat files are turned off");
             }
             type = MessageType.FILE;
+        } else if ("VOICE".equals(rawKind)) {
+            if (!voiceOn) {
+                throw new ChatException(Reason.NOT_FOUND, "Voice messages are turned off");
+            }
+            type = MessageType.VOICE;
         } else {
-            throw new ChatException(Reason.BAD_REQUEST, "attachment.kind must be IMAGE, PHOTO, or FILE");
+            throw new ChatException(Reason.BAD_REQUEST, "attachment.kind must be IMAGE, PHOTO, FILE, or VOICE");
+        }
+        Integer durationMs = type == MessageType.VOICE ? attachment.durationMs() : null;
+        if (type == MessageType.VOICE && (durationMs == null || durationMs < 1 || durationMs > MAX_VOICE_MS)) {
+            throw new ChatException(Reason.BAD_REQUEST, "A voice message can be at most 5 minutes long");
         }
 
         String fileName = attachment.fileName() == null ? "" : attachment.fileName().strip();
@@ -242,6 +261,7 @@ public class MessageService {
         if (!rules.chatEnabled()) {
             throw new ChatException(Reason.FORBIDDEN, "Chat is turned off");
         }
+        membership.requireCanWriteDirect(groupId, sender.userId(), rules);
         if (storedBody != null && storedBody.codePointCount(0, storedBody.length()) > rules.maxMessageLength()) {
             throw new ChatException(Reason.BAD_REQUEST,
                     "Caption must be at most " + rules.maxMessageLength() + " characters");
@@ -274,6 +294,7 @@ public class MessageService {
                 fileName,
                 contentType,
                 sizeBytes,
+                durationMs,
                 now()
         );
         MessageDto stored;
@@ -359,9 +380,10 @@ public class MessageService {
     }
 
     /**
-     * Pins an active message in a group chat (owner/admin only) and broadcasts {@code MESSAGE_PINNED}.
+     * Pins an active message in a group chat (owner/admin only) for {@code duration} and broadcasts
+     * {@code MESSAGE_PINNED}. Pinning it again starts the time anew.
      */
-    public MessageDto pin(CurrentUser actor, UUID groupId, UUID messageId) {
+    public MessageDto pin(CurrentUser actor, UUID groupId, UUID messageId, PinDuration duration) {
         if (!pinEnabled) {
             throw new ChatException(Reason.NOT_FOUND, "Message pinning is switched off");
         }
@@ -379,7 +401,8 @@ public class MessageService {
         if (message.getType() == MessageType.SYSTEM) {
             throw new ChatException(Reason.BAD_REQUEST, "System messages cannot be pinned");
         }
-        message.pin(actor.userId(), now());
+        Instant pinnedAt = now();
+        message.pin(actor.userId(), pinnedAt, duration.endsAt(pinnedAt));
         MessageDto pinned = toDtos(List.of(messageRepository.saveAndFlush(message)), actor.userId()).getFirst();
         events.publish(ChatEvent.messagePinned(pinned, actor.userId()));
         return pinned;
@@ -417,7 +440,29 @@ public class MessageService {
             throw new ChatException(Reason.NOT_FOUND, "Message pinning is switched off");
         }
         membership.requireMember(groupId, userId);
-        return toDtos(messageRepository.findPinned(groupId), userId);
+        return toDtos(messageRepository.findPinned(groupId, now()), userId);
+    }
+
+    /**
+     * Ends the pins whose time is over and broadcasts {@code MESSAGE_UNPINNED} for each, without an
+     * acting member. A pin that fails is tried again on the next run.
+     */
+    public int expirePins() {
+        Instant now = now();
+        int ended = 0;
+        for (UUID messageId : messageRepository.findExpiredPins(now, PageRequest.of(0, MAX_EXPIRED_PINS))) {
+            try {
+                if (messageRepository.endPin(messageId, now) == 0) {
+                    continue;
+                }
+                ended++;
+                messageRepository.findById(messageId).ifPresent(message -> events.publish(ChatEvent.messageUnpinned(
+                        message.getGroupId(), messageId, null, toDtos(List.of(message), null).getFirst())));
+            } catch (RuntimeException ex) {
+                log.warn("Could not end the pin of message {}", messageId, ex);
+            }
+        }
+        return ended;
     }
 
     /**
@@ -482,6 +527,33 @@ public class MessageService {
     }
 
     /**
+     * Stores a call between two people that is over, as a message from its caller, and publishes it.
+     * There is one per call, so posting it again returns the first. Nobody is notified: Call Service
+     * tells about missed calls itself.
+     */
+    public MessageDto postCall(UUID conversationId, UUID callerId, UUID callId, CallInfo call, String text) {
+        Optional<SendResult> posted = findCard(callerId, conversationId, MessageType.CALL, callId);
+        if (posted.isPresent()) {
+            return posted.get().message();
+        }
+        MessageDto stored;
+        try {
+            stored = MessageDto.from(messageRepository.saveAndFlush(
+                    MessageEntity.call(conversationId, callerId, callId, call, text, now())));
+        } catch (DataIntegrityViolationException ex) {
+            // The same call got in first.
+            return findCard(callerId, conversationId, MessageType.CALL, callId).orElseThrow(() -> ex).message();
+        }
+        events.publish(ChatEvent.message(stored));
+        return stored;
+    }
+
+    /** Has the members who have the chat open load their cards of {@code type} again. */
+    public void cardsChanged(UUID conversationId, MessageType type) {
+        events.publish(ChatEvent.cardsChanged(conversationId, type));
+    }
+
+    /**
      * Stores a card about {@code referenceId}, something of {@code senderId} in the service that
      * owns {@code type}, publishes it and notifies the members who are away. There is one card per thing
      * and conversation, so posting it again returns the first one, even if it was deleted since.
@@ -511,7 +583,7 @@ public class MessageService {
                     "Preview must be 1 to " + MAX_CARD_PREVIEW_LENGTH + " characters");
         }
         membership.requireMember(conversationId, senderId);
-        if (membership.isDirect(conversationId)
+        if (!directCards && membership.isDirect(conversationId)
                 && (type == MessageType.EXPENSE || type == MessageType.EVENT || type == MessageType.PAYMENT)) {
             throw new ChatException(Reason.FORBIDDEN, type + " cards are not available in direct chats");
         }
@@ -559,10 +631,7 @@ public class MessageService {
      *                       non-member, UNAVAILABLE when Group Service cannot answer
      */
     public MessageHistoryResponse history(UUID userId, UUID groupId, UUID before, Integer limit) {
-        int size = limit == null ? DEFAULT_PAGE_SIZE : limit;
-        if (size < 1 || size > MAX_PAGE_SIZE) {
-            throw new ChatException(Reason.BAD_REQUEST, "limit must be between 1 and " + MAX_PAGE_SIZE);
-        }
+        int size = pageSize(limit);
         membership.requireMember(groupId, userId);
 
         PageRequest page = PageRequest.of(0, size + 1);
@@ -600,23 +669,55 @@ public class MessageService {
         if (query.isEmpty() || query.codePointCount(0, query.length()) > MAX_SEARCH_LENGTH) {
             throw new ChatException(Reason.BAD_REQUEST, "q must be 1 to " + MAX_SEARCH_LENGTH + " characters");
         }
+        int size = pageSize(limit);
+        membership.requireMember(groupId, userId);
+        Instant beforeTime = beforeTime(groupId, before);
+        UUID beforeId = before == null ? groupId : before;
+        // Taken literally: "50%" finds "50%", not everything after 50.
+        String pattern = "%" + query.toLowerCase(Locale.ROOT).replaceAll("([!%_])", "!$1") + "%";
+        return searchPage(messageRepository.search(groupId, pattern, beforeTime, beforeId,
+                PageRequest.of(0, size + 1)), size, userId);
+    }
+
+    /**
+     * Up to {@code limit} messages of the group with a photo ({@code MEDIA}), a file ({@code FILES}) or a
+     * web address ({@code LINKS}), newest first. With {@code before}, only those older than that message.
+     *
+     * @throws ChatException as {@link #search}; NOT_FOUND when the lists are switched off
+     */
+    public MessageSearchResponse shared(UUID userId, UUID groupId, String rawKind, UUID before, Integer limit) {
+        if (!sharedOn) {
+            throw new ChatException(Reason.NOT_FOUND, "Shared media is switched off");
+        }
+        SharedKind kind = SharedKind.of(rawKind);
+        int size = pageSize(limit);
+        membership.requireMember(groupId, userId);
+        Instant beforeTime = beforeTime(groupId, before);
+        UUID beforeId = before == null ? groupId : before;
+        PageRequest page = PageRequest.of(0, size + 1);
+        return searchPage(switch (kind) {
+            case MEDIA -> messageRepository.findShared(groupId, List.of(MessageType.PHOTO), beforeTime, beforeId, page);
+            case FILES -> messageRepository.findShared(groupId, List.of(MessageType.FILE), beforeTime, beforeId, page);
+            case LINKS -> messageRepository.search(groupId, "%http%://_%", beforeTime, beforeId, page);
+        }, size, userId);
+    }
+
+    private static int pageSize(Integer limit) {
         int size = limit == null ? DEFAULT_PAGE_SIZE : limit;
         if (size < 1 || size > MAX_PAGE_SIZE) {
             throw new ChatException(Reason.BAD_REQUEST, "limit must be between 1 and " + MAX_PAGE_SIZE);
         }
-        membership.requireMember(groupId, userId);
-        Instant beforeTime = END_OF_TIME;
-        UUID beforeId = groupId;
-        if (before != null) {
-            beforeId = before;
-            beforeTime = messageRepository.findByIdAndGroupId(before, groupId)
-                    .orElseThrow(() -> new ChatException(Reason.BAD_REQUEST, "before is not a message of this group"))
-                    .getCreatedAt();
-        }
-        // Taken literally: "50%" finds "50%", not everything after 50.
-        String pattern = "%" + query.toLowerCase(Locale.ROOT).replaceAll("([!%_])", "!$1") + "%";
-        List<MessageEntity> found = messageRepository.search(groupId, pattern, beforeTime, beforeId,
-                PageRequest.of(0, size + 1));
+        return size;
+    }
+
+    private Instant beforeTime(UUID groupId, UUID before) {
+        return before == null ? END_OF_TIME : messageRepository.findByIdAndGroupId(before, groupId)
+                .orElseThrow(() -> new ChatException(Reason.BAD_REQUEST, "before is not a message of this group"))
+                .getCreatedAt();
+    }
+
+    /** @param found one more than fits when there are older ones */
+    private MessageSearchResponse searchPage(List<MessageEntity> found, int size, UUID userId) {
         boolean hasMore = found.size() > size;
         List<MessageDto> items = toDtos(found.subList(0, Math.min(size, found.size())), userId);
         return new MessageSearchResponse(items, hasMore, hasMore ? items.getLast().messageId() : null);

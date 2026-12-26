@@ -2,13 +2,8 @@ import { useEffect, useState } from 'react';
 import { Button, Icon, Modal } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
 import { formatFileSize } from './chatLogic.ts';
+import { resolveMediaUrl } from './mediaUrl.ts';
 import type { ChatAttachmentDto } from './types.ts';
-
-function resolveMediaUrl(apiBaseUrl: string, path: string): string {
-  if (/^https?:\/\//i.test(path)) return path;
-  const origin = apiBaseUrl.trim().replace(/\/+$/, '').replace(/\/api\/v1$/i, '');
-  return `${origin}${path.startsWith('/') ? '' : '/'}${path}`;
-}
 
 /**
  * Loads an authenticated photo or file from Media Service (APISIX) using the bearer token,

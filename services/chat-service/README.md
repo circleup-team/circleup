@@ -12,7 +12,7 @@ Service asks Group Service (`IsMember`, gRPC 9087) on every request.
 
 | Method and path | What it does |
 | --- | --- |
-| `POST /api/v1/groups/{groupId}/messages` | Sends `{"body":"...","clientMessageId":"<uuid, optional>","replyToId":"<uuid, optional>"}`. `replyToId` must be a member's message of the same group that is not deleted, else 400. 201 with the message. Resending with the same `clientMessageId` returns the stored message with 200, so a retry after a timeout never posts twice. |
+| `POST /api/v1/groups/{groupId}/messages` | Sends `{"body":"...","clientMessageId":"<uuid, optional>","replyToId":"<uuid, optional>"}`. `replyToId` must be a member's message of the same group that is not deleted, else 400. 201 with the message. Resending with the same `clientMessageId` returns the stored message with 200, so a retry after a timeout never posts twice. With `"attachment":{"attachmentId","kind","fileName","contentType","sizeBytes","durationMs"}` it sends what was uploaded to Media Service (`IMAGE`, `FILE`, or `VOICE` with its length, at most 5 minutes; `FEATURE_VOICE_MESSAGES`), and `body` is an optional caption. |
 | `GET /api/v1/groups/{groupId}/messages?before=&limit=` | History, oldest first. `limit` 1 to 100 (default 50). Pass the `nextBefore` of a page as `before` to get older messages; `hasMore` says whether there are any. |
 | `GET /api/v1/groups/{groupId}/messages/search?q=&before=&limit=` | Members' messages that contain `q` (1 to 100 characters, any case, taken literally) in the whole history, newest first: `{"items","hasMore","nextBefore"}`. Pages work as in the history. 404 with `FEATURE_CHAT_SEARCH` off. |
 | `DELETE /api/v1/groups/{groupId}/messages/{messageId}` | Deletes one of your own messages: 200 with it, now `deleted` and without `body`. The row stays so the history keeps its place. Someone else's message or a SYSTEM one: 403; not in this group: 404. Deleting again returns it unchanged. |
@@ -21,7 +21,12 @@ Service asks Group Service (`IsMember`, gRPC 9087) on every request.
 | `GET /api/v1/groups/{groupId}/messages/reads` | `{"groupId","members":[{"userId","lastReadAt"}]}`: how far every other current member has read (`createdAt` of the newest message they read, null if none). For the read ticks; 404 with `FEATURE_READ_TICKS` off. |
 | `PUT /api/v1/groups/{groupId}/messages/{messageId}/reaction` | `{"emoji":"👍"}` puts your emoji on a message, in place of the one you had. One of 👍 ❤️ 😂 😮 😢 🙏 🔥 🎉. 204; 404 for a deleted or SYSTEM message, or with `FEATURE_MESSAGE_REACTIONS` off; 403 when chat is off for you (R-CHAT-1). |
 | `DELETE /api/v1/groups/{groupId}/messages/{messageId}/reaction` | Takes your emoji off. 204, also when there was none. |
-| `GET /api/v1/groups/{groupId}/presence` | `{"groupId","members":[{"userId","online","lastSeenAt"}]}` for every current member. Members only, so people who share no group cannot see it of each other. 404 with `FEATURE_PRESENCE` off. |
+| `POST /api/v1/groups/{groupId}/messages/{messageId}/pin` | `{"duration":"24h"}`, `"7d"` or `"always"` pins the message (group owner and admins). Without a body the pin stays; any other value: 400. Pinning again starts the time anew. The message then has `pinnedAt`, `pinnedBy` and `pinnedUntil` (null: stays). |
+| `DELETE /api/v1/groups/{groupId}/messages/{messageId}/pin` | Unpins it (group owner and admins). |
+| `GET /api/v1/groups/{groupId}/pinned` | The messages pinned now, newest pin first. A pin whose time is over is not in it. |
+| `GET /api/v1/groups/{groupId}/presence` | `{"groupId","members":[{"userId","online","lastSeenAt","hidden"}]}` for every current member. Someone who shows their last seen to nobody has `hidden: true`, `online: false` and no `lastSeenAt`, except in their own answer. Members only, so people who share no group cannot see it of each other. 404 with `FEATURE_PRESENCE` off. |
+| `GET /api/v1/chat/privacy` | `{"lastSeen":"EVERYONE"}` or `"NOBODY"`: who sees the caller online and their last seen. 404 with `FEATURE_LAST_SEEN_PRIVACY` off; what people chose still counts then. |
+| `PUT /api/v1/chat/privacy` | The same body sets it; anything else: 400. |
 | `GET /api/v1/chat/rules/effective` | The chat rules that apply to the caller. |
 | `GET /api/v1/admin/chat/rules` | Admins: every rule row. |
 | `PUT /api/v1/admin/chat/rules/{scope}/{scopeId}` | Admins: replace the rules of `GLOBAL/GLOBAL`, `REGION/{region}` or `ORG/{orgId}`. Each change is written to `audit_log`. |
@@ -33,7 +38,8 @@ the per-minute limit; 503 Group Service not reachable.
 A message is a JSON object with `messageId`, `groupId`, `senderId` (null for
 SYSTEM), `type`, `body` (null once deleted), `createdAt` and `deleted`. `type` is
 `TEXT`, `SYSTEM`, `POLL` or a card: `PHOTO`, `VOICE`, `FILE`, `EXPENSE`, `EVENT`,
-`LOCATION` or `PAYMENT` (see "Cards"). A reply also has `replyTo`: `messageId`, `senderId`, `body` (the
+`LOCATION` or `PAYMENT` (see "Cards"), or `CALL` for a call between two people. A `CALL` message has `call` with
+`video`, `outcome` (`ANSWERED`, `MISSED`, `DECLINED` or `CANCELLED`) and `durationSeconds`. A reply also has `replyTo`: `messageId`, `senderId`, `body` (the
 first 200 characters, null once deleted) and `deleted` of the message it answers. A message with reactions has `reactions`:
 `[{"emoji","userIds"}]`.
 
@@ -101,6 +107,18 @@ Cards act like members' messages: they go live, notify away members and can be
 answered, pinned, reacted to and deleted by the sender. They cannot be edited or
 forwarded, and search covers only text.
 
+Direct chats take cards too (`FEATURE_DIRECT_CARDS`). An owning service checks who is
+in one with the gRPC method `GetDirectParticipants`. Call Service posts ended direct
+calls with `PostDirectCallMessage` (`FEATURE_CALL_MESSAGES`), once per call.
+
+## Shared media and mute
+
+- `GET /api/v1/groups/{groupId}/messages/shared?kind=MEDIA|FILES|LINKS&before&limit`:
+  the photos, files or messages with links of a chat, newest first
+  (`FEATURE_SHARED_MEDIA`). Works for groups and direct chats, members only.
+- `PUT /api/v1/chats/direct/{conversationId}/mute` with `{"muted":true}`: no
+  notifications from this direct chat for the caller (`FEATURE_DIRECT_CHAT_MUTE`).
+
 ## Conversations
 
 `conversations` has one row per chat, with `type` `GROUP` or `DIRECT`. A group's
@@ -114,7 +132,8 @@ Membership of every conversation is still asked of Group Service (`MembershipGua
 The `FEATURE_*` values come from `config/feature-flags.env`, shared with the web
 app. Used here: `FEATURE_READ_TICKS`, `FEATURE_TYPING_INDICATOR`,
 `FEATURE_PRESENCE`, `FEATURE_MESSAGE_REPLIES`,
-`FEATURE_MESSAGE_REACTIONS`, `FEATURE_CHAT_SEARCH`. Recreate the container after a
+`FEATURE_MESSAGE_REACTIONS`, `FEATURE_CHAT_SEARCH`, `FEATURE_VOICE_MESSAGES`,
+`FEATURE_DIRECT_CARDS`, `FEATURE_CALL_MESSAGES`, `FEATURE_SHARED_MEDIA`, `FEATURE_DIRECT_CHAT_MUTE`. Recreate the container after a
 change. A flag that is not set counts as on.
 
 ## Rules
@@ -137,6 +156,11 @@ count, messages are allowed rather than blocked.
 counts), `rules` and `audit_log`. `V2` adds `messages.reply_to_id`,
 `V3` the table `message_reactions`, `V4` polls, `V5` edit, forward and pin,
 `V6` `messages.reference_id`, the card types and `conversations`.
+`V10` adds `last_seen_hidden`, one row for each user who hides their last seen.
+`V12` adds the `CALL` type with its columns, `direct_chat_mutes` and an index for shared media.
+`V9` adds `messages.pinned_until`; pins made before it stay. A job looks every 15 s
+(`circleup.chat.pins.expiry-interval`) for pins whose time is over, takes them off and sends
+`MESSAGE_UNPINNED` to the open chats.
 
 ## Local setup
 

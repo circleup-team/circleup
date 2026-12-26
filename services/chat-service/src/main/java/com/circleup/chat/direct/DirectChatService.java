@@ -12,6 +12,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -40,6 +41,9 @@ public class DirectChatService {
 
     @Value("${FEATURE_DIRECT_CHAT:true}")
     private boolean enabled = true;
+
+    @Value("${FEATURE_DIRECT_CHAT_MUTE:true}")
+    private boolean muteEnabled = true;
 
     @Autowired
     public DirectChatService(
@@ -71,7 +75,7 @@ public class DirectChatService {
         }
         Optional<DirectConversation> existing = store.findByPair(caller.userId(), targetUserId);
         if (existing.isPresent()) {
-            return toDto(caller, existing.get());
+            return toDto(caller, existing.get()).withMuted(mutedBy(caller).contains(existing.get().conversationId()));
         }
 
         EffectiveChatRules rules = ruleService.getEffectiveRules(caller.orgId(), caller.region());
@@ -103,8 +107,9 @@ public class DirectChatService {
         if (!enabled) {
             throw new ChatException(Reason.NOT_FOUND, "Direct chats are switched off");
         }
+        Set<UUID> muted = mutedBy(caller);
         return store.listForUser(caller.userId()).stream()
-                .map(conv -> toDto(caller, conv))
+                .map(conv -> toDto(caller, conv).withMuted(muted.contains(conv.conversationId())))
                 .toList();
     }
 
@@ -118,7 +123,25 @@ public class DirectChatService {
         UUID peerId = pair.peerOf(caller.userId());
         DirectConversation conv = store.findByPair(caller.userId(), peerId)
                 .orElseThrow(() -> new ChatException(Reason.FORBIDDEN, MSG_NOT_PARTICIPANT));
-        return toDto(caller, conv);
+        return toDto(caller, conv).withMuted(mutedBy(caller).contains(conversationId));
+    }
+
+    /**
+     * Turns the caller's notifications from this conversation off or on.
+     *
+     * @throws ChatException NOT_FOUND with FEATURE_DIRECT_CHAT_MUTE off, FORBIDDEN for anyone but the two people
+     */
+    public DirectChatDto setMuted(CurrentUser caller, UUID conversationId, boolean muted) {
+        if (!muteEnabled) {
+            throw new ChatException(Reason.NOT_FOUND, "Muting direct chats is switched off");
+        }
+        DirectChatDto chat = getForUser(caller, conversationId);
+        store.setMuted(conversationId, caller.userId(), muted);
+        return chat.withMuted(muted);
+    }
+
+    private Set<UUID> mutedBy(CurrentUser caller) {
+        return muteEnabled ? store.mutedBy(caller.userId()) : Set.of();
     }
 
     private DirectChatDto toDto(CurrentUser caller, DirectConversation conv) {

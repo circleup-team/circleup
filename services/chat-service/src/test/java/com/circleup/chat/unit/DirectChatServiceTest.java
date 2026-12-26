@@ -171,6 +171,10 @@ class DirectChatServiceTest {
         verify(groupService).notifyUsers(eq(List.of(RAVI_ID)), eq(OfflineMemberNotifier.NOTIFICATION_TYPE),
                 eq("New direct message"), eq("Hey!"), anyMap());
 
+        when(store.mutedBy(RAVI_ID)).thenReturn(Set.of(CONV_ID));
+        notifier.messageSent(msg);
+        when(store.mutedBy(RAVI_ID)).thenReturn(Set.of());
+
         when(groupService.isBlocked(pair.low(), pair.high())).thenReturn(true);
         notifier.messageSent(msg);
         verify(groupService, org.mockito.Mockito.times(1))

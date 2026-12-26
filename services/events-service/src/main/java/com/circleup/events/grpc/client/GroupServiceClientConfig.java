@@ -2,6 +2,7 @@ package com.circleup.events.grpc.client;
 
 import com.circleup.common.grpc.MtlsChannelFactory;
 import com.circleup.proto.group.GroupServiceGrpc;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -21,10 +22,14 @@ public class GroupServiceClientConfig {
     @Bean
     public GroupServiceClient groupServiceClient(
             MtlsChannelFactory channelFactory,
-            GroupServiceClientProperties properties
+            GroupServiceClientProperties properties,
+            ObjectProvider<ChatServiceClient> chat
     ) {
-        return new GroupServiceClient(
-                GroupServiceGrpc.newBlockingStub(channelFactory.createChannel(properties.host(), properties.port())),
-                properties.deadline());
+        GroupServiceGrpc.GroupServiceBlockingStub stub =
+                GroupServiceGrpc.newBlockingStub(channelFactory.createChannel(properties.host(), properties.port()));
+        ChatServiceClient chatService = chat.getIfAvailable();
+        return chatService == null
+                ? new GroupServiceClient(stub, properties.deadline())
+                : new ConversationClient(stub, properties.deadline(), chatService);
     }
 }

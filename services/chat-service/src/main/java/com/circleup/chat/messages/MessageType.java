@@ -15,6 +15,8 @@ public enum MessageType {
     EVENT(true),
     LOCATION(true),
     PAYMENT(true),
+    /** A call between two people; posted by Call Service when it is over. The caller is the sender. */
+    CALL(false),
     /** Written by CircleUp itself, e.g. "Asha started a call" (D-20). Has no sender. */
     SYSTEM(false);
 

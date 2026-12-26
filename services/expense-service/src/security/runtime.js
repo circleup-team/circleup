@@ -12,7 +12,7 @@ import { loadServiceTls } from './tls.js';
  *  - HTTPS with the service certificate; X-User-* headers believed only from APISIX's cert
  *  - TLS material for the mTLS gRPC server (client certificate required)
  *  - an mTLS Group Service client for membership checks
- *  - an mTLS Chat Service client for expense cards, unless they are switched off
+ *  - an mTLS Chat Service client for cards and direct chats, unless both are switched off
  *
  * Without CIRCLEUP_CERTS_DIR the service refuses to start, unless CIRCLEUP_INSECURE_DEV=true
  * (laptop runs only: plain HTTP and gRPC, headers believed, no membership check).
@@ -48,7 +48,7 @@ export function createSecurityRuntime(config, log = console) {
     tls,
   });
 
-  const chatClient = config.expenseCardsEnabled
+  const chatClient = config.expenseCardsEnabled || config.paymentCardsEnabled || config.directCardsEnabled
     ? createChatClient({ ...config.chatService, protoPath: config.chatProtoPath, tls })
     : null;
 
@@ -56,7 +56,7 @@ export function createSecurityRuntime(config, log = console) {
     tls,
     chatClient,
     gatewayTrust: createApisixGatewayTrust(tls.caCertificate),
-    groupAccess: createGroupAccess(groupClient),
+    groupAccess: createGroupAccess(groupClient, config.directCardsEnabled ? chatClient : null),
     // Every connection must present a certificate issued by the CircleUp CA: APISIX, and the
     // container health check (src/healthcheck.js) with the service's own certificate.
     // gatewayTrust then decides whether the X-User-* headers on it count.

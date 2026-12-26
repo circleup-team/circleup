@@ -3,23 +3,29 @@ import {
   Alert,
   Button,
   Card,
-  Icon,
   type MenuItem,
   Spinner,
   useToast,
 } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
 import { isFlagOn } from '../../shared/flags/index.ts';
-import { UserAvatar } from '../../shared/photos/index.ts';
-import { MemberProfileModal, type ProfileSubject } from '../blocks/index.ts';
 import { startOrOpenDirectCall, useOptionalCalls } from '../calls/callsContext.ts';
 import type { CallType } from '../calls/types.ts';
+import { GroupEventsPanel } from '../events/GroupEventsPanel.tsx';
+import { eventPath } from '../events/eventLogic.ts';
+import { GroupExpensesPanel } from '../expenses/GroupExpensesPanel.tsx';
+import { SectionHeader } from '../groups/GroupHeader.tsx';
 import { emitGroupListEvent } from '../groups/groupListEvents.ts';
 import { createGroupsClient } from '../groups/groupsClient.ts';
 import type { ContactDto } from '../groups/types.ts';
 import { formatApiErrorMessage } from '../groups/validation.ts';
 import { createChatClient } from './chatClient.ts';
+import { ChatForms } from './ChatForms.tsx';
+import { chatFormItems, type ChatForm } from './chatFormItems.ts';
 import { typingLabel } from './chatLogic.ts';
+import { directChatPath, type DirectChatView } from './directChatNavigation.ts';
+import { DirectHeader } from './DirectHeader.tsx';
+import { DirectProfile } from './DirectProfile.tsx';
 import { GroupChatPanel, type ChatMember } from './GroupChatPanel.tsx';
 import { presenceLabel } from './presence.ts';
 import type { DirectChatDto } from './types.ts';
@@ -31,12 +37,20 @@ import './chat.css';
 export interface DirectChatPageProps {
   conversationId: string;
   onBackToGroups: () => void;
+  /** What of the conversation is open; each has a path of its own, so Back leads to the chat. */
+  view?: DirectChatView;
+  onNavigate?: (path: string) => void;
 }
 
 const DEFAULT_BLOCKED_NOTE =
   'You can still read the chat, but new messages cannot be sent in this conversation.';
 
-export function DirectChatPage({ conversationId, onBackToGroups }: DirectChatPageProps) {
+export function DirectChatPage({
+  conversationId,
+  onBackToGroups,
+  view = 'chat',
+  onNavigate,
+}: DirectChatPageProps) {
   const { authorizedFetch, apiBaseUrl, user } = useAuth();
   const { showToast } = useToast();
   const calls = useOptionalCalls();
@@ -54,7 +68,8 @@ export function DirectChatPage({ conversationId, onBackToGroups }: DirectChatPag
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [profileOpen, setProfileOpen] = useState(false);
+  const [form, setForm] = useState<ChatForm | null>(null);
+  const [pollOpen, setPollOpen] = useState(false);
   const [typingNames, setTypingNames] = useState<string[]>([]);
   const [callingType, setCallingType] = useState<CallType | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
@@ -109,7 +124,7 @@ export function DirectChatPage({ conversationId, onBackToGroups }: DirectChatPag
 
   const members = useMemo<ChatMember[]>(() => {
     const list: ChatMember[] = [];
-    if (user) list.push({ userId: user.id, displayName: user.name });
+    if (user) list.push({ userId: user.id, displayName: `${user.name} (You)` });
     if (directChat) list.push({ userId: directChat.peerUserId, displayName: peerName });
     return list;
   }, [directChat, peerName, user]);
@@ -122,8 +137,30 @@ export function DirectChatPage({ conversationId, onBackToGroups }: DirectChatPag
     if (isFlagOn('FEATURE_CHAT_FILES')) {
       items.push({ id: 'file', label: 'File', icon: 'file' });
     }
+    if (isFlagOn('FEATURE_DIRECT_CARDS')) {
+      items.push(...chatFormItems(setForm));
+      if (isFlagOn('FEATURE_POLLS')) {
+        items.push({ id: 'poll', label: 'Poll or checklist', icon: 'poll', onSelect: () => setPollOpen(true) });
+      }
+    }
     return items;
   }, []);
+
+  const openView = (next: DirectChatView) => onNavigate?.(directChatPath(conversationId, next));
+
+  async function toggleMute() {
+    if (!directChat) return;
+    try {
+      setDirectChat(await chatClient.setDirectChatMuted(conversationId, !directChat.muted));
+      emitGroupListEvent({ type: 'groups-changed' });
+    } catch (err) {
+      showToast({
+        tone: 'danger',
+        title: 'Could not change notifications',
+        message: formatApiErrorMessage(err, 'Try again.'),
+      });
+    }
+  }
 
   async function handleStartCall(type: CallType) {
     if (!calls || !directChat || callingType !== null) return;
@@ -188,78 +225,71 @@ export function DirectChatPage({ conversationId, onBackToGroups }: DirectChatPag
     ? null
     : (directChat.readOnlyReason?.trim() || DEFAULT_BLOCKED_NOTE);
 
+  if (view === 'info') {
+    return (
+      <DirectProfile
+        chat={directChat}
+        name={peerName}
+        status={directChat.canSend ? statusText : 'Messaging unavailable'}
+        online={peerPresence?.online}
+        contact={contact}
+        callingType={callingType}
+        onCall={directCallsAvailable ? (type) => void handleStartCall(type) : undefined}
+        onBack={() => openView('chat')}
+        onOpenSection={isFlagOn('FEATURE_DIRECT_CARDS') ? openView : undefined}
+        onOpenGroup={(groupId) => onNavigate?.(`/groups/${encodeURIComponent(groupId)}/chat`)}
+        onToggleMute={isFlagOn('FEATURE_DIRECT_CHAT_MUTE') ? toggleMute : undefined}
+        onBlockedChange={() => {
+          refreshDirectChat();
+          emitGroupListEvent({ type: 'groups-changed' });
+        }}
+      />
+    );
+  }
+
+  if (view === 'expenses' || view === 'events') {
+    return (
+      <div className="cu-group-page">
+        <div className="cu-group-main">
+          <SectionHeader
+            title={view === 'expenses' ? 'Expenses' : 'Events'}
+            groupName={peerName}
+            onBack={() => openView('chat')}
+          />
+          <div className="cu-page-scroll">
+            <div className="cu-page-inner">
+              <Card>
+                {view === 'expenses' ? (
+                  <GroupExpensesPanel groupId={conversationId} members={members} />
+                ) : (
+                  <GroupEventsPanel
+                    groupId={conversationId}
+                    onOpenEvent={(eventId) => onNavigate?.(eventPath(eventId))}
+                  />
+                )}
+              </Card>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="cu-group-page">
-      <div className="cu-group-main">
-        <header className="cu-page-header cu-group-header">
-          <button
-            type="button"
-            className="cu-icon-btn cu-phone-only"
-            aria-label="Back to chats"
-            onClick={onBackToGroups}
-          >
-            <Icon name="back" />
-          </button>
-          <button
-            type="button"
-            className="cu-group-title"
-            aria-label={`Open profile for ${peerName}`}
-            onClick={() => setProfileOpen(true)}
-          >
-            <UserAvatar
-              id={directChat.peerUserId}
-              name={peerName}
-              size={40}
-              online={peerPresence?.online}
-            />
-            <span>
-              <h1 className="cu-page-title">{peerName}</h1>
-              <span className="cu-group-status">{statusText}</span>
-            </span>
-          </button>
-          {directCallsAvailable && (
-            <div className="cu-call-button-group" role="group" aria-label="Start a direct call">
-              <button
-                type="button"
-                className="cu-icon-btn"
-                aria-label={`Video call ${peerName}`}
-                title="Video call"
-                aria-busy={callingType === 'VIDEO'}
-                disabled={!directChat.canSend || callingType !== null}
-                onClick={() => void handleStartCall('VIDEO')}
-              >
-                <Icon name="video" />
-              </button>
-              <button
-                type="button"
-                className="cu-icon-btn"
-                aria-label={`Audio call ${peerName}`}
-                title="Audio call"
-                aria-busy={callingType === 'AUDIO'}
-                disabled={!directChat.canSend || callingType !== null}
-                onClick={() => void handleStartCall('AUDIO')}
-              >
-                <Icon name="phone" />
-              </button>
-            </div>
-          )}
-          <button
-            type="button"
-            className="cu-icon-btn"
-            aria-label="Search messages"
-            onClick={() => setSearchOpen((open) => !open)}
-          >
-            <Icon name="search" />
-          </button>
-          <button
-            type="button"
-            className="cu-icon-btn"
-            aria-label="Contact info"
-            onClick={() => setProfileOpen(true)}
-          >
-            <Icon name="more" />
-          </button>
-        </header>
+      <div className="cu-group-main cu-group-main-chat">
+        <DirectHeader
+          userId={directChat.peerUserId}
+          name={peerName}
+          status={statusText}
+          online={peerPresence?.online}
+          onCall={directCallsAvailable ? (type) => void handleStartCall(type) : undefined}
+          callingType={callingType}
+          canCall={directChat.canSend}
+          onBack={onBackToGroups}
+          onSearch={() => setSearchOpen((open) => !open)}
+          onOpenProfile={() => openView('info')}
+        />
 
         <GroupChatPanel
           key={directChat.conversationId}
@@ -288,28 +318,14 @@ export function DirectChatPage({ conversationId, onBackToGroups }: DirectChatPag
           searchOpen={searchOpen}
           onCloseSearch={() => setSearchOpen(false)}
           canPin
+          createPollOpen={pollOpen}
+          onCloseCreatePoll={() => setPollOpen(false)}
+          onSettleUp={(payeeId) => setForm({ kind: 'payment', settleWith: payeeId })}
+          onOpenEvent={(eventId) => onNavigate?.(eventPath(eventId))}
+          onCall={directCallsAvailable ? (video) => void handleStartCall(video ? 'VIDEO' : 'AUDIO') : undefined}
         />
       </div>
-
-      <MemberProfileModal
-        member={
-          profileOpen
-            ? ({
-                userId: directChat.peerUserId,
-                displayName: peerName,
-                subtitle: directChat.canSend
-                  ? (presenceLabel(peerPresence) ?? contact?.primarySharedGroupName ?? 'Direct chat')
-                  : 'Messaging unavailable',
-                online: peerPresence?.online,
-              } satisfies ProfileSubject)
-            : null
-        }
-        onClose={() => setProfileOpen(false)}
-        onBlockedChange={() => {
-          refreshDirectChat();
-          emitGroupListEvent({ type: 'groups-changed' });
-        }}
-      />
+      <ChatForms form={form} groupId={directChat.conversationId} members={members} onChange={setForm} />
     </div>
   );
 }

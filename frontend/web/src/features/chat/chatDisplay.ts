@@ -67,3 +67,30 @@ export function findInMessages(messages: readonly ChatMessageDto[], query: strin
     )
     .reverse();
 }
+
+/** The web addresses in a text, each once; only http and https, so nothing else becomes a link. */
+export function linksIn(text: string): string[] {
+  const found = (text.match(/\bhttps?:\/\/[^\s<>"']+/gi) ?? [])
+    .map((link) => link.replace(/[.,;:!?)\]}]+$/, ''))
+    .filter((link) => URL.canParse(link));
+  return [...new Set(found)];
+}
+
+/** "December", or "December 2025" for another year, over the messages of that month; keeps their order. */
+export function sharedByMonth(
+  messages: readonly ChatMessageDto[],
+  now: Date = new Date(),
+): { month: string; items: ChatMessageDto[] }[] {
+  const months: { month: string; items: ChatMessageDto[] }[] = [];
+  for (const message of messages) {
+    const date = new Date(message.createdAt);
+    const month = date.toLocaleDateString('en-GB', {
+      month: 'long',
+      ...(date.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
+    });
+    const last = months[months.length - 1];
+    if (last?.month === month) last.items.push(message);
+    else months.push({ month, items: [message] });
+  }
+  return months;
+}

@@ -91,10 +91,14 @@ export function InviteAcceptPage({ initialToken = '', onNavigate }: InviteAccept
     };
   }, [activeToken, client, reloadNonce, isAuthenticated]);
 
-  function goToSignIn() {
-    if (activeToken) {
+  // Whichever way they sign in or register from here, also with the buttons at the top, they come back.
+  useEffect(() => {
+    if (activeToken && !isAuthenticated) {
       rememberDestination(`/invites/${encodeURIComponent(activeToken)}`);
     }
+  }, [activeToken, isAuthenticated, rememberDestination]);
+
+  function goToSignIn() {
     onNavigate('/login');
   }
 
@@ -163,6 +167,11 @@ export function InviteAcceptPage({ initialToken = '', onNavigate }: InviteAccept
       });
       onNavigate(`/groups/${accepted.groupId}`);
     } catch (err) {
+      if (preview && err instanceof GroupsApiError && err.status === 409) {
+        showToast({ tone: 'info', title: 'Already a member', message: `You are in "${preview.groupName}".` });
+        onNavigate(`/groups/${preview.groupId}`);
+        return;
+      }
       setActionError(toDetailedError(err, 'Unable to accept invite.'));
     } finally {
       setActing(false);
@@ -182,8 +191,7 @@ export function InviteAcceptPage({ initialToken = '', onNavigate }: InviteAccept
         title: 'Invite declined',
         message: 'You declined this group invitation.',
       });
-      setLoading(true);
-      setReloadNonce((n) => n + 1);
+      onNavigate('/groups'); // A link stays open for others, so there is nothing new to show here.
     } catch (err) {
       setActionError(toDetailedError(err, 'Unable to decline invite.'));
     } finally {

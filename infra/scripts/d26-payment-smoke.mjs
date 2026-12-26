@@ -7,11 +7,16 @@
 //
 // Tests that need real Razorpay keys are skipped when RAZORPAY_KEY_ID is unset in .env.
 // To run the full suite, add the keys to .env, restart payment-service, and re-run.
+//
+// The script turns payments on and off for everyone while it runs. At the end every service has
+// exactly the rules it had before. Local stack only, unless ALLOW_SERVER_SMOKE=1
+// (docs/runbooks/deploy.md).
 
 import { execFileSync } from 'node:child_process';
 import { randomBytes, randomInt, createHmac } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { assertSafeTarget, stackCommands, withRulesRestored } from './stack-safety.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -55,10 +60,12 @@ function describe(res) {
   return `HTTP ${res.status}: ${String(message).slice(0, 160)}`;
 }
 
+const docker = dockerRunner();
+const stack = stackCommands(docker, process.env.POSTGRES_USER);
+const base = (process.env.GATEWAY_URL || 'https://localhost:9443').replace(/\/+$/, '');
+
 async function run() {
-  const base = (process.env.GATEWAY_URL || 'https://localhost:9443').replace(/\/+$/, '');
-  const docker = dockerRunner();
-  const sql = (db, query) => docker(['exec', '-T', 'postgres', 'psql', '-U', 'circleup', '-d', db, '-tAc', query]);
+  const { sql } = stack;
   const api = (p, opts) => sendJson(fetch, `${base}${p}`, opts);
   const runTag = randomBytes(3).toString('hex');
   const org = `d26-${runTag}`;
@@ -174,7 +181,16 @@ async function run() {
   // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   // TC-PAY-02: Payment rules enforcement
   // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-  await check('TC-PAY-02a', 'effective rule: payments disabled by default', async () => {
+  await check('TC-PAY-02a', 'effective rule: payments off in the GLOBAL rule reaches a new org', async () => {
+    // Start from a known state whatever this stack uses; the rules found are put back at the end.
+    sql('payment_db', "DELETE FROM rules WHERE scope_type='REGION' AND scope_id='IN'");
+    expect(
+      await api('/api/v1/admin/payment/rules/GLOBAL/GLOBAL', {
+        method: 'PUT', token: tokens.x,
+        body: { paymentsEnabled: false, maxAmountPaise: 1000000 },
+      }),
+      200, 'payments off',
+    );
     const res = expect(await api('/api/v1/payment/rules/effective', { token: tokens.b }), 200, 'effective');
     if (res.json.paymentsEnabled !== false) throw new Error('Expected paymentsEnabled=false');
     return `enabled=${res.json.paymentsEnabled}, max=${res.json.maxAmountPaise}`;
@@ -233,12 +249,14 @@ async function run() {
     sql('payment_db', `DELETE FROM rules WHERE scope_type='ORG' AND scope_id='${org}'`);
     const eff2 = expect(await api('/api/v1/payment/rules/effective', { token: tokens.b }), 200, 'effective after ORG delete');
     if (eff2.json.maxAmountPaise !== 300000) throw new Error(`REGION should win now: max=${eff2.json.maxAmountPaise}`);
+    // The checks after this one change GLOBAL, which only counts without a REGION rule.
+    sql('payment_db', "DELETE FROM rules WHERE scope_type='REGION' AND scope_id='IN'");
     return `REGION=300000 wins when ORG absent`;
   });
 
   await check('TC-PAY-02f', 'admin rules list and audit log', async () => {
     const list = expect(await api('/api/v1/admin/payment/rules', { token: tokens.x }), 200, 'list');
-    if (!Array.isArray(list.json) || list.json.length < 2) throw new Error('Expected ≥2 rules');
+    if (!Array.isArray(list.json) || list.json.length < 1) throw new Error('Expected the GLOBAL rule');
     const audit = sql('payment_db', "SELECT count(*) FROM audit_log WHERE action='PAYMENT_RULE_UPDATED'");
     if (parseInt(audit) < 3) throw new Error(`Expected ≥3 audit entries, got ${audit}`);
     return `${list.json.length} rules, ${audit} audit entries`;
@@ -406,7 +424,7 @@ async function run() {
     return 'same paymentId and orderId on replay';
   });
 
-  await check('TC-PAY-03b', 'same key with different group → 409 (needs keys)', async () => {
+  await check('TC-PAY-03b', 'same key with a group the payer is not in is refused (needs keys)', async () => {
     if (!razorpayConfigured || !idempotencyKey) throw new Error('SKIP');
     const fakeGroup = crypto.randomUUID();
     const res = await api('/api/v1/payments/orders', {
@@ -414,7 +432,8 @@ async function run() {
       headers: { 'Idempotency-Key': idempotencyKey },
       body: { groupId: fakeGroup, payeeId: users.a.id },
     });
-    if (res.status !== 409) throw new Error(`Expected 409: ${describe(res)}`);
+    // Membership is checked before the key, so this is 403; 409 is the key conflict itself.
+    if (![403, 409].includes(res.status)) throw new Error(`Expected 403 or 409: ${describe(res)}`);
     return describe(res);
   });
 
@@ -560,8 +579,8 @@ async function run() {
   });
 
   await check('TC-PAY-07e', 'request when payments disabled → 403', async () => {
-    // Clear any REGION rules so GLOBAL is the effective rule
-    sql('payment_db', "DELETE FROM rules WHERE scope_type IN ('ORG','REGION')");
+    // Clear this run's REGION rule so GLOBAL is the effective rule
+    sql('payment_db', "DELETE FROM rules WHERE scope_type='REGION' AND scope_id='IN'");
     expect(
       await api('/api/v1/admin/payment/rules/GLOBAL/GLOBAL', {
         method: 'PUT', token: tokens.x,
@@ -632,7 +651,7 @@ async function run() {
   // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   // TC-PAY-08: Webhook verification & recovery
   // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-  await check('TC-PAY-08a', 'webhook: no secret configured → 503', async () => {
+  await check('TC-PAY-08a', 'webhook: unsigned event refused (503 without a secret, 401 with one)', async () => {
     // Webhook goes directly to payment-service, no auth needed (the route has no forward-auth)
     const payload = JSON.stringify({ event: 'payment.captured', payload: { payment: { entity: { id: 'pay_x', order_id: 'order_x' } } } });
     const res = await sendJson(fetch, `${base}/api/v1/payments/webhook`, {
@@ -653,7 +672,7 @@ async function run() {
       },
       body: payload,
     });
-    if (rawRes.status !== 503) throw new Error(`Expected 503 when no webhook secret: HTTP ${rawRes.status}`);
+    if (![401, 503].includes(rawRes.status)) throw new Error(`Expected 401 or 503: HTTP ${rawRes.status}`);
     return `HTTP ${rawRes.status}`;
   });
 
@@ -674,7 +693,7 @@ async function run() {
     sql('payment_db', `
       INSERT INTO payments(id, group_id, payer_id, payee_id, amount_cents, idempotency_key,
         receipt_number, razorpay_order_id, status, updated_at, next_check_at)
-      VALUES ('${staleId}', '${g()}', '${users.b.id}', '${users.a.id}', 10000,
+      VALUES ('${staleId}', '${g()}', '${users.c.id}', '${users.a.id}', 10000, -- B and A may have an open order
         '${crypto.randomUUID()}', '${staleReceipt}', 'order_stale${runTag}', 'CREATED',
         now() - interval '5 minutes', now() - interval '1 minute')
     `);
@@ -733,14 +752,9 @@ async function run() {
   });
 
   // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-  // Cleanup: restore GLOBAL rule to original state
+  // Cleanup (withRulesRestored puts the rules back)
   // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   try {
-    await api('/api/v1/admin/payment/rules/GLOBAL/GLOBAL', {
-      method: 'PUT', token: tokens.x,
-      body: { paymentsEnabled: false, maxAmountPaise: 1000000 },
-    });
-    sql('payment_db', "DELETE FROM rules WHERE scope_type='REGION' AND scope_id='IN' AND updated_at > now() - interval '5 minutes'");
     // Clean up seeded payment
     sql('payment_db', `DELETE FROM payments WHERE id='${seededPaymentId}'`);
   } catch (err) {
@@ -765,7 +779,10 @@ async function run() {
     }
   }
   log('');
-  process.exit(fail > 0 ? 1 : 0);
+  return fail > 0 ? 1 : 0;
 }
 
-run().catch(err => { console.error(err); process.exit(2); });
+assertSafeTarget(base);
+withRulesRestored(stack, run)
+  .then((code) => process.exit(code))
+  .catch((err) => { console.error(err); process.exit(2); });

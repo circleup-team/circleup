@@ -129,25 +129,19 @@ test('accent theme, appearance sliders, wallpaper, name color, and reduced motio
   }
 });
 
-test('SettingsModal and Appearance sub-views render controls, wallpaper grid, and name swatches', async () => {
+test('Appearance has live preview, horizontal theme cards, sub-views, group order, and reduced motion', async () => {
   const vite = await createServer({
     server: { middlewareMode: true, hmr: false },
     appType: 'custom',
     optimizeDeps: { noDiscovery: true },
   });
   try {
-    const { SettingsModal } = await vite.ssrLoadModule('/src/components/layout/SettingsModal.tsx');
+    const { AppearanceSettings } = await vite.ssrLoadModule('/src/features/settings/AppearanceSettings.tsx');
     const { ChatThemesSubView, ChatWallpaperSubView, NameColorSubView } = await vite.ssrLoadModule(
-      '/src/components/layout/SettingsAppearanceViews.tsx',
+      '/src/features/settings/AppearanceSubViews.tsx',
     );
     const html = renderToStaticMarkup(
-      React.createElement(SettingsModal, {
-        open: true,
-        onClose: () => {},
-        sort: 'recent',
-        onSortChange: () => {},
-        onNavigate: () => {},
-      }),
+      React.createElement(AppearanceSettings),
     );
 
     assert.match(html, /Appearance/);
@@ -183,6 +177,7 @@ test('SettingsModal and Appearance sub-views render controls, wallpaper grid, an
     assert.match(html, /Interface scale/);
     assert.match(html, /role="switch"/);
     assert.match(html, /Reduced motion/);
+    assert.match(html, /Sort groups by/);
 
     const themesHtml = renderToStaticMarkup(
       React.createElement(ChatThemesSubView, {
@@ -231,23 +226,25 @@ test('chat doodle wallpaper SVG and CSS rules adapt across themes without blocki
   const svg = readFileSync(new URL('../public/assets/chat-doodle-pattern.svg', import.meta.url), 'utf8');
   const chatCss = readFileSync(new URL('../src/features/chat/chat.css', import.meta.url), 'utf8');
   const themeCss = readFileSync(new URL('../src/theme.css', import.meta.url), 'utf8');
-  const settingsCss = readFileSync(new URL('../src/components/layout/settings.css', import.meta.url), 'utf8');
+  const settingsCss = readFileSync(new URL('../src/features/settings/settings.css', import.meta.url), 'utf8');
 
-  assert.match(svg, /viewBox="0 0 320 320"/);
-  assert.match(svg, /stroke-width="1\.2"/);
+  assert.match(svg, /viewBox="0 0 840 840"/);
   assert.match(svg, /fill="none"/);
 
-  assert.match(themeCss, /--chat-doodle-tint:/);
+  // Every colour theme has its own gradient, dark and light.
+  assert.equal(themeCss.match(/--chat-doodle-tint:/g)?.length, 8);
+  assert.equal(themeCss.match(/--chat-doodle-tint-end:/g)?.length, 8);
   assert.match(themeCss, /--chat-doodle-opacity:/);
   assert.match(themeCss, /--settings-bg:/);
   assert.match(themeCss, /--settings-row-bg:/);
   assert.match(themeCss, /--accent-primary:/);
-  assert.match(chatCss, /\.cu-chat::before\s*\{[^}]*pointer-events:\s*none;[^}]*z-index:\s*0;[^}]*\/assets\/chat-doodle-pattern\.svg/s);
+  assert.match(themeCss, /\.cu-no-page::before,\s*\.cu-group-main-chat::before\s*\{[^}]*pointer-events:\s*none;[^}]*z-index:\s*0;[^}]*\/assets\/chat-doodle-pattern\.svg/s);
+  assert.match(chatCss, /\.cu-chat::after\s*\{[^}]*pointer-events:\s*none;[^}]*var\(--chat-wallpaper/s);
   assert.match(chatCss, /\.cu-chat-log\s*\{[^}]*z-index:\s*1;[^}]*background:\s*transparent;/s);
   assert.match(chatCss, /\.cu-chat-composer\s*\{[^}]*z-index:\s*2;/s);
   assert.match(chatCss, /\.cu-chat-attach-menu\s*\{[^}]*border-radius:\s*14px;[^}]*cu-attach-in\s+160ms/s);
   assert.match(themeCss, /--surface-elevated:/);
-  assert.match(settingsCss, /\.cu-modal\.cu-settings-modal\s*\{[^}]*max-width:\s*860px;[^}]*min-height:\s*600px;/s);
+  assert.match(settingsCss, /\.cu-settings-page\.cu-settings-page-wide\s*\{[^}]*max-width:\s*860px;/s);
   assert.match(settingsCss, /\.cu-theme-cards-row\s*\{[^}]*scrollbar-width:\s*none;/s);
 });
 

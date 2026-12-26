@@ -1,4 +1,5 @@
 import { useContext, useState, type CSSProperties } from 'react';
+import { Button, Icon, Modal } from '../../components/ui/index.ts';
 import { AuthContext } from '../../shared/auth/index.ts';
 import { UserAvatar } from '../../shared/photos/index.ts';
 import {
@@ -23,7 +24,6 @@ import {
   type WallpaperId,
   type WallpaperPreference,
 } from '../../shared/theme/index.ts';
-import { Button, Icon, Modal } from '../ui/index.ts';
 
 export interface AppearanceLivePreviewProps {
   dark: boolean;
@@ -109,7 +109,6 @@ export interface ChatThemesSubViewProps {
   msgRadius: number;
   msgFontSize: number;
   onBack: () => void;
-  onClose?: () => void;
 }
 
 /** Palette and bubble tuning sub-view opened from the Chat Themes row. */
@@ -118,7 +117,6 @@ export function ChatThemesSubView({
   msgRadius,
   msgFontSize,
   onBack,
-  onClose,
 }: ChatThemesSubViewProps) {
   return (
     <div className="cu-settings-pane">
@@ -132,16 +130,6 @@ export function ChatThemesSubView({
           <Icon name="chevronLeft" size={20} />
         </button>
         <h3 className="cu-appearance-title">Chat Themes</h3>
-        {onClose && (
-          <button
-            type="button"
-            className="cu-icon-close"
-            aria-label="Close dialog"
-            onClick={onClose}
-          >
-            ×
-          </button>
-        )}
       </div>
 
       <div className="cu-settings-pane-body">
@@ -223,7 +211,6 @@ export interface ChatWallpaperSubViewProps {
   msgFontSize: number;
   wallpaper: WallpaperPreference;
   onBack: () => void;
-  onClose?: () => void;
 }
 
 /** 3-column CircleUp wallpaper picker with Pattern / Color / Blurred live preview modal. */
@@ -234,7 +221,6 @@ export function ChatWallpaperSubView({
   msgFontSize,
   wallpaper,
   onBack,
-  onClose,
 }: ChatWallpaperSubViewProps) {
   const [previewDraft, setPreviewDraft] = useState<WallpaperPreference | null>(null);
 
@@ -269,16 +255,6 @@ export function ChatWallpaperSubView({
           <Icon name="chevronLeft" size={20} />
         </button>
         <h3 className="cu-appearance-title">Chat Wallpaper</h3>
-        {onClose && (
-          <button
-            type="button"
-            className="cu-icon-close"
-            aria-label="Close dialog"
-            onClick={onClose}
-          >
-            ×
-          </button>
-        )}
       </div>
 
       <div className="cu-settings-pane-body">
@@ -410,11 +386,10 @@ export interface NameColorSubViewProps {
   dark: boolean;
   nameColor: NameColorId;
   onBack: () => void;
-  onClose?: () => void;
 }
 
 /** Profile & Name color customizer persisted strictly client-side in localStorage. */
-export function NameColorSubView({ dark, nameColor, onBack, onClose }: NameColorSubViewProps) {
+export function NameColorSubView({ dark, nameColor, onBack }: NameColorSubViewProps) {
   const auth = useContext(AuthContext);
   const displayName = auth?.user?.name?.trim() || 'CircleUp Member';
   const avatarId = auth?.user?.id || 'preview-member';
@@ -454,16 +429,6 @@ export function NameColorSubView({ dark, nameColor, onBack, onClose }: NameColor
         <Button variant="primary" size="sm" onClick={applyStyle}>
           Apply Style
         </Button>
-        {onClose && (
-          <button
-            type="button"
-            className="cu-icon-close"
-            aria-label="Close dialog"
-            onClick={onClose}
-          >
-            ×
-          </button>
-        )}
       </div>
 
       <div className="cu-settings-pane-body">

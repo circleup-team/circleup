@@ -92,22 +92,22 @@ class GoogleAuthServiceTest {
         when(userRepository.findForLogin(IDENTITY.email())).thenReturn(Optional.empty());
         when(signupTokens.issue(IDENTITY)).thenReturn("signup-token");
 
-        GoogleSignInResponse response = service.signIn("credential");
+        GoogleSignInResponse response = service.signIn("credential", "agent");
 
         assertThat(response.status()).isEqualTo(GoogleSignInResponse.PROFILE_REQUIRED);
         assertThat(response.signupToken()).isEqualTo("signup-token");
         assertThat(response.email()).isEqualTo(IDENTITY.email());
         assertThat(response.name()).isEqualTo(IDENTITY.name());
-        verify(authService, never()).issueTokenPair(any(), any());
+        verify(authService, never()).issueTokenPair(any(), any(String.class), any());
     }
 
     @Test
     void signIn_knownGoogleSub_signsIn() {
         UserEntity existing = user(UserStatus.ACTIVE, IDENTITY.subject());
         when(userRepository.findByGoogleSubForUpdate(IDENTITY.subject())).thenReturn(Optional.of(existing));
-        when(authService.issueTokenPair(existing, NOW)).thenReturn(SESSION);
+        when(authService.issueTokenPair(existing, "agent", NOW)).thenReturn(SESSION);
 
-        GoogleSignInResponse response = service.signIn("credential");
+        GoogleSignInResponse response = service.signIn("credential", "agent");
 
         assertThat(response.status()).isEqualTo(GoogleSignInResponse.SIGNED_IN);
         assertThat(response.session()).isEqualTo(SESSION);
@@ -118,9 +118,9 @@ class GoogleAuthServiceTest {
         when(userRepository.findByGoogleSubForUpdate(IDENTITY.subject()))
                 .thenReturn(Optional.of(user(UserStatus.BLOCKED, IDENTITY.subject())));
 
-        assertThatThrownBy(() -> service.signIn("credential"))
+        assertThatThrownBy(() -> service.signIn("credential", "agent"))
                 .isInstanceOf(AccountBlockedException.class);
-        verify(authService, never()).issueTokenPair(any(), any());
+        verify(authService, never()).issueTokenPair(any(), any(String.class), any());
     }
 
     @Test
@@ -129,9 +129,9 @@ class GoogleAuthServiceTest {
         when(userRepository.findByGoogleSubForUpdate(IDENTITY.subject())).thenReturn(Optional.empty());
         when(userRepository.findForLogin(IDENTITY.email())).thenReturn(Optional.of(existing));
         when(userRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
-        when(authService.issueTokenPair(any(), eq(NOW))).thenReturn(SESSION);
+        when(authService.issueTokenPair(any(), eq("agent"), eq(NOW))).thenReturn(SESSION);
 
-        GoogleSignInResponse response = service.signIn("credential");
+        GoogleSignInResponse response = service.signIn("credential", "agent");
 
         assertThat(response.status()).isEqualTo(GoogleSignInResponse.SIGNED_IN);
         assertThat(existing.getGoogleSub()).isEqualTo(IDENTITY.subject());
@@ -145,7 +145,7 @@ class GoogleAuthServiceTest {
         when(userRepository.findForLogin(IDENTITY.email()))
                 .thenReturn(Optional.of(user(UserStatus.BLOCKED, null)));
 
-        assertThatThrownBy(() -> service.signIn("credential"))
+        assertThatThrownBy(() -> service.signIn("credential", "agent"))
                 .isInstanceOf(AccountBlockedException.class);
         verify(userRepository, never()).saveAndFlush(any());
         verify(refreshTokenRepository, never()).revokeAllActiveByUserId(any(), any());
@@ -157,7 +157,7 @@ class GoogleAuthServiceTest {
         when(userRepository.findForLogin(IDENTITY.email()))
                 .thenReturn(Optional.of(user(UserStatus.ACTIVE, "some-other-sub")));
 
-        assertThatThrownBy(() -> service.signIn("credential"))
+        assertThatThrownBy(() -> service.signIn("credential", "agent"))
                 .isInstanceOf(AuthConflictException.class)
                 .satisfies(ex -> assertThat(((AuthConflictException) ex).getCode())
                         .isEqualTo(GoogleAuthService.CODE_GOOGLE_ACCOUNT_MISMATCH));
@@ -177,9 +177,9 @@ class GoogleAuthServiceTest {
         when(userRepository.existsByPhone("5551234")).thenReturn(false);
         when(passwordEncoder.encode(any())).thenReturn("hashed");
         when(userRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
-        when(authService.issueTokenPair(any(), eq(NOW))).thenReturn(SESSION);
+        when(authService.issueTokenPair(any(), eq("agent"), eq(NOW))).thenReturn(SESSION);
 
-        AuthResponse response = service.complete(completeRequest());
+        AuthResponse response = service.complete(completeRequest(), "agent");
 
         assertThat(response).isEqualTo(SESSION);
         ArgumentCaptor<UserEntity> saved = ArgumentCaptor.forClass(UserEntity.class);
@@ -202,7 +202,7 @@ class GoogleAuthServiceTest {
         when(authRuleService.validateRegistrationEligibility(any(), any(), any()))
                 .thenThrow(new AuthRuleViolationException(HttpStatus.UNPROCESSABLE_ENTITY, "R-AUTH-1", "too young"));
 
-        assertThatThrownBy(() -> service.complete(completeRequest()))
+        assertThatThrownBy(() -> service.complete(completeRequest(), "agent"))
                 .isInstanceOf(AuthRuleViolationException.class);
         verify(userRepository, never()).saveAndFlush(any());
     }
@@ -212,7 +212,7 @@ class GoogleAuthServiceTest {
         when(signupTokens.verify("signup-token")).thenReturn(IDENTITY);
         when(userRepository.existsByGoogleSub(IDENTITY.subject())).thenReturn(true);
 
-        assertThatThrownBy(() -> service.complete(completeRequest()))
+        assertThatThrownBy(() -> service.complete(completeRequest(), "agent"))
                 .isInstanceOf(AuthConflictException.class)
                 .satisfies(ex -> assertThat(((AuthConflictException) ex).getCode())
                         .isEqualTo(GoogleAuthService.CODE_ACCOUNT_EXISTS));
@@ -225,7 +225,7 @@ class GoogleAuthServiceTest {
         when(userRepository.existsByGoogleSub(IDENTITY.subject())).thenReturn(false);
         when(userRepository.existsByEmailIgnoreCase(IDENTITY.email())).thenReturn(true);
 
-        assertThatThrownBy(() -> service.complete(completeRequest()))
+        assertThatThrownBy(() -> service.complete(completeRequest(), "agent"))
                 .isInstanceOf(AuthConflictException.class)
                 .satisfies(ex -> assertThat(((AuthConflictException) ex).getCode())
                         .isEqualTo(AuthService.CODE_DUPLICATE_EMAIL));
@@ -238,7 +238,7 @@ class GoogleAuthServiceTest {
         when(userRepository.existsByEmailIgnoreCase(IDENTITY.email())).thenReturn(false);
         when(userRepository.existsByPhone("5551234")).thenReturn(true);
 
-        assertThatThrownBy(() -> service.complete(completeRequest()))
+        assertThatThrownBy(() -> service.complete(completeRequest(), "agent"))
                 .isInstanceOf(AuthConflictException.class)
                 .satisfies(ex -> assertThat(((AuthConflictException) ex).getCode())
                         .isEqualTo(AuthService.CODE_DUPLICATE_PHONE));

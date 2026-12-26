@@ -54,6 +54,8 @@ public class PollService {
     private final OfflineMemberNotifier notifier;
     private final Clock clock;
 
+    @Value("${FEATURE_DIRECT_CARDS:true}")
+    private boolean directCards = true;
     @Value("${FEATURE_POLLS:true}")
     private boolean enabled = true;
 
@@ -92,13 +94,10 @@ public class PollService {
         boolean allowMultiple = Boolean.TRUE.equals(request.allowMultiple());
 
         membership.requireMember(groupId, sender.userId());
-        if (membership.isDirect(groupId)) {
+        if (!directCards && membership.isDirect(groupId)) {
             throw new ChatException(Reason.BAD_REQUEST, "Polls are not available in direct chats");
         }
-        EffectiveChatRules rules = ruleService.getEffectiveRules(sender.orgId(), sender.region());
-        if (!rules.chatEnabled()) {
-            throw new ChatException(Reason.FORBIDDEN, "Chat is turned off");
-        }
+        EffectiveChatRules rules = requireCanWrite(sender, groupId);
 
         UUID clientMessageId = request.clientMessageId();
         if (clientMessageId != null) {
@@ -167,16 +166,20 @@ public class PollService {
             throw new ChatException(Reason.NOT_FOUND, "Polls are switched off");
         }
         membership.requireMember(groupId, user.userId());
-        if (membership.isDirect(groupId)) {
-            throw new ChatException(Reason.BAD_REQUEST, "Polls are not available in direct chats");
-        }
-        if (!ruleService.getEffectiveRules(user.orgId(), user.region()).chatEnabled()) {
-            throw new ChatException(Reason.FORBIDDEN, "Chat is turned off");
-        }
+        requireCanWrite(user, groupId);
         messages.findByIdAndGroupId(messageId, groupId)
                 .filter(message -> message.getType() == MessageType.POLL)
                 .filter(message -> !message.isDeleted())
                 .orElseThrow(() -> new ChatException(Reason.NOT_FOUND, "There is no such poll in this group"));
+    }
+
+    private EffectiveChatRules requireCanWrite(CurrentUser user, UUID groupId) {
+        EffectiveChatRules rules = ruleService.getEffectiveRules(user.orgId(), user.region());
+        if (!rules.chatEnabled()) {
+            throw new ChatException(Reason.FORBIDDEN, "Chat is turned off");
+        }
+        membership.requireCanWriteDirect(groupId, user.userId(), rules);
+        return rules;
     }
 
     private static String normalizeQuestion(String rawQuestion) {

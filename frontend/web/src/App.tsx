@@ -26,7 +26,7 @@ function WebShell() {
           fill={
         matched?.route.id === 'groups-detail' ||
         matched?.route.id === 'groups-chat' ||
-        matched?.route.id === 'chats-direct'
+        matched?.route.id.startsWith('chats-direct')
       }
           sidebar={
             isAuthenticated ? (

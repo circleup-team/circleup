@@ -2,6 +2,7 @@ package com.circleup.group.group;
 
 import com.circleup.common.grpc.MtlsChannelFactory;
 import com.circleup.proto.auth.v1.AuthServiceGrpc;
+import com.circleup.proto.auth.v1.FindByEmailOrPhoneRequest;
 import com.circleup.proto.auth.v1.GetUserRequest;
 import com.circleup.proto.auth.v1.GetUserResponse;
 import com.circleup.proto.auth.v1.GetUsersByIdsRequest;
@@ -19,6 +20,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -32,10 +34,12 @@ import org.springframework.stereotype.Component;
 
 /**
  * mTLS gRPC client for {@code AuthService} profile lookups ({@link UserProfileLookup}) and
- * authoritative account age queries ({@link UserAccountLookup}).
+ * authoritative account age queries ({@link UserAccountLookup}), and for finding the account that
+ * an invite is addressed to ({@link UserContactLookup}).
  */
 @Component
-public class GrpcAuthUserProfileLookup implements UserProfileLookup, UserAccountLookup, DisposableBean {
+public class GrpcAuthUserProfileLookup 
+        implements UserProfileLookup, UserAccountLookup, UserContactLookup, DisposableBean {
 
     static final int MAX_BATCH_SIZE = 100;
     private static final String SERVICE_NAME = "group-service";
@@ -137,6 +141,39 @@ public class GrpcAuthUserProfileLookup implements UserProfileLookup, UserAccount
                     .withDescription("Auth service is unavailable")
                     .withCause(ex)
                     .asRuntimeException();
+        }
+    }
+
+    @Override
+    public Optional<UUID> findByEmail(String email) {
+        return findByContact(FindByEmailOrPhoneRequest.newBuilder().setEmail(email).build());
+    }
+
+    @Override
+    public Optional<UUID> findByPhone(String phone) {
+        return findByContact(FindByEmailOrPhoneRequest.newBuilder().setPhone(phone).build());
+    }
+
+    private Optional<UUID> findByContact(FindByEmailOrPhoneRequest request) {
+        AuthServiceGrpc.AuthServiceBlockingStub stub = resolveStub();
+        if (stub == null) {
+            return Optional.empty();
+        }
+        try {
+            UserSummary user = stub
+                    .withDeadlineAfter(deadline.toMillis(), TimeUnit.MILLISECONDS)
+                    .findByEmailOrPhone(request)
+                    .getUser();
+            return Optional.of(UUID.fromString(user.getUserId()));
+        } catch (StatusRuntimeException ex) {
+            if (ex.getStatus().getCode() != Status.Code.NOT_FOUND) {
+                log.warn("AuthService.FindByEmailOrPhone failed ({}); the invite is a link only",
+                        ex.getStatus().getCode());
+            }
+            return Optional.empty();
+        } catch (IllegalArgumentException ex) {
+            log.warn("AuthService.FindByEmailOrPhone answered without a user ID");
+            return Optional.empty();
         }
     }
 
