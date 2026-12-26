@@ -156,11 +156,66 @@ export function resolveTheme(value: ThemeMode, systemIsDark: boolean): 'dark' | 
   return value === 'system' ? (systemIsDark ? 'dark' : 'light') : value;
 }
 
-export function resolveWallpaperBackground(pref: WallpaperPreference, dark: boolean): string {
-  if (!pref.color || pref.id === 'doodle-classic') return 'none';
+export interface ResolvedWallpaperPattern {
+  baseColor: string;
+  maskUrl: string;
+  maskSize: string;
+  strokeStart: string;
+  strokeEnd: string;
+  strokeGradient: string;
+  opacity: number;
+  blurPx: number;
+}
+
+export function resolveWallpaperPattern(
+  pref: WallpaperPreference,
+  dark: boolean,
+): ResolvedWallpaperPattern {
+  const baseColor = dark ? '#0a0c10' : '#f2f4f7';
   const preset = WALLPAPER_PRESETS.find((item) => item.id === pref.id);
-  if (!preset) return 'none';
-  return dark ? preset.darkGradient : preset.lightGradient;
+  if (!preset) {
+    const start = dark ? '#7391bd' : '#64748b';
+    const end = dark ? '#8b7bc4' : '#475569';
+    return {
+      baseColor,
+      maskUrl: '/assets/chat-doodle-pattern.svg',
+      maskSize: '640px 640px',
+      strokeStart: start,
+      strokeEnd: end,
+      strokeGradient: `linear-gradient(135deg, ${start}, ${end})`,
+      opacity: pref.pattern ? (dark ? 0.3 : 0.11) : 0,
+      blurPx: pref.blurred && pref.pattern ? 3 : 0,
+    };
+  }
+  const strokeStart = pref.color
+    ? dark
+      ? preset.darkStrokeStart
+      : preset.lightStrokeStart
+    : dark
+      ? '#94a3b8'
+      : '#64748b';
+  const strokeEnd = pref.color
+    ? dark
+      ? preset.darkStrokeEnd
+      : preset.lightStrokeEnd
+    : dark
+      ? '#64748b'
+      : '#94a3b8';
+
+  return {
+    baseColor,
+    maskUrl: preset.maskUrl,
+    maskSize: preset.maskSize,
+    strokeStart,
+    strokeEnd,
+    strokeGradient: pref.color
+      ? dark
+        ? preset.darkGradient
+        : preset.lightGradient
+      : `linear-gradient(135deg, ${strokeStart}, ${strokeEnd})`,
+    opacity: pref.pattern ? (dark ? 0.3 : 0.11) : 0,
+    blurPx: pref.blurred && pref.pattern ? 3 : 0,
+  };
 }
 
 function apply() {
@@ -189,16 +244,27 @@ function apply() {
       const scaleEntry = INTERFACE_SCALE_LABELS.find((item) => item.id === interfaceScale);
       root.style.setProperty('--ui-scale', scaleEntry?.factor ?? '1');
 
-      const gradient = resolveWallpaperBackground(wallpaper, dark);
-      if (gradient === 'none') {
-        root.style.removeProperty('--chat-wallpaper');
+      root.style.removeProperty('--chat-wallpaper');
+      const resolved = resolveWallpaperPattern(wallpaper, dark);
+      if (wallpaper.id === 'doodle-classic' && wallpaper.color) {
+        root.style.removeProperty('--chat-wallpaper-mask');
+        root.style.removeProperty('--chat-wallpaper-size');
+        root.style.removeProperty('--chat-doodle-gradient');
+        root.style.removeProperty('--chat-doodle-tint');
+        root.style.removeProperty('--chat-doodle-tint-end');
       } else {
-        root.style.setProperty('--chat-wallpaper', gradient);
+        root.style.setProperty('--chat-wallpaper-mask', `url('${resolved.maskUrl}')`);
+        root.style.setProperty('--chat-wallpaper-size', resolved.maskSize);
+        root.style.setProperty('--chat-doodle-gradient', resolved.strokeGradient);
+        root.style.setProperty('--chat-doodle-tint', resolved.strokeStart);
+        root.style.setProperty('--chat-doodle-tint-end', resolved.strokeEnd);
       }
-      root.style.setProperty('--chat-wallpaper-blur', wallpaper.blurred && gradient !== 'none' ? '12px' : '0px');
 
+      root.style.setProperty('--chat-wallpaper-blur', `${resolved.blurPx}px`);
       if (!wallpaper.pattern) {
         root.style.setProperty('--chat-doodle-opacity', '0');
+      } else if (wallpaper.id !== 'doodle-classic') {
+        root.style.setProperty('--chat-doodle-opacity', String(resolved.opacity));
       } else {
         root.style.removeProperty('--chat-doodle-opacity');
       }

@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="360" viewBox="0 0 360 360" fill="none" stroke="#000000" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">
+  <!-- Tile 5: Twilight Flash Art — spade, dagger, dice, spider, crescent moon, LOVE banner, butterfly, crown, wings, unicorn, sparkle, portrait -->
+  <!-- Spade & Dagger -->
+  <g transform="translate(52 46) rotate(-18)">
+    <path d="M0 -18 C-14 -4 -14 10 -4 10 C-2 10 0 8 0 6 C0 8 2 10 4 10 C14 10 14 -4 0 -18 Z" />
+    <path d="M-3 9 L-5 17 H5 L3 9" />
+  </g>
+  <g transform="translate(134 52) rotate(-38)">
+    <path d="M0 -22 L5 6 H-5 Z" />
+    <path d="M-10 6 H10 M-2 6 V17 H2 V6" />
+  </g>
+  <!-- Dice & Spider -->
+  <g transform="translate(212 42) rotate(14)">
+    <rect x="-12" y="-12" width="24" height="24" rx="4" />
+    <circle cx="-5" cy="-5" r="1.5" /><circle cx="0" cy="0" r="1.5" /><circle cx="5" cy="5" r="1.5" />
+  </g>
+  <!-- Crescent & Sparkle Cloud -->
+  <g transform="translate(292 66)">
+    <path d="M4 -16 A16 16 0 1 0 18 10 A12 12 0 1 1 4 -16 Z" />
+    <path d="M-24 14 C-18 6 -6 6 0 14 C6 6 18 6 24 14 Z" />
+    <path d="M18 -14 L20 -9 L25 -7 L20 -5 L18 0 L16 -5 L11 -7 L16 -9 Z" />
+  </g>
+  <!-- Ribbon Banner "LOVE" -->
+  <g transform="translate(96 130) rotate(-12)">
+    <path d="M-34 -10 Q0 -20 34 -10 L30 10 Q0 0 -30 10 Z" />
+    <path d="M-30 10 L-40 16 L-32 4 M30 10 L40 16 L32 4" />
+    <text x="-17" y="4" fill="#000000" stroke="none" font-family="sans-serif" font-weight="700" font-size="11" letter-spacing="1">LOVE</text>
+  </g>
+  <!-- Sacred Flame -->
+  <g transform="translate(216 134)">
+    <path d="M0 -22 C6 -10 16 -4 14 8 C12 16 6 20 0 20 C-8 20 -14 14 -14 6 C-14 -4 -6 -6 -6 -14 C-2 -10 -1 -16 0 -22 Z" />
+    <path d="M0 -4 C4 2 6 8 3 13 C0 16 -5 14 -5 9 C-5 4 -2 1 0 -4 Z" />
+  </g>
+  <!-- Spider & Wink Eye -->
+  <g transform="translate(308 148)">
+    <path d="M-16 0 Q0 -12 16 0 Q0 12 -16 0 Z" />
+    <circle cx="0" cy="0" r="5" />
+    <path d="M-10 -8 L-14 -13 M0 -10 V-16 M10 -8 L14 -13" />
+  </g>
+  <!-- Monarch Butterfly -->
+  <g transform="translate(100 208) rotate(-14)">
+    <path d="M0 -8 C-14 -22 -28 -12 -22 2 C-16 12 -4 6 0 2 C4 6 16 12 22 2 C28 -12 14 -22 0 -8 Z" />
+    <path d="M0 2 C-12 6 -20 18 -10 22 C-2 24 0 14 0 8 C0 14 2 24 10 22 C20 18 12 6 0 2 Z" />
+    <path d="M0 -14 V16 M-4 -14 L-8 -20 M4 -14 L8 -20" />
+  </g>
+  <!-- Royal Crown -->
+  <g transform="translate(278 214) rotate(8)">
+    <path d="M-18 12 L-22 -10 L-8 2 L0 -14 L8 2 L22 -10 L18 12 Z" />
+    <circle cx="0" cy="-16" r="2" /><circle cx="-22" cy="-12" r="2" /><circle cx="22" cy="-12" r="2" />
+    <path d="M-18 16 H18" />
+  </g>
+  <!-- Teardrops & Star -->
+  <g transform="translate(190 218)">
+    <path d="M0 -14 L3.5 -3.5 L14 0 L3.5 3.5 L0 14 L-3.5 3.5 L-14 0 L-3.5 -3.5 Z" />
+    <path d="M26 10 C30 16 32 22 26 22 C20 22 22 16 26 10 Z" />
+  </g>
+  <!-- Fantasy Unicorn Crest -->
+  <g transform="translate(60 294)">
+    <path d="M-12 22 C-12 4 -4 -8 10 -10 L20 -24 L14 -6 C20 -2 22 6 16 10 L10 12 C12 18 10 22 4 22 Z" />
+    <path d="M-18 0 C-24 -6 -22 -16 -12 -14 C-14 -20 -6 -24 0 -16" />
+  </g>
+  <!-- Winged Emblem -->
+  <g transform="translate(160 320)">
+    <path d="M0 -10 C-8 -16 -24 -14 -28 -4 C-20 0 -12 -2 -6 -4 C-18 2 -24 10 -20 16 C-12 14 -6 10 0 4 C6 10 12 14 20 16 C24 10 18 2 6 -4 C12 -2 20 0 28 -4 C24 -14 8 -16 0 -10 Z" />
+  </g>
+  <!-- Dreamer Portrait + Floral Hair -->
+  <g transform="translate(274 306)">
+    <circle cx="0" cy="-10" r="14" />
+    <path d="M-20 26 C-20 10 20 10 20 26" />
+    <path d="M-7 -12 Q-4 -15 -1 -12 M2 -12 Q5 -15 8 -12 M-2 -5 Q0 -3 3 -5" />
+    <circle cx="-15" cy="-6" r="5" /><circle cx="-15" cy="-6" r="1.5" />
+  </g>
+  <circle cx="152" cy="108" r="2" /><circle cx="256" cy="96" r="2" /><circle cx="158" cy="164" r="2" />
+  <circle cx="222" cy="272" r="2" /><circle cx="328" cy="250" r="2" /><circle cx="48" cy="202" r="2" />
+</svg>

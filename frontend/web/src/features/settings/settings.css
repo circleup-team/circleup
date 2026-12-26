@@ -545,28 +545,14 @@ button.cu-settings-choice:hover:not(:disabled) {
   box-sizing: border-box;
 }
 
-.cu-appearance-preview-bg {
-  position: absolute;
-  inset: -14px;
-  z-index: -2;
-  pointer-events: none;
-  transition: background 180ms ease, filter 200ms ease;
-}
-
 .cu-appearance-preview-doodle {
   position: absolute;
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  background-color: var(--chat-doodle-tint, rgba(148, 163, 184, 1));
-  opacity: 0.11;
-  -webkit-mask-image: url('/assets/chat-doodle-pattern.svg');
-  mask-image: url('/assets/chat-doodle-pattern.svg');
   -webkit-mask-repeat: repeat;
   mask-repeat: repeat;
-  -webkit-mask-size: 170px 170px;
-  mask-size: 170px 170px;
-  transition: opacity 180ms ease;
+  transition: opacity 180ms ease, filter 200ms ease;
 }
 
 .cu-preview-msg {
@@ -874,23 +860,22 @@ button.cu-settings-choice:hover:not(:disabled) {
 
 .cu-wallpaper-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
 }
 
 .cu-wallpaper-tile {
   position: relative;
   display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  aspect-ratio: 3 / 4;
-  padding: 8px;
-  border: 2px solid var(--border);
-  border-radius: 12px;
-  background-color: var(--chat-bg);
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 3 / 4.2;
+  padding: 0;
+  border: 1.5px solid rgba(255, 255, 255, 0.06);
+  border-radius: 8px;
+  background-color: #06080c;
   color: var(--text-h);
   font: inherit;
-  text-align: left;
   overflow: hidden;
   cursor: pointer;
   transition: border-color 160ms ease, transform 120ms ease, box-shadow 160ms ease;
@@ -912,40 +897,25 @@ button.cu-settings-choice:hover:not(:disabled) {
 .cu-wallpaper-tile-pattern {
   position: absolute;
   inset: 0;
-  background-color: var(--chat-doodle-tint, rgba(148, 163, 184, 1));
-  opacity: 0.24;
-  -webkit-mask-image: url('/assets/chat-doodle-pattern.svg');
-  mask-image: url('/assets/chat-doodle-pattern.svg');
-  -webkit-mask-size: 150px 150px;
-  mask-size: 150px 150px;
+  -webkit-mask-repeat: repeat;
+  mask-repeat: repeat;
+  -webkit-mask-size: 210px 210px;
+  mask-size: 210px 210px;
   pointer-events: none;
 }
 
-.cu-wallpaper-tile-label {
-  position: relative;
-  z-index: 1;
-  display: inline-block;
-  padding: 2px 6px;
-  border-radius: 6px;
-  background: rgba(15, 23, 42, 0.56);
-  color: #ffffff;
-  font-size: 0.72rem;
-  font-weight: 600;
-  line-height: 1.25;
-}
-
 .cu-wallpaper-tile-check {
-  position: absolute;
-  top: 6px;
-  right: 6px;
+  position: relative;
   z-index: 1;
   display: grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  width: 34px;
+  height: 34px;
   border-radius: 50%;
-  background: var(--accent-primary, var(--accent));
+  background: rgba(71, 85, 105, 0.72);
+  backdrop-filter: blur(4px);
   color: #ffffff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
 }
 
 .cu-wallpaper-toggles {
@@ -1063,7 +1033,8 @@ button.cu-settings-choice:hover:not(:disabled) {
     margin: 16px 16px 0;
   }
 
-  .cu-themes-grid {
+  .cu-themes-grid,
+  .cu-wallpaper-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

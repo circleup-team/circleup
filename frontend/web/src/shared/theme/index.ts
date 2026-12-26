@@ -40,7 +40,7 @@ export {
   resetChatWallpaper,
   resolveAccent,
   resolveTheme,
-  resolveWallpaperBackground,
+  resolveWallpaperPattern,
   setAccentTheme,
   setChatWallpaper,
   setInterfaceScale,

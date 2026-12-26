@@ -78,6 +78,7 @@
 .cu-group-main-chat {
   position: relative;
   background-color: var(--chat-bg);
+  overflow: hidden;
 }
 
 .cu-group-main-chat > .cu-group-header {
@@ -87,6 +88,9 @@
   padding: 0 8px;
   border: 0;
   border-radius: 18px;
+  background: color-mix(in srgb, var(--panel) 84%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.16);
 }
 
