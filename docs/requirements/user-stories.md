@@ -38,6 +38,9 @@ These user stories cover Group Service functional requirements **`FR-GRP-01` thr
   - Normalizes `EMAIL` (lowercase trimmed) and `PHONE` (E.164), rejects `contact`/`inviteeUserId` on `LINK`, blocks self-invites (`400`), and blocks inviting existing members (`409 Conflict`).
   - Enforces mutual exclusion and bounds on `expiresAt` vs `expiresInHours` (1 to `8760` hours; default 7 days).
   - `InviteSheetModal` supports creating and copying share links (`/invites/{token}`).
+  - A `LINK` invite lets any number of people join until it expires or is revoked. An `EMAIL` or `PHONE` invite is for one
+    person: the account that uses the contact gets a `GROUP_INVITE` notification and sees it in its invites. No email or text
+    message is sent, and the inviter is not told whether there is such an account.
 
 ### US-GRP-04: Preview, List & Cancel Invites (`FR-GRP-04`)
 - **As an** invite recipient or group owner/admin,
@@ -55,7 +58,7 @@ These user stories cover Group Service functional requirements **`FR-GRP-01` thr
 - **Acceptance Criteria:**
   - Resolves effective rules (`ORG > REGION > GLOBAL`) from `RulesService.getEffectiveJoinRules(orgId, regionId)`.
   - Enforces: recipient match (`403`), pending & unexpired status (`400`), unfrozen group (`400`), non-duplicate member (`409`), group count `< maxGroupSize`, account age `>= minAccountAge`, and user's group count `< maxGroupsPerUser`.
-  - Atomically marks invite `ACCEPTED`, inserts `MEMBER` row into `group_members`, and warms `GroupMemberCache` (`SADD`).
+  - Atomically marks an invite for one person `ACCEPTED` (a `LINK` invite stays `PENDING`), inserts `MEMBER` row into `group_members`, and warms `GroupMemberCache` (`SADD`).
   - `InviteAcceptPage` displays actionable `ApiError` rule failure explanations.
 
 ### US-GRP-06: Decline Invite (`FR-GRP-06`)

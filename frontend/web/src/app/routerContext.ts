@@ -18,3 +18,7 @@ export function useRouter(): RouterContextValue {
   }
   return ctx;
 }
+
+export function useOptionalRouter(): RouterContextValue | null {
+  return useContext(RouterContext);
+}

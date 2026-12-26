@@ -1,18 +1,25 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { MainMenu, SettingsModal, type GroupSort, type NavItem } from '../../components/layout/index.ts';
-import { Avatar, Button, Icon, PopupMenu } from '../../components/ui/index.ts';
+import { MainMenu, type NavItem } from '../../components/layout/index.ts';
+import { Avatar, Button, Icon, PopupMenu, type MenuItem } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
 import { isFlagOn } from '../../shared/flags/index.ts';
+import { UserAvatar } from '../../shared/photos/index.ts';
+import { createChatClient } from '../chat/chatClient.ts';
+import { groupSort, usePreference } from '../../shared/preferences/index.ts';
 import { formatUnreadBadge } from '../chat/chatLogic.ts';
+import { NewDirectChatModal } from '../chat/NewDirectChatModal.tsx';
+import type { DirectChatDto } from '../chat/types.ts';
 import { useNotifications } from '../notifications/notificationsContext.ts';
 import { GroupFormModal } from './GroupFormModal.tsx';
 import { onGroupListEvent } from './groupListEvents.ts';
-import { activityTime, formatListTime, previewText, sortByActivity } from './groupPreviews.ts';
+import { formatListTime, previewText } from './groupPreviews.ts';
 import { createGroupsClient } from './groupsClient.ts';
-import { groupSettingsMenu, splitArchived, totalUnread, type GroupSettingsChange } from './groupSettings.ts';
-import type { GroupDto } from './types.ts';
+import { groupSettingsMenu, totalUnread, type GroupSettingsChange } from './groupSettings.ts';
+import { buildUnifiedSidebarItems, rowActivityTime, type SidebarConversationItem } from './sidebarItems.ts';
+import type { ContactDto, GroupDto } from './types.ts';
 import { useGroupPreviews } from './useGroupPreviews.ts';
 import { useGroupSettings } from './useGroupSettings.ts';
+import { useMessageSound } from './useMessageSound.ts';
 import { formatApiErrorMessage } from './validation.ts';
 import './groupSidebar.css';
 
@@ -26,28 +33,32 @@ export interface GroupSidebarProps {
   actions?: ReactNode;
 }
 
-/** The left panel: menu button, search box and the list of groups. */
+/** The left panel: menu button, search box and the list of groups and direct chats. */
 export function GroupSidebar({ currentPath, navItems, onNavigate, actions }: GroupSidebarProps) {
   const { authorizedFetch, apiBaseUrl, user } = useAuth();
   const client = useMemo(() => createGroupsClient(authorizedFetch, apiBaseUrl), [authorizedFetch, apiBaseUrl]);
+  const chatClient = useMemo(() => createChatClient(authorizedFetch, apiBaseUrl), [authorizedFetch, apiBaseUrl]);
   const { notifications, unreadCount } = useNotifications();
   const newestNotification = notifications[0]?.id;
+  const directChatEnabled = isFlagOn('FEATURE_DIRECT_CHAT');
 
   const [groups, setGroups] = useState<GroupDto[] | null>(null);
+  const [directChats, setDirectChats] = useState<DirectChatDto[]>([]);
+  const [contacts, setContacts] = useState<ContactDto[]>([]);
   const [pages, setPages] = useState(1);
   const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
-  const [sort, setSort] = useState<GroupSort>('recent');
+  const sort = usePreference(groupSort);
   const [reloadNonce, setReloadNonce] = useState(0);
   const [createOpen, setCreateOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [newChatOpen, setNewChatOpen] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
-  const [rowMenu, setRowMenu] = useState<{ groupId: string; x: number; y: number } | null>(null);
+  const [rowMenu, setRowMenu] = useState<{ groupId: string; direct: boolean; x: number; y: number } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all(
+    const groupsPromise = Promise.all(
       Array.from({ length: pages }, (_, page) =>
         client.listGroups({
           page,
@@ -57,12 +68,22 @@ export function GroupSidebar({ currentPath, navItems, onNavigate, actions }: Gro
           search,
         }),
       ),
-    )
-      .then((results) => {
+    );
+    const directsPromise = directChatEnabled
+      ? chatClient.listDirectChats().catch(() => [] as DirectChatDto[])
+      : Promise.resolve([] as DirectChatDto[]);
+    const contactsPromise = directChatEnabled
+      ? client.listContacts().catch(() => [] as ContactDto[])
+      : Promise.resolve([] as ContactDto[]);
+
+    Promise.all([groupsPromise, directsPromise, contactsPromise])
+      .then(([results, loadedDirects, loadedContacts]) => {
         if (cancelled) return;
         // A group that moved between two pages while they loaded is listed once.
         setGroups([...new Map(results.flatMap((page) => page.content).map((group) => [group.id, group])).values()]);
         setHasMore(!results[results.length - 1]!.last);
+        setDirectChats(loadedDirects);
+        setContacts(loadedContacts);
         setError(null);
       })
       .catch((err) => {
@@ -72,7 +93,7 @@ export function GroupSidebar({ currentPath, navItems, onNavigate, actions }: Gro
       cancelled = true;
     };
     // A new notification can be an invite accepted or a group changed.
-  }, [client, pages, search, sort, reloadNonce, newestNotification]);
+  }, [client, chatClient, directChatEnabled, pages, search, sort, reloadNonce, newestNotification]);
 
   useEffect(
     () =>
@@ -82,16 +103,46 @@ export function GroupSidebar({ currentPath, navItems, onNavigate, actions }: Gro
     [],
   );
 
-  const activeId = /^\/groups\/([^/]+)/.exec(currentPath)?.[1];
-  const groupIds = useMemo(() => (groups ?? []).map((group) => group.id), [groups]);
-  const previews = useGroupPreviews(groupIds, newestNotification);
-  const rows = sort === 'recent' ? sortByActivity(groups ?? [], previews) : (groups ?? []);
+  const activeGroupId = /^\/groups\/([^/]+)/.exec(currentPath)?.[1];
+  const activeDirectId = /^\/chats\/([^/]+)/.exec(currentPath)?.[1];
+  const contactsById = useMemo(
+    () => new Map(contacts.map((contact) => [contact.userId, contact])),
+    [contacts],
+  );
+  const previewIds = useMemo(
+    () => [...(groups ?? []).map((group) => group.id), ...directChats.map((chat) => chat.conversationId)],
+    [groups, directChats],
+  );
+  const previews = useGroupPreviews(previewIds, newestNotification);
   const { settings, change: changeSettings } = useGroupSettings(client);
-  const { listed, archived } = splitArchived(rows, settings);
+  const allRows = useMemo(
+    () => buildUnifiedSidebarItems(groups ?? [], directChats, contactsById, previews, sort, search),
+    [groups, directChats, contactsById, previews, sort, search],
+  );
+  const listed = allRows.filter((row) => !(row.kind === 'group' && settings.get(row.id)?.archived));
+  const archived = allRows
+    .filter(
+      (row): row is Extract<SidebarConversationItem, { kind: 'group' }> =>
+        row.kind === 'group' && Boolean(settings.get(row.id)?.archived),
+    )
+    .map((row) => row.group);
+  const mutedDirectIds = useMemo(
+    () => new Set(directChats.filter((chat) => chat.muted).map((chat) => chat.conversationId)),
+    [directChats],
+  );
+  useMessageSound(previews, settings, user?.id, activeGroupId ?? activeDirectId, mutedDirectIds);
   const searching = Boolean(search.trim());
   // Unarchiving the last one leads back to the list.
   const inArchive = archiveOpen && !searching && archived.length > 0;
-  const shown = searching ? rows : inArchive ? archived : listed;
+  const archivedRows: SidebarConversationItem[] = archived.map((group) => ({
+    kind: 'group',
+    id: group.id,
+    name: group.name,
+    createdAt: group.createdAt,
+    updatedAt: group.updatedAt,
+    group,
+  }));
+  const shown = searching ? allRows : inArchive ? archivedRows : listed;
   const archivedUnread = formatUnreadBadge(totalUnread(archived, previews));
 
   function changeGroup(groupId: string, change: GroupSettingsChange) {
@@ -99,35 +150,74 @@ export function GroupSidebar({ currentPath, navItems, onNavigate, actions }: Gro
     changeSettings(groupId, change).catch((err) => setError(formatApiErrorMessage(err, 'Could not change this group.')));
   }
 
-  function renderRow(group: GroupDto) {
-    const preview = previews[group.id];
-    const active = group.id === activeId;
+  /** The menu of a row: what can be changed about a group, or the notifications of a personal chat. */
+  function rowMenuItems({ groupId, direct }: { groupId: string; direct: boolean }): MenuItem[] {
+    if (!direct) return groupSettingsMenu(settings.get(groupId), (change) => changeGroup(groupId, change));
+    const muted = mutedDirectIds.has(groupId);
+    return [
+      {
+        id: 'mute',
+        label: muted ? 'Unmute' : 'Mute',
+        icon: muted ? 'bell' : 'bellOff',
+        onSelect: () => {
+          setError(null);
+          chatClient
+            .setDirectChatMuted(groupId, !muted)
+            .then((changed) =>
+              setDirectChats((chats) =>
+                chats.map((chat) => (chat.conversationId === changed.conversationId ? changed : chat)),
+              ),
+            )
+            .catch((err) => setError(formatApiErrorMessage(err, 'Could not change this chat.')));
+        },
+      },
+    ];
+  }
+
+  function renderRow(item: SidebarConversationItem) {
+    const preview = previews[item.id];
+    const isDirect = item.kind === 'direct';
+    const active = isDirect ? item.id === activeDirectId : item.id === activeGroupId;
     const badge = formatUnreadBadge(preview?.unread ?? 0);
-    const muted = settings.get(group.id)?.muted ?? false;
+    const muted = isDirect ? mutedDirectIds.has(item.id) : (settings.get(item.id)?.muted ?? false);
     return (
-      <li key={group.id}>
+      <li key={item.id}>
         <button
           type="button"
           className={['cu-side-row', active ? 'cu-side-row-active' : ''].filter(Boolean).join(' ')}
           aria-current={active ? 'page' : undefined}
-          onClick={() => onNavigate(`/groups/${encodeURIComponent(group.id)}/chat`)}
-          onContextMenu={(event) => {
-            if (!isFlagOn('FEATURE_GROUP_MUTE_ARCHIVE')) return;
-            event.preventDefault();
-            // The menu key opens it on the row; a mouse or a long press where it is.
-            const box = event.currentTarget.getBoundingClientRect();
-            setRowMenu({
-              groupId: group.id,
-              x: Math.max(8, Math.min(event.clientX || box.left + 40, window.innerWidth - 208)),
-              y: Math.max(8, Math.min(event.clientY || box.top + 30, window.innerHeight - 108)),
-            });
-          }}
+          onClick={() =>
+            onNavigate(
+              isDirect
+                ? `/chats/${encodeURIComponent(item.id)}`
+                : `/groups/${encodeURIComponent(item.id)}/chat`,
+            )
+          }
+          onContextMenu={
+            !isFlagOn(isDirect ? 'FEATURE_DIRECT_CHAT_MUTE' : 'FEATURE_GROUP_MUTE_ARCHIVE')
+              ? undefined
+              : (event) => {
+                  event.preventDefault();
+                  // The menu key opens it on the row; a mouse or a long press where it is.
+                  const box = event.currentTarget.getBoundingClientRect();
+                  setRowMenu({
+                    groupId: item.id,
+                    direct: isDirect,
+                    x: Math.max(8, Math.min(event.clientX || box.left + 40, window.innerWidth - 208)),
+                    y: Math.max(8, Math.min(event.clientY || box.top + 30, window.innerHeight - 108)),
+                  });
+                }
+          }
         >
-          <Avatar id={group.id} name={group.name} size={50} />
+          {isDirect ? (
+            <UserAvatar id={item.peerUserId} name={item.name} size={50} />
+          ) : (
+            <Avatar id={item.id} name={item.name} size={50} />
+          )}
           <span className="cu-side-row-text">
             <span className="cu-side-row-line">
               <span className="cu-side-row-name">
-                {group.name}
+                {item.name}
                 {muted && (
                   <>
                     <Icon name="bellOff" size={15} />
@@ -135,7 +225,7 @@ export function GroupSidebar({ currentPath, navItems, onNavigate, actions }: Gro
                   </>
                 )}
               </span>
-              <time dateTime={activityTime(group, preview)}>{formatListTime(activityTime(group, preview))}</time>
+              <time dateTime={rowActivityTime(item, previews)}>{formatListTime(rowActivityTime(item, previews))}</time>
             </span>
             <span className="cu-side-row-line">
               <span className="cu-side-row-last">{previewText(preview, user?.id)}</span>
@@ -160,11 +250,11 @@ export function GroupSidebar({ currentPath, navItems, onNavigate, actions }: Gro
           unreadNotifications={unreadCount}
           onNavigate={onNavigate}
           onNewGroup={() => setCreateOpen(true)}
-          onOpenSettings={() => setSettingsOpen(true)}
+          onNewChat={directChatEnabled ? () => setNewChatOpen(true) : undefined}
         />
         <label className="cu-side-search">
           <Icon name="search" size={18} />
-          <span className="cu-sr-only">Search groups</span>
+          <span className="cu-sr-only">Search groups and chats</span>
           <input
             type="search"
             placeholder="Search"
@@ -175,10 +265,21 @@ export function GroupSidebar({ currentPath, navItems, onNavigate, actions }: Gro
             }}
           />
         </label>
+        {directChatEnabled && (
+          <button
+            type="button"
+            className="cu-icon-btn"
+            aria-label="New chat"
+            title="New chat"
+            onClick={() => setNewChatOpen(true)}
+          >
+            <Icon name="edit" size={20} />
+          </button>
+        )}
         {actions}
       </div>
 
-      <nav className="cu-side-list" aria-label="Your groups" aria-busy={groups === null && !error}>
+      <nav className="cu-side-list" aria-label="Your chats" aria-busy={groups === null && !error}>
         {error && (
           <div className="cu-side-note" role="alert">
             <p>{error}</p>
@@ -187,12 +288,12 @@ export function GroupSidebar({ currentPath, navItems, onNavigate, actions }: Gro
             </Button>
           </div>
         )}
-        {groups === null && !error && <p className="cu-side-note">Loading groups…</p>}
-        {groups?.length === 0 && !error && (
+        {groups === null && !error && <p className="cu-side-note">Loading chats…</p>}
+        {groups !== null && allRows.length === 0 && !error && (
           <div className="cu-side-note">
             <p>
               {search.trim()
-                ? `No groups matched "${search.trim()}".`
+                ? `No groups or chats matched "${search.trim()}".`
                 : 'No groups yet. Create your first group or accept an invite from a friend.'}
             </p>
             {search.trim() ? (
@@ -254,10 +355,10 @@ export function GroupSidebar({ currentPath, navItems, onNavigate, actions }: Gro
 
       {rowMenu && (
         <PopupMenu
-          label="Group"
+          label="Chat"
           className="cu-side-row-menu"
           style={{ left: rowMenu.x, top: rowMenu.y }}
-          items={groupSettingsMenu(settings.get(rowMenu.groupId), (change) => changeGroup(rowMenu.groupId, change))}
+          items={rowMenuItems(rowMenu)}
           onClose={() => setRowMenu(null)}
         />
       )}
@@ -272,14 +373,9 @@ export function GroupSidebar({ currentPath, navItems, onNavigate, actions }: Gro
           onNavigate(`/groups/${encodeURIComponent(created.id)}/chat`);
         }}
       />
-      <SettingsModal
-        open={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-        sort={sort}
-        onSortChange={(next) => {
-          setPages(1);
-          setSort(next);
-        }}
+      <NewDirectChatModal
+        open={newChatOpen}
+        onClose={() => setNewChatOpen(false)}
         onNavigate={onNavigate}
       />
     </>

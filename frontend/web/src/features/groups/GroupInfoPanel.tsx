@@ -1,6 +1,8 @@
 import { Fragment, type ReactNode } from 'react';
 import { Avatar, Badge, Icon, type IconName } from '../../components/ui/index.ts';
 import { membersLabel, presenceLabel, type GroupPresence } from '../chat/presence.ts';
+import { DirectCallButtons } from '../calls/DirectCallButtons.tsx';
+import { DirectChatButton } from '../chat/DirectChatButton.tsx';
 import { UserAvatar } from '../../shared/photos/index.ts';
 import { groupSettingsMenu, type GroupSettingsChange } from './groupSettings.ts';
 import type { GroupTabId } from './groupTabs.ts';
@@ -28,6 +30,8 @@ export interface GroupInfoPanelProps {
   onChangeSettings?: (change: GroupSettingsChange) => void;
   /** Opens a member profile drawer/modal when clicked. */
   onSelectMember?: (member: GroupMemberDto) => void;
+  /** Photos, files and links of the chat. */
+  sharedMedia?: ReactNode;
 }
 
 const ROLE_LABELS = { OWNER: 'Owner', ADMIN: 'Admin', MEMBER: '' } as const;
@@ -52,6 +56,7 @@ export function GroupInfoPanel({
   settings,
   onChangeSettings,
   onSelectMember,
+  sharedMedia,
 }: GroupInfoPanelProps) {
   const owner = members.find((member) => member.role === 'OWNER' || member.userId === group.ownerId);
 
@@ -120,7 +125,7 @@ export function GroupInfoPanel({
           {canManageInvites && row('user', 'Invite someone', onInvite)}
           <ul className="cu-info-members" aria-label="Members">
             {members.map((member) => (
-              <li key={member.userId}>
+              <li key={member.userId} className="cu-info-member-row">
                 {onSelectMember ? (
                   <button
                     type="button"
@@ -140,7 +145,7 @@ export function GroupInfoPanel({
                     {ROLE_LABELS[member.role] && <small>{ROLE_LABELS[member.role]}</small>}
                   </button>
                 ) : (
-                  <>
+                  <div className="cu-info-member-btn">
                     <UserAvatar
                       id={member.userId}
                       name={memberName(member)}
@@ -152,8 +157,18 @@ export function GroupInfoPanel({
                       <span className="cu-member-seen">{presenceLabel(presence.get(member.userId))}</span>
                     </span>
                     {ROLE_LABELS[member.role] && <small>{ROLE_LABELS[member.role]}</small>}
-                  </>
+                  </div>
                 )}
+                <DirectChatButton
+                  targetUserId={member.userId}
+                  displayName={memberName(member)}
+                  compact
+                />
+                <DirectCallButtons
+                  targetUserId={member.userId}
+                  displayName={memberName(member)}
+                  compact
+                />
               </li>
             ))}
           </ul>
@@ -167,6 +182,8 @@ export function GroupInfoPanel({
           {row('leave', 'Leave group', onLeave, undefined, true)}
           {isOwner && row('trash', 'Delete group', onDelete, undefined, true)}
         </section>
+
+        {sharedMedia}
       </div>
     </aside>
   );

@@ -40,6 +40,33 @@ export interface RegisterRequest {
 }
 
 /**
+ * Second step of a first-time Google sign-up, sent to {@code POST /api/v1/auth/google/complete}.
+ * Name and email come from the signed {@code signupToken}, so they are not part of the request.
+ */
+export interface GoogleCompleteRequest {
+  signupToken: string;
+  phone: string;
+  dateOfBirth: string;
+  region: string;
+  orgId?: string;
+}
+
+/**
+ * A Google account that was verified by the server but has no CircleUp account yet: the app must ask for
+ * date of birth, phone and region and then call {@code googleComplete}.
+ */
+export interface GoogleProfileRequired {
+  signupToken: string;
+  email: string;
+  name: string;
+}
+
+/** Result of {@code POST /api/v1/auth/google}: signed in, or more details are needed first. */
+export type GoogleSignInResult =
+  | { kind: 'session'; session: AuthSession }
+  | ({ kind: 'profile-required' } & GoogleProfileRequired);
+
+/**
  * Payload sent to {@code POST /api/v1/auth/login}.
  */
 export interface LoginRequest {

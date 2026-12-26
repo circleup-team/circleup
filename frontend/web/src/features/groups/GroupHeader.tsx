@@ -1,5 +1,7 @@
-import type { ReactNode } from 'react';
-import { Avatar, Icon } from '../../components/ui/index.ts';
+import { useRef, useState, type ReactNode } from 'react';
+import { Avatar, Icon, PopupMenu, useNarrow, type MenuItem } from '../../components/ui/index.ts';
+import { CallButtonView, type CallButtonViewProps } from '../calls/CallButton.tsx';
+import { COMPACT_WIDTH } from './headerWidth.ts';
 
 export interface GroupHeaderProps {
   id: string;
@@ -9,31 +11,71 @@ export interface GroupHeaderProps {
   onBack: () => void;
   onToggleInfo: () => void;
   onSearch: () => void;
-  /** The call buttons. */
-  calls: ReactNode;
+  /** The group's call; null when calls are not available. */
+  call: Omit<CallButtonViewProps, 'compact'> | null;
 }
 
 /** The bar above an open chat: who it is with, calls, search and the group's info panel. */
-export function GroupHeader({ id, name, status, infoOpen, onBack, onToggleInfo, onSearch, calls }: GroupHeaderProps) {
+export function GroupHeader({ id, name, status, infoOpen, onBack, onToggleInfo, onSearch, call }: GroupHeaderProps) {
+  const headerRef = useRef<HTMLElement | null>(null);
+  const compact = useNarrow(headerRef, COMPACT_WIDTH);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const canStart = call && !(call.activeCall && call.activeCall.status !== 'ENDED');
+  const menuItems: MenuItem[] = [
+    ...(canStart
+      ? [
+          { id: 'video', label: 'Video call', icon: 'video' as const, onSelect: () => call.onStart('VIDEO') },
+          { id: 'audio', label: 'Audio call', icon: 'phone' as const, onSelect: () => call.onStart('AUDIO') },
+        ]
+      : []),
+    { id: 'search', label: 'Search messages', icon: 'search', onSelect: onSearch },
+    { id: 'info', label: 'Group info', icon: 'info', onSelect: onToggleInfo },
+  ];
   return (
-    <header className="cu-page-header cu-group-header">
+    <header className="cu-page-header cu-group-header" ref={headerRef}>
       <button type="button" className="cu-icon-btn cu-phone-only" aria-label="Back to groups" onClick={onBack}>
         <Icon name="back" />
       </button>
       <button type="button" className="cu-group-title" aria-expanded={infoOpen} onClick={onToggleInfo}>
         <Avatar id={id} name={name} size={40} />
         <span>
-          <h1 className="cu-page-title">{name}</h1>
+          <h1 className="cu-page-title" title={name}>
+            {name}
+          </h1>
           <span className="cu-group-status">{status}</span>
         </span>
       </button>
-      {calls}
-      <button type="button" className="cu-icon-btn" aria-label="Search messages" onClick={onSearch}>
-        <Icon name="search" />
-      </button>
-      <button type="button" className="cu-icon-btn" aria-label="Group info" aria-expanded={infoOpen} onClick={onToggleInfo}>
-        <Icon name="more" />
-      </button>
+      {call && <CallButtonView {...call} compact={compact} />}
+      {compact ? (
+        <button
+          type="button"
+          className="cu-icon-btn"
+          aria-label="More"
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
+          onClick={() => setMenuOpen(!menuOpen)}
+        >
+          <Icon name="more" />
+        </button>
+      ) : (
+        <>
+          <button type="button" className="cu-icon-btn" aria-label="Search messages" onClick={onSearch}>
+            <Icon name="search" />
+          </button>
+          <button
+            type="button"
+            className="cu-icon-btn"
+            aria-label="Group info"
+            aria-expanded={infoOpen}
+            onClick={onToggleInfo}
+          >
+            <Icon name="more" />
+          </button>
+        </>
+      )}
+      {compact && menuOpen && (
+        <PopupMenu label="Chat" className="cu-group-header-menu" items={menuItems} onClose={() => setMenuOpen(false)} />
+      )}
     </header>
   );
 }

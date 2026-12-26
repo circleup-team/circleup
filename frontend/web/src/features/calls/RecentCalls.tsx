@@ -20,7 +20,7 @@ export interface RecentCallsProps {
 
 /** The user's own calls, newest first: outgoing, incoming, declined and missed. */
 export function RecentCalls({ groupNames, onNavigate }: RecentCallsProps) {
-  const { authorizedFetch, apiBaseUrl } = useAuth();
+  const { authorizedFetch, apiBaseUrl, user } = useAuth();
   const client = useMemo(() => createCallsClient(authorizedFetch, apiBaseUrl), [authorizedFetch, apiBaseUrl]);
   const groupsClient = useMemo(() => createGroupsClient(authorizedFetch, apiBaseUrl), [authorizedFetch, apiBaseUrl]);
   const [items, setItems] = useState<CallHistoryItemDto[] | null>(null);
@@ -28,6 +28,7 @@ export function RecentCalls({ groupNames, onNavigate }: RecentCallsProps) {
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lookedUp, setLookedUp] = useState<ReadonlyMap<string, string>>(new Map());
+  const [contactNames, setContactNames] = useState<ReadonlyMap<string, string>>(new Map());
 
   useEffect(() => {
     let cancelled = false;
@@ -48,9 +49,27 @@ export function RecentCalls({ groupNames, onNavigate }: RecentCallsProps) {
     };
   }, [client]);
 
-  const missingIds = [...new Set((items ?? []).map((item) => item.call.groupId))]
+  const missingIds = [
+    ...new Set((items ?? []).map((item) => item.call.groupId).filter((id): id is string => Boolean(id))),
+  ]
     .filter((id) => !groupNames.has(id) && !lookedUp.has(id))
     .join(',');
+  const hasDirectCalls = (items ?? []).some((item) => item.call.callScope === 'DIRECT' || !item.call.groupId);
+
+  useEffect(() => {
+    if (!hasDirectCalls || contactNames.size > 0) return;
+    let cancelled = false;
+    groupsClient
+      .listContacts()
+      .then((contacts) => {
+        if (cancelled) return;
+        setContactNames(new Map(contacts.map((c) => [c.userId, c.displayName] as const)));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [groupsClient, hasDirectCalls, contactNames.size]);
 
   useEffect(() => {
     if (!missingIds) return;
@@ -98,14 +117,27 @@ export function RecentCalls({ groupNames, onNavigate }: RecentCallsProps) {
         !error && <EmptyState title="No calls yet" description="Calls you make, answer or miss show up here." />
       ) : (
         <ul className="cu-call-group-list" aria-label="Recent calls">
-          {items.map((item) => (
-            <RecentCallRow
-              key={item.call.callId}
-              item={item}
-              groupName={groupNames.get(item.call.groupId) ?? lookedUp.get(item.call.groupId) ?? '…'}
-              onNavigate={onNavigate}
-            />
-          ))}
+          {items.map((item) => {
+            const { call } = item;
+            const peerId =
+              call.callScope === 'DIRECT' || !call.groupId
+                ? call.startedBy === user?.id
+                  ? call.targetUserId ?? call.startedBy
+                  : call.startedBy
+                : null;
+            const rowName = call.groupId
+              ? groupNames.get(call.groupId) ?? lookedUp.get(call.groupId) ?? '…'
+              : (peerId ? contactNames.get(peerId) : undefined) ?? 'Direct call';
+            return (
+              <RecentCallRow
+                key={call.callId}
+                item={item}
+                groupName={rowName}
+                peerId={peerId}
+                onNavigate={onNavigate}
+              />
+            );
+          })}
         </ul>
       )}
       {hasMore && (
@@ -120,25 +152,35 @@ export function RecentCalls({ groupNames, onNavigate }: RecentCallsProps) {
 export interface RecentCallRowProps {
   item: CallHistoryItemDto;
   groupName: string;
+  peerId?: string | null;
   onNavigate: (path: string) => void;
 }
 
-/** One call. An open call leads to the call, an ended one to the group's chat. */
-export function RecentCallRow({ item, groupName, onNavigate }: RecentCallRowProps) {
+/** One call. An open call leads to the call, an ended one to the group's chat (or calls page for 1:1). */
+export function RecentCallRow({ item, groupName, peerId, onNavigate }: RecentCallRowProps) {
   const { call } = item;
   const line = describeHistoryItem(item);
+  const isDirect = call.callScope === 'DIRECT' || !call.groupId;
+  const avatarId = call.groupId ?? peerId ?? call.callId;
   const target =
-    call.status === 'ENDED' ? `/groups/${encodeURIComponent(call.groupId)}/chat` : callPath(call.callId);
+    call.status === 'ENDED'
+      ? call.groupId
+        ? `/groups/${encodeURIComponent(call.groupId)}/chat`
+        : '/calls'
+      : callPath(call.callId);
   return (
     <li className="cu-call-group-row">
-      <Avatar id={call.groupId} name={groupName} size={42} />
+      <Avatar id={avatarId} name={groupName} size={42} />
       <button
         type="button"
         className="cu-call-group-name"
         disabled={groupName === FORMER_GROUP}
         onClick={() => onNavigate(target)}
       >
-        <span>{groupName}</span>
+        <span>
+          {groupName}
+          {isDirect ? ' · Direct' : ''}
+        </span>
         <span className={line.missed ? 'cu-call-group-meta cu-call-missed' : 'cu-call-group-meta'}>
           <span className={line.outgoing ? 'cu-call-direction is-outgoing' : 'cu-call-direction'} aria-hidden="true">
             <Icon name="back" size={14} />

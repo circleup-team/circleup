@@ -12,6 +12,7 @@ import {
 } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
 import { createMediaClient, uploadFileWithProgress } from './mediaClient.ts';
+import { formatBytes } from './formatBytes.ts';
 import type { AlbumDto, PhotoDto, StorageUsageDto } from './types.ts';
 import './media.css';
 
@@ -21,12 +22,6 @@ export interface GroupMediaPageProps {
 }
 
 const STORAGE_SOFT_CAP_BYTES = 100 * 1024 * 1024; // 100 MB visual meter baseline
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
 
 export function GroupMediaPage({ groupId, onBackToGroup }: GroupMediaPageProps) {
   const { authorizedFetch, apiBaseUrl, user } = useAuth();

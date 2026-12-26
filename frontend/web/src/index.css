@@ -8,7 +8,7 @@
   --bp-desktop: 1024px;
   --shell-header-height: 56px;
 
-  font: 16px/145% var(--sans);
+  font: calc(16px * var(--ui-scale, 1))/145% var(--sans);
   color: var(--text);
   background: var(--bg);
   font-synthesis: none;

@@ -45,6 +45,31 @@ public class MessageEntity {
     @Column(name = "reference_id", updatable = false)
     private UUID referenceId;
 
+    @Column(name = "attachment_id")
+    private UUID attachmentId;
+
+    @Column(name = "attachment_file_name", length = 255)
+    private String attachmentFileName;
+
+    @Column(name = "attachment_content_type", length = 128)
+    private String attachmentContentType;
+
+    @Column(name = "attachment_size_bytes")
+    private Long attachmentSizeBytes;
+
+    @Column(name = "attachment_duration_ms")
+    private Integer attachmentDurationMs;
+
+    @Column(name = "call_video", updatable = false)
+    private Boolean callVideo;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "call_outcome", updatable = false, length = 16)
+    private CallInfo.Outcome callOutcome;
+
+    @Column(name = "call_duration_seconds", updatable = false)
+    private Integer callDurationSeconds;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -68,6 +93,9 @@ public class MessageEntity {
 
     @Column(name = "pinned_by")
     private UUID pinnedBy;
+
+    @Column(name = "pinned_until")
+    private Instant pinnedUntil;
 
     protected MessageEntity() {
         // For JPA.
@@ -110,6 +138,35 @@ public class MessageEntity {
         return message;
     }
 
+    /**
+     * A member's message carrying an uploaded photo, file or recording (and optional caption).
+     * Sets {@code referenceId} to {@code attachmentId} to satisfy {@code chk_messages_reference}.
+     */
+    public static MessageEntity attachment(
+            UUID groupId,
+            UUID senderId,
+            MessageType type,
+            String caption,
+            UUID clientMessageId,
+            UUID replyToId,
+            UUID attachmentId,
+            String fileName,
+            String contentType,
+            long sizeBytes,
+            Integer durationMs,
+            Instant now
+    ) {
+        MessageEntity message = new MessageEntity(groupId, senderId, type, caption, clientMessageId, now);
+        message.replyToId = replyToId;
+        message.referenceId = attachmentId;
+        message.attachmentId = attachmentId;
+        message.attachmentFileName = fileName;
+        message.attachmentContentType = contentType;
+        message.attachmentSizeBytes = sizeBytes;
+        message.attachmentDurationMs = durationMs;
+        return message;
+    }
+
     /** A message from CircleUp itself, such as "Video call started". It has no sender. */
     public static MessageEntity system(UUID groupId, String body, Instant now) {
         return new MessageEntity(groupId, null, MessageType.SYSTEM, body, null, now);
@@ -140,6 +197,15 @@ public class MessageEntity {
         return message;
     }
 
+    /** A call that is over, from its caller; {@code text} is for the chat list and notifications. */
+    public static MessageEntity call(UUID groupId, UUID callerId, UUID callId, CallInfo call, String text, Instant now) {
+        MessageEntity message = card(groupId, callerId, MessageType.CALL, callId, text, now);
+        message.callVideo = call.video();
+        message.callOutcome = call.outcome();
+        message.callDurationSeconds = call.durationSeconds();
+        return message;
+    }
+
     /** A message forwarded from another group chat. */
     public static MessageEntity forwarded(
             UUID groupId,
@@ -160,26 +226,33 @@ public class MessageEntity {
         this.editedAt = now;
     }
 
-    public void pin(UUID actorId, Instant now) {
+    /** @param until when the pin ends by itself; null for never */
+    public void pin(UUID actorId, Instant now, Instant until) {
         this.pinnedAt = now;
         this.pinnedBy = actorId;
+        this.pinnedUntil = until;
     }
 
     public void unpin() {
         this.pinnedAt = null;
         this.pinnedBy = null;
+        this.pinnedUntil = null;
     }
 
     /**
-     * Clears the text and records who deleted it and when. The row stays, so the history keeps its
-     * place and apps can show "message deleted".
+     * Clears the text and attachment metadata and records who deleted it and when.
+     * The row (and {@code referenceId}) stays so the history keeps its place and constraints hold.
      */
     public void markDeleted(UUID deletedBy, Instant now) {
         this.body = null;
+        this.attachmentId = null;
+        this.attachmentFileName = null;
+        this.attachmentContentType = null;
+        this.attachmentSizeBytes = null;
+        this.attachmentDurationMs = null;
         this.deletedAt = now;
         this.deletedBy = deletedBy;
-        this.pinnedAt = null;
-        this.pinnedBy = null;
+        unpin();
     }
 
     public UUID getId() {
@@ -198,7 +271,7 @@ public class MessageEntity {
         return type;
     }
 
-    /** Null once the message is deleted. */
+    /** Null once the message is deleted (or for an attachment without a caption). */
     public String getBody() {
         return body;
     }
@@ -215,6 +288,32 @@ public class MessageEntity {
     /** What a card is about, in the service that owns it; null for other messages. */
     public UUID getReferenceId() {
         return referenceId;
+    }
+
+    public UUID getAttachmentId() {
+        return attachmentId;
+    }
+
+    public String getAttachmentFileName() {
+        return attachmentFileName;
+    }
+
+    public String getAttachmentContentType() {
+        return attachmentContentType;
+    }
+
+    public Long getAttachmentSizeBytes() {
+        return attachmentSizeBytes;
+    }
+
+    /** How long a voice message is; null for the others. */
+    public Integer getAttachmentDurationMs() {
+        return attachmentDurationMs;
+    }
+
+    /** Null for everything but a CALL. */
+    public CallInfo getCall() {
+        return callOutcome == null ? null : new CallInfo(callVideo, callOutcome, callDurationSeconds);
     }
 
     public Instant getCreatedAt() {
@@ -247,6 +346,11 @@ public class MessageEntity {
 
     public UUID getPinnedBy() {
         return pinnedBy;
+    }
+
+    /** When the pin ends by itself; null for never. */
+    public Instant getPinnedUntil() {
+        return pinnedUntil;
     }
 
     public boolean isDeleted() {

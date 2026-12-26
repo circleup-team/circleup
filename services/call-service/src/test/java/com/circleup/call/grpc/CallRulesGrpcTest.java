@@ -45,8 +45,8 @@ class CallRulesGrpcTest {
     }
 
     @Test
-    void returnsAllFourRules() {
-        when(ruleService.getEffectiveRules("org-1", "IN-KL")).thenReturn(new EffectiveCallRules(true, 12, 30, false));
+    void returnsAllFiveRules() {
+        when(ruleService.getEffectiveRules("org-1", "IN-KL")).thenReturn(new EffectiveCallRules(true, 12, 30, false, true));
 
         assertThat(stub.getRules(GetRulesRequest.newBuilder().setOrgId("org-1").setRegion("IN-KL").build()))
                 .isEqualTo(GetRulesResponse.newBuilder()
@@ -54,6 +54,7 @@ class CallRulesGrpcTest {
                         .setMaxParticipants(12)
                         .setMaxDurationMinutes(30)
                         .setVideoAllowed(false)
+                        .setDirectCallsEnabled(true)
                         .build());
     }
 

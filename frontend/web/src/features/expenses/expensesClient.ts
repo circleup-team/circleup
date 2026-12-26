@@ -13,6 +13,9 @@ import type {
 
 type AuthorizedFetch = (path: string, init?: RequestInit) => Promise<Response>;
 
+/** Alias matching chat payment cards and useGroupPayments on main. */
+export type Settlement = SettlementRecord;
+
 export type {
   Balances,
   Debt,
@@ -51,6 +54,9 @@ export function createExpensesClient(fetch: AuthorizedFetch, groupId: string) {
     list: () => request<{ items: Expense[]; total?: number }>('/expenses'),
     get: (expenseId: string) => request<Expense>('/expenses/' + encodeURIComponent(expenseId), undefined, ''),
     balances: () => request<Balances>('/balances'),
+    /** The latest payments, newest first. */
+    settlements: () => request<{ items: Settlement[] }>('/settlements'),
+    listSettlements: () => request<{ items: SettlementRecord[] }>('/settlements'),
     previewSplit: (draft: Omit<ExpenseDraft, 'title' | 'description' | 'paidBy'>) =>
       request<SplitPreview>(
         '/expenses/preview-split',
@@ -61,10 +67,14 @@ export function createExpensesClient(fetch: AuthorizedFetch, groupId: string) {
         },
         '',
       ),
-    create: (draft: ExpenseDraft) =>
+    /** A retry with the same key returns the expense the first try saved. */
+    create: (draft: ExpenseDraft, key?: string) =>
       request<Expense>('/expenses', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(key ? { 'Idempotency-Key': key } : {}),
+        },
         body: JSON.stringify({ ...draft, currency: draft.currency || 'INR' }),
       }),
     update: (expenseId: string, draft: ExpenseDraft) =>
@@ -79,7 +89,6 @@ export function createExpensesClient(fetch: AuthorizedFetch, groupId: string) {
       ),
     cancel: (expenseId: string) =>
       request<Expense>('/expenses/' + encodeURIComponent(expenseId), { method: 'DELETE' }, ''),
-    listSettlements: () => request<{ items: SettlementRecord[] }>('/settlements'),
     settle: (debt: SettlementDraft, key: string) =>
       request('/settlements', {
         method: 'POST',

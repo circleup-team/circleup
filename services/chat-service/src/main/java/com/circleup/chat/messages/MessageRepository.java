@@ -7,7 +7,9 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.transaction.annotation.Transactional;
 
 public interface MessageRepository extends JpaRepository<MessageEntity, UUID> {
 
@@ -42,12 +44,24 @@ public interface MessageRepository extends JpaRepository<MessageEntity, UUID> {
     @Query("""
             select m from MessageEntity m
             where m.groupId = :groupId
-              and m.type = com.circleup.chat.messages.MessageType.TEXT
+              and m.type <> com.circleup.chat.messages.MessageType.SYSTEM
               and m.deletedAt is null
+              and m.body is not null
               and lower(m.body) like :pattern escape '!'
               and (m.createdAt < :createdAt or (m.createdAt = :createdAt and m.id < :id))
             order by m.createdAt desc, m.id desc""")
     List<MessageEntity> search(UUID groupId, String pattern, Instant createdAt, UUID id, Pageable page);
+
+    /** The messages of these types before ({@code createdAt}, {@code id}), newest first. */
+    @Query("""
+            select m from MessageEntity m
+            where m.groupId = :groupId
+              and m.type in :types
+              and m.deletedAt is null
+              and (m.createdAt < :createdAt or (m.createdAt = :createdAt and m.id < :id))
+            order by m.createdAt desc, m.id desc""")
+    List<MessageEntity> findShared(
+            UUID groupId, Collection<MessageType> types, Instant createdAt, UUID id, Pageable page);
 
     /** The reactions on these messages, oldest first. */
     @Query(nativeQuery = true, value = """
@@ -84,7 +98,21 @@ public interface MessageRepository extends JpaRepository<MessageEntity, UUID> {
             select m from MessageEntity m
             where m.groupId = :groupId
               and m.pinnedAt is not null
+              and (m.pinnedUntil is null or m.pinnedUntil > :now)
               and m.deletedAt is null
             order by m.pinnedAt desc, m.id desc""")
-    List<MessageEntity> findPinned(UUID groupId);
+    List<MessageEntity> findPinned(UUID groupId, Instant now);
+
+    /** Pins whose time is over, the longest overdue first. */
+    @Query("select m.id from MessageEntity m where m.pinnedUntil <= :now order by m.pinnedUntil")
+    List<UUID> findExpiredPins(Instant now, Pageable page);
+
+    /** Ends one pin. 1 for the instance that did it, 0 when it is gone or was pinned again meanwhile. */
+    @Transactional
+    @Modifying(clearAutomatically = true)
+    @Query("""
+            update MessageEntity m
+            set m.pinnedAt = null, m.pinnedBy = null, m.pinnedUntil = null
+            where m.id = :id and m.pinnedUntil <= :now""")
+    int endPin(UUID id, Instant now);
 }

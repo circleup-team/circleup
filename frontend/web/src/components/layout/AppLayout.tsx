@@ -28,7 +28,8 @@ export interface AppLayoutProps {
 function parentPath(path: string): string {
   const [first, id, rest] = path.split('/').filter(Boolean);
   if (first === 'groups' && id && rest) return `/groups/${id}/chat`;
-  if ((first === 'events' || first === 'calls') && id) return `/${first}`;
+  if ((first === 'events' || first === 'calls' || first === 'settings') && id) return `/${first}`;
+  if (first === 'blocked-users') return '/settings/privacy';
   return '/groups';
 }
 

@@ -9,6 +9,7 @@ import com.circleup.call.livekit.LiveKitProperties;
 import com.circleup.call.livekit.LiveKitRoomClient;
 import com.circleup.call.rules.CallRuleService;
 import com.circleup.call.rules.EffectiveCallRules;
+import com.circleup.common.security.CurrentUser;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -21,6 +22,7 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -40,9 +42,13 @@ public class CallService {
     public static final String RING_NOTIFICATION_TYPE = "CALL_RINGING";
 
     static final String MSG_CALLS_DISABLED = "Calls are turned off";
+    static final String MSG_DIRECT_CALLS_DISABLED = "Direct calls are turned off";
     static final String MSG_VIDEO_NOT_ALLOWED = "Video calls are not allowed. Start an audio call instead";
     static final String MSG_NOT_MEMBER = "You are not a member of this group";
+    static final String MSG_NOT_SHARED_GROUP = "You can only call people you share a group with";
+    static final String MSG_BLOCKED = "You cannot call this user right now";
     static final String MSG_CALL_IN_PROGRESS = "This group already has a call in progress";
+    static final String MSG_DIRECT_CALL_IN_PROGRESS = "You already have a call with this person";
     static final String MSG_GROUP_UNAVAILABLE = "Could not reach Group Service. Try again";
     static final String MSG_LIVEKIT_UNAVAILABLE = "Could not reach the call server. Try again";
 
@@ -65,6 +71,8 @@ public class CallService {
     private final Clock clock;
     private CallChatAnnouncer chatAnnouncer = CallChatAnnouncer.NOOP;
     private CallRingRecorder ringRecorder;
+    @Value("${FEATURE_DIRECT_CALLS:true}")
+    private boolean directCallsEnabled = true;
 
     @Autowired
     public CallService(
@@ -106,6 +114,11 @@ public class CallService {
     @Autowired(required = false)
     public void setRingRecorder(CallRingRecorder ringRecorder) {
         this.ringRecorder = ringRecorder;
+    }
+
+    /** Test seam for toggling FEATURE_DIRECT_CALLS outside Spring. */
+    public void setDirectCallsEnabled(boolean directCallsEnabled) {
+        this.directCallsEnabled = directCallsEnabled;
     }
 
     /**
@@ -160,6 +173,70 @@ public class CallService {
     }
 
     /**
+     * Starts a 1:1 personal call with {@code targetUserId}. Exactly two participants are permitted,
+     * only the callee is rung, and callers must share at least one group without either blocking
+     * the other.
+     */
+    public CallDto startDirectCall(CurrentUser caller, UUID targetUserId, CallType type, UUID conversationId) {
+        if (!directCallsEnabled) {
+            throw new CallException(Reason.NOT_FOUND, "Direct calls are switched off");
+        }
+        if (targetUserId == null || caller.userId().equals(targetUserId)) {
+            throw new IllegalArgumentException("You cannot call yourself");
+        }
+        EffectiveCallRules rules = ruleService.getEffectiveRules(caller.orgId(), caller.region());
+        if (!rules.callsEnabled()) {
+            throw new CallException(Reason.FORBIDDEN, MSG_CALLS_DISABLED);
+        }
+        if (!rules.directCallsEnabled()) {
+            throw new CallException(Reason.FORBIDDEN, MSG_DIRECT_CALLS_DISABLED);
+        }
+        if (type == CallType.VIDEO && !rules.videoAllowed()) {
+            throw new CallException(Reason.FORBIDDEN, MSG_VIDEO_NOT_ALLOWED);
+        }
+        requireDirectCallAllowed(caller.userId(), targetUserId);
+        if (callRepository.findOpenDirectCall(caller.userId(), targetUserId).isPresent()) {
+            throw new CallException(Reason.CONFLICT, MSG_DIRECT_CALL_IN_PROGRESS);
+        }
+
+        CallEntity call = insert(CallEntity.direct(
+                caller.userId(),
+                targetUserId,
+                conversationId,
+                "call-" + UUID.randomUUID(),
+                type,
+                caller.region(),
+                caller.orgId(),
+                now()
+        ));
+        createRoom(call, 2);
+        presence.callStarted(call.getId(), Duration.ofMinutes(rules.maxDurationMinutes()));
+        ring(call);
+        if (ringRecorder != null) {
+            ringRecorder.callStarted(call);
+        }
+        chatAnnouncer.callStarted(call);
+
+        log.info("Direct call {} started by {} to {} ({}, room {})",
+                call.getId(), call.getStartedBy(), call.getTargetUserId(), call.getType(), call.getRoomName());
+        return CallDto.from(call);
+    }
+
+    /**
+     * Returns an open 1:1 call between {@code actorId} and {@code targetUserId}, if any.
+     */
+    public Optional<ActiveCallDto> getActiveDirectCall(UUID actorId, UUID targetUserId) {
+        if (!directCallsEnabled) {
+            throw new CallException(Reason.NOT_FOUND, "Direct calls are switched off");
+        }
+        if (targetUserId == null || actorId.equals(targetUserId)) {
+            return Optional.empty();
+        }
+        return callRepository.findOpenDirectCall(actorId, targetUserId)
+                .map(call -> ActiveCallDto.of(CallDto.from(call), presence.participantIds(call.getId())));
+    }
+
+    /**
      * Returns the group's ringing or active call, if there is one, with who is in it now (from the
      * Redis participant set).
      *
@@ -207,12 +284,34 @@ public class CallService {
         }
     }
 
-    /** Commits the row. Losing the race for the group's one open call is a conflict. */
+    private void requireDirectCallAllowed(UUID callerId, UUID targetUserId) {
+        boolean sharesGroup;
+        boolean blocked;
+        try {
+            sharesGroup = groupService.sharesGroup(callerId, targetUserId);
+            if (!sharesGroup) {
+                throw new CallException(Reason.FORBIDDEN, MSG_NOT_SHARED_GROUP);
+            }
+            blocked = groupService.isBlocked(callerId, targetUserId);
+        } catch (GroupServiceException ex) {
+            log.warn("Could not check direct call permission between {} and {}", callerId, targetUserId, ex);
+            throw new CallException(Reason.UNAVAILABLE, MSG_GROUP_UNAVAILABLE, ex);
+        }
+        if (blocked) {
+            throw new CallException(Reason.FORBIDDEN, MSG_BLOCKED);
+        }
+    }
+
+    /** Commits the row. Losing the race for the open call slot is a conflict. */
     private CallEntity insert(CallEntity call) {
         try {
             return callRepository.saveAndFlush(call);
         } catch (DataIntegrityViolationException ex) {
-            if (callRepository.findOpenCall(call.getGroupId()).isPresent()) {
+            if (call.isDirect()) {
+                if (callRepository.findOpenDirectCall(call.getStartedBy(), call.getTargetUserId()).isPresent()) {
+                    throw new CallException(Reason.CONFLICT, MSG_DIRECT_CALL_IN_PROGRESS);
+                }
+            } else if (callRepository.findOpenCall(call.getGroupId()).isPresent()) {
                 throw new CallException(Reason.CONFLICT, MSG_CALL_IN_PROGRESS);
             }
             throw ex;
@@ -222,8 +321,7 @@ public class CallService {
     /** Without a room nobody can join, so the call is ended again and the caller may retry. */
     private void createRoom(CallEntity call, int maxParticipants) {
         Map<String, String> metadata = new LinkedHashMap<>();
-        metadata.put("callId", call.getId().toString());
-        metadata.put("groupId", call.getGroupId().toString());
+        call.writeContextTo(metadata);
         metadata.put("type", call.getType().name());
         try {
             liveKit.createRoom(call.getRoomName(), maxParticipants, liveKitProperties.roomEmptyTimeout(), metadata);
@@ -246,8 +344,7 @@ public class CallService {
 
     private void ring(CallEntity call) {
         Map<String, String> data = new LinkedHashMap<>();
-        data.put("callId", call.getId().toString());
-        data.put("groupId", call.getGroupId().toString());
+        call.writeContextTo(data);
         data.put("callType", call.getType().name());
         data.put("startedBy", call.getStartedBy().toString());
         if (call.getEventId() != null) {
@@ -255,11 +352,17 @@ public class CallService {
         }
         String title = call.getType() == CallType.VIDEO ? "Incoming video call" : "Incoming audio call";
         try {
-            int rung = groupService.notifyGroup(call.getGroupId(), RING_NOTIFICATION_TYPE, title,
-                    "Tap to join the group call", List.of(call.getStartedBy()), data);
-            log.debug("Call {} rang {} members", call.getId(), rung);
+            if (call.isDirect()) {
+                int rung = groupService.notifyUsers(List.of(call.getTargetUserId()), RING_NOTIFICATION_TYPE,
+                        title, "Tap to answer", data);
+                log.debug("Direct call {} rang {} user", call.getId(), rung);
+            } else {
+                int rung = groupService.notifyGroup(call.getGroupId(), RING_NOTIFICATION_TYPE, title,
+                        "Tap to join the group call", List.of(call.getStartedBy()), data);
+                log.debug("Call {} rang {} members", call.getId(), rung);
+            }
         } catch (GroupServiceException ex) {
-            log.warn("Could not ring the members of group {} for call {}", call.getGroupId(), call.getId(), ex);
+            log.warn("Could not ring participants for call {}", call.getId(), ex);
         }
     }
 }

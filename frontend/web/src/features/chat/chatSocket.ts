@@ -1,5 +1,6 @@
 import { chatReconnectDelayMs, parseChatFrame } from './chatLogic.ts';
 import type {
+  ChatCardsChangedFrame,
   ChatEventFrame,
   ChatPollUpdatedFrame,
   ChatReactionFrame,
@@ -40,6 +41,8 @@ export interface ChatSocketOptions {
   onReaction?: (event: ChatReactionFrame) => void;
   /** Someone voted or cleared their vote on a poll. */
   onPollUpdated?: (event: ChatPollUpdatedFrame) => void;
+  /** Cards of one type have new data in the service that owns them. */
+  onCardsChanged?: (event: ChatCardsChangedFrame) => void;
   onStatus?: (status: ChatSocketStatus) => void;
   /** An ERROR frame, e.g. "You are not a member of this group". */
   onServerError?: (message: string) => void;
@@ -182,6 +185,8 @@ export class ChatSocket {
         this.options.onReaction?.(frame);
       } else if (frame.type === 'POLL_UPDATED' && frame.groupId === this.options.groupId) {
         this.options.onPollUpdated?.(frame);
+      } else if (frame.type === 'CARDS_CHANGED' && frame.groupId === this.options.groupId) {
+        this.options.onCardsChanged?.(frame);
       } else if (frame.type === 'ERROR') {
         this.options.onServerError?.(frame.message);
       }

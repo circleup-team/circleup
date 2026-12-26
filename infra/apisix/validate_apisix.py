@@ -158,6 +158,13 @@ def main() -> int:
                 "/api/v1/auth/refresh",
                 "/api/v1/auth/public-key",
             }
+        elif rid == "auth-google-public":
+            assert "forward-auth" not in plugins
+            assert set(route["uris"]) == {
+                "/api/v1/auth/google",
+                "/api/v1/auth/google/complete",
+            }
+            assert set(route["methods"]) == {"POST", "OPTIONS"}
         elif rid == "payment-webhook":
             assert "forward-auth" not in plugins
             assert route["methods"] == ["POST"]
@@ -192,10 +199,15 @@ def main() -> int:
         ("POST", "/api/v1/auth/login", "auth-public-endpoints", None),
         ("POST", "/api/v1/auth/refresh", "auth-public-endpoints", None),
         ("GET", "/api/v1/auth/public-key", "auth-public-endpoints", None),
+        ("POST", "/api/v1/auth/google", "auth-google-public", "auth-service-upstream"),
+        ("POST", "/api/v1/auth/google/complete", "auth-google-public", "auth-service-upstream"),
         ("GET", "/api/v1/auth/verify", "auth-verify-internal-deny", None),
         ("POST", "/api/v1/auth/logout", "auth-protected-user", "auth-service-upstream"),
         ("GET", "/api/v1/auth/rules/effective", "auth-protected-user", "auth-service-upstream"),
         ("GET", "/api/v1/users/me", "auth-protected-user", "auth-service-upstream"),
+        ("GET", "/api/v1/users/me/sessions", "auth-protected-user", "auth-service-upstream"),
+        ("DELETE", "/api/v1/users/me/sessions", "auth-protected-user", "auth-service-upstream"),
+        ("DELETE", "/api/v1/users/me/sessions/123", "auth-protected-user", "auth-service-upstream"),
         ("PUT", "/api/v1/admin/auth/rules/GLOBAL/GLOBAL", "auth-admin", "auth-service-upstream"),
         ("POST", "/api/v1/groups", "group-protected-user", "group-service-upstream"),
         ("POST", "/api/v1/groups/abc/members", "group-protected-user", "group-service-upstream"),
@@ -244,6 +256,8 @@ def main() -> int:
         ("GET", "/api/v1/groups/abc/calls/active", "call-group-scoped", "call-service-upstream"),
         ("OPTIONS", "/api/v1/groups/abc/calls", "call-group-scoped", "call-service-upstream"),
         ("GET", "/api/v1/calls/history", "call-protected-user", "call-service-upstream"),
+        ("POST", "/api/v1/calls/direct", "call-protected-user", "call-service-upstream"),
+        ("GET", "/api/v1/calls/direct/u1/active", "call-protected-user", "call-service-upstream"),
         ("GET", "/api/v1/calls/c1", "call-protected-user", "call-service-upstream"),
         ("POST", "/api/v1/calls/c1/decline", "call-protected-user", "call-service-upstream"),
         ("POST", "/api/v1/calls/c1/leave", "call-protected-user", "call-service-upstream"),
@@ -258,6 +272,10 @@ def main() -> int:
         ("GET", "/api/v1/groups/abc/messages", "chat-group-scoped", "chat-service-upstream"),
         ("OPTIONS", "/api/v1/groups/abc/messages", "chat-group-scoped", "chat-service-upstream"),
         ("GET", "/api/v1/chat/rules/effective", "chat-protected-user", "chat-service-upstream"),
+        ("POST", "/api/v1/chats/direct", "chat-direct", "chat-service-upstream"),
+        ("GET", "/api/v1/chats/direct", "chat-direct", "chat-service-upstream"),
+        ("GET", "/api/v1/chats/direct/c1", "chat-direct", "chat-service-upstream"),
+        ("PUT", "/api/v1/chat/privacy", "chat-protected-user", "chat-service-upstream"),
         ("GET", "/api/v1/admin/chat/rules", "chat-admin", "chat-service-upstream"),
         ("PUT", "/api/v1/admin/chat/rules/REGION/IN-KL", "chat-admin", "chat-service-upstream"),
         # D-20: delete own message, unread count, read position and the live chat socket.

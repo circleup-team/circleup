@@ -6,6 +6,12 @@ import { isFlagOn } from '../../shared/flags/index.ts';
 import { UserAvatar } from '../../shared/photos/index.ts';
 import type { GroupMemberDto } from '../groups/types.ts';
 import {
+  OVER_PAYMENT_LIMIT,
+  onlinePayment,
+  PAYMENTS_DISABLED,
+  PAYMENTS_UNAVAILABLE,
+} from '../payments/onlinePayments.ts';
+import {
   createPaymentsClient,
   type PaymentReceipt,
   type PaymentRuleValues,
@@ -38,11 +44,16 @@ import {
   type SplitMode,
 } from './expensesClient.ts';
 
+/** Someone an expense can be split with (group member or direct-chat participant). */
+export type ExpenseMember = Pick<GroupMemberDto, 'userId' | 'displayName'> & {
+  role?: GroupMemberDto['role'];
+};
+
+type ExpenseClient = ReturnType<typeof createExpensesClient>;
+
 interface Props {
   groupId: string;
-  members: GroupMemberDto[];
-  /** Opens the Add expense form straight away (the chat's paperclip menu). */
-  initialAdding?: boolean;
+  members: readonly ExpenseMember[];
   /** Scrolls to what the user owes this member (an expense card in the chat). */
   settleWith?: string | null;
 }
@@ -71,12 +82,11 @@ const NOTE_PRESETS = ['Paid via GPay', 'Paid in cash', 'Covered share'] as const
 function pickDefaultShareState(
   expenses: readonly Expense[],
   balances: Balances,
-  members: readonly GroupMemberDto[],
+  members: readonly ExpenseMember[],
   userId: string | undefined,
   isAdmin: boolean,
 ): SharePaymentState {
   const me = userId?.toLowerCase() ?? '';
-  // Prefer an open expense where the user has an unpaid share, or can manage others' shares.
   for (const exp of expenses) {
     if (exp.status !== 'OPEN') continue;
     const isPayer = Boolean(me && exp.paidBy.toLowerCase() === me);
@@ -144,7 +154,7 @@ function pickDefaultShareState(
 }
 
 interface ExpenseFormProps {
-  members: GroupMemberDto[];
+  members: readonly ExpenseMember[];
   currentUserId: string;
   currency: string;
   editing?: Expense | null;
@@ -194,15 +204,15 @@ function ExpenseForm({
   );
 
   const allOptions = useMemo(() => {
-    const list = [...members];
+    const list: ExpenseMember[] = [...members];
     if (editing) {
       for (const split of editing.splits) {
         if (!list.some((m) => m.userId.toLowerCase() === split.userId.toLowerCase())) {
-          list.push({ userId: split.userId, displayName: memberName(split.userId) } as GroupMemberDto);
+          list.push({ userId: split.userId, displayName: memberName(split.userId) });
         }
       }
       if (!list.some((m) => m.userId.toLowerCase() === editing.paidBy.toLowerCase())) {
-        list.push({ userId: editing.paidBy, displayName: memberName(editing.paidBy) } as GroupMemberDto);
+        list.push({ userId: editing.paidBy, displayName: memberName(editing.paidBy) });
       }
     }
     return list;
@@ -430,6 +440,62 @@ function ExpenseForm({
   );
 }
 
+/** The Add expense form; a failed save can be tried again without saving the expense twice. */
+export function AddExpenseModal({
+  client,
+  members,
+  currency = 'INR',
+  onClose,
+  onSaved,
+}: {
+  client: ExpenseClient;
+  members: readonly ExpenseMember[];
+  currency?: string;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const { user } = useAuth();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const keys = useRef(new Map<string, string>());
+
+  function memberName(userId: string) {
+    if (userId === user?.id || (user?.id && userId.toLowerCase() === user.id.toLowerCase())) return 'You';
+    return members.find((member) => member.userId.toLowerCase() === userId.toLowerCase())?.displayName || 'Unknown member';
+  }
+
+  async function save(draft: ExpenseDraft) {
+    const form = JSON.stringify(draft);
+    const key = keys.current.get(form) ?? crypto.randomUUID();
+    keys.current.set(form, key);
+    setBusy(true);
+    setError('');
+    try {
+      await client.create(draft, key);
+      onSaved();
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to save.');
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal open title="Add expense" onClose={() => { if (!busy) onClose(); }}>
+      {error && <Alert tone="danger">{error}</Alert>}
+      <ExpenseForm
+        members={members}
+        currentUserId={user?.id ?? ''}
+        currency={currency}
+        busy={busy}
+        memberName={memberName}
+        onCancel={onClose}
+        onSave={(draft) => void save(draft)}
+      />
+    </Modal>
+  );
+}
+
 interface SharePaymentFormProps {
   state: SharePaymentState;
   onChange: (next: SharePaymentState) => void;
@@ -437,7 +503,7 @@ interface SharePaymentFormProps {
   onCancel?: () => void;
   expenses: readonly Expense[];
   balances: Balances;
-  members: readonly GroupMemberDto[];
+  members: readonly ExpenseMember[];
   currentUserId: string;
   isAdmin: boolean;
   currency: string;
@@ -504,10 +570,11 @@ function SharePaymentForm({
     : members;
 
   const canSwitchMode =
-    isAdmin
-    || isExpensePayer
-    || Boolean(me && state.fromUserId.toLowerCase() === me)
-    || Boolean(me && state.toUserId.toLowerCase() === me);
+    members.length >= 3
+    && (isAdmin
+      || isExpensePayer
+      || Boolean(me && state.fromUserId.toLowerCase() === me)
+      || Boolean(me && state.toUserId.toLowerCase() === me));
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -555,9 +622,7 @@ function SharePaymentForm({
                 mode: 'behalf',
                 onBehalfOfUserId: target,
                 fromUserId:
-                  me
-                  && me !== state.toUserId.toLowerCase()
-                  && me !== target.toLowerCase()
+                  me && me !== state.toUserId.toLowerCase() && me !== target.toLowerCase()
                     ? currentUserId
                     : fallbackPayer,
                 note: 'Covered share',
@@ -741,7 +806,23 @@ function SharePaymentForm({
   );
 }
 
-export function GroupExpensesPanel({ groupId, members, initialAdding = false, settleWith = null }: Props) {
+/** Expenses, balances and settling up. */
+export function GroupExpensesPanel(props: Props) {
+  return <Expenses {...props} />;
+}
+
+/** Only what has to be paid, in a window over the chat (the chat's paperclip menu and expense cards). */
+export function SettleUpModal(props: Props & { onClose: () => void; onAddExpense: () => void }) {
+  return <Expenses {...props} />;
+}
+
+function Expenses({
+  groupId,
+  members,
+  settleWith = null,
+  onClose,
+  onAddExpense,
+}: Props & { onClose?: () => void; onAddExpense?: () => void }) {
   const { authorizedFetch, apiBaseUrl, user } = useAuth();
   const onlinePaymentsEnabled = isFlagOn('FEATURE_ONLINE_PAYMENTS');
   const client = useMemo(() => createExpensesClient(authorizedFetch, groupId), [authorizedFetch, groupId]);
@@ -760,7 +841,7 @@ export function GroupExpensesPanel({ groupId, members, initialAdding = false, se
   const [requestingDebt, setRequestingDebt] = useState<string | null>(null);
   const [requestMessage, setRequestMessage] = useState('');
   const [reload, setReload] = useState(0);
-  const [adding, setAdding] = useState(initialAdding);
+  const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Expense | null>(null);
   const [cancelling, setCancelling] = useState<Expense | null>(null);
   const [collapsedIds, setCollapsedIds] = useState<Record<string, boolean>>({});
@@ -780,7 +861,7 @@ export function GroupExpensesPanel({ groupId, members, initialAdding = false, se
 
   useEffect(() => {
     let current = true;
-    Promise.all([client.list(), client.balances(), client.listSettlements()])
+    Promise.all([client.list(), client.balances(), client.settlements()])
       .then(([loadedExpenses, loadedBalances, loadedSettlements]) => {
         if (!current) return;
         setExpenses(loadedExpenses);
@@ -846,7 +927,7 @@ export function GroupExpensesPanel({ groupId, members, initialAdding = false, se
     setActionError('');
     setSideState(next);
     const width = rootRef.current?.getBoundingClientRect().width ?? 0;
-    if (width >= 780) {
+    if (!onClose && width >= 780) {
       setSidePulse(true);
       window.setTimeout(() => setSidePulse(false), 900);
     } else {
@@ -880,6 +961,7 @@ export function GroupExpensesPanel({ groupId, members, initialAdding = false, se
       () => {
         settlementKeys.current.delete(transferKey);
         setModalOpen(false);
+        onClose?.();
       },
     );
   }
@@ -952,17 +1034,19 @@ export function GroupExpensesPanel({ groupId, members, initialAdding = false, se
   }
 
   if (loadError) {
-    return (
-      <div className="cu-expenses" ref={rootRef}>
+    const body = (
+      <div className="cu-expenses">
         <Alert tone="danger" title="Could not load expenses">{loadError}</Alert>
         <div>
           <Button onClick={refresh}>Retry</Button>
         </div>
       </div>
     );
+    return onClose ? <Modal open title="Payment" onClose={onClose}>{body}</Modal> : body;
   }
   if (!expenses || !balances) {
-    return <p className="cu-exp-loading" role="status">Loading expenses and balances…</p>;
+    const loading = <p className="cu-exp-loading" role="status">Loading expenses and balances…</p>;
+    return onClose ? <Modal open title="Payment" onClose={onClose}>{loading}</Modal> : loading;
   }
 
   const currency = balances.currency || 'INR';
@@ -974,9 +1058,257 @@ export function GroupExpensesPanel({ groupId, members, initialAdding = false, se
     ? expenses.items.find((item) => item.id === sideState.expenseId) ?? null
     : null;
 
+  const notices = (
+    <>
+      {onlinePaymentsEnabled && paymentRuleError && (
+        <Alert tone="warning" title={PAYMENTS_UNAVAILABLE}>{paymentRuleError}</Alert>
+      )}
+      {onlinePaymentsEnabled && paymentRule && !paymentRule.paymentsEnabled && (
+        <Alert tone="info">{PAYMENTS_DISABLED}</Alert>
+      )}
+      {requestMessage && <Alert tone="success" onDismiss={() => setRequestMessage('')}>{requestMessage}</Alert>}
+    </>
+  );
+
+  const debtsList = (
+    <ul className="cu-exp-debts-list">
+      {balances.simplifiedDebts.map((debt) => {
+        const isDebtor = Boolean(user?.id && debt.fromUserId.toLowerCase() === user.id.toLowerCase());
+        const isCreditor = Boolean(user?.id && debt.toUserId.toLowerCase() === user.id.toLowerCase());
+        const canRecordOther = !isDebtor && (isCreditor || isAdmin);
+        const online = onlinePaymentsEnabled
+          ? onlinePayment(paymentRuleError ? 'unavailable' : paymentRule, debt.amount, currency)
+          : { allowed: false, reason: null };
+        const showRazorpay = onlinePaymentsEnabled && paymentRule?.paymentsEnabled && currency === 'INR';
+        return (
+          <li
+            key={debt.fromUserId + ':' + debt.toUserId}
+            className="cu-exp-debt-row"
+            ref={isDebtor && debt.toUserId === settleWith ? settleRowRef : undefined}
+          >
+            <div className="cu-exp-debt-info">
+              <span>
+                <strong>{name(debt.fromUserId)}</strong> pays <strong>{name(debt.toUserId)}</strong>
+              </span>
+              <span className="cu-exp-debt-amount">{formatMoney(debt.amount, currency)}</span>
+            </div>
+            <div className="cu-exp-debt-actions">
+              {isDebtor && (
+                <>
+                  <Button
+                    size="sm"
+                    onClick={() =>
+                      focusShareSheet({
+                        mode: 'direct',
+                        fromUserId: debt.fromUserId,
+                        toUserId: debt.toUserId,
+                        onBehalfOfUserId: '',
+                        expenseId: null,
+                        amount: debt.amount.toFixed(2),
+                        note: 'Paid via GPay',
+                      })
+                    }
+                  >
+                    Record payment
+                  </Button>
+                  {showRazorpay && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={!online.allowed}
+                      onClick={() => void beginCheckout(debt)}
+                    >
+                      {!online.allowed ? online.reason ?? OVER_PAYMENT_LIMIT : 'Pay with Razorpay'}
+                    </Button>
+                  )}
+                </>
+              )}
+              {canRecordOther && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() =>
+                    focusShareSheet({
+                      mode: 'direct',
+                      fromUserId: debt.fromUserId,
+                      toUserId: debt.toUserId,
+                      onBehalfOfUserId: '',
+                      expenseId: null,
+                      amount: debt.amount.toFixed(2),
+                      note: 'Paid via GPay',
+                    })
+                  }
+                >
+                  {isCreditor ? 'Mark received' : 'Mark paid'}
+                </Button>
+              )}
+              {!isDebtor && !isCreditor && isAdmin && members.length >= 3 && (
+                <Button
+                  size="sm"
+                  onClick={() =>
+                    focusShareSheet({
+                      mode: 'behalf',
+                      fromUserId: user?.id ?? '',
+                      toUserId: debt.toUserId,
+                      onBehalfOfUserId: debt.fromUserId,
+                      expenseId: null,
+                      amount: debt.amount.toFixed(2),
+                      note: 'Covered share',
+                    })
+                  }
+                >
+                  Pay for {name(debt.fromUserId)}
+                </Button>
+              )}
+              {onlinePaymentsEnabled && isCreditor && paymentRule?.paymentsEnabled && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={requestingDebt === debt.fromUserId + ':' + debt.toUserId}
+                  loading={requestingDebt === debt.fromUserId + ':' + debt.toUserId}
+                  onClick={() => void requestPayment(debt)}
+                >
+                  Request payment
+                </Button>
+              )}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+
+  const shareModal = (
+    <Modal
+      open={modalOpen && Boolean(sideState)}
+      title={sideState?.mode === 'behalf' ? 'Pay on Behalf of Someone' : 'Record a Share Payment'}
+      subtitle={selectedExpense ? `For ${selectedExpense.title}` : undefined}
+      onClose={() => { if (!busy) setModalOpen(false); }}
+    >
+      {sideState && (
+        <SharePaymentForm
+          idPrefix="modal-settle"
+          state={sideState}
+          onChange={setSideState}
+          onCancel={() => setModalOpen(false)}
+          onSubmit={(amount, units) => submitSharePayment(sideState, amount, units)}
+          expenses={expenses.items}
+          balances={balances}
+          members={members}
+          currentUserId={user?.id ?? ''}
+          isAdmin={isAdmin}
+          currency={currency}
+          busy={busy}
+          error={modalOpen ? actionError : ''}
+          memberName={name}
+        />
+      )}
+    </Modal>
+  );
+
+  const razorpayModal = onlinePaymentsEnabled ? (
+    <Modal
+      open={Boolean(paymentFlow)}
+      title="Pay with Razorpay"
+      subtitle={paymentFlow ? `${formatMoney(paymentFlow.debt.amount, currency)} to ${name(paymentFlow.debt.toUserId)}` : undefined}
+      onClose={() => {
+        if (paymentFlow && !['starting', 'checkout', 'verifying'].includes(paymentFlow.phase)) {
+          setPaymentFlow(null);
+        }
+      }}
+      closeOnBackdrop={false}
+      closeOnEscape={false}
+    >
+      {paymentFlow?.phase === 'starting' && <p role="status">Preparing secure checkout…</p>}
+      {paymentFlow?.phase === 'checkout' && <p role="status">Complete your payment in the Razorpay checkout window.</p>}
+      {paymentFlow?.phase === 'verifying' && <p role="status">Payment received by checkout. Verifying and recording it…</p>}
+      {paymentFlow?.phase === 'order-failed' && (
+        <div className="cu-groups-stack">
+          <Alert tone="danger" title="Could not start checkout">{paymentFlow.message}</Alert>
+          <p>Retrying uses the same request key to avoid creating a duplicate order.</p>
+          <Button onClick={() => void beginCheckout(paymentFlow.debt, paymentFlow.idempotencyKey as ReturnType<typeof crypto.randomUUID>)}>
+            Retry checkout
+          </Button>
+        </div>
+      )}
+      {paymentFlow?.phase === 'verification-failed' && (
+        <div className="cu-groups-stack">
+          <Alert tone="warning" title="Payment verification pending">{paymentFlow.message}</Alert>
+          <p>Do not pay again. Retry verification for this checkout.</p>
+          {paymentFlow.verification && (
+            <Button
+              onClick={() =>
+                void verifyPayment(paymentFlow.debt, paymentFlow.idempotencyKey, paymentFlow.verification!)
+              }
+            >
+              Retry verification
+            </Button>
+          )}
+        </div>
+      )}
+      {paymentFlow?.phase === 'failure' && (
+        <div className="cu-groups-stack">
+          <Alert tone="danger" title="Payment not completed">{paymentFlow.message}</Alert>
+          <p>You can close this message and try checkout again.</p>
+        </div>
+      )}
+      {paymentFlow?.phase === 'success' && (
+        <Alert tone="success" title="Payment successful">
+          Receipt {paymentFlow.receipt?.receiptNumber} · {paymentFlow.receipt?.status}
+        </Alert>
+      )}
+      {paymentFlow && ['failure', 'success'].includes(paymentFlow.phase) && (
+        <div className="cu-groups-actions">
+          {paymentFlow.phase === 'failure' && (
+            <Button variant="secondary" onClick={() => void beginCheckout(paymentFlow.debt)}>
+              Try again
+            </Button>
+          )}
+          <Button
+            onClick={() => {
+              const paid = paymentFlow.phase === 'success';
+              setPaymentFlow(null);
+              if (paid) onClose?.();
+            }}
+          >
+            Done
+          </Button>
+        </div>
+      )}
+    </Modal>
+  ) : null;
+
+  // Compact SettleUpModal used from chat paperclip menu and expense cards (group and 1:1 chats).
+  if (onClose) {
+    return (
+      <>
+        <Modal
+          open={!modalOpen && !paymentFlow}
+          title="Payment"
+          subtitle="Settle what is owed in this chat."
+          onClose={onClose}
+        >
+          <div className="cu-expenses">
+            {notices}
+            {balances.simplifiedDebts.length === 0 ? (
+              <>
+                <p className="cu-exp-muted">Nobody owes anything here. Add an expense first, then pay your share.</p>
+                {onAddExpense && <Button onClick={onAddExpense}>Add expense</Button>}
+              </>
+            ) : (
+              debtsList
+            )}
+            {actionError && !modalOpen && <Alert tone="danger">{actionError}</Alert>}
+          </div>
+        </Modal>
+        {shareModal}
+        {razorpayModal}
+      </>
+    );
+  }
+
   return (
     <div className="cu-expenses" ref={rootRef}>
-      {/* Top Bar */}
       <div className="cu-exp-topbar">
         <div className="cu-exp-topbar-title">
           <h3>Expenses &amp; Share Splitting</h3>
@@ -991,7 +1323,6 @@ export function GroupExpensesPanel({ groupId, members, initialAdding = false, se
         </div>
       </div>
 
-      {/* Live Group Balances Bar (like gpay_share_settlement_preview.html) */}
       <div className="cu-exp-balance-grid" aria-label="Group balances">
         {members.map((member) => {
           const val = balanceByUser.get(member.userId.toLowerCase()) ?? 0;
@@ -1021,7 +1352,6 @@ export function GroupExpensesPanel({ groupId, members, initialAdding = false, se
         })}
       </div>
 
-      {/* Compact spend strip */}
       <div className="cu-exp-stats-strip">
         <span>Total spend: <strong>{formatMoney(summary.totalSpent, currency)}</strong> ({summary.openCount} open)</span>
         <span>You paid: <strong>{formatMoney(summary.paidByMe, currency)}</strong></span>
@@ -1029,18 +1359,11 @@ export function GroupExpensesPanel({ groupId, members, initialAdding = false, se
         {summary.cancelledCount > 0 && <span>Cancelled: <strong>{summary.cancelledCount}</strong></span>}
       </div>
 
-      {onlinePaymentsEnabled && paymentRuleError && (
-        <Alert tone="warning" title="Online payments unavailable">{paymentRuleError}</Alert>
-      )}
-      {onlinePaymentsEnabled && paymentRule && !paymentRule.paymentsEnabled && (
-        <Alert tone="info">Online payments are currently disabled for your account.</Alert>
-      )}
-      {requestMessage && <Alert tone="success" onDismiss={() => setRequestMessage('')}>{requestMessage}</Alert>}
+      {notices}
       {actionError && !adding && !editing && !cancelling && !modalOpen && !hasSplitSheet && (
         <Alert tone="danger">{actionError}</Alert>
       )}
 
-      {/* Main 2-column GPay workspace */}
       <div className={['cu-exp-workspace', hasSplitSheet ? 'cu-exp-workspace-split' : ''].filter(Boolean).join(' ')}>
         <div className="cu-exp-main-col">
           {expenses.items.length === 0 ? (
@@ -1135,9 +1458,7 @@ export function GroupExpensesPanel({ groupId, members, initialAdding = false, se
                         <button
                           type="button"
                           className="cu-exp-link-btn"
-                          onClick={() =>
-                            setCollapsedIds((prev) => ({ ...prev, [expense.id]: !isCollapsed }))
-                          }
+                          onClick={() => setCollapsedIds((prev) => ({ ...prev, [expense.id]: !isCollapsed }))}
                         >
                           {isCollapsed ? 'Show shares' : 'Hide shares'}
                         </button>
@@ -1306,7 +1627,6 @@ export function GroupExpensesPanel({ groupId, members, initialAdding = false, se
             </ul>
           )}
 
-          {/* Group Activity Preview Card */}
           <section className="cu-exp-panel-card">
             <div className="cu-exp-panel-head">
               <h4>Group Activity Preview</h4>
@@ -1336,7 +1656,6 @@ export function GroupExpensesPanel({ groupId, members, initialAdding = false, se
             )}
           </section>
 
-          {/* Suggested Transfers Card */}
           <section className="cu-exp-panel-card">
             <div className="cu-exp-panel-head">
               <h4>Suggested transfers</h4>
@@ -1345,114 +1664,11 @@ export function GroupExpensesPanel({ groupId, members, initialAdding = false, se
             {balances.simplifiedDebts.length === 0 ? (
               <p className="cu-exp-muted">All caught up — no pending payments.</p>
             ) : (
-              <ul className="cu-exp-debts-list">
-                {balances.simplifiedDebts.map((debt) => {
-                  const isDebtor = Boolean(user?.id && debt.fromUserId.toLowerCase() === user.id.toLowerCase());
-                  const isCreditor = Boolean(user?.id && debt.toUserId.toLowerCase() === user.id.toLowerCase());
-                  const canRecordOther = !isDebtor && (isCreditor || isAdmin);
-                  return (
-                    <li
-                      key={debt.fromUserId + ':' + debt.toUserId}
-                      className="cu-exp-debt-row"
-                      ref={isDebtor && debt.toUserId === settleWith ? settleRowRef : undefined}
-                    >
-                      <div className="cu-exp-debt-info">
-                        <span>
-                          <strong>{name(debt.fromUserId)}</strong> pays <strong>{name(debt.toUserId)}</strong>
-                        </span>
-                        <span className="cu-exp-debt-amount">{formatMoney(debt.amount, currency)}</span>
-                      </div>
-                      <div className="cu-exp-debt-actions">
-                        {isDebtor && (
-                          <>
-                            <Button
-                              size="sm"
-                              onClick={() =>
-                                focusShareSheet({
-                                  mode: 'direct',
-                                  fromUserId: debt.fromUserId,
-                                  toUserId: debt.toUserId,
-                                  onBehalfOfUserId: '',
-                                  expenseId: null,
-                                  amount: debt.amount.toFixed(2),
-                                  note: 'Paid via GPay',
-                                })
-                              }
-                            >
-                              Record payment
-                            </Button>
-                            {onlinePaymentsEnabled && paymentRule?.paymentsEnabled && currency === 'INR' && (
-                              <Button
-                                size="sm"
-                                variant="secondary"
-                                disabled={Math.round(debt.amount * 100) > paymentRule.maxAmountPaise}
-                                onClick={() => void beginCheckout(debt)}
-                              >
-                                {Math.round(debt.amount * 100) > paymentRule.maxAmountPaise
-                                  ? 'Over online payment limit'
-                                  : 'Pay with Razorpay'}
-                              </Button>
-                            )}
-                          </>
-                        )}
-                        {canRecordOther && (
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            onClick={() =>
-                              focusShareSheet({
-                                mode: 'direct',
-                                fromUserId: debt.fromUserId,
-                                toUserId: debt.toUserId,
-                                onBehalfOfUserId: '',
-                                expenseId: null,
-                                amount: debt.amount.toFixed(2),
-                                note: 'Paid via GPay',
-                              })
-                            }
-                          >
-                            {isCreditor ? 'Mark received' : 'Mark paid'}
-                          </Button>
-                        )}
-                        {!isDebtor && !isCreditor && isAdmin && (
-                          <Button
-                            size="sm"
-                            onClick={() =>
-                              focusShareSheet({
-                                mode: 'behalf',
-                                fromUserId: user?.id ?? '',
-                                toUserId: debt.toUserId,
-                                onBehalfOfUserId: debt.fromUserId,
-                                expenseId: null,
-                                amount: debt.amount.toFixed(2),
-                                note: 'Covered share',
-                              })
-                            }
-                          >
-                            Pay for {name(debt.fromUserId)}
-                          </Button>
-                        )}
-                        {onlinePaymentsEnabled && isCreditor && paymentRule?.paymentsEnabled && (
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            disabled={requestingDebt === debt.fromUserId + ':' + debt.toUserId}
-                            loading={requestingDebt === debt.fromUserId + ':' + debt.toUserId}
-                            onClick={() => void requestPayment(debt)}
-                          >
-                            Request payment
-                          </Button>
-                        )}
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
+              debtsList
             )}
           </section>
         </div>
 
-        {/* Right sticky Share Payment Panel on wide containers (matches preview) */}
         {hasSplitSheet && sideState && (
           <aside className="cu-exp-side-desktop">
             <div className={['cu-exp-panel-card', sidePulse ? 'cu-exp-panel-card-highlight' : ''].filter(Boolean).join(' ')}>
@@ -1486,7 +1702,6 @@ export function GroupExpensesPanel({ groupId, members, initialAdding = false, se
         )}
       </div>
 
-      {/* Explainer footer matching preview */}
       <div className="cu-exp-guide-grid">
         <div className="cu-exp-guide-card">
           <strong>Option A: Direct Payment (A → B)</strong>
@@ -1502,21 +1717,15 @@ export function GroupExpensesPanel({ groupId, members, initialAdding = false, se
         </div>
       </div>
 
-      {/* Modals */}
-      <Modal open={adding} title="Add expense" onClose={() => { if (!busy) setAdding(false); }}>
-        {actionError && adding && <Alert tone="danger">{actionError}</Alert>}
-        {adding && (
-          <ExpenseForm
-            members={members}
-            currentUserId={user?.id ?? ''}
-            currency={currency}
-            busy={busy}
-            memberName={name}
-            onCancel={() => setAdding(false)}
-            onSave={(draft) => void save(() => client.create(draft), () => setAdding(false))}
-          />
-        )}
-      </Modal>
+      {adding && (
+        <AddExpenseModal
+          client={client}
+          members={members}
+          currency={currency}
+          onClose={() => setAdding(false)}
+          onSaved={refresh}
+        />
+      )}
 
       <Modal open={Boolean(editing)} title="Edit expense" onClose={() => { if (!busy) setEditing(null); }}>
         {actionError && editing && <Alert tone="danger">{actionError}</Alert>}
@@ -1558,100 +1767,8 @@ export function GroupExpensesPanel({ groupId, members, initialAdding = false, se
         )}
       </Modal>
 
-      {/* Narrow/mobile share payment modal using the exact same SharePaymentForm */}
-      <Modal
-        open={modalOpen && Boolean(sideState)}
-        title={sideState?.mode === 'behalf' ? 'Pay on Behalf of Someone' : 'Record a Share Payment'}
-        subtitle={selectedExpense ? `For ${selectedExpense.title}` : undefined}
-        onClose={() => { if (!busy) setModalOpen(false); }}
-      >
-        {sideState && (
-          <SharePaymentForm
-            idPrefix="modal-settle"
-            state={sideState}
-            onChange={setSideState}
-            onCancel={() => setModalOpen(false)}
-            onSubmit={(amount, units) => submitSharePayment(sideState, amount, units)}
-            expenses={expenses.items}
-            balances={balances}
-            members={members}
-            currentUserId={user?.id ?? ''}
-            isAdmin={isAdmin}
-            currency={currency}
-            busy={busy}
-            error={modalOpen ? actionError : ''}
-            memberName={name}
-          />
-        )}
-      </Modal>
-
-      {onlinePaymentsEnabled && (
-        <Modal
-          open={Boolean(paymentFlow)}
-          title="Pay with Razorpay"
-          subtitle={paymentFlow ? `${formatMoney(paymentFlow.debt.amount, currency)} to ${name(paymentFlow.debt.toUserId)}` : undefined}
-          onClose={() => {
-            if (paymentFlow && !['starting', 'checkout', 'verifying'].includes(paymentFlow.phase)) {
-              setPaymentFlow(null);
-            }
-          }}
-          closeOnBackdrop={false}
-          closeOnEscape={false}
-        >
-          {paymentFlow?.phase === 'starting' && <p role="status">Preparing secure checkout…</p>}
-          {paymentFlow?.phase === 'checkout' && <p role="status">Complete your payment in the Razorpay checkout window.</p>}
-          {paymentFlow?.phase === 'verifying' && <p role="status">Payment received by checkout. Verifying and recording it…</p>}
-          {paymentFlow?.phase === 'order-failed' && (
-            <div className="cu-groups-stack">
-              <Alert tone="danger" title="Could not start checkout">{paymentFlow.message}</Alert>
-              <p>Retrying uses the same request key to avoid creating a duplicate order.</p>
-              <Button onClick={() => void beginCheckout(paymentFlow.debt, paymentFlow.idempotencyKey as ReturnType<typeof crypto.randomUUID>)}>
-                Retry checkout
-              </Button>
-            </div>
-          )}
-          {paymentFlow?.phase === 'verification-failed' && (
-            <div className="cu-groups-stack">
-              <Alert tone="warning" title="Payment verification pending">{paymentFlow.message}</Alert>
-              <p>Do not pay again. Retry verification for this checkout.</p>
-              {paymentFlow.verification && (
-                <Button
-                  onClick={() =>
-                    void verifyPayment(
-                      paymentFlow.debt,
-                      paymentFlow.idempotencyKey,
-                      paymentFlow.verification!,
-                    )
-                  }
-                >
-                  Retry verification
-                </Button>
-              )}
-            </div>
-          )}
-          {paymentFlow?.phase === 'failure' && (
-            <div className="cu-groups-stack">
-              <Alert tone="danger" title="Payment not completed">{paymentFlow.message}</Alert>
-              <p>You can close this message and try checkout again.</p>
-            </div>
-          )}
-          {paymentFlow?.phase === 'success' && (
-            <Alert tone="success" title="Payment successful">
-              Receipt {paymentFlow.receipt?.receiptNumber} · {paymentFlow.receipt?.status}
-            </Alert>
-          )}
-          {paymentFlow && ['failure', 'success'].includes(paymentFlow.phase) && (
-            <div className="cu-groups-actions">
-              {paymentFlow.phase === 'failure' && (
-                <Button variant="secondary" onClick={() => void beginCheckout(paymentFlow.debt)}>
-                  Try again
-                </Button>
-              )}
-              <Button onClick={() => setPaymentFlow(null)}>Done</Button>
-            </div>
-          )}
-        </Modal>
-      )}
+      {shareModal}
+      {razorpayModal}
     </div>
   );
 }

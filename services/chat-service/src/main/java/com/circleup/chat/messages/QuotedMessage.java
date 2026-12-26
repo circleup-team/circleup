@@ -12,8 +12,19 @@ public record QuotedMessage(UUID messageId, UUID senderId, String body, boolean 
     static final int PREVIEW_LENGTH = 200;
 
     static QuotedMessage from(MessageEntity entity) {
-        return new QuotedMessage(entity.getId(), entity.getSenderId(),
-                entity.isDeleted() ? null : preview(entity.getBody()), entity.isDeleted());
+        if (entity.isDeleted()) {
+            return new QuotedMessage(entity.getId(), entity.getSenderId(), null, true);
+        }
+        String text = entity.getBody();
+        if (text == null || text.isBlank()) {
+            text = switch (entity.getType()) {
+                case PHOTO -> "Photo";
+                case VOICE -> "Voice message";
+                case FILE -> "File: " + (entity.getAttachmentFileName() == null ? "file" : entity.getAttachmentFileName());
+                default -> "";
+            };
+        }
+        return new QuotedMessage(entity.getId(), entity.getSenderId(), preview(text), false);
     }
 
     private static String preview(String body) {

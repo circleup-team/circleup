@@ -34,6 +34,17 @@ routes:
     priority: 50
     upstream_id: auth-service-upstream
 
+  - id: auth-google-public
+    name: auth-google-public
+    # "Continue with Google": both steps verify the Google token / signup token server-side,
+    # so no gateway forward-auth (the caller has no CircleUp bearer token yet).
+    uris:
+      - /api/v1/auth/google
+      - /api/v1/auth/google/complete
+    methods: ["POST", "OPTIONS"]
+    priority: 50
+    upstream_id: auth-service-upstream
+
   - id: auth-protected-user
     name: auth-protected-user
     uris:
@@ -41,7 +52,7 @@ routes:
       - /api/v1/auth/rules/effective
       - /api/v1/users/me
       - /api/v1/users/*
-    methods: ["GET", "POST", "PUT", "OPTIONS"]
+    methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"]
     priority: 40
     upstream_id: auth-service-upstream
     plugins:

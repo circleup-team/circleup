@@ -36,8 +36,8 @@ export function clockTime(iso: string): string {
 export function toMessageRows(messages: readonly ChatMessageDto[], now: Date = new Date()): MessageRow[] {
   const joins = (a: ChatMessageDto | undefined, b: ChatMessageDto | undefined) =>
     Boolean(a && b) &&
-    a!.type === 'TEXT' &&
-    b!.type === 'TEXT' &&
+    a!.type !== 'SYSTEM' &&
+    b!.type !== 'SYSTEM' &&
     a!.senderId === b!.senderId &&
     dayKey(new Date(a!.createdAt)) === dayKey(new Date(b!.createdAt));
 
@@ -58,6 +58,39 @@ export function findInMessages(messages: readonly ChatMessageDto[], query: strin
   const wanted = query.trim().toLocaleLowerCase();
   if (!wanted) return [];
   return messages
-    .filter((message) => message.type === 'TEXT' && !message.deleted && message.body?.toLocaleLowerCase().includes(wanted))
+    .filter(
+      (message) =>
+        message.type !== 'SYSTEM' &&
+        !message.deleted &&
+        (message.body?.toLocaleLowerCase().includes(wanted) ||
+          message.attachment?.fileName?.toLocaleLowerCase().includes(wanted)),
+    )
     .reverse();
+}
+
+/** The web addresses in a text, each once; only http and https, so nothing else becomes a link. */
+export function linksIn(text: string): string[] {
+  const found = (text.match(/\bhttps?:\/\/[^\s<>"']+/gi) ?? [])
+    .map((link) => link.replace(/[.,;:!?)\]}]+$/, ''))
+    .filter((link) => URL.canParse(link));
+  return [...new Set(found)];
+}
+
+/** "December", or "December 2025" for another year, over the messages of that month; keeps their order. */
+export function sharedByMonth(
+  messages: readonly ChatMessageDto[],
+  now: Date = new Date(),
+): { month: string; items: ChatMessageDto[] }[] {
+  const months: { month: string; items: ChatMessageDto[] }[] = [];
+  for (const message of messages) {
+    const date = new Date(message.createdAt);
+    const month = date.toLocaleDateString('en-GB', {
+      month: 'long',
+      ...(date.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
+    });
+    const last = months[months.length - 1];
+    if (last?.month === month) last.items.push(message);
+    else months.push({ month, items: [message] });
+  }
+  return months;
 }

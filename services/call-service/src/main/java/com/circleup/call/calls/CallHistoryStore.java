@@ -72,6 +72,7 @@ public class CallHistoryStore {
 
     private static CallHistoryItemDto toItem(ResultSet row, UUID userId) throws SQLException {
         String endReason = row.getString("end_reason");
+        String scope = row.getString("call_scope");
         CallDto call = new CallDto(
                 row.getObject("id", UUID.class),
                 row.getObject("group_id", UUID.class),
@@ -81,7 +82,10 @@ public class CallHistoryStore {
                 row.getObject("event_id", UUID.class),
                 instant(row, "started_at"),
                 instant(row, "ended_at"),
-                endReason == null ? null : CallEndReason.valueOf(endReason));
+                endReason == null ? null : CallEndReason.valueOf(endReason),
+                scope == null ? CallScope.GROUP : CallScope.valueOf(scope),
+                row.getObject("target_user_id", UUID.class),
+                row.getObject("conversation_id", UUID.class));
         return new CallHistoryItemDto(call, outcome(call, userId, row), row.getBoolean("answered"));
     }
 

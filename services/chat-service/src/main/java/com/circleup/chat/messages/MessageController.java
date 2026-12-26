@@ -36,9 +36,12 @@ public class MessageController {
             @PathVariable UUID groupId,
             @RequestBody SendMessageRequest request
     ) {
-        SendResult result = request.replyToId() == null
-                ? messageService.send(user, groupId, request.body(), request.clientMessageId())
-                : messageService.send(user, groupId, request.body(), request.clientMessageId(), request.replyToId());
+        SendResult result = request.attachment() != null
+                ? messageService.sendAttachment(
+                        user, groupId, request.body(), request.clientMessageId(), request.replyToId(), request.attachment())
+                : request.replyToId() == null
+                        ? messageService.send(user, groupId, request.body(), request.clientMessageId())
+                        : messageService.send(user, groupId, request.body(), request.clientMessageId(), request.replyToId());
         return ResponseEntity.status(result.created() ? HttpStatus.CREATED : HttpStatus.OK).body(result.message());
     }
 
@@ -64,6 +67,18 @@ public class MessageController {
         return messageService.search(user.userId(), groupId, query, before, limit);
     }
 
+    /** The photos, files or links of the chat, newest first. 404 with FEATURE_SHARED_MEDIA off. */
+    @GetMapping("/messages/shared")
+    public MessageSearchResponse shared(
+            @AuthenticationPrincipal CurrentUser user,
+            @PathVariable UUID groupId,
+            @RequestParam(required = false) String kind,
+            @RequestParam(required = false) UUID before,
+            @RequestParam(required = false) Integer limit
+    ) {
+        return messageService.shared(user.userId(), groupId, kind, before, limit);
+    }
+
     /** 200 with the edited message. Only the sender can edit a text message. */
     @PatchMapping("/messages/{messageId}")
     public MessageDto edit(
@@ -75,14 +90,19 @@ public class MessageController {
         return messageService.edit(user, groupId, messageId, request.body());
     }
 
-    /** 200 with the pinned message. Only group owners and admins can pin. */
+    /**
+     * 200 with the pinned message. Only group owners and admins can pin. {@code duration} is
+     * {@code 24h}, {@code 7d} or {@code always}; without a body the pin stays.
+     */
     @PostMapping("/messages/{messageId}/pin")
     public MessageDto pin(
             @AuthenticationPrincipal CurrentUser user,
             @PathVariable UUID groupId,
-            @PathVariable UUID messageId
+            @PathVariable UUID messageId,
+            @RequestBody(required = false) PinMessageRequest request
     ) {
-        return messageService.pin(user, groupId, messageId);
+        return messageService.pin(user, groupId, messageId,
+                PinDuration.of(request == null ? null : request.duration()));
     }
 
     /** 200 with the unpinned message. Only group owners and admins can unpin. */
@@ -127,6 +147,9 @@ public class MessageController {
     }
 
     public record EditMessageRequest(String body) {
+    }
+
+    public record PinMessageRequest(String duration) {
     }
 
     public record ForwardMessageRequest(UUID targetGroupId) {

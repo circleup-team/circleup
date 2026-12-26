@@ -29,7 +29,7 @@ global_rules:
       - ^https://192\.168\.[0-9]{1,3}\.[0-9]{1,3}(:[0-9]+)?$
       - ^https://10\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}(:[0-9]+)?$
       allow_methods: GET,POST,PUT,PATCH,DELETE,OPTIONS
-      allow_headers: Authorization,Content-Type,Idempotency-Key,X-Requested-With,Sec-WebSocket-Protocol
+      allow_headers: Authorization,Content-Type,Idempotency-Key,X-Requested-With,Sec-WebSocket-Protocol,X-File-Name
       expose_headers: Content-Length,Content-Type
       allow_credential: true
       max_age: 3600
@@ -133,6 +133,16 @@ routes:
   - OPTIONS
   priority: 50
   upstream_id: auth-service-upstream
+- id: auth-google-public
+  name: auth-google-public
+  uris:
+  - /api/v1/auth/google
+  - /api/v1/auth/google/complete
+  methods:
+  - POST
+  - OPTIONS
+  priority: 50
+  upstream_id: auth-service-upstream
 - id: auth-protected-user
   name: auth-protected-user
   uris:
@@ -144,6 +154,7 @@ routes:
   - GET
   - POST
   - PUT
+  - DELETE
   - OPTIONS
   priority: 40
   upstream_id: auth-service-upstream
@@ -282,7 +293,7 @@ routes:
   vars:
   - - uri
     - ~~
-    - ^/api/v1/groups/[^/]+/(albums|photos|storage)(/.*)?$
+    - ^/api/v1/groups/[^/]+/(albums|photos|storage|chat-attachments)(/.*)?$
   methods:
   - GET
   - POST
@@ -309,7 +320,9 @@ routes:
   - /api/v1/albums/*
   - /api/v1/photos/*
   - /api/v1/avatars/*
+  - /api/v1/chat-attachments/*
   - /api/v1/media/rules/effective
+  - /api/v1/media/cache
   methods:
   - GET
   - POST
@@ -927,12 +940,40 @@ routes:
       client_headers:
       - Content-Type
       - WWW-Authenticate
+- id: chat-direct
+  name: chat-direct
+  uris:
+  - /api/v1/chats/direct
+  - /api/v1/chats/direct/*
+  methods:
+  - GET
+  - POST
+  - PUT
+  - OPTIONS
+  priority: 65
+  upstream_id: chat-service-upstream
+  plugins:
+    forward-auth:
+      uri: https://auth-service:8081/api/v1/auth/verify
+      ssl_verify: true
+      request_headers:
+      - Authorization
+      upstream_headers:
+      - X-User-Id
+      - X-User-Role
+      - X-User-Region
+      - X-User-Org
+      client_headers:
+      - Content-Type
+      - WWW-Authenticate
 - id: chat-protected-user
   name: chat-protected-user
   uris:
   - /api/v1/chat/rules/effective
+  - /api/v1/chat/privacy
   methods:
   - GET
+  - PUT
   - OPTIONS
   priority: 40
   upstream_id: chat-service-upstream

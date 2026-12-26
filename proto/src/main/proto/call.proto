@@ -46,6 +46,8 @@ message Call {
   // Set only when the call was started for an event.
   optional string event_id = 6;
   google.protobuf.Timestamp started_at = 7;
+  string call_scope = 8;
+  optional string target_user_id = 9;
 }
 
 message StartCallRequest {
@@ -89,4 +91,6 @@ message GetRulesResponse {
   int32 max_duration_minutes = 3;
   // R-CALL-4
   bool video_allowed = 4;
+  // R-CALL-5
+  bool direct_calls_enabled = 5;
 }

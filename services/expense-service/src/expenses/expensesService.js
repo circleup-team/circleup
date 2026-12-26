@@ -1,9 +1,11 @@
+import { computeOutstandingShares } from '../balances/outstandingShares.js';
 import { HttpError } from '../middleware/auth.js';
 import { noExpenseCards } from './expenseChatCards.js';
 import { computeSplits, formatRupees, toRupees } from './splitEngine.js';
 
-// Format DB rows with rupee decimals instead of cents, enriched with per-share payments.
-function toExpenseJson(row, splitRows = [], settlementRows = []) {
+// Format DB rows with rupee decimals instead of cents.
+// Enriches with `outstanding` (from group balances) and per-share `paidAmount` / `payments`.
+function toExpenseJson(row, splitRows = [], { outstanding = null, settlementRows = [] } = {}) {
   const payerId = String(row.paid_by).toLowerCase();
   return {
     id: row.id,
@@ -45,6 +47,7 @@ function toExpenseJson(row, splitRows = [], settlementRows = []) {
         id: s.id,
         userId: s.user_id,
         share: toRupees(shareUnits),
+        ...(outstanding ? { outstanding: toRupees(outstanding.get(`${row.id}:${s.user_id}`) ?? 0) } : {}),
         paidAmount: toRupees(paidUnits),
         remainingAmount: toRupees(remainingUnits),
         settled: isPayer || Boolean(s.settled) || paidUnits >= shareUnits,
@@ -60,8 +63,22 @@ function toExpenseJson(row, splitRows = [], settlementRows = []) {
   };
 }
 
+/** A retry must be the same expense; its key cannot be reused for another one. */
+function checkReplay(row, splitRows, payload, calc) {
+  const shares = new Map(splitRows.map((s) => [String(s.user_id).toLowerCase(), Number(s.share_cents)]));
+  const same = row.title === payload.title
+    && (row.description ?? null) === payload.description
+    && Number(row.amount_cents) === calc.amountUnits
+    && String(row.currency).trim() === payload.currency
+    && String(row.paid_by).toLowerCase() === payload.paidBy.toLowerCase()
+    && row.split_type === calc.splitType
+    && shares.size === calc.splits.length
+    && calc.splits.every((s) => shares.get(s.userId.toLowerCase()) === s.shareUnits);
+  if (!same) throw new HttpError(409, 'Conflict', 'This Idempotency-Key was already used for a different expense');
+}
+
 export function createExpensesService({ pool, rulesService, balanceCache = null, chatCards = noExpenseCards }) {
-  async function saveExpense(groupId, actor, payload, expenseId = null) {
+  async function saveExpense(groupId, actor, payload, { expenseId = null, key = null } = {}) {
     const rules = await rulesService.getEffectiveRules(actor.orgId, actor.region);
     if (!rules.expensesEnabled) {
       throw new HttpError(403, 'Forbidden', 'Expenses are disabled (R-EXP-1)');
@@ -142,15 +159,29 @@ export function createExpensesService({ pool, rulesService, balanceCache = null,
         await client.query('DELETE FROM expense_splits WHERE expense_id = $1', [expenseId]);
       } else {
         const expRes = await client.query(
-          `INSERT INTO expenses (group_id, paid_by, title, description, amount_cents, currency, split_type, status)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, 'OPEN')
+          `INSERT INTO expenses (group_id, paid_by, title, description, amount_cents, currency, split_type, status,
+                                 created_by, idempotency_key)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, 'OPEN', $8, $9)
+           ON CONFLICT (group_id, created_by, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
            RETURNING *`,
           [
             groupId, effectivePaidBy, payload.title, payload.description, calc.amountUnits, normalizedCurrency,
-            calc.splitType,
+            calc.splitType, actor.userId, key,
           ]
         );
         expense = expRes.rows[0];
+        if (!expense) {
+          const first = await client.query(
+            'SELECT * FROM expenses WHERE group_id = $1 AND created_by = $2 AND idempotency_key = $3',
+            [groupId, actor.userId, key]
+          );
+          const { rows } = await client.query(
+            'SELECT * FROM expense_splits WHERE expense_id = $1 ORDER BY id ASC', [first.rows[0].id]
+          );
+          checkReplay(first.rows[0], rows, payload, calc);
+          await client.query('COMMIT');
+          return { expense: toExpenseJson(first.rows[0], rows), created: false };
+        }
       }
 
       const splitRows = [];
@@ -171,9 +202,12 @@ export function createExpensesService({ pool, rulesService, balanceCache = null,
         await balanceCache.invalidate(groupId);
       }
       return {
-        ...toExpenseJson(expense, splitRows),
-        splitType: calc.splitType,
-        leftoverDistributed: calc.leftoverDistributed,
+        expense: {
+          ...toExpenseJson(expense, splitRows),
+          splitType: calc.splitType,
+          leftoverDistributed: calc.leftoverDistributed,
+        },
+        created: true,
       };
     } catch (err) {
       await client.query('ROLLBACK');
@@ -196,15 +230,22 @@ export function createExpensesService({ pool, rulesService, balanceCache = null,
       };
     },
 
-    async createExpense({ groupId, actor, payload }) {
-      const expense = await saveExpense(groupId, actor, payload);
-      // Not awaited: a slow chat must not hold up the answer.
-      void chatCards.expenseCreated(expense, actor);
-      return expense;
+    /**
+     * @param {string|null} [key] of the request: the same key again returns the first expense
+     * @returns {Promise<{ expense: object, created: boolean }>}
+     */
+    async createExpense({ groupId, actor, payload, key = null }) {
+      const saved = await saveExpense(groupId, actor, payload, { key });
+      // Not awaited: a slow chat must not hold up the answer. Safe on a retry, which also posts a
+      // card that was lost the first time: Chat keeps one card per expense.
+      void chatCards.expenseCreated(saved.expense, actor);
+      return saved;
     },
 
-    updateExpense({ expenseId, groupId, actor, payload }) {
-      return saveExpense(groupId, actor, payload, expenseId);
+    async updateExpense({ expenseId, groupId, actor, payload }) {
+      const { expense } = await saveExpense(groupId, actor, payload, { expenseId });
+      void chatCards.expensesChanged(groupId);
+      return expense;
     },
 
     // List all expenses in a group.
@@ -227,11 +268,16 @@ export function createExpensesService({ pool, rulesService, balanceCache = null,
          ORDER BY created_at ASC, id ASC`,
         [ids]
       );
+      const allSettlementsRes = await pool.query(
+        'SELECT from_user_id, to_user_id, amount_cents FROM settlements WHERE group_id = $1',
+        [groupId]
+      );
+      const outstanding = computeOutstandingShares(expRes.rows, splitsRes.rows, allSettlementsRes.rows);
 
       const items = expRes.rows.map((row) => {
         const mySplits = splitsRes.rows.filter((s) => s.expense_id === row.id);
         const mySettlements = settleRes.rows.filter((st) => st.expense_id === row.id);
-        return toExpenseJson(row, mySplits, mySettlements);
+        return toExpenseJson(row, mySplits, { outstanding, settlementRows: mySettlements });
       });
       return { items, total: items.length };
     },
@@ -253,7 +299,7 @@ export function createExpensesService({ pool, rulesService, balanceCache = null,
          ORDER BY created_at ASC, id ASC`,
         [expenseId]
       );
-      return toExpenseJson(expRes.rows[0], splitsRes.rows, settleRes.rows);
+      return toExpenseJson(expRes.rows[0], splitsRes.rows, { settlementRows: settleRes.rows });
     },
 
     // Cancel an expense (only the payer or an ADMIN).
@@ -316,6 +362,7 @@ export function createExpensesService({ pool, rulesService, balanceCache = null,
       if (balanceCache && groupId) {
         await balanceCache.invalidate(groupId);
       }
+      void chatCards.expensesChanged(groupId);
       return toExpenseJson(cancelledRow, splitRows);
     },
   };

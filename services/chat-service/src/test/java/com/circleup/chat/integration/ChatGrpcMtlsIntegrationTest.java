@@ -92,7 +92,11 @@ class ChatGrpcMtlsIntegrationTest {
                     .getRules(GetRulesRequest.newBuilder().setRegion("IN-KL").build());
 
             assertThat(rules).isEqualTo(GetRulesResponse.newBuilder()
-                    .setChatEnabled(true).setMaxMessageLength(2000).setMaxMessagesPerMinute(30).build());
+                    .setChatEnabled(true)
+                    .setMaxMessageLength(2000)
+                    .setMaxMessagesPerMinute(30)
+                    .setDirectMessagesEnabled(true)
+                    .build());
         }
     }
 

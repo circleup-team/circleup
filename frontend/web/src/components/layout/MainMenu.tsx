@@ -20,11 +20,17 @@ export interface MainMenuProps {
   unreadNotifications: number;
   onNavigate: (path: string) => void;
   onNewGroup: () => void;
-  onOpenSettings: () => void;
+  onNewChat?: () => void;
 }
 
 /** The menu button at the top left and the menu it opens. */
-export function MainMenu({ navItems, unreadNotifications, onNavigate, onNewGroup, onOpenSettings }: MainMenuProps) {
+export function MainMenu({
+  navItems,
+  unreadNotifications,
+  onNavigate,
+  onNewGroup,
+  onNewChat,
+}: MainMenuProps) {
   const [open, setOpen] = useState(false);
   const { user, isAdmin } = useAuth();
   const { dark } = useTheme();
@@ -47,11 +53,16 @@ export function MainMenu({ navItems, unreadNotifications, onNavigate, onNewGroup
         ) : undefined,
     }));
 
+  const showNewChat = Boolean(onNewChat && isFlagOn('FEATURE_DIRECT_CHAT'));
+
   const items: MenuItem[] = [
-    { id: 'profile', label: 'My profile', icon: 'user', onSelect: () => onNavigate('/account') },
-    { id: 'new-group', label: 'New group', icon: 'users', onSelect: onNewGroup, divider: true },
+    { id: 'profile', label: 'My profile', icon: 'user', onSelect: () => onNavigate('/settings/profile') },
+    ...(showNewChat
+      ? [{ id: 'new-chat', label: 'New chat', icon: 'send' as const, onSelect: () => onNewChat?.(), divider: true }]
+      : []),
+    { id: 'new-group', label: 'New group', icon: 'users', onSelect: onNewGroup, divider: !showNewChat },
     ...pages,
-    { id: 'settings', label: 'Settings', icon: 'settings', onSelect: onOpenSettings, divider: true },
+    { id: 'settings', label: 'Settings', icon: 'settings', onSelect: () => onNavigate('/settings'), divider: true },
     {
       id: 'theme',
       label: dark ? 'Light mode' : 'Dark mode',

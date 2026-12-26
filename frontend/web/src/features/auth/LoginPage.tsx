@@ -1,4 +1,6 @@
 import { useFormFeedback } from './useFormFeedback.ts';
+import { GoogleSignInButton } from './GoogleSignInButton.tsx';
+import { GoogleCompleteProfile } from './GoogleCompleteProfile.tsx';
 import { RouterContext } from '../../app/routerContext.ts';
 import { useContext, useId, useRef, useState, type FormEvent } from 'react';
 import {
@@ -6,6 +8,7 @@ import {
   useAuth,
   validateLoginInput,
   type AuthSession,
+  type GoogleProfileRequired,
   type LoginFieldName,
 } from '../../shared/auth/index.ts';
 import './auth.css';
@@ -24,7 +27,7 @@ export interface LoginPageProps {
  * Login page authenticating email and password via {@code POST /api/v1/auth/login}.
  */
 export function LoginPage({ onSuccess, onNavigateRegister, notice, admin = false }: LoginPageProps) {
-  const { login, takeDestination, isAdmin, isAuthenticated, isInitializing, logout } = useAuth();
+  const { login, googleSignIn, takeDestination, isAdmin, isAuthenticated, isInitializing, logout } = useAuth();
   const router = useContext(RouterContext);
   const submitting = useRef(false);
   const baseId = useId();
@@ -35,6 +38,33 @@ export function LoginPage({ onSuccess, onNavigateRegister, notice, admin = false
   const [submitError, setSubmitError] = useState<string | null>(null);
   const form = useFormFeedback(fieldErrors, submitError);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [googlePending, setGooglePending] = useState<GoogleProfileRequired | null>(null);
+
+  function finishGoogle(session: AuthSession) {
+    const destination = takeDestination();
+    if (router && destination && destination !== '/account' && destination !== '/login' && destination !== '/register') {
+      router.navigate(destination, { replace: true });
+    } else {
+      onSuccess?.(session);
+    }
+  }
+
+  async function handleGoogleCredential(credential: string) {
+    if (submitting.current) return;
+    submitting.current = true;
+    setIsSubmitting(true);
+    setSubmitError(null);
+    try {
+      const result = await googleSignIn(credential);
+      if (result.kind === 'session') finishGoogle(result.session);
+      else setGooglePending(result);
+    } catch (err) {
+      setSubmitError(presentAuthError(err, 'Google sign-in failed. Please try again.').summary);
+    } finally {
+      submitting.current = false;
+      setIsSubmitting(false);
+    }
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -54,8 +84,18 @@ export function LoginPage({ onSuccess, onNavigateRegister, notice, admin = false
       const session = await login({ email: email.trim(), password });
       const destination = takeDestination();
       if (admin && (session.user.role !== 'ADMIN' || session.user.status !== 'ACTIVE')) return;
-      if (router && destination && (!admin || destination.startsWith('/admin/'))) router.navigate(destination, { replace: true });
-      else onSuccess?.(session);
+      if (
+        router &&
+        destination &&
+        destination !== '/account' &&
+        destination !== '/login' &&
+        destination !== '/register' &&
+        (!admin || destination.startsWith('/admin/'))
+      ) {
+        router.navigate(destination, { replace: true });
+      } else {
+        onSuccess?.(session);
+      }
     } catch (err) {
       const presented = presentAuthError(err, 'Unable to sign in. Check your credentials and try again.');
       setSubmitError(presented.summary);
@@ -89,6 +129,16 @@ export function LoginPage({ onSuccess, onNavigateRegister, notice, admin = false
               </button>
             </>
           )}
+        </section>
+      </main>
+    );
+  }
+
+  if (googlePending) {
+    return (
+      <main className="cu-auth-page">
+        <section className="cu-auth-card">
+          <GoogleCompleteProfile info={googlePending} onSession={finishGoogle} onCancel={() => setGooglePending(null)} />
         </section>
       </main>
     );
@@ -171,6 +221,8 @@ export function LoginPage({ onSuccess, onNavigateRegister, notice, admin = false
             {isSubmitting ? 'Signing in...' : 'Sign in'}
           </button>
         </form>
+
+        {!admin && <GoogleSignInButton onCredential={(c) => void handleGoogleCredential(c)} disabled={isSubmitting} />}
 
         {!admin && <footer className="cu-auth-footer">
           <span>New to CircleUp?</span>

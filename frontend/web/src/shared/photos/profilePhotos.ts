@@ -28,6 +28,18 @@ export function photoUrlFor(userId: string, avatarUrl: string | null | undefined
 /** Photos already loaded, as object URLs, so a list with the same person many times loads one. */
 const loaded = new Map<string, Promise<string | null>>();
 
+/**
+ * Has the browser drop the photos and files it kept on disk, and lets go of the loaded photos;
+ * those on screen stay, others are loaded again when needed.
+ */
+export async function clearCachedMedia(authorizedFetch: AuthorizedFetch): Promise<void> {
+  // Browsers listen to Clear-Site-Data from another origin only when credentials are included.
+  const response = await authorizedFetch('/media/cache', { method: 'DELETE', credentials: 'include' });
+  await requireOk(response, 'Could not clear the cached media.');
+  for (const loading of loaded.values()) void loading.then((src) => src && URL.revokeObjectURL(src));
+  loaded.clear();
+}
+
 /** Loads the photo with the user's login; null if it is gone. A failed load is tried again next time. */
 export function loadPhoto(viewerId: string, url: string, authorizedFetch: AuthorizedFetch): Promise<string | null> {
   const key = `${viewerId} ${url}`;

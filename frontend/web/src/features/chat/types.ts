@@ -5,9 +5,24 @@ import type { ApiErrorPayload } from '../../shared/auth/index.ts';
  * something another service owns. Each has its own component in {@code cards/}.
  */
 export const CHAT_MESSAGE_TYPES = [
-  'TEXT', 'PHOTO', 'VOICE', 'FILE', 'POLL', 'EXPENSE', 'EVENT', 'LOCATION', 'PAYMENT', 'SYSTEM',
+  'TEXT', 'PHOTO', 'VOICE', 'FILE', 'POLL', 'EXPENSE', 'EVENT', 'LOCATION', 'PAYMENT', 'CALL', 'SYSTEM',
 ] as const;
 export type ChatMessageType = (typeof CHAT_MESSAGE_TYPES)[number];
+
+export type ChatAttachmentKind = 'IMAGE' | 'FILE' | 'VOICE';
+
+/** Uploaded photo, file or voice message metadata stored on a chat message. */
+export interface ChatAttachmentDto {
+  attachmentId: string;
+  kind: ChatAttachmentKind;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  url: string;
+  thumbnailUrl?: string | null;
+  /** How long a voice message is; absent on the others. */
+  durationMs?: number;
+}
 
 export interface PollOptionDto {
   id: string;
@@ -32,6 +47,16 @@ export interface CreatePollRequest {
   clientMessageId?: string;
 }
 
+/** How long a pin lasts, as Chat Service takes it. */
+export type PinDuration = '24h' | '7d' | 'always';
+
+/** How a call between two people went; the message's sender is who called. */
+export interface CallInfoDto {
+  video: boolean;
+  outcome: 'ANSWERED' | 'MISSED' | 'DECLINED' | 'CANCELLED';
+  durationSeconds: number;
+}
+
 /** A message as Chat Service returns it. */
 export interface ChatMessageDto {
   messageId: string;
@@ -39,7 +64,7 @@ export interface ChatMessageDto {
   /** null for a SYSTEM message */
   senderId: string | null;
   type: ChatMessageType;
-  /** null once the message is deleted; the preview of a card */
+  /** null once the message is deleted (or for an attachment without a caption); the preview of a card */
   body: string | null;
   createdAt: string;
   deleted: boolean;
@@ -61,6 +86,12 @@ export interface ChatMessageDto {
   pinnedAt?: string | null;
   /** User ID who pinned this message. */
   pinnedBy?: string | null;
+  /** When the pin ends by itself; not there for a pin that stays. */
+  pinnedUntil?: string | null;
+  /** Uploaded photo or file metadata; absent on text/system/card-only or deleted messages. */
+  attachment?: ChatAttachmentDto | null;
+  /** Only on a CALL. */
+  call?: CallInfoDto;
 }
 
 /** One emoji on a message and who chose it. */
@@ -93,6 +124,9 @@ export interface ChatSearchDto {
   nextBefore: string | null;
 }
 
+/** What the profile of a chat lists. */
+export type SharedKind = 'MEDIA' | 'FILES' | 'LINKS';
+
 /** {@code GET .../messages/unread} and {@code PUT .../messages/read}. */
 export interface ChatUnreadDto {
   groupId: string;
@@ -117,13 +151,27 @@ export interface MemberPresenceDto {
   online: boolean;
   /** null if they were not seen in the last 90 days */
   lastSeenAt: string | null;
+  /** They show it to nobody; the other fields then say nothing. */
+  hidden?: boolean;
 }
 
-/** {@code GET /api/v1/chat/rules/effective}: R-CHAT-1 to R-CHAT-3 for the signed-in user. */
+/** One 1:1 personal conversation from {@code /api/v1/chats/direct}. */
+export interface DirectChatDto {
+  conversationId: string;
+  peerUserId: string;
+  createdAt: string;
+  canSend: boolean;
+  readOnlyReason?: string | null;
+  /** The user gets no notifications of this chat. */
+  muted?: boolean;
+}
+
+/** {@code GET /api/v1/chat/rules/effective}: R-CHAT-1 to R-CHAT-4 for the signed-in user. */
 export interface EffectiveChatRulesDto {
   chatEnabled: boolean;
   maxMessageLength: number;
   maxMessagesPerMinute: number;
+  directMessagesEnabled?: boolean;
 }
 
 /** A new, edited, pinned, unpinned, or deleted message in a followed chat, from {@code /ws/chat}. */
@@ -167,6 +215,13 @@ export interface ChatPollUpdatedFrame {
   selectedOptionIds?: string[];
 }
 
+/** The service that owns this type of card has new data for this group. */
+export interface ChatCardsChangedFrame {
+  type: 'CARDS_CHANGED';
+  groupId: string;
+  cardType: ChatMessageType;
+}
+
 /** Everything {@code /ws/chat} sends. */
 export type ChatServerFrame =
   | ChatEventFrame
@@ -174,6 +229,7 @@ export type ChatServerFrame =
   | ChatTypingFrame
   | ChatReactionFrame
   | ChatPollUpdatedFrame
+  | ChatCardsChangedFrame
   | { type: 'SUBSCRIBED' | 'UNSUBSCRIBED'; groupId: string }
   | { type: 'PONG' }
   | { type: 'ERROR'; groupId?: string; message: string };

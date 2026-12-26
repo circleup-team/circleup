@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { noExpenseCards } from '../expenses/expenseChatCards.js';
 import { validateUuid } from '../expenses/expensesValidation.js';
 import { formatRupees, parseRupeesToUnits, toRupees } from '../expenses/splitEngine.js';
 import { HttpError, requireUser } from '../middleware/auth.js';
@@ -69,9 +70,10 @@ async function assertThirdPartyMembers(groupAccess, groupId, actorId, users) {
   }
 }
 
-export function createSettlementsRouter({ pool, balanceCache, groupAccess, redisClient = null }) {
+export function createSettlementsRouter({ pool, balanceCache, groupAccess, redisClient = null, chatCards = noExpenseCards }) {
   const router = Router();
 
+  // The latest payments, newest first; the payment cards in chat and Expenses tab show them.
   router.get('/api/v1/groups/:groupId/settlements', requireUser, async (req, res) => {
     const groupId = validateUuid(req.params.groupId, 'groupId');
     await groupAccess.requireMember(groupId, req.currentUser);
@@ -81,7 +83,7 @@ export function createSettlementsRouter({ pool, balanceCache, groupAccess, redis
        FROM settlements
        WHERE group_id = $1
        ORDER BY created_at DESC, id DESC
-       LIMIT 100`,
+       LIMIT 500`,
       [groupId],
     );
     res.json({ items: rows.map(formatSettlementRow) });
@@ -118,7 +120,7 @@ export function createSettlementsRouter({ pool, balanceCache, groupAccess, redis
     ]);
 
     const { receipt, status } = await recordSettlement(
-      { pool, balanceCache, redisClient },
+      { pool, balanceCache, redisClient, chatCards },
       {
         groupId,
         fromUserId,
@@ -131,6 +133,7 @@ export function createSettlementsRouter({ pool, balanceCache, groupAccess, redis
         recordedBy: actorId,
         actor: req.currentUser,
         groupRole,
+        payer: { ...req.currentUser, userId: fromUserId },
       },
     );
     res.status(status).json(receipt);
@@ -139,8 +142,9 @@ export function createSettlementsRouter({ pool, balanceCache, groupAccess, redis
   return router;
 }
 
+/** @param payer who paid, with `orgId` and `region` for the chat rules when they are known */
 export async function recordSettlement(
-  { pool, balanceCache, redisClient },
+  { pool, balanceCache, redisClient, chatCards = noExpenseCards },
   {
     groupId,
     fromUserId,
@@ -153,6 +157,7 @@ export async function recordSettlement(
     recordedBy = null,
     actor = null,
     groupRole = null,
+    payer = { userId: fromUserId },
   },
 ) {
   const normalizedFrom = fromUserId.toLowerCase();
@@ -304,6 +309,10 @@ export async function recordSettlement(
     client.release();
   }
   await balanceCache.invalidate(groupId);
+  if (status === 201) {
+    void chatCards.expensesChanged(groupId);
+    void chatCards.paymentRecorded({ id: row.id, groupId, amount: toRupees(units) }, payer);
+  }
   if (redisClient?.isReady) {
     try {
       const payment = {

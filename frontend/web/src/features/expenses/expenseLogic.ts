@@ -44,6 +44,8 @@ export interface ExpenseSplit {
   id?: string;
   userId: string;
   share: number;
+  /** What the member still owes on this expense overall (from group list endpoint). */
+  outstanding?: number;
   paidAmount?: number;
   remainingAmount?: number;
   settled?: boolean;

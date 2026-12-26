@@ -1,7 +1,8 @@
 /* The colours of the whole app. theme.ts sets data-theme to dark or light ("system" is resolved there). */
 :root {
   --panel: #17212b;
-  --chat-bg: #0e1621;
+  --page-bg: #0e1621;
+  --chat-bg: #000000;
   --bubble-in: #182533;
   --bubble-out: #2b5278;
   --bubble-out-text: #ffffff;
@@ -30,6 +31,7 @@
   --border: #2a3847;
   --code-bg: #0e1621;
   --accent: #3390ec;
+  --accent-primary: #2b85f0;
   --accent-text: var(--link);
   --accent-bg: rgba(51, 144, 236, 0.16);
   --accent-border: rgba(51, 144, 236, 0.5);
@@ -37,9 +39,17 @@
   --shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
   --surface-elevated: rgba(30, 32, 36, 0.94);
   --surface-elevated-border: rgba(255, 255, 255, 0.08);
+  --settings-bg: #1e1f22;
+  --settings-row-bg: #2b2d31;
 
-  --chat-doodle-tint: color-mix(in srgb, #94a3b8 72%, var(--accent));
-  --chat-doodle-opacity: 0.085;
+  /* The wallpaper doodles: top right, bottom left, and how much is left halfway. */
+  --chat-doodle-tint: #7391bd;
+  --chat-doodle-tint-end: #8b7bc4;
+  --chat-doodle-middle: 55%;
+  --chat-doodle-opacity: 0.52;
+  --chat-wallpaper-blur: 0px;
+  --chat-wallpaper-mask: url('/assets/chat-doodle-pattern.svg');
+  --chat-wallpaper-size: 640px 640px;
 
   --ease-drawer: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ease-pane: cubic-bezier(0.22, 1, 0.36, 1);
@@ -59,6 +69,9 @@
   --accent-text: var(--link);
   --accent-bg: rgba(124, 92, 255, 0.18);
   --accent-border: rgba(124, 92, 255, 0.52);
+  --chat-bg: #000000;
+  --chat-doodle-tint: #8f7be0;
+  --chat-doodle-tint-end: #c077c9;
 }
 
 :root[data-accent='emerald'] {
@@ -72,6 +85,9 @@
   --accent-text: var(--link);
   --accent-bg: rgba(16, 185, 129, 0.17);
   --accent-border: rgba(16, 185, 129, 0.5);
+  --chat-bg: #000000;
+  --chat-doodle-tint: #4fae93;
+  --chat-doodle-tint-end: #8fae5c;
 }
 
 :root[data-accent='coral'] {
@@ -85,6 +101,61 @@
   --accent-text: var(--link);
   --accent-bg: rgba(240, 101, 72, 0.18);
   --accent-border: rgba(240, 101, 72, 0.52);
+  --chat-bg: #000000;
+  --chat-doodle-tint: #d08467;
+  --chat-doodle-tint-end: #b56a93;
+}
+
+:root[data-accent='sunset'] {
+  --bubble-out: #7c3a4c;
+  --bubble-out-meta: #fbd0dc;
+  --tick: #fb923c;
+  --row-active: #7c3a4c;
+  --button: #f97316;
+  --link: #fdba74;
+  --accent: #f97316;
+  --accent-text: var(--link);
+  --accent-bg: rgba(249, 115, 22, 0.18);
+  --accent-border: rgba(249, 115, 22, 0.52);
+}
+
+:root[data-accent='amber'] {
+  --bubble-out: #694e1b;
+  --bubble-out-meta: #f5dfb2;
+  --tick: #facc15;
+  --row-active: #694e1b;
+  --button: #eab308;
+  --link: #fde047;
+  --accent: #eab308;
+  --accent-text: var(--link);
+  --accent-bg: rgba(234, 179, 8, 0.18);
+  --accent-border: rgba(234, 179, 8, 0.52);
+}
+
+:root[data-accent='rose'] {
+  --bubble-out: #6b2c59;
+  --bubble-out-meta: #f5c2e7;
+  --tick: #f472b6;
+  --row-active: #6b2c59;
+  --button: #ec4899;
+  --link: #f9a8d4;
+  --accent: #ec4899;
+  --accent-text: var(--link);
+  --accent-bg: rgba(236, 72, 153, 0.18);
+  --accent-border: rgba(236, 72, 153, 0.52);
+}
+
+:root[data-accent='slate'] {
+  --bubble-out: #3b4b5e;
+  --bubble-out-meta: #cbd5e1;
+  --tick: #94a3b8;
+  --row-active: #3b4b5e;
+  --button: #64748b;
+  --link: #94a3b8;
+  --accent: #64748b;
+  --accent-text: var(--link);
+  --accent-bg: rgba(100, 116, 139, 0.22);
+  --accent-border: rgba(100, 116, 139, 0.55);
 }
 
 :root[data-theme='light'][data-accent='violet'] {
@@ -99,6 +170,9 @@
   --accent-text: var(--link);
   --accent-bg: rgba(107, 76, 230, 0.12);
   --accent-border: rgba(107, 76, 230, 0.45);
+  --chat-bg: #e4dff5;
+  --chat-doodle-tint: #6b4ce6;
+  --chat-doodle-tint-end: #b04fb8;
 }
 
 :root[data-theme='light'][data-accent='emerald'] {
@@ -113,6 +187,9 @@
   --accent-text: var(--link);
   --accent-bg: rgba(5, 150, 105, 0.12);
   --accent-border: rgba(5, 150, 105, 0.45);
+  --chat-bg: #d9ebe3;
+  --chat-doodle-tint: #0f8a68;
+  --chat-doodle-tint-end: #6c8a24;
 }
 
 :root[data-theme='light'][data-accent='coral'] {
@@ -127,6 +204,65 @@
   --accent-text: var(--link);
   --accent-bg: rgba(224, 79, 51, 0.12);
   --accent-border: rgba(224, 79, 51, 0.45);
+  --chat-bg: #f4e2dc;
+  --chat-doodle-tint: #c9563c;
+  --chat-doodle-tint-end: #a8487c;
+}
+
+:root[data-theme='light'][data-accent='sunset'] {
+  --bubble-out: #fff4ec;
+  --bubble-out-text: #34180c;
+  --bubble-out-meta: #a34c18;
+  --tick: #ea580c;
+  --row-active: #ea580c;
+  --button: #ea580c;
+  --link: #c2410c;
+  --accent: #ea580c;
+  --accent-text: var(--link);
+  --accent-bg: rgba(234, 88, 12, 0.12);
+  --accent-border: rgba(234, 88, 12, 0.45);
+}
+
+:root[data-theme='light'][data-accent='amber'] {
+  --bubble-out: #fef9e7;
+  --bubble-out-text: #332406;
+  --bubble-out-meta: #8a640b;
+  --tick: #ca8a04;
+  --row-active: #ca8a04;
+  --button: #ca8a04;
+  --link: #a16207;
+  --accent: #ca8a04;
+  --accent-text: var(--link);
+  --accent-bg: rgba(202, 138, 4, 0.12);
+  --accent-border: rgba(202, 138, 4, 0.45);
+}
+
+:root[data-theme='light'][data-accent='rose'] {
+  --bubble-out: #fdf2f8;
+  --bubble-out-text: #361028;
+  --bubble-out-meta: #9d2463;
+  --tick: #db2777;
+  --row-active: #db2777;
+  --button: #db2777;
+  --link: #be185d;
+  --accent: #db2777;
+  --accent-text: var(--link);
+  --accent-bg: rgba(219, 39, 119, 0.12);
+  --accent-border: rgba(219, 39, 119, 0.45);
+}
+
+:root[data-theme='light'][data-accent='slate'] {
+  --bubble-out: #eef2f6;
+  --bubble-out-text: #0f172a;
+  --bubble-out-meta: #475569;
+  --tick: #475569;
+  --row-active: #475569;
+  --button: #475569;
+  --link: #334155;
+  --accent: #475569;
+  --accent-text: var(--link);
+  --accent-bg: rgba(71, 85, 105, 0.12);
+  --accent-border: rgba(71, 85, 105, 0.45);
 }
 
 :root[data-reduced-motion='true'] *,
@@ -151,6 +287,7 @@
 
 :root[data-theme='light'] {
   --panel: #ffffff;
+  --page-bg: #f2f4f7;
   --chat-bg: #dce6ee;
   --bubble-in: #ffffff;
   --bubble-out: #d3e8fd;
@@ -176,9 +313,44 @@
   --shadow: 0 6px 24px rgba(0, 0, 0, 0.14);
   --surface-elevated: rgba(255, 255, 255, 0.96);
   --surface-elevated-border: rgba(15, 23, 42, 0.08);
+  --settings-bg: #f3f5f8;
+  --settings-row-bg: #ffffff;
+  --accent-primary: var(--accent);
 
-  --chat-doodle-tint: color-mix(in srgb, #475569 75%, var(--accent));
-  --chat-doodle-opacity: 0.065;
+  --chat-doodle-tint: #3f78b5;
+  --chat-doodle-tint-end: #7d5fc0;
+  --chat-doodle-middle: 75%;
+  --chat-doodle-opacity: 0.24;
 
   color-scheme: light;
+}
+
+/* Our own doodle wallpaper: behind a chat, and where a chat will open. */
+.cu-explore-page::before,
+.cu-no-page::before,
+.cu-group-main-chat::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  /* Brightest at the top right and the bottom left, dim in between. A chosen wallpaper brings its own gradient. */
+  background: var(
+    --chat-doodle-gradient,
+    linear-gradient(
+      40deg,
+      var(--chat-doodle-tint-end),
+      color-mix(in srgb, var(--chat-doodle-tint-end) var(--chat-doodle-middle), transparent) 50%,
+      var(--chat-doodle-tint)
+    )
+  );
+  opacity: var(--chat-doodle-opacity);
+  filter: blur(var(--chat-wallpaper-blur, 0px));
+  -webkit-mask-image: var(--chat-wallpaper-mask, url('/assets/chat-doodle-pattern.svg'));
+  mask-image: var(--chat-wallpaper-mask, url('/assets/chat-doodle-pattern.svg'));
+  -webkit-mask-repeat: repeat;
+  mask-repeat: repeat;
+  -webkit-mask-size: var(--chat-wallpaper-size, 640px 640px);
+  mask-size: var(--chat-wallpaper-size, 640px 640px);
+  transition: opacity 180ms ease, filter 200ms ease;
 }

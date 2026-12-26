@@ -1,6 +1,8 @@
 export { CallButton, CallButtonView } from './CallButton.tsx';
 export type { CallButtonProps, CallButtonViewProps } from './CallButton.tsx';
-export { CallEndedView, CallPage, CallPreJoinView } from './CallPage.tsx';
+export { DirectCallButtons } from './DirectCallButtons.tsx';
+export type { DirectCallButtonsProps } from './DirectCallButtons.tsx';
+export { CallEndedView, CallPage, CallPermissionView, CallPreJoinView } from './CallPage.tsx';
 export type { CallEndedViewProps, CallPageProps, CallPreJoinViewProps } from './CallPage.tsx';
 export { CallsHomePage } from './CallsHomePage.tsx';
 export type { CallsHomePageProps } from './CallsHomePage.tsx';

@@ -49,6 +49,25 @@ The local stack is about 14 MB and takes about 10 s online. Copy the folder off 
 Windows, add a Task Scheduler task that runs `node infra/backup/backup.mjs --keep 7` in the repo
 folder; on Linux, use a cron line such as `30 2 * * * cd /srv/circleup && node infra/backup/backup.mjs --keep 7`.
 
+## Nightly backup to S3
+
+[`backup-to-s3.sh`](backup-to-s3.sh) is the server's nightly job: it runs `backup.mjs` (services stay
+up), uploads the newest `backups/` folder to S3 with `aws s3 cp --recursive`, and only then deletes
+local backup folders older than 7 days. It uses the server's IAM role, so there are no keys in the
+script.
+
+Set `BACKUP_BUCKET` to the bucket name (the script fails if it is empty); `AWS_REGION` defaults to
+`ap-southeast-2`.
+
+Install it as `/etc/cron.d/circleup-backup`:
+
+```
+30 21 * * * root BACKUP_BUCKET=circleup-demo-backups-611065451014 /home/ssm-user/circleup/infra/backup/backup-to-s3.sh >> /var/log/circleup-backup.log 2>&1
+```
+
+21:30 UTC is 03:00 IST. The server role can upload to the bucket but not delete from it, so old
+backups are pruned locally here and kept in S3 (expire them with a bucket lifecycle rule if needed).
+
 ## Restore
 
 ```bash
@@ -64,7 +83,8 @@ node infra/backup/restore.mjs backups/2026-12-24T06-52-20Z --yes --skip-minio
 3. Applies `globals.sql`. Existing roles only produce notices.
 4. Runs `pg_restore --clean --if-exists --create` for each database, which drops it and creates it again from the dump.
 5. Empties the MinIO volume and unpacks the archive into it, with MinIO stopped.
-6. Runs `docker compose up -d --wait` for the services, then compares every table's row count and the MinIO object count with the manifest.
+6. Runs `docker compose up -d --wait` for the services, then restarts APISIX and Caddy (if present) so the gateway and front door pick up the new upstream addresses instead of returning 502/403.
+7. Compares every table's row count and the MinIO object count with the manifest.
 
 It exits 0 only when every count matches and every service is healthy. Otherwise it lists the
 differences and exits 1.

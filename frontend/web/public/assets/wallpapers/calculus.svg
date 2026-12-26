@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="360" viewBox="0 0 360 360" fill="none" stroke="#000000" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+  <!-- Tile 4: Calculus & Geometry — chalkboard formulas, roots, integrals, cylinder, prism, angle arcs -->
+  <text x="16" y="28" fill="#000000" stroke="none" font-family="Georgia, serif" font-style="italic" font-size="16">A cos 2x = cos²x - sin²x</text>
+  <text x="22" y="54" fill="#000000" stroke="none" font-family="Georgia, serif" font-style="italic" font-size="16">Σ = 0   XY = 2a</text>
+  <text x="18" y="84" fill="#000000" stroke="none" font-family="Georgia, serif" font-style="italic" font-size="16">(x/y)ᵃ   a + b = b + a</text>
+  <text x="228" y="58" fill="#000000" stroke="none" font-family="Georgia, serif" font-style="italic" font-size="15">π / ab</text>
+
+  <!-- Right triangle & geometric prism top-right -->
+  <g transform="translate(302 68)">
+    <polygon points="-28,22 24,22 24,-28" />
+    <path d="M-4 22 A24 24 0 0 0 -10 7" />
+    <path d="M16 22 V14 H24" />
+  </g>
+
+  <text x="18" y="122" fill="#000000" stroke="none" font-family="Georgia, serif" font-style="italic" font-size="17">135 · 58 / √2x</text>
+  <text x="172" y="114" fill="#000000" stroke="none" font-family="Georgia, serif" font-style="italic" font-size="16">√(x/y)</text>
+  <text x="150" y="146" fill="#000000" stroke="none" font-family="Georgia, serif" font-style="italic" font-size="16">2 - 5 = x   π / ab</text>
+  <text x="28" y="168" fill="#000000" stroke="none" font-family="Georgia, serif" font-style="italic" font-size="18">f(x) = 2⁻ˣ</text>
+  <text x="208" y="176" fill="#000000" stroke="none" font-family="Georgia, serif" font-style="italic" font-size="16">(C · x)' = C</text>
+
+  <text x="22" y="204" fill="#000000" stroke="none" font-family="Georgia, serif" font-style="italic" font-size="16">Σ = n - 1</text>
+  <text x="270" y="210" fill="#000000" stroke="none" font-family="Georgia, serif" font-style="italic" font-size="16">r²√17</text>
+
+  <!-- Tilted 3D Cylinder center -->
+  <g transform="translate(176 236) rotate(-32)">
+    <ellipse cx="0" cy="-24" rx="22" ry="9" />
+    <path d="M-22 -24 V24 A22 9 0 0 0 22 24 V-24" />
+    <ellipse cx="0" cy="24" rx="22" ry="9" stroke-dasharray="3 3" />
+    <path d="M0 -24 V24" stroke-dasharray="2 3" />
+  </g>
+
+  <text x="18" y="250" fill="#000000" stroke="none" font-family="Georgia, serif" font-style="italic" font-size="16">c² / 2b   a³ / 2b</text>
+  <text x="242" y="254" fill="#000000" stroke="none" font-family="Georgia, serif" font-style="italic" font-size="16">3 · √(x⁷)</text>
+  <text x="18" y="294" fill="#000000" stroke="none" font-family="Georgia, serif" font-style="italic" font-size="16">G(x) + R√21</text>
+  <text x="234" y="290" fill="#000000" stroke="none" font-family="Georgia, serif" font-style="italic" font-size="15">σ² / 6 · σ</text>
+
+  <!-- 3D Box & Integral curve bottom -->
+  <g transform="translate(70 330)">
+    <rect x="-22" y="-12" width="26" height="22" />
+    <path d="M-22 -12 L-10 -22 H16 L4 -12 M16 -22 V0 L4 10 M4 -12 V10" />
+  </g>
+  <text x="132" y="334" fill="#000000" stroke="none" font-family="Georgia, serif" font-style="italic" font-size="18">∫ x²/ab - π/2</text>
+  <g transform="translate(298 330)">
+    <path d="M-24 10 H24 M0 -20 V18" />
+    <path d="M-20 8 C-10 -14 10 -14 20 8" />
+  </g>
+</svg>

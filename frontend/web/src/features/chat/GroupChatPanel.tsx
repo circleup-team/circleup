@@ -2,6 +2,7 @@ import {
   Fragment,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -23,6 +24,10 @@ import {
 import { useAuth } from '../../shared/auth/index.ts';
 import { isFlagOn } from '../../shared/flags/index.ts';
 import { UserAvatar } from '../../shared/photos/index.ts';
+import { useChatEvents } from '../events/useChatEvents.ts';
+import { useGroupExpenses, useGroupPayments } from '../expenses/useGroupExpenses.ts';
+import type { PaymentRuleState } from '../payments/onlinePayments.ts';
+import { createPaymentsClient } from '../payments/paymentsClient.ts';
 import { MessageContent, SystemMessage, type CardHost } from './cards/index.ts';
 import { createChatClient } from './chatClient.ts';
 import { toMessageRows } from './chatDisplay.ts';
@@ -38,14 +43,19 @@ import {
   characterCount,
   checkDraft,
   DEFAULT_CHAT_RULES,
+  formatFileSize,
+  isPinned,
   isReadByAll,
+  keepOwnVotes,
   latestPinnedMessage,
   mergeMessages,
+  messagePreviewText,
   newestMessageId,
   ownReaction,
   quoteFor,
   REACTION_EMOJI,
   senderLabel,
+  typingNames,
   type ReadPositions,
 } from './chatLogic.ts';
 import { ChatSearch } from './ChatSearch.tsx';
@@ -53,20 +63,34 @@ import { ChatSocket } from './chatSocket.ts';
 import { CreatePollModal } from './CreatePollModal.tsx';
 import { EmojiPicker } from './EmojiPicker.tsx';
 import { ForwardMessageModal } from './ForwardMessageModal.tsx';
+import { PinDurationModal, PinnedListModal } from './PinModals.tsx';
 import {
   ChatApiError,
+  type ChatAttachmentKind,
   type ChatMessageDto,
+  type ChatMessageType,
   type ChatSocketStatus,
   type CreatePollRequest,
   type EffectiveChatRulesDto,
+  type PinDuration,
 } from './types.ts';
 import { useChatSocketUrl } from './useChatSocketUrl.ts';
+import { useVoiceRecorder, type VoiceControls } from './useVoiceRecorder.ts';
+import { VoiceComposer } from './VoiceComposer.tsx';
+import type { VoiceClip } from './voiceRecorder.ts';
 import './chat.css';
 
 /** A group member as the chat needs it: who wrote a message. */
 export interface ChatMember {
   userId: string;
   displayName?: string | null;
+}
+
+/** A file selected from disk waiting to be uploaded and sent. */
+export interface StagedAttachment {
+  file: File;
+  kind: ChatAttachmentKind;
+  previewUrl: string | null;
 }
 
 export interface ChatViewProps {
@@ -114,6 +138,12 @@ export interface ChatViewProps {
   cardHost?: CardHost;
   /** The quote of a reply was clicked. */
   onOpenQuote?: (messageId: string) => void;
+  /** File or photo staged above the composer before sending. */
+  stagedAttachment?: StagedAttachment | null;
+  onClearStagedAttachment?: () => void;
+  onPickAttachment?: (kind: ChatAttachmentKind) => void;
+  /** Recording voice messages; without it there is no microphone button. */
+  voice?: VoiceControls;
   /** Newest pinned message shown in the banner under the chat header. */
   pinnedMessage?: ChatMessageDto | null;
   /** Whether the viewer can pin or unpin messages (owner/admin). */
@@ -128,6 +158,21 @@ export interface ChatViewProps {
   onForward?: (message: ChatMessageDto) => void;
   /** Clicking the pinned bar jumps to the pinned message. */
   onOpenPinned?: (messageId: string) => void;
+  /** 'GROUP' (default) or 'DIRECT' 1:1 personal conversation. */
+  conversationKind?: 'GROUP' | 'DIRECT';
+  /** Neutral explanation shown above the disabled composer when sending is blocked. */
+  readOnlyReason?: string | null;
+  /** Empty-state description override. */
+  emptyDescription?: string;
+  /** Opens the list of everything that is pinned. */
+  onShowPinnedList?: () => void;
+  /** The members who are writing now, shown as a bubble after the newest message. */
+  typing?: readonly ChatTyper[];
+}
+
+export interface ChatTyper {
+  userId: string;
+  name: string;
 }
 
 const NO_READS: ReadPositions = new Map();
@@ -174,6 +219,9 @@ export function ChatView({
   onVotePoll,
   cardHost,
   onOpenQuote,
+  stagedAttachment = null,
+  onClearStagedAttachment,
+  onPickAttachment,
   pinnedMessage = null,
   canPin = false,
   editingMessage = null,
@@ -181,11 +229,27 @@ export function ChatView({
   onPinToggle,
   onForward,
   onOpenPinned,
+  conversationKind = 'GROUP',
+  readOnlyReason = null,
+  emptyDescription,
+  onShowPinnedList,
+  typing = [],
+  voice,
 }: ChatViewProps) {
   const [menu, setMenu] = useState<'attach' | 'emoji' | null>(null);
   const [messageMenu, setMessageMenu] = useState<{ message: ChatMessageDto; x: number; y: number } | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const rulesWritable =
+    rules.chatEnabled && (conversationKind !== 'DIRECT' || rules.directMessagesEnabled !== false);
+  const canWrite = rulesWritable && !readOnlyReason;
+  const effectiveReply = canWrite ? onReply : undefined;
+  const recording = voice !== undefined && voice.phase !== 'idle';
+  const effectiveEdit = canWrite && !recording ? onEdit : undefined;
+  const effectivePin = canWrite ? onPinToggle : undefined;
+  const effectiveReact = canWrite ? onReact : undefined;
+  const effectiveVotePoll = canWrite ? onVotePoll : undefined;
   const check = checkDraft(draft, rules.maxMessageLength);
+  const canSend = stagedAttachment ? (check.ok || check.error === null) : check.ok;
   const length = characterCount(draft.trim());
   const nearLimit = length > rules.maxMessageLength * 0.9;
 
@@ -221,9 +285,9 @@ export function ChatView({
 
   function messageMenuItems(message: ChatMessageDto): MenuItem[] {
     const items: MenuItem[] = [];
-    if (onReply) items.push({ id: 'reply', label: 'Reply', icon: 'reply', onSelect: () => onReply(message) });
-    // The body of a card is only its preview.
-    if (!message.referenceId) {
+    if (effectiveReply) items.push({ id: 'reply', label: 'Reply', icon: 'reply', onSelect: () => effectiveReply(message) });
+    // The body of a card is only its preview; attachments may have no caption.
+    if (!message.referenceId && message.body) {
       items.push({
         id: 'copy',
         label: 'Copy text',
@@ -234,16 +298,16 @@ export function ChatView({
     if (onForward && canForwardMessage(message)) {
       items.push({ id: 'forward', label: 'Forward', icon: 'forward', onSelect: () => onForward(message) });
     }
-    if (onPinToggle && canPinMessage(message, canPin)) {
+    if (effectivePin && canPinMessage(message, canPin)) {
       items.push({
         id: 'pin',
-        label: message.pinnedAt ? 'Unpin' : 'Pin',
+        label: isPinned(message) ? 'Unpin' : 'Pin',
         icon: 'bookmark',
-        onSelect: () => onPinToggle(message),
+        onSelect: () => effectivePin(message),
       });
     }
-    if (onEdit && canEditMessage(message, currentUserId)) {
-      items.push({ id: 'edit', label: 'Edit', icon: 'edit', onSelect: () => onEdit(message) });
+    if (effectiveEdit && canEditMessage(message, currentUserId)) {
+      items.push({ id: 'edit', label: 'Edit', icon: 'edit', onSelect: () => effectiveEdit(message) });
     }
     if (onDelete && canDeleteMessage(message, currentUserId)) {
       items.push({ id: 'delete', label: 'Delete', icon: 'trash', danger: true, onSelect: () => onDelete(message) });
@@ -255,7 +319,7 @@ export function ChatView({
     // Enter sends, Shift+Enter starts a new line; not while an IME is composing.
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
-      if (check.ok && !sending) onSend();
+      if (canSend && !sending) onSend();
     }
     if (event.key === 'Escape') {
       if (editingMessage) onEdit?.(null);
@@ -290,13 +354,13 @@ export function ChatView({
           openMessageMenu(message, event.clientX, event.clientY);
         }}
       >
-        {!own && last && (
+        {!own && last && conversationKind !== 'DIRECT' && (
           <span className="cu-chat-msg-avatar">
             <UserAvatar id={message.senderId ?? ''} name={sender} size={34} />
           </span>
         )}
         <div className="cu-chat-bubble">
-          <span className={own || !first ? 'cu-sr-only' : `cu-chat-msg-sender cu-name-${colourIndex(message.senderId ?? '')}`}>
+          <span className={own || !first || conversationKind === 'DIRECT' ? 'cu-sr-only' : `cu-chat-msg-sender cu-name-${colourIndex(message.senderId ?? '')}`}>
             {sender}
           </span>
           {!message.deleted && message.forwardedFromGroupId && (
@@ -320,9 +384,9 @@ export function ChatView({
             message={message}
             own={own}
             read={read}
-            chatEnabled={rules.chatEnabled}
+            chatEnabled={canWrite}
             host={cardHost}
-            onVotePoll={onVotePoll}
+            onVotePoll={effectiveVotePoll}
           />
           {!message.deleted && message.reactions && message.reactions.length > 0 && (
             <div className="cu-chat-reactions">
@@ -337,8 +401,8 @@ export function ChatView({
                     aria-pressed={mine}
                     aria-label={`${emoji} ${who}`}
                     title={who}
-                    disabled={!onReact}
-                    onClick={() => onReact?.(message, mine ? null : emoji)}
+                    disabled={!effectiveReact}
+                    onClick={() => effectiveReact?.(message, mine ? null : emoji)}
                   >
                     {emoji} {userIds.length}
                   </button>
@@ -377,13 +441,16 @@ export function ChatView({
   }
 
   return (
-    <section className="cu-chat" aria-label="Group chat">
+    <section
+      className={conversationKind === 'DIRECT' ? 'cu-chat cu-chat-direct' : 'cu-chat'}
+      aria-label={conversationKind === 'DIRECT' ? 'Direct chat' : 'Group chat'}
+    >
       <div className={['cu-chat-head', status === 'live' ? 'cu-chat-head-live' : ''].filter(Boolean).join(' ')}>
         <span className={`cu-chat-status cu-chat-status-${status}`} role="status">
           <span className="cu-chat-status-dot" aria-hidden="true" />
           {STATUS_TEXT[status]}
         </span>
-        {!rules.chatEnabled && <Badge tone="warning">Read only</Badge>}
+        {!canWrite && <Badge tone="warning">Read only</Badge>}
       </div>
 
       {pinnedMessage && !pinnedMessage.deleted && (
@@ -396,15 +463,25 @@ export function ChatView({
             <Icon name="bookmark" size={16} />
             <span className="cu-chat-pinned-text">
               <strong>Pinned message</strong>
-              <span>{pinnedMessage.body ?? ''}</span>
+              <span>{messagePreviewText(pinnedMessage)}</span>
             </span>
           </button>
-          {canPin && onPinToggle && (
+          {onShowPinnedList && (
+            <button
+              type="button"
+              className="cu-icon-btn cu-chat-pinned-unpin"
+              aria-label="Show all pinned messages"
+              onClick={onShowPinnedList}
+            >
+              <Icon name="list" size={18} />
+            </button>
+          )}
+          {canPin && effectivePin && (
             <button
               type="button"
               className="cu-icon-btn cu-chat-pinned-unpin"
               aria-label="Unpin message"
-              onClick={() => onPinToggle(pinnedMessage)}
+              onClick={() => effectivePin(pinnedMessage)}
             >
               <Icon name="close" size={16} />
             </button>
@@ -435,7 +512,13 @@ export function ChatView({
 
         {!loading && !loadError && messages.length === 0 && (
           <div className="cu-chat-empty">
-            <EmptyState title="No messages yet" description="Say hello to the group." />
+            <EmptyState
+              title="No messages yet"
+              description={
+                emptyDescription ??
+                (conversationKind === 'DIRECT' ? 'Say hello to start chatting.' : 'Say hello to the group.')
+              }
+            />
           </div>
         )}
 
@@ -451,6 +534,25 @@ export function ChatView({
             </Fragment>
           ))}
         </ol>
+
+        {/* The header says the same in words, for screen readers too. */}
+        {typing.length > 0 && (
+          <div className="cu-chat-typing" aria-hidden="true">
+            {conversationKind !== 'DIRECT' && <UserAvatar id={typing[0].userId} name={typing[0].name} size={34} />}
+            <span className="cu-chat-typing-bubble">
+              {conversationKind !== 'DIRECT' && (
+                <span className={`cu-chat-typing-name cu-name-${colourIndex(typing[0].userId)}`}>
+                  {typingNames(typing.map(({ name }) => name))}
+                </span>
+              )}
+              <span className="cu-chat-typing-dots">
+                <i />
+                <i />
+                <i />
+              </span>
+            </span>
+          </div>
+        )}
       </div>
 
       {scrolledUp && (
@@ -466,7 +568,7 @@ export function ChatView({
           style={{ left: messageMenu.x, top: messageMenu.y }}
           items={messageMenuItems(messageMenu.message)}
           header={
-            onReact && (
+            effectiveReact && (
               <div className="cu-chat-react-row">
                 {REACTION_EMOJI.map((emoji) => {
                   const mine = ownReaction(messageMenu.message, currentUserId) === emoji;
@@ -478,7 +580,7 @@ export function ChatView({
                       aria-pressed={mine}
                       onClick={() => {
                         setMessageMenu(null);
-                        onReact(messageMenu.message, mine ? null : emoji);
+                        effectiveReact(messageMenu.message, mine ? null : emoji);
                       }}
                     >
                       {emoji}
@@ -498,12 +600,12 @@ export function ChatView({
         </Alert>
       )}
 
-      {rules.chatEnabled ? (
+      {canWrite ? (
         <form
           className="cu-chat-composer"
           onSubmit={(event) => {
             event.preventDefault();
-            if (check.ok && !sending) onSend();
+            if (canSend && !sending && !recording) onSend();
           }}
         >
           <span
@@ -518,6 +620,32 @@ export function ChatView({
                 ? `${length} / ${rules.maxMessageLength}`
                 : 'Enter to send, Shift+Enter for a new line'}
           </span>
+          {stagedAttachment && (
+            <div className="cu-chat-staged">
+              {stagedAttachment.previewUrl ? (
+                <img src={stagedAttachment.previewUrl} alt="" className="cu-chat-staged-thumb" />
+              ) : (
+                <span className="cu-chat-staged-icon" aria-hidden="true">
+                  <Icon name={stagedAttachment.kind === 'IMAGE' ? 'image' : 'file'} size={22} />
+                </span>
+              )}
+              <div className="cu-chat-staged-text">
+                <strong>{stagedAttachment.file.name}</strong>
+                <span>
+                  {stagedAttachment.kind === 'IMAGE' ? 'Photo' : 'File'} · {formatFileSize(stagedAttachment.file.size)}
+                </span>
+              </div>
+              <button
+                type="button"
+                className="cu-icon-btn"
+                aria-label="Remove attachment"
+                disabled={sending}
+                onClick={() => onClearStagedAttachment?.()}
+              >
+                <Icon name="close" size={20} />
+              </button>
+            </div>
+          )}
           {editingMessage ? (
             <div className="cu-chat-reply cu-chat-editing-banner">
               <Icon name="edit" size={20} />
@@ -535,7 +663,7 @@ export function ChatView({
                 <Icon name="reply" size={22} />
                 <div className="cu-chat-reply-text">
                   <strong>Reply to {senderLabel(replyingTo, namesById, currentUserId)}</strong>
-                  <span>{replyingTo.body}</span>
+                  <span>{messagePreviewText(replyingTo)}</span>
                 </div>
                 <button type="button" className="cu-icon-btn" aria-label="Cancel reply" onClick={() => onReply?.(null)}>
                   <Icon name="close" size={20} />
@@ -543,74 +671,96 @@ export function ChatView({
               </div>
             )
           )}
-          <div className="cu-chat-composer-row">
-            <div className="cu-chat-composer-box">
-              <button
-                type="button"
-                className="cu-icon-btn"
-                aria-label="Emoji"
-                aria-expanded={menu === 'emoji'}
-                onClick={() => setMenu(menu === 'emoji' ? null : 'emoji')}
-              >
-                <Icon name="smile" size={24} />
-              </button>
-              <label className="cu-sr-only" htmlFor="cu-chat-draft">
-                Message
-              </label>
-              <textarea
-                ref={inputRef}
-                id="cu-chat-draft"
-                className="cu-chat-input"
-                rows={1}
-                placeholder="Message"
-                value={draft}
-                aria-invalid={!check.ok && check.error !== null}
-                aria-describedby="cu-chat-count"
-                onChange={(event) => onDraftChange(event.target.value)}
-                onKeyDown={handleKeyDown}
-              />
-              {attachItems && (
+          {voice && recording ? (
+            <VoiceComposer voice={voice} />
+          ) : (
+            <div className="cu-chat-composer-row">
+              <div className="cu-chat-composer-box">
                 <button
                   type="button"
                   className="cu-icon-btn"
-                  aria-label="Attach"
-                  aria-haspopup="menu"
-                  aria-expanded={menu === 'attach'}
-                  onClick={() => setMenu(menu === 'attach' ? null : 'attach')}
+                  aria-label="Emoji"
+                  aria-expanded={menu === 'emoji'}
+                  onClick={() => setMenu(menu === 'emoji' ? null : 'emoji')}
                 >
-                  <Icon name="attach" size={24} />
+                  <Icon name="smile" size={24} />
+                </button>
+                <label className="cu-sr-only" htmlFor="cu-chat-draft">
+                  Message
+                </label>
+                <textarea
+                  ref={inputRef}
+                  id="cu-chat-draft"
+                  className="cu-chat-input"
+                  rows={1}
+                  placeholder={stagedAttachment ? 'Add a caption…' : 'Message'}
+                  value={draft}
+                  aria-invalid={!check.ok && check.error !== null}
+                  aria-describedby="cu-chat-count"
+                  onChange={(event) => onDraftChange(event.target.value)}
+                  onKeyDown={handleKeyDown}
+                />
+                {attachItems && (
+                  <button
+                    type="button"
+                    className="cu-icon-btn"
+                    aria-label="Attach"
+                    aria-haspopup="menu"
+                    aria-expanded={menu === 'attach'}
+                    onClick={() => setMenu(menu === 'attach' ? null : 'attach')}
+                  >
+                    <Icon name="attach" size={24} />
+                  </button>
+                )}
+                {menu === 'attach' && attachItems && (
+                  <PopupMenu
+                    label="Attach"
+                    className="cu-chat-attach-menu"
+                    items={attachItems.map((item) => {
+                      if (item.id === 'chat-photo' && onPickAttachment && !item.onSelect) {
+                        return { ...item, onSelect: () => onPickAttachment('IMAGE') };
+                      }
+                      if (item.id === 'file' && onPickAttachment && !item.onSelect) {
+                        return { ...item, onSelect: () => onPickAttachment('FILE') };
+                      }
+                      return item;
+                    })}
+                    onClose={() => setMenu(null)}
+                  />
+                )}
+                {menu === 'emoji' && <EmojiPicker onPick={insertEmoji} onClose={() => setMenu(null)} />}
+              </div>
+              {draft.trim() || stagedAttachment || editingMessage || !voice ? (
+                <button
+                  type="submit"
+                  className="cu-chat-send"
+                  aria-label={editingMessage ? 'Save edit' : 'Send message'}
+                  aria-busy={sending}
+                  disabled={!canSend || sending}
+                >
+                  <Icon name={editingMessage ? 'check' : 'send'} size={26} />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="cu-chat-send"
+                  aria-label="Record a voice message"
+                  title="Record a voice message"
+                  disabled={sending}
+                  onClick={voice.onStart}
+                >
+                  <Icon name="mic" size={26} />
                 </button>
               )}
-              {menu === 'attach' && attachItems && (
-                <PopupMenu
-                  label="Attach"
-                  className="cu-chat-attach-menu"
-                  items={attachItems}
-                  onClose={() => setMenu(null)}
-                />
-              )}
-              {menu === 'emoji' && <EmojiPicker onPick={insertEmoji} onClose={() => setMenu(null)} />}
             </div>
-            {draft.trim() || editingMessage || !isFlagOn('SOON_VOICE_MESSAGES') ? (
-              <button
-                type="submit"
-                className="cu-chat-send"
-                aria-label={editingMessage ? 'Save edit' : 'Send message'}
-                aria-busy={sending}
-                disabled={!check.ok || sending}
-              >
-                <Icon name={editingMessage ? 'check' : 'send'} size={26} />
-              </button>
-            ) : (
-              <button type="button" className="cu-chat-send" aria-label="Voice message, coming soon" title="Coming soon" disabled>
-                <Icon name="mic" size={26} />
-              </button>
-            )}
-          </div>
+          )}
         </form>
       ) : (
         <p className="cu-chat-readonly">
-          Sending messages is turned off for your region or organization. You can still read the chat.
+          {readOnlyReason?.trim() ||
+            (!rules.chatEnabled
+              ? 'Sending messages is turned off for your region or organization. You can still read the chat.'
+              : 'Direct messages are turned off for your region or organization. You can still read the chat.')}
         </p>
       )}
     </section>
@@ -632,8 +782,21 @@ export interface GroupChatPanelProps {
   createPollOpen?: boolean;
   onCloseCreatePoll?: () => void;
   canPin?: boolean;
-  /** Opens "Settle up" in Expenses at what the user owes this member (the expense card). */
+  conversationKind?: 'GROUP' | 'DIRECT';
+  readOnlyReason?: string | null;
+  emptyDescription?: string;
+  /** Notified when the backend refuses a write with 403 (e.g. a peer just blocked or DMs toggled off). */
+  onWriteForbidden?: () => void;
+  /** Opens "Settle up" at what the user owes this member (the expense card). */
   onSettleUp?: (payeeId: string) => void;
+  /** Opens the group's Map tab (the location card). */
+  onOpenLocation?: () => void;
+  /** Increment to silently pull new messages (e.g. right after sharing a location from a modal). */
+  refreshSignal?: number;
+  /** Opens an event's page (the event card). */
+  onOpenEvent?: (eventId: string) => void;
+  /** Calls the other person of a personal chat again (the call bubble). */
+  onCall?: (video: boolean) => void;
 }
 
 const PAGE_SIZE = 50;
@@ -662,9 +825,17 @@ export function GroupChatPanel({
   createPollOpen = false,
   onCloseCreatePoll,
   canPin = false,
+  conversationKind = 'GROUP',
+  readOnlyReason = null,
+  emptyDescription,
+  onWriteForbidden,
   onSettleUp,
+  onOpenLocation,
+  refreshSignal = 0,
+  onOpenEvent,
+  onCall,
 }: GroupChatPanelProps) {
-  const { authorizedFetch, apiBaseUrl, user } = useAuth();
+  const { authorizedFetch, apiBaseUrl, accessToken, user } = useAuth();
   const getSocketUrl = useChatSocketUrl();
   const client = useMemo(() => createChatClient(authorizedFetch, apiBaseUrl), [authorizedFetch, apiBaseUrl]);
   const currentUserId = user?.id ?? null;
@@ -676,6 +847,7 @@ export function GroupChatPanel({
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [rules, setRules] = useState<EffectiveChatRulesDto>(DEFAULT_CHAT_RULES);
+  const [paymentRule, setPaymentRule] = useState<PaymentRuleState>(null);
   const [status, setStatus] = useState<ChatSocketStatus>('connecting');
   const draftKey = `${currentUserId}:${groupId}`;
   const [draft, setDraftState] = useState(() => drafts.get(draftKey) ?? '');
@@ -685,17 +857,56 @@ export function GroupChatPanel({
   const [editingMessage, setEditingMessage] = useState<ChatMessageDto | null>(null);
   const [forwardTarget, setForwardTarget] = useState<ChatMessageDto | null>(null);
   const [pinnedList, setPinnedList] = useState<ChatMessageDto[]>([]);
+  const [pinTarget, setPinTarget] = useState<ChatMessageDto | null>(null);
+  const [pinnedListOpen, setPinnedListOpen] = useState(false);
+  const [pinClock, setPinClock] = useState(() => Date.now());
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
+  const [staged, setStaged] = useState<StagedAttachment | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<ChatMessageDto | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
+
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const clearStaged = useCallback(() => {
+    setStaged((prev) => {
+      if (prev?.previewUrl) URL.revokeObjectURL(prev.previewUrl);
+      return null;
+    });
+  }, []);
+
+  useEffect(() => () => {
+    clearStaged();
+  }, [clearStaged]);
+
+  const handleFileChosen = useCallback(
+    (kind: ChatAttachmentKind, file: File | undefined) => {
+      if (!file) return;
+      if (file.size === 0) {
+        setSendError('The selected file is empty.');
+        return;
+      }
+      setSendError(null);
+      setStaged((prev) => {
+        if (prev?.previewUrl) URL.revokeObjectURL(prev.previewUrl);
+        return {
+          file,
+          kind,
+          previewUrl: kind === 'IMAGE' ? URL.createObjectURL(file) : null,
+        };
+      });
+    },
+    [],
+  );
 
   const [reads, setReads] = useState<ReadPositions>(NO_READS);
   const [typingIds, setTypingIds] = useState<readonly string[]>([]);
 
   const logRef = useRef<HTMLDivElement | null>(null);
   const stickToBottomRef = useRef(true);
+  const scrollTopRef = useRef(0);
   const pendingJumpRef = useRef<string | null>(null);
   const lastMarkedRef = useRef<string | null>(null);
   const pendingSendRef = useRef<{ body: string; replyToId?: string; clientMessageId: string } | null>(null);
@@ -736,11 +947,53 @@ export function GroupChatPanel({
     }
     return names;
   }, [members]);
+  const { expenses, refresh: refreshExpenses } = useGroupExpenses(
+    authorizedFetch,
+    groupId,
+    isFlagOn('FEATURE_EXPENSE_CARDS') && messages.some(({ type }) => type === 'EXPENSE'),
+  );
+  const { payments, refresh: refreshPayments } = useGroupPayments(
+    authorizedFetch,
+    groupId,
+    isFlagOn('FEATURE_PAYMENT_CARDS') && messages.some(({ type }) => type === 'PAYMENT'),
+  );
+  const {
+    events,
+    refresh: refreshEvents,
+    client: eventsClient,
+  } = useChatEvents(
+    authorizedFetch,
+    apiBaseUrl,
+    groupId,
+    isFlagOn('FEATURE_EVENT_CARDS') && messages.some(({ type }) => type === 'EVENT'),
+  );
+  /** Loads again what the cards of one type show; without a type, of all. */
+  const refreshCards = useCallback(
+    (type?: ChatMessageType) => {
+      if (!type || type === 'EXPENSE') refreshExpenses();
+      if (!type || type === 'PAYMENT') refreshPayments();
+      if (!type || type === 'EVENT') refreshEvents();
+    },
+    [refreshExpenses, refreshPayments, refreshEvents],
+  );
   const cardHost: CardHost = {
     currentUserId,
     memberName: (senderId) => senderLabel({ senderId }, namesById, currentUserId),
     authorizedFetch,
+    apiBaseUrl,
+    accessToken,
+    expenses,
+    paymentRule,
     onSettleUp,
+    onOpenLocation,
+    events,
+    onAnswerEvent: async (eventId, response) => {
+      await eventsClient.answer(eventId, response);
+      refreshEvents();
+    },
+    onOpenEvent,
+    payments,
+    onCall,
   };
 
   useEffect(() => {
@@ -803,6 +1056,29 @@ export function GroupChatPanel({
     };
   }, [client, groupId, reloadNonce, refreshRules]);
 
+  // Silently merge newest messages when triggered externally (e.g. right after sending a location card).
+  useEffect(() => {
+    if (!refreshSignal) return;
+    let cancelled = false;
+    const pull = () => {
+      client
+        .listMessages(groupId, { limit: PAGE_SIZE })
+        .then((history) => {
+          if (cancelled) return;
+          stickToBottomRef.current = true;
+          setMessages((previous) => mergeMessages(previous, history.items));
+          setLoadError(null);
+        })
+        .catch(() => undefined);
+    };
+    pull();
+    const followUp = setTimeout(pull, 650);
+    return () => {
+      cancelled = true;
+      clearTimeout(followUp);
+    };
+  }, [client, groupId, refreshSignal]);
+
   // How far the others have read; again after a reconnect and when someone joins or leaves.
   const memberKey = useMemo(() => members.map((member) => member.userId).sort().join(), [members]);
   useEffect(() => {
@@ -837,7 +1113,7 @@ export function GroupChatPanel({
       groupId,
       getUrl: getSocketUrl,
       onEvent: ({ type, message }) => {
-        setMessages((previous) => mergeMessages(previous, [message]));
+        setMessages((previous) => mergeMessages(previous, [keepOwnVotes(previous, message)]));
         if (type === 'MESSAGE_PINNED') {
           setPinnedList((previous) => {
             const without = previous.filter((item) => item.messageId !== message.messageId);
@@ -849,6 +1125,12 @@ export function GroupChatPanel({
           setPinnedList((previous) =>
             previous.map((item) => (item.messageId === message.messageId ? message : item)),
           );
+        }
+        // A new expense or payment also changes what is left on the other expenses.
+        if (message.type === 'EXPENSE' || message.type === 'EVENT') refreshCards(message.type);
+        if (message.type === 'PAYMENT') {
+          refreshCards('PAYMENT');
+          refreshCards('EXPENSE');
         }
         // Whoever writes has read what came before.
         if (type === 'MESSAGE' && message.senderId) {
@@ -865,9 +1147,13 @@ export function GroupChatPanel({
       },
       onReaction: (event) => setMessages((previous) => applyReaction(previous, event)),
       onPollUpdated: (event) => setMessages((previous) => applyPollUpdate(previous, event, currentUserIdRef.current)),
+      onCardsChanged: ({ cardType }) => refreshCards(cardType),
       onStatus: setStatus,
       onServerError: (message) => setLoadError(message),
-      onResubscribed: () => setReloadNonce((n) => n + 1),
+      onResubscribed: () => {
+        setReloadNonce((n) => n + 1);
+        refreshCards();
+      },
     });
     socketRef.current = socket;
     socket.start();
@@ -877,7 +1163,7 @@ export function GroupChatPanel({
       typingTimers.forEach((timer) => clearTimeout(timer));
       setTypingIds([]);
     };
-  }, [groupId, getSocketUrl]);
+  }, [groupId, getSocketUrl, refreshCards]);
 
   // Keep the view at the newest message unless the user scrolled up to read; mark it read.
   useEffect(() => {
@@ -886,11 +1172,23 @@ export function GroupChatPanel({
     if (!loading) markRead(messages);
   }, [messages, loading, markRead]);
 
-  // The bar above the composer takes room from the list.
+  // The list also changes height on its own: cards and photos load late, the composer grows, the
+  // typing bubble comes and goes. Someone reading older messages is not moved.
   useEffect(() => {
     const log = logRef.current;
+    const list = log?.querySelector('.cu-chat-list');
+    if (!log || !list || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      if (stickToBottomRef.current) log.scrollTop = log.scrollHeight;
+    });
+    observer.observe(log);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, []);
+  useLayoutEffect(() => {
+    const log = logRef.current;
     if (log && stickToBottomRef.current) log.scrollTop = log.scrollHeight;
-  }, [replyingTo]);
+  }, [typingIds]);
 
   useEffect(() => {
     const onVisible = () => {
@@ -900,12 +1198,38 @@ export function GroupChatPanel({
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [messages, markRead]);
 
+  // Decides whether the expense cards offer Settle; again when the user comes back to the chat.
+  useEffect(() => {
+    if (!isFlagOn('FEATURE_EXPENSE_CARDS')) return;
+    let latest = 0;
+    let cancelled = false;
+    const payments = createPaymentsClient(authorizedFetch, apiBaseUrl);
+    const load = () => {
+      const request = ++latest;
+      payments
+        .getEffectiveRule()
+        .catch((): PaymentRuleState => 'unavailable')
+        .then((rule) => {
+          if (!cancelled && request === latest) setPaymentRule(rule);
+        });
+    };
+    load();
+    window.addEventListener('focus', load);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('focus', load);
+    };
+  }, [authorizedFetch, apiBaseUrl]);
+
   // Coming back to the chat picks up a rule changed meanwhile.
   useEffect(() => {
-    const onFocus = () => void refreshRules();
+    const onFocus = () => {
+      void refreshRules();
+      refreshCards();
+    };
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
-  }, [refreshRules]);
+  }, [refreshRules, refreshCards]);
 
   function jumpToNewest() {
     stickToBottomRef.current = true;
@@ -968,10 +1292,34 @@ export function GroupChatPanel({
     }
   }
 
+  async function sendVoice({ file, durationMs }: VoiceClip, clientMessageId: string) {
+    try {
+      const uploaded = await client.uploadAttachment(groupId, file, 'VOICE');
+      const sent = await client.sendMessage(groupId, '', clientMessageId, replyingTo?.messageId, {
+        attachmentId: uploaded.attachmentId,
+        kind: uploaded.kind,
+        fileName: uploaded.fileName,
+        contentType: uploaded.contentType,
+        sizeBytes: uploaded.sizeBytes,
+        durationMs,
+      });
+      stickToBottomRef.current = true;
+      setMessages((previous) => mergeMessages(previous, [sent]));
+      setReplyingTo(null);
+    } catch (err) {
+      if (err instanceof ChatApiError && err.status === 403) {
+        await refreshRules();
+        onWriteForbidden?.();
+      }
+      throw err;
+    }
+  }
+
   async function send() {
     const check = checkDraft(draft, rules.maxMessageLength);
-    if (!check.ok || sending) return;
+    if (sending) return;
     if (editingMessage) {
+      if (!check.ok) return;
       setSending(true);
       setSendError(null);
       try {
@@ -984,11 +1332,46 @@ export function GroupChatPanel({
         setDraft('');
       } catch (err) {
         setSendError(err instanceof Error ? err.message : 'Unable to edit the message.');
+        if (err instanceof ChatApiError && err.status === 403) {
+          await refreshRules();
+          onWriteForbidden?.();
+        }
       } finally {
         setSending(false);
       }
       return;
     }
+    if (staged) {
+      if (!check.ok && check.error !== null) return;
+      const caption = check.ok ? check.body : '';
+      setSending(true);
+      setSendError(null);
+      try {
+        const uploaded = await client.uploadAttachment(groupId, staged.file, staged.kind);
+        const sent = await client.sendMessage(groupId, caption, crypto.randomUUID(), replyingTo?.messageId, {
+          attachmentId: uploaded.attachmentId,
+          kind: uploaded.kind,
+          fileName: uploaded.fileName,
+          contentType: uploaded.contentType,
+          sizeBytes: uploaded.sizeBytes,
+        });
+        stickToBottomRef.current = true;
+        setMessages((previous) => mergeMessages(previous, [sent]));
+        setDraft('');
+        setReplyingTo(null);
+        clearStaged();
+      } catch (err) {
+        setSendError(err instanceof Error ? err.message : 'Unable to send the attachment.');
+        if (err instanceof ChatApiError && err.status === 403) {
+          await refreshRules();
+          onWriteForbidden?.();
+        }
+      } finally {
+        setSending(false);
+      }
+      return;
+    }
+    if (!check.ok) return;
     // A retry of the same text after a failure reuses its ID, so it is never stored twice.
     const pending =
       pendingSendRef.current?.body === check.body && pendingSendRef.current.replyToId === replyingTo?.messageId
@@ -1007,7 +1390,10 @@ export function GroupChatPanel({
     } catch (err) {
       setSendError(err instanceof Error ? err.message : 'Unable to send the message.');
       // Refused: chat may have just been turned off, so show it as read only right away.
-      if (err instanceof ChatApiError && err.status === 403) await refreshRules();
+      if (err instanceof ChatApiError && err.status === 403) {
+        await refreshRules();
+        onWriteForbidden?.();
+      }
     } finally {
       setSending(false);
     }
@@ -1025,6 +1411,10 @@ export function GroupChatPanel({
     } catch (err) {
       show(before);
       setSendError(err instanceof Error ? err.message : 'Unable to react to the message.');
+      if (err instanceof ChatApiError && err.status === 403) {
+        await refreshRules();
+        onWriteForbidden?.();
+      }
     }
   }
 
@@ -1063,11 +1453,12 @@ export function GroupChatPanel({
     setDraft(target.body ?? '');
   }
 
-  async function togglePin(target: ChatMessageDto) {
+  /** Without a duration: unpins. */
+  async function changePin(target: ChatMessageDto, duration: PinDuration | null) {
     try {
-      const updated = target.pinnedAt
-        ? await client.unpinMessage(groupId, target.messageId)
-        : await client.pinMessage(groupId, target.messageId);
+      const updated = duration
+        ? await client.pinMessage(groupId, target.messageId, duration)
+        : await client.unpinMessage(groupId, target.messageId);
       setMessages((previous) => mergeMessages(previous, [updated]));
       setPinnedList((previous) => {
         if (updated.pinnedAt) {
@@ -1084,7 +1475,19 @@ export function GroupChatPanel({
     await client.forwardMessage(groupId, target.messageId, targetGroupId);
   }
 
-  const activePinned = pinnedList[0] ?? latestPinnedMessage(messages);
+  const pinnedNow = pinnedList.filter((message) => isPinned(message, pinClock));
+  const activePinned = pinnedNow[0] ?? latestPinnedMessage(messages, pinClock);
+
+  // Looks again when the next pin ends, at most an hour later (long timers are not reliable).
+  useEffect(() => {
+    const ends = pinnedList
+      .filter((message) => message.pinnedUntil && isPinned(message, pinClock))
+      .map((message) => Date.parse(message.pinnedUntil!));
+    if (ends.length === 0) return;
+    const wait = Math.min(Math.max(Math.min(...ends) - Date.now(), 0) + 50, 3_600_000);
+    const timer = setTimeout(() => setPinClock(Date.now()), wait);
+    return () => clearTimeout(timer);
+  }, [pinnedList, pinClock]);
 
   async function deleteConfirmed() {
     const target = confirmDelete;
@@ -1106,6 +1509,11 @@ export function GroupChatPanel({
     }
   }
 
+  const rulesWritable =
+    rules.chatEnabled && (conversationKind !== 'DIRECT' || rules.directMessagesEnabled !== false);
+  const canWrite = rulesWritable && !readOnlyReason;
+  const voice = useVoiceRecorder({ enabled: canWrite, send: sendVoice, onError: setSendError });
+
   return (
     <div className="cu-chat-panel">
       {searchOpen && (
@@ -1123,12 +1531,43 @@ export function GroupChatPanel({
           }}
         />
       )}
+      <input
+        ref={photoInputRef}
+        type="file"
+        accept="image/jpeg,image/png,image/webp,image/gif"
+        className="cu-sr-only"
+        aria-label="Choose a photo to send in chat"
+        onChange={(event) => {
+          handleFileChosen('IMAGE', event.target.files?.[0]);
+          event.target.value = '';
+        }}
+      />
+      <input
+        ref={fileInputRef}
+        type="file"
+        className="cu-sr-only"
+        aria-label="Choose a file to send in chat"
+        onChange={(event) => {
+          handleFileChosen('FILE', event.target.files?.[0]);
+          event.target.value = '';
+        }}
+      />
       <ChatView
         logRef={logRef}
+        voice={isFlagOn('FEATURE_VOICE_MESSAGES') ? voice : undefined}
+        stagedAttachment={staged}
+        onClearStagedAttachment={clearStaged}
+        onPickAttachment={(kind) => {
+          if (kind === 'IMAGE') photoInputRef.current?.click();
+          else fileInputRef.current?.click();
+        }}
         onLogScroll={(event) => {
           const log = event.currentTarget;
           const fromBottom = log.scrollHeight - log.scrollTop - log.clientHeight;
-          stickToBottomRef.current = fromBottom < 80;
+          // Only scrolling up lets go of the end: a photo that loads also moves it away.
+          if (fromBottom < 80) stickToBottomRef.current = true;
+          else if (log.scrollTop < scrollTopRef.current) stickToBottomRef.current = false;
+          scrollTopRef.current = log.scrollTop;
           setScrolledUp(fromBottom > 300);
         }}
         attachItems={attachItems}
@@ -1147,7 +1586,23 @@ export function GroupChatPanel({
         }
         editingMessage={editingMessage}
         onEdit={isFlagOn('FEATURE_EDIT_MESSAGE') ? startEdit : undefined}
-        onPinToggle={isFlagOn('FEATURE_PIN_MESSAGE') ? (target) => void togglePin(target) : undefined}
+        onPinToggle={
+          isFlagOn('FEATURE_PIN_MESSAGE')
+            ? (target) => {
+                if (isPinned(target)) void changePin(target, null);
+                else setPinTarget(target);
+              }
+            : undefined
+        }
+        onShowPinnedList={() => {
+          setPinClock(Date.now());
+          setPinnedListOpen(true);
+        }}
+        typing={
+          isFlagOn('FEATURE_TYPING_INDICATOR')
+            ? typingIds.map((userId) => ({ userId, name: namesById.get(userId) ?? 'Someone' }))
+            : undefined
+        }
         onForward={isFlagOn('FEATURE_FORWARD_MESSAGE') ? setForwardTarget : undefined}
         pinnedMessage={activePinned}
         canPin={canPin}
@@ -1158,12 +1613,15 @@ export function GroupChatPanel({
             : undefined
         }
         onVotePoll={
-          isFlagOn('FEATURE_POLLS') && rules.chatEnabled
+          (conversationKind !== 'DIRECT' || isFlagOn('FEATURE_DIRECT_CARDS')) && isFlagOn('FEATURE_POLLS') && canWrite
             ? (message, optionId) => void votePoll(message, optionId)
             : undefined
         }
         cardHost={cardHost}
         onOpenQuote={jumpToMessage}
+        conversationKind={conversationKind}
+        readOnlyReason={readOnlyReason}
+        emptyDescription={emptyDescription}
         messages={messages}
         namesById={namesById}
         currentUserId={currentUserId}
@@ -1180,7 +1638,7 @@ export function GroupChatPanel({
         onLoadOlder={() => void loadOlder()}
         onDraftChange={(text) => {
           setDraft(text);
-          if (text.trim() && isFlagOn('FEATURE_TYPING_INDICATOR')) socketRef.current?.typing();
+          if (canWrite && text.trim() && isFlagOn('FEATURE_TYPING_INDICATOR')) socketRef.current?.typing();
         }}
         onSend={() => void send()}
         onDelete={setConfirmDelete}
@@ -1194,7 +1652,11 @@ export function GroupChatPanel({
         open={confirmDelete !== null}
         onClose={() => setConfirmDelete(null)}
         title="Delete this message?"
-        subtitle="Everyone in the group will see “Message deleted” instead."
+        subtitle={
+          conversationKind === 'DIRECT'
+            ? 'The other person will see “Message deleted” instead.'
+            : 'Everyone in the group will see “Message deleted” instead.'
+        }
         size="sm"
         footer={
           <>
@@ -1212,13 +1674,28 @@ export function GroupChatPanel({
           </>
         }
       >
-        <p className="cu-chat-confirm-body">{confirmDelete?.body}</p>
+        <p className="cu-chat-confirm-body">{confirmDelete ? messagePreviewText(confirmDelete) : ''}</p>
       </Modal>
-      <CreatePollModal
-        open={createPollOpen}
-        onClose={() => onCloseCreatePoll?.()}
-        onSubmit={createPoll}
+      <PinDurationModal
+        key={pinTarget?.messageId ?? 'none'}
+        message={pinTarget}
+        onClose={() => setPinTarget(null)}
+        onPin={async (target, duration) => {
+          await changePin(target, duration);
+          setPinTarget(null);
+        }}
       />
+      <PinnedListModal
+        open={pinnedListOpen}
+        messages={pinnedNow}
+        senderName={(senderId) => senderLabel({ senderId }, namesById, currentUserId)}
+        canPin={canPin}
+        now={pinClock}
+        onClose={() => setPinnedListOpen(false)}
+        onOpen={jumpToMessage}
+        onUnpin={(target) => void changePin(target, null)}
+      />
+      <CreatePollModal open={createPollOpen} onClose={() => onCloseCreatePoll?.()} onSubmit={createPoll} />
       <ForwardMessageModal
         message={forwardTarget}
         sourceGroupId={groupId}

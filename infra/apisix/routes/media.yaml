@@ -24,7 +24,7 @@ routes:
     name: media-group-scoped
     uri: /api/v1/groups/*
     vars:
-      - ["uri", "~~", "^/api/v1/groups/[^/]+/(albums|photos|storage)(/.*)?$"]
+      - ["uri", "~~", "^/api/v1/groups/[^/]+/(albums|photos|storage|chat-attachments)(/.*)?$"]
     methods: ["GET", "POST", "OPTIONS"]
     priority: 100
     upstream_id: media-service-upstream
@@ -49,7 +49,9 @@ routes:
       - /api/v1/albums/*
       - /api/v1/photos/*
       - /api/v1/avatars/*
+      - /api/v1/chat-attachments/*
       - /api/v1/media/rules/effective
+      - /api/v1/media/cache
     methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"]
     priority: 40
     upstream_id: media-service-upstream

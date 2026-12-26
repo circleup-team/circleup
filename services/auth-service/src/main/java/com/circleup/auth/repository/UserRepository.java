@@ -30,6 +30,12 @@ public interface UserRepository extends JpaRepository<UserEntity, UUID> {
 
     boolean existsByEmailIgnoreCase(String email);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT u FROM UserEntity u WHERE u.googleSub = :googleSub")
+    Optional<UserEntity> findByGoogleSubForUpdate(@Param("googleSub") String googleSub);
+
+    boolean existsByGoogleSub(String googleSub);
+
     boolean existsByEmailIgnoreCaseAndIdNot(String email, UUID id);
 
     boolean existsByPhone(String phone);

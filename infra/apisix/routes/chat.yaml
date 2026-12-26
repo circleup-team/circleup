@@ -4,9 +4,10 @@
 #                        DELETE .../messages/{messageId}, GET .../messages/unread, PUT .../messages/read,
 #                        GET .../messages/reads (read ticks),
 #                        PUT and DELETE .../messages/{messageId}/reaction, GET .../messages/search?q=,
+#                        GET .../messages/shared?kind=MEDIA|FILES|LINKS,
 #                        GET /api/v1/groups/{groupId}/presence (online and last seen)
 #   chat-websocket       /ws/chat?token=<access token> (live messages, D-20)
-#   chat-protected-user  GET /api/v1/chat/rules/effective
+#   chat-protected-user  GET /api/v1/chat/rules/effective, GET|PUT /api/v1/chat/privacy
 #   chat-admin           GET /api/v1/admin/chat/rules, PUT /api/v1/admin/chat/rules/{scope}/{scopeId}
 upstreams:
   - id: chat-service-upstream
@@ -90,11 +91,35 @@ routes:
           - Content-Type
           - WWW-Authenticate
 
+  - id: chat-direct
+    name: chat-direct
+    uris:
+      - /api/v1/chats/direct
+      - /api/v1/chats/direct/*
+    methods: ["GET", "POST", "PUT", "OPTIONS"]
+    priority: 65
+    upstream_id: chat-service-upstream
+    plugins:
+      forward-auth:
+        uri: https://auth-service:8081/api/v1/auth/verify
+        ssl_verify: true
+        request_headers:
+          - Authorization
+        upstream_headers:
+          - X-User-Id
+          - X-User-Role
+          - X-User-Region
+          - X-User-Org
+        client_headers:
+          - Content-Type
+          - WWW-Authenticate
+
   - id: chat-protected-user
     name: chat-protected-user
     uris:
       - /api/v1/chat/rules/effective
-    methods: ["GET", "OPTIONS"]
+      - /api/v1/chat/privacy
+    methods: ["GET", "PUT", "OPTIONS"]
     priority: 40
     upstream_id: chat-service-upstream
     plugins:

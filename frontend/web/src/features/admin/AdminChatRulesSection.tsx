@@ -9,6 +9,7 @@ export interface AdminChatRulesSectionProps {
 }
 
 /** R-CHAT-1 to R-CHAT-3, stored by Chat Service. */
+/** R-CHAT-1 to R-CHAT-4, stored by Chat Service. */
 export function AdminChatRulesSection({ client }: AdminChatRulesSectionProps) {
   const loadRules = useCallback(() => client.listChatRules(), [client]);
   const saveRules = useCallback(
@@ -17,6 +18,7 @@ export function AdminChatRulesSection({ client }: AdminChatRulesSectionProps) {
         chatEnabled: values.chatEnabled as boolean | null,
         maxMessageLength: values.maxMessageLength as number | null,
         maxMessagesPerMinute: values.maxMessagesPerMinute as number | null,
+        directMessagesEnabled: values.directMessagesEnabled as boolean | null,
       }),
     [client],
   );

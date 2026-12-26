@@ -214,7 +214,7 @@ describe('createExpensesService rule enforcement and authz', () => {
       },
     });
 
-    const created = await service.createExpense({
+    const { expense: created } = await service.createExpense({
       groupId: GROUP_ID,
       actor: { userId: U1, role: 'USER', orgId: 'o1', region: 'IN' },
       payload: {

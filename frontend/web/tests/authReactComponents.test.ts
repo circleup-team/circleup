@@ -143,8 +143,8 @@ test('AccountSessionPage and AuthFeatureRouter display user summary without expo
 
   assert.match(accountHtml, /Signed in as Riya Patel/);
   assert.match(accountHtml, /riya@example\.com/);
-  assert.match(accountHtml, /in-south/);
-  assert.match(accountHtml, /org-alpha/);
+  // Debug details are not for the user.
+  assert.doesNotMatch(accountHtml, /Expires|APISIX|Refresh session|in-south|org-alpha/);
   assert.match(accountHtml, /Sign out/);
   // Never leak raw JWTs or refresh tokens into rendered DOM
   assert.equal(accountHtml.includes('header.payload.sig'), false);

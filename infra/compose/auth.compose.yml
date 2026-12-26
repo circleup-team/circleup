@@ -20,12 +20,16 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+    # FEATURE_* switches, shared with the web app.
+    env_file:
+      - ../../config/feature-flags.env
     environment:
       SPRING_APPLICATION_NAME: auth-service
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-default}
       AUTH_JWT_ALLOW_EPHEMERAL_KEYS: ${AUTH_JWT_ALLOW_EPHEMERAL_KEYS:-false}
       AUTH_JWT_PRIVATE_KEY_PEM: ${AUTH_JWT_PRIVATE_KEY_PEM:-}
       AUTH_JWT_PUBLIC_KEY_PEM: ${AUTH_JWT_PUBLIC_KEY_PEM:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       SPRING_DATA_REDIS_PASSWORD: ${SPRING_DATA_REDIS_PASSWORD:-}
       SERVER_PORT: 8081
       CIRCLEUP_GRPC_PORT: 9081

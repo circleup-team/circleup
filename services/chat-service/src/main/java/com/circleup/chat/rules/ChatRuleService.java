@@ -24,8 +24,8 @@ public class ChatRuleService {
     public static final String ACTION_RULES_UPDATED = "CHAT_RULES_UPDATED";
 
     static final String GLOBAL_SCOPE_ID = "GLOBAL";
-    /** Same values as the GLOBAL row seeded by V1__init.sql. Used only if that row is missing. */
-    static final ChatRuleValues DEFAULTS = new ChatRuleValues(true, 2000, 30);
+    /** Same values as the GLOBAL row seeded by V1+V7. Used only if that row is missing. */
+    static final ChatRuleValues DEFAULTS = new ChatRuleValues(true, 2000, 30, true);
 
     private static final int MAX_SCOPE_ID_LENGTH = 128;
 
@@ -66,7 +66,8 @@ public class ChatRuleService {
         return new EffectiveChatRules(
                 values.chatEnabled(),
                 values.maxMessageLength(),
-                values.maxMessagesPerMinute()
+                values.maxMessagesPerMinute(),
+                Boolean.TRUE.equals(values.directMessagesEnabled())
         );
     }
 
@@ -92,11 +93,23 @@ public class ChatRuleService {
         requireEnoughRules(scope, newValues);
 
         Optional<ChatRuleEntity> existing = ruleRepository.findForUpdate(scope, scopeId);
+        if (scope == RuleScope.GLOBAL && newValues.directMessagesEnabled() == null) {
+            Boolean fallbackDirect = existing
+                    .map(entity -> entity.getValues().directMessagesEnabled())
+                    .orElse(Boolean.TRUE);
+            newValues = new ChatRuleValues(
+                    newValues.chatEnabled(),
+                    newValues.maxMessageLength(),
+                    newValues.maxMessagesPerMinute(),
+                    fallbackDirect
+            );
+        }
+        ChatRuleValues committedValues = newValues;
         String oldJson = existing.map(ChatRuleEntity::getValues).map(jsonMapper::writeValueAsString).orElse(null);
 
         Instant now = Instant.now();
         ChatRuleEntity rule = existing.orElseGet(() -> new ChatRuleEntity(scope, scopeId));
-        rule.update(newValues, actorId, now);
+        rule.update(committedValues, actorId, now);
         ruleRepository.save(rule);
         auditLogRepository.save(new AuditLogEntity(
                 actorId,
@@ -104,7 +117,7 @@ public class ChatRuleService {
                 scope.name(),
                 scopeId,
                 oldJson,
-                jsonMapper.writeValueAsString(newValues),
+                jsonMapper.writeValueAsString(committedValues),
                 now
         ));
 
@@ -112,7 +125,7 @@ public class ChatRuleService {
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
-                cache.replace(scope, scopeId, newValues);
+                cache.replace(scope, scopeId, committedValues);
             }
         });
         return ChatRuleDto.from(rule);

@@ -101,7 +101,7 @@ class ChatIntegrationTest {
         jdbc.update("DELETE FROM audit_log");
         jdbc.update("DELETE FROM rules WHERE scope <> 'GLOBAL'");
         jdbc.update("UPDATE rules SET chat_enabled = TRUE, max_message_length = 2000, "
-                + "max_messages_per_minute = 30, updated_by = NULL");
+                + "max_messages_per_minute = 30, direct_messages_enabled = TRUE, updated_by = NULL");
         redis.execute((RedisCallback<Void>) connection -> {
             connection.serverCommands().flushDb();
             return null;

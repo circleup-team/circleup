@@ -1,5 +1,6 @@
 import {
   CHAT_MESSAGE_TYPES,
+  type CallInfoDto,
   type ChatMessageDto,
   type ChatMessageType,
   type ChatPollUpdatedFrame,
@@ -132,6 +133,10 @@ export function parseChatFrame(raw: unknown): ChatServerFrame | null {
           : undefined,
       };
     }
+    case 'CARDS_CHANGED':
+      return typeof frame.groupId === 'string' && CHAT_MESSAGE_TYPES.includes(frame.cardType as ChatMessageType)
+        ? { type: 'CARDS_CHANGED', groupId: frame.groupId, cardType: frame.cardType as ChatMessageType }
+        : null;
     case 'SUBSCRIBED':
     case 'UNSUBSCRIBED':
       return typeof frame.groupId === 'string' ? { type: frame.type, groupId: frame.groupId } : null;
@@ -176,6 +181,43 @@ export function formatUnreadBadge(count: number): string | undefined {
   return count > 99 ? '99+' : String(Math.floor(count));
 }
 
+/** Human-readable file size, e.g. "245 KB" or "2.4 MB". */
+export function formatFileSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return '';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/** "Missed Video Call", as the user sees it; {@code own} when they were the caller. */
+export function callTitle({ video, outcome }: CallInfoDto, own: boolean): string {
+  const noun = video ? 'video call' : 'call';
+  if (outcome === 'ANSWERED') return `${own ? 'Outgoing' : 'Incoming'} ${noun}`;
+  if (outcome === 'DECLINED') return `Declined ${noun}`;
+  if (own) return `${outcome === 'CANCELLED' ? 'Cancelled' : 'Outgoing'} ${noun}`;
+  return `Missed ${noun}`;
+}
+
+/** "45 sec", "4 min", "1 h 5 min". */
+export function callDuration(seconds: number): string {
+  if (seconds < 60) return `${Math.max(1, Math.round(seconds))} sec`;
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes} min`;
+  return minutes % 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${minutes / 60} h`;
+}
+
+/** Short label for a message when shown as a preview or reply quote. */
+export function messagePreviewText(message: Pick<ChatMessageDto, 'type' | 'body' | 'deleted' | 'attachment'>): string {
+  if (message.deleted) return 'Message deleted';
+  if (message.body?.trim()) return message.body;
+  if (message.type === 'PHOTO' || message.attachment?.kind === 'IMAGE') return 'Photo';
+  if (message.type === 'VOICE') return 'Voice message';
+  if (message.type === 'FILE' || message.attachment?.kind === 'FILE') {
+    return message.attachment?.fileName ? `File: ${message.attachment.fileName}` : 'File';
+  }
+  return '';
+}
+
 /** Only the sender may edit their own active TEXT message. */
 export function canEditMessage(message: ChatMessageDto, currentUserId: string | null | undefined): boolean {
   return Boolean(currentUserId) && message.type === 'TEXT' && !message.deleted && message.senderId === currentUserId;
@@ -191,13 +233,45 @@ export function canPinMessage(message: ChatMessageDto, canPin: boolean): boolean
   return canPin && !message.deleted && message.type !== 'SYSTEM';
 }
 
+/** Whether a message is pinned now: a pin with an end is over at that moment, also before the server says so. */
+export function isPinned(message: Pick<ChatMessageDto, 'pinnedAt' | 'pinnedUntil' | 'deleted'>, now: number = Date.now()): boolean {
+  if (message.deleted || !message.pinnedAt) return false;
+  return !message.pinnedUntil || Date.parse(message.pinnedUntil) > now;
+}
+
+/** "Unpins in 6 days", or that it stays. */
+export function pinExpiryText(pinnedUntil: string | null | undefined, now: number = Date.now()): string {
+  if (!pinnedUntil) return 'Stays until someone unpins it';
+  const minutes = Math.max(1, Math.round((Date.parse(pinnedUntil) - now) / 60_000));
+  const [count, unit] =
+    minutes < 60 ? [minutes, 'minute'] : minutes < 48 * 60 ? [Math.round(minutes / 60), 'hour'] : [Math.round(minutes / 1440), 'day'];
+  return `Unpins in ${count} ${unit}${count === 1 ? '' : 's'}`;
+}
+
+/**
+ * A live message carries the poll as the member who caused the event sees it, so the viewer's own
+ * ticks are kept.
+ */
+export function keepOwnVotes(messages: readonly ChatMessageDto[], incoming: ChatMessageDto): ChatMessageDto {
+  if (!incoming.poll) return incoming;
+  const shown = messages.find(({ messageId }) => messageId === incoming.messageId)?.poll;
+  const mine = new Set(shown?.options.filter(({ votedByMe }) => votedByMe).map(({ id }) => id));
+  return {
+    ...incoming,
+    poll: { ...incoming.poll, options: incoming.poll.options.map((option) => ({ ...option, votedByMe: mine.has(option.id) })) },
+  };
+}
+
 /** Newest currently pinned active message, or null when none is pinned. */
-export function latestPinnedMessage(messages: readonly ChatMessageDto[]): ChatMessageDto | null {
+export function latestPinnedMessage(
+  messages: readonly ChatMessageDto[],
+  now: number = Date.now(),
+): ChatMessageDto | null {
   let latest: ChatMessageDto | null = null;
   let latestTs = -Infinity;
   for (const message of messages) {
-    if (message.deleted || !message.pinnedAt) continue;
-    const ts = Date.parse(message.pinnedAt);
+    if (!isPinned(message, now)) continue;
+    const ts = Date.parse(message.pinnedAt!);
     const score = Number.isFinite(ts) ? ts : 0;
     if (!latest || score > latestTs || (score === latestTs && message.messageId > latest.messageId)) {
       latest = message;
@@ -274,6 +348,13 @@ export function typingLabel(names: readonly string[]): string | null {
   return `${first.length} people are typing…`;
 }
 
+/** The names above the typing dots; the dots say the rest. */
+export function typingNames(names: readonly string[]): string {
+  if (names.length === 1) return names[0];
+  if (names.length === 2) return names.map((name) => name.trim().split(/\s+/)[0]).join(' and ');
+  return `${names.length} people`;
+}
+
 /**
  * What a reply shows of the message it answers: as that message is now when it is loaded (it may
  * have been deleted since), else as it was when the reply was loaded.
@@ -281,7 +362,9 @@ export function typingLabel(names: readonly string[]): string | null {
 export function quoteFor(reply: ChatMessageDto, messages: readonly ChatMessageDto[]): QuotedMessageDto | null {
   if (!reply.replyTo || reply.deleted) return null;
   const { messageId } = reply.replyTo;
-  return messages.find((message) => message.messageId === messageId) ?? reply.replyTo;
+  const original = messages.find((message) => message.messageId === messageId);
+  if (!original || original.deleted) return original ?? reply.replyTo;
+  return { ...original, body: messagePreviewText(original) };
 }
 
 /** The emoji Chat Service accepts as reactions. */

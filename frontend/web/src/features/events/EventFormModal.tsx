@@ -33,6 +33,8 @@ export interface EventFormModalProps {
   /** The event being edited. */
   initialEvent?: EventDto;
   onSaved: (event: EventDto) => void;
+  /** Says nothing when saved: the event shows up where the form was opened. */
+  quiet?: boolean;
 }
 
 export interface EventFormFieldsProps {
@@ -157,6 +159,7 @@ function EventFormModalBody({
   defaultGroupId,
   initialEvent,
   onSaved,
+  quiet = false,
 }: Omit<EventFormModalProps, 'open'>) {
   const { showToast } = useToast();
   const [values, setValues] = useState<EventFormValues>(() =>
@@ -199,10 +202,10 @@ function EventFormModalBody({
       const saved = isEdit
         ? await client.updateEvent(initialEvent.eventId, validation.request!)
         : await client.createEvent(targetGroupId, validation.request!);
-      showToast({
+      if (!quiet) showToast({
         tone: 'success',
         title: isEdit ? 'Event updated' : 'Event created',
-        message: isEdit ? 'Members have been told about the change.' : `"${saved.title}" is on the calendar. Members have been told.`,
+        message: isEdit ? 'Everyone has been told about the change.' : `"${saved.title}" is on the calendar. Everyone has been told.`,
       });
       onSaved(saved);
       onClose();
@@ -218,7 +221,7 @@ function EventFormModalBody({
       open
       onClose={onClose}
       title={isEdit ? 'Edit event' : 'New event'}
-      subtitle={isEdit ? 'Members are told when you save changes.' : "You'll be marked as going. Members are told about it."}
+      subtitle={isEdit ? 'Everyone is told when you save changes.' : "You'll be marked as going. Everyone is told about it."}
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={submitting}>

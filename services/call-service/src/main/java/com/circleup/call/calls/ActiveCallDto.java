@@ -21,21 +21,42 @@ public record ActiveCallDto(
         Instant startedAt,
         Instant endedAt,
         CallEndReason endReason,
-        List<UUID> participantIds
+        List<UUID> participantIds,
+        CallScope callScope,
+        UUID targetUserId,
+        UUID conversationId
 ) {
 
     public ActiveCallDto {
         participantIds = participantIds == null ? List.of() : List.copyOf(participantIds);
     }
 
+    public ActiveCallDto(
+            UUID callId,
+            UUID groupId,
+            CallType type,
+            CallStatus status,
+            UUID startedBy,
+            UUID eventId,
+            Instant startedAt,
+            Instant endedAt,
+            CallEndReason endReason,
+            List<UUID> participantIds
+    ) {
+        this(callId, groupId, type, status, startedBy, eventId, startedAt, endedAt, endReason, participantIds,
+                CallScope.GROUP, null, null);
+    }
+
     public static ActiveCallDto of(CallDto call, List<UUID> participantIds) {
         return new ActiveCallDto(call.callId(), call.groupId(), call.type(), call.status(), call.startedBy(),
-                call.eventId(), call.startedAt(), call.endedAt(), call.endReason(), participantIds);
+                call.eventId(), call.startedAt(), call.endedAt(), call.endReason(), participantIds,
+                call.callScope(), call.targetUserId(), call.conversationId());
     }
 
     /** The call without its participants. */
     @JsonIgnore
     public CallDto call() {
-        return new CallDto(callId, groupId, type, status, startedBy, eventId, startedAt, endedAt, endReason);
+        return new CallDto(callId, groupId, type, status, startedBy, eventId, startedAt, endedAt, endReason,
+                callScope, targetUserId, conversationId);
     }
 }

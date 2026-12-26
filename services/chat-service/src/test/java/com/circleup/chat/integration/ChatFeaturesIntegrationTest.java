@@ -23,10 +23,15 @@ import com.circleup.chat.messages.MessageDto;
 import com.circleup.chat.messages.MessageSearchResponse;
 import com.circleup.chat.messages.MessageService;
 import com.circleup.chat.messages.MessageType;
+import com.circleup.chat.messages.PinDuration;
 import com.circleup.chat.messages.ReactionDto;
 import com.circleup.chat.messages.SendResult;
+import com.circleup.chat.presence.ChatPrivacyController;
+import com.circleup.chat.presence.ChatPrivacyController.Audience;
+import com.circleup.chat.presence.ChatPrivacyController.ChatPrivacy;
 import com.circleup.chat.presence.OnlineUsers;
 import com.circleup.chat.presence.OnlineUsers.UserPresence;
+import com.circleup.chat.presence.PresenceController;
 import com.circleup.chat.reactions.ReactionService;
 import com.circleup.chat.reads.ChatReadService;
 import com.circleup.chat.reads.ChatReadsResponse.MemberRead;
@@ -107,6 +112,10 @@ class ChatFeaturesIntegrationTest {
     @Autowired
     private OnlineUsers onlineUsers;
     @Autowired
+    private PresenceController presenceController;
+    @Autowired
+    private ChatPrivacyController privacyController;
+    @Autowired
     private ChatWebSocketHandler socketHandler;
     @Autowired
     private ObjectMapper json;
@@ -120,6 +129,7 @@ class ChatFeaturesIntegrationTest {
     @BeforeEach
     void reset() {
         jdbc.update("DELETE FROM chat_reads");
+        jdbc.update("DELETE FROM last_seen_hidden");
         jdbc.update("DELETE FROM messages");
         redis.execute((RedisCallback<Void>) connection -> {
             connection.serverCommands().flushDb();
@@ -171,6 +181,11 @@ class ChatFeaturesIntegrationTest {
         String insert = "INSERT INTO messages (group_id, sender_id, type, body, reference_id) VALUES (?, ?, ?, 'x', ?)";
         UUID user = ASHA.userId();
         for (MessageType type : MessageType.values()) {
+            if (type == MessageType.CALL) {
+                assertThatThrownBy(() -> jdbc.update(insert, GROUP, user, "CALL", UUID.randomUUID()))
+                        .isInstanceOf(DataIntegrityViolationException.class); // How it went is missing.
+                continue;
+            }
             UUID sender = type == MessageType.SYSTEM ? null : user;
             jdbc.update(insert, GROUP, sender, type.name(), type.isCard() ? UUID.randomUUID() : null);
             assertThatThrownBy(() -> jdbc.update(insert, GROUP, sender, type.name(),
@@ -258,12 +273,37 @@ class ChatFeaturesIntegrationTest {
         phone.close();
         List<UserPresence> before = onlineUsers.of(List.of(RAVI.userId(), MEERA.userId()));
         assertThat(before.getFirst().online()).isTrue();
-        assertThat(before.getLast()).isEqualTo(new UserPresence(MEERA.userId(), false, null));
+        assertThat(before.getLast()).isEqualTo(new UserPresence(MEERA.userId(), false, null, false));
 
         laptop.close();
         UserPresence after = onlineUsers.of(List.of(RAVI.userId())).getFirst();
         assertThat(after.online()).isFalse();
         assertThat(after.lastSeenAt()).isCloseTo(Instant.now(), within(10, ChronoUnit.SECONDS));
+    }
+
+    @Test
+    void whoeverHidesLastSeenIsHiddenFromTheOthersButNotFromThemselves() throws Exception {
+        connect(RAVI.userId());
+        connect(ASHA.userId());
+        assertThat(privacyController.get(RAVI).lastSeen()).isEqualTo(Audience.EVERYONE);
+        assertThat(presenceOf(RAVI, ASHA).online()).isTrue();
+
+        privacyController.put(RAVI, new ChatPrivacy(Audience.NOBODY));
+        privacyController.put(RAVI, new ChatPrivacy(Audience.NOBODY));
+
+        assertThat(privacyController.get(RAVI).lastSeen()).isEqualTo(Audience.NOBODY);
+        assertThat(presenceOf(RAVI, ASHA)).isEqualTo(new UserPresence(RAVI.userId(), false, null, true));
+        assertThat(presenceOf(RAVI, RAVI).online()).isTrue();
+        assertThat(presenceOf(RAVI, RAVI).hidden()).isFalse();
+        assertThat(presenceOf(ASHA, RAVI).online()).isTrue();
+
+        privacyController.put(RAVI, new ChatPrivacy(Audience.EVERYONE));
+        assertThat(presenceOf(RAVI, ASHA).online()).isTrue();
+    }
+
+    private UserPresence presenceOf(CurrentUser member, CurrentUser asking) {
+        return presenceController.presence(asking, GROUP).members().stream()
+                .filter(entry -> entry.userId().equals(member.userId())).findFirst().orElseThrow();
     }
 
     @Test
@@ -359,6 +399,32 @@ class ChatFeaturesIntegrationTest {
         return messageService.history(ASHA.userId(), GROUP, null, null).items().stream()
                 .filter(item -> item.messageId().equals(message.messageId()))
                 .findFirst().orElseThrow().reactions();
+    }
+
+    @Test
+    void aPinEndsByItselfOnceAndOneForAlwaysStays() throws Exception {
+        when(groupServiceClient.memberRole(GROUP, ASHA.userId())).thenReturn(Optional.of("OWNER"));
+        MessageDto stays = messageService.send(ASHA, GROUP, "House rules", null).message();
+        MessageDto ends = messageService.send(ASHA, GROUP, "Bus at 6:30", null).message();
+        messageService.pin(ASHA, GROUP, stays.messageId(), PinDuration.ALWAYS);
+        MessageDto pinned = messageService.pin(ASHA, GROUP, ends.messageId(), PinDuration.DAY);
+        assertThat(pinned.pinnedUntil()).isEqualTo(pinned.pinnedAt().plus(1, ChronoUnit.DAYS));
+        assertThat(messageService.expirePins()).isZero();
+        FakeSocket ravi = open(RAVI);
+
+        jdbc.update("UPDATE messages SET pinned_until = now() - interval '1 second' WHERE id = ?", ends.messageId());
+        // Over is over, also before the job has run.
+        assertThat(messageService.pinned(RAVI.userId(), GROUP))
+                .extracting(MessageDto::messageId).containsExactly(stays.messageId());
+        assertThat(messageService.expirePins()).isEqualTo(1);
+        assertThat(messageService.expirePins()).isZero();
+
+        await().atMost(WAIT).until(() -> !ravi.ofType("MESSAGE_UNPINNED").isEmpty());
+        assertThat(ravi.ofType("MESSAGE_UNPINNED")).singleElement().satisfies(event -> {
+            assertThat(event.path("message").path("messageId").asString()).isEqualTo(ends.messageId().toString());
+            assertThat(event.path("message").has("pinnedAt")).isFalse();
+        });
+        assertThat(messageService.pinned(RAVI.userId(), GROUP)).hasSize(1);
     }
 
     private static ChatException.Reason reasonOf(Runnable call) {

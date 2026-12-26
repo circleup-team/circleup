@@ -16,10 +16,20 @@ public record UpdateChatRulesRequest(
 
         @Min(value = 1, message = "maxMessagesPerMinute must be at least 1")
         @Max(value = 600, message = "maxMessagesPerMinute must be at most 600")
-        Integer maxMessagesPerMinute
+        Integer maxMessagesPerMinute,
+
+        Boolean directMessagesEnabled
 ) {
 
+    public UpdateChatRulesRequest(
+            Boolean chatEnabled,
+            Integer maxMessageLength,
+            Integer maxMessagesPerMinute
+    ) {
+        this(chatEnabled, maxMessageLength, maxMessagesPerMinute, null);
+    }
+
     ChatRuleValues toValues() {
-        return new ChatRuleValues(chatEnabled, maxMessageLength, maxMessagesPerMinute);
+        return new ChatRuleValues(chatEnabled, maxMessageLength, maxMessagesPerMinute, directMessagesEnabled);
     }
 }
