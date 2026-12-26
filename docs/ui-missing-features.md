@@ -65,4 +65,4 @@ playback speed, and a virus scan (as for files). The length is what the sender's
   while their phone still rings). An unanswered call offers "Call again" with the same people. Call Service: `V6__ring_members.sql`.
 - `FEATURE_EVENT_PLACES=true`: an event's place can be typed, set on a map, or both. Clicking it opens Google Maps with
   directions, to the point on the map if there is one. Events Service keeps the point (`V2__event_places.sql`). The map
-  has the same place search as the Location window of the chat; what is typed there goes to Photon (photon.komoot.io).
+  is the Location window of the chat, without live location; what is typed there goes to Photon (photon.komoot.io).
