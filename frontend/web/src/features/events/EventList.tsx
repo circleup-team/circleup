@@ -4,6 +4,7 @@ import {
   dateTileParts,
   describeRsvpCounts,
   eventPhase,
+  eventPlaceName,
   formatEventSchedule,
   formatStartsIn,
   rsvpLabel,
@@ -43,9 +44,9 @@ export function EventListItem({ event, groupName, onOpen, nowMs }: EventListItem
             {formatEventSchedule(event)}
             {startsIn && <span className="cu-event-row-soon"> · {startsIn}</span>}
           </span>
-          {(event.location || groupName) && (
+          {(eventPlaceName(event) || groupName) && (
             <span className="cu-event-row-meta">
-              {[event.location, groupName].filter(Boolean).join(' · ')}
+              {[eventPlaceName(event), groupName].filter(Boolean).join(' · ')}
             </span>
           )}
           <span className="cu-event-row-meta">{describeRsvpCounts(event.rsvpCounts)}</span>

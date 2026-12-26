@@ -40,3 +40,8 @@ GRANT ALL PRIVILEGES ON DATABASE events_db TO events_user;
 -- 8. payment-service
 CREATE USER payment_user WITH PASSWORD 'payment_pass';
 CREATE DATABASE payment_db OWNER payment_user;
+
+-- 9. chat-service
+CREATE USER chat_user WITH PASSWORD 'chat_pass';
+CREATE DATABASE chat_db OWNER chat_user;
+GRANT ALL PRIVILEGES ON DATABASE chat_db TO chat_user;

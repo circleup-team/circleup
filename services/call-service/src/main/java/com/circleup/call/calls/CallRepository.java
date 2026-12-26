@@ -28,6 +28,16 @@ public interface CallRepository extends JpaRepository<CallEntity, UUID> {
         return findFirstByGroupIdAndStatusNot(groupId, CallStatus.ENDED);
     }
 
+    /** Active or ringing 1:1 call between two users in either direction. */
+    @Query("""
+            SELECT c FROM CallEntity c
+            WHERE c.callScope = com.circleup.call.calls.CallScope.DIRECT
+              AND c.status <> com.circleup.call.calls.CallStatus.ENDED
+              AND ((c.startedBy = :userA AND c.targetUserId = :userB)
+                OR (c.startedBy = :userB AND c.targetUserId = :userA))
+            """)
+    Optional<CallEntity> findOpenDirectCall(@Param("userA") UUID userA, @Param("userB") UUID userB);
+
     /** Calls not in {@code status}, in the order and number the page asks for. For the admin list. */
     List<CallEntity> findByStatusNot(CallStatus status, Pageable page);
 

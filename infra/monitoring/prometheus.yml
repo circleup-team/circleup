@@ -8,6 +8,6 @@ scrape_configs:
       - targets: ['apisix:9091']
     metric_relabel_configs:
       - source_labels: [route]
-        regex: '(auth|group|media|location|call|expense|events)-.+'
+        regex: '(auth|group|media|location|call|expense|events|chat)-.+'
         target_label: circleup_service
         replacement: '${1}-service'

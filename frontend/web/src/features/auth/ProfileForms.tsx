@@ -1,15 +1,27 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { presentAuthError, useAuth } from '../../shared/auth/index.ts';
+import { isFlagOn } from '../../shared/flags/index.ts';
 import { passwordProblem, validPhone } from '../../shared/auth/errorMapping.ts';
 
-export function ProfileForms() {
+/** Edits your name, email, phone (and photo address, when photos cannot be uploaded). */
+export function ProfileForm() {
+  return <AccountForm password={false} />;
+}
+
+/** Changes your password, which signs you out everywhere. */
+export function PasswordForm() {
+  return <AccountForm password />;
+}
+
+function AccountForm({ password }: { password: boolean }) {
   const { user, profile, changePassword } = useAuth();
-  const [ready, setReady] = useState(false);
+  const [ready, setReady] = useState(password);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
+    if (password) return undefined;
     let active = true;
     profile().then(() => {
       if (active) setReady(true);
@@ -17,9 +29,9 @@ export function ProfileForms() {
       if (active) setError(presentAuthError(err, 'Could not load your profile. Reload to retry.').summary);
     });
     return () => { active = false; };
-  }, [profile]);
+  }, [profile, password]);
 
-  async function submit(event: FormEvent<HTMLFormElement>, password: boolean) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy || !ready) return;
     const form = event.currentTarget;
@@ -43,8 +55,10 @@ export function ProfileForms() {
         if (!name) return setError('Enter your name.');
         if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return setError('Enter a valid email address.');
         if (!validPhone(phone)) return setError('Enter a phone number with 6 to 15 digits.');
-        const avatarUrl = field('avatarUrl').trim() || null;
-        if (avatarUrl && !/^https:\/\//i.test(avatarUrl)) return setError('Use an HTTPS avatar URL.');
+        // With photo uploads on there is no address to type; the saved one stays as it is.
+        const photoUploads = isFlagOn('FEATURE_PROFILE_PHOTO');
+        const avatarUrl = photoUploads ? (user?.avatarUrl ?? null) : field('avatarUrl').trim() || null;
+        if (!photoUploads && avatarUrl && !/^https:\/\//i.test(avatarUrl)) return setError('Use an HTTPS avatar URL.');
         await profile({ name, email, phone, avatarUrl });
         setSaved(true);
       }
@@ -57,12 +71,10 @@ export function ProfileForms() {
 
   if (!user) return null;
   return (
-    <section className="cu-profile" aria-label="Account settings">
+    <section className="cu-profile" aria-label={password ? 'Change password' : 'Edit profile'}>
       {!ready && !error && <p role="status">Loading profile...</p>}
-      {ready && <>
-        <details>
-          <summary>Edit profile</summary>
-          <form aria-busy={busy} className="cu-auth-form" onSubmit={event => submit(event, false)}>
+      {ready && !password && (
+          <form aria-busy={busy} className="cu-auth-form" onSubmit={submit}>
             <label className="cu-auth-field">Name
               <input className="cu-auth-input" name="name" defaultValue={user.name} autoComplete="name" maxLength={120} required />
             </label>
@@ -72,15 +84,14 @@ export function ProfileForms() {
             <label className="cu-auth-field">Phone
               <input className="cu-auth-input" name="phone" type="tel" defaultValue={user.phone} autoComplete="tel" maxLength={32} required />
             </label>
-            <label className="cu-auth-field">Avatar URL (optional)
+            {!isFlagOn('FEATURE_PROFILE_PHOTO') && <label className="cu-auth-field">Avatar URL (optional)
               <input className="cu-auth-input" name="avatarUrl" type="url" autoCapitalize="none" spellCheck={false} defaultValue={user.avatarUrl ?? ''} maxLength={512} />
-            </label>
+            </label>}
             <button className="cu-auth-button cu-auth-button-primary" disabled={busy}>Save profile</button>
           </form>
-        </details>
-        <details>
-          <summary>Change password</summary>
-          <form aria-busy={busy} className="cu-auth-form" onSubmit={event => submit(event, true)}>
+      )}
+      {password && (
+          <form aria-busy={busy} className="cu-auth-form" onSubmit={submit}>
             <p>Use at least eight characters and one number. You'll need to sign in again.</p>
             {(['currentPassword', 'newPassword', 'confirm'] as const).map((name, index) => (
               <label key={name} className="cu-auth-field">
@@ -91,8 +102,7 @@ export function ProfileForms() {
             ))}
             <button className="cu-auth-button cu-auth-button-primary" disabled={busy}>Change password</button>
           </form>
-        </details>
-      </>}
+      )}
       {busy && <p role="status">Saving...</p>}
       {saved && <p role="status">Profile saved.</p>}
       {error && <p className="cu-auth-banner cu-auth-banner-error" role="alert">{error}</p>}

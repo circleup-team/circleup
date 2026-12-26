@@ -10,6 +10,7 @@ COPY services/location-service/pom.xml services/location-service/
 COPY services/payment-service/pom.xml services/payment-service/
 COPY services/group-service/pom.xml services/group-service/
 COPY services/events-service/pom.xml services/events-service/
+COPY services/chat-service/pom.xml services/chat-service/
 COPY services/call-service/pom.xml services/call-service/
 COPY services/call-service/src services/call-service/src
 RUN mvn -B -pl services/call-service -am package -DskipTests

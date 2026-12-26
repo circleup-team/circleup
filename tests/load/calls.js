@@ -3,6 +3,7 @@ import { sleep } from 'k6';
 import exec from 'k6/execution';
 import { SharedArray } from 'k6/data';
 import { Counter, Trend } from 'k6/metrics';
+import { assertLocalBase } from './local-only.mjs';
 
 const count = Number(__ENV.CALLS || 500);
 const ramp = Number(__ENV.RAMP_SECONDS || 0);
@@ -11,6 +12,7 @@ if (!Number.isInteger(ramp) || ramp < 0 || !Number.isInteger(hold) || hold <= ra
   throw new Error('Use whole seconds with HOLD_SECONDS > RAMP_SECONDS >= 0');
 }
 const base = __ENV.BASE || 'https://localhost:9443';
+assertLocalBase(base, __ENV);
 const groups = new SharedArray('call groups', () => {
   const rows = JSON.parse(open(__ENV.GROUPS_FILE));
   if (!Number.isInteger(count) || count < 1 || rows.length !== count ||

@@ -102,6 +102,15 @@ class EventControllerTest {
         verifyNoInteractions(eventService);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"\"latitude\":91,\"longitude\":10", "\"latitude\":10,\"longitude\":-181"})
+    void answers400ToAPointThatIsNotOnEarth(String point) throws Exception {
+        mockMvc.perform(post(GROUP_EVENTS).with(authentication(USER)).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"Picnic\",\"startsAt\":\"2027-01-10T18:00:00Z\"," + point + "}"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(eventService);
+    }
+
     @Test
     void answers400ToATitleThatIsTooLong() throws Exception {
         mockMvc.perform(post(GROUP_EVENTS).with(authentication(USER)).contentType(MediaType.APPLICATION_JSON)

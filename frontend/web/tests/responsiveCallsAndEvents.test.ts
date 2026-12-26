@@ -201,8 +201,12 @@ test('responsive CSS: full-screen ring, call room sized to the phone screen, eve
   assert.match(callsPhone, /\.cu-call-incoming \{[^}]*safe-area-inset-bottom/);
   // Doubled class so LiveKit's later `.lk-room-container { height: 100% }` does not win.
   assert.match(callsPhone, /\.cu-call-room\.lk-room-container \{[^}]*height: calc\(100dvh - var\(--shell-header-height\)/);
-  // The grid is pinned to the stage; LiveKit sizes rows from its measured height.
+  // The grid is pinned to the stage, whose measured size places the tiles.
   assert.match(calls, /\.cu-call-grid \{[^}]*position: absolute;[^}]*inset: 0/);
+  // The video is pinned to its tile too: as a grid item, Safari on iPhone pushed a portrait camera
+  // below the tile and showed only a strip of it.
+  assert.match(calls, /\.cu-call-video \{[^}]*position: absolute;[^}]*inset: 0;[^}]*object-fit: cover/);
+  assert.match(calls, /\.cu-call-video\[data-lk-orientation='portrait'\],\s*\.cu-call-video\[data-lk-source='screen_share'\] \{[^}]*object-fit: contain/);
   assert.match(callsPhone, /\.cu-call-controls \.lk-button \{[^}]*min-height: 48px/);
   assert.match(calls, /@media \(max-height: 500px\) and \(orientation: landscape\)/);
 

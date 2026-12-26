@@ -21,6 +21,7 @@ SERVICE_ORDER = [
     "payment.yaml",
     "expense.yaml",
     "group.yaml",
+    "chat.yaml",
 ]
 
 
@@ -84,7 +85,7 @@ def build_base_config() -> dict:
                         "allow_methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
                         "allow_headers": (
                             "Authorization,Content-Type,Idempotency-Key,"
-                            "X-Requested-With,Sec-WebSocket-Protocol"
+                            "X-Requested-With,Sec-WebSocket-Protocol,X-File-Name"
                         ),
                         "expose_headers": "Content-Length,Content-Type",
                         "allow_credential": True,

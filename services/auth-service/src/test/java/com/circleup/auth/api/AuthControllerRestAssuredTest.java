@@ -95,6 +95,9 @@ class AuthControllerRestAssuredTest extends com.circleup.auth.grpc.AuthHttpsFixt
     private RefreshTokenRepository refreshTokenRepository;
 
     @MockitoBean
+    private com.circleup.auth.repository.UserSessionRepository userSessionRepository;
+
+    @MockitoBean
     private AuthRuleRepository authRuleRepository;
 
     @MockitoBean

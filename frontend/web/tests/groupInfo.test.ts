@@ -1,0 +1,69 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { createServer, type ViteDevServer } from 'vite';
+import { listMembers } from '../src/features/groups/groupMembers.ts';
+import type { GroupMemberDto } from '../src/features/groups/types.ts';
+
+const noop = () => undefined;
+const member = (userId: string, displayName: string, role: GroupMemberDto['role'] = 'MEMBER'): GroupMemberDto => ({
+  groupId: 'g', userId, displayName, role, joinedAt: null,
+});
+const MEMBERS = [member('z', 'Zoya'), member('b', 'Bala'), member('m', 'Meera', 'ADMIN'), member('o', 'Omar', 'OWNER')];
+const nameOf = (m: GroupMemberDto) => m.displayName ?? '';
+const ONLINE = new Map([['z', { userId: 'z', online: true, lastSeenAt: null }]]) as never;
+
+let vite: ViteDevServer;
+test.before(async () => {
+  vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom', optimizeDeps: { noDiscovery: true } });
+});
+test.after(async () => {
+  await vite.close();
+});
+
+async function page(over: object = {}): Promise<string> {
+  const { GroupInfoPanel } = await vite.ssrLoadModule('/src/features/groups/GroupInfoPanel.tsx');
+  return renderToStaticMarkup(
+    React.createElement(GroupInfoPanel, {
+      group: {
+        id: 'g', name: 'Goa Trip', description: 'Beach and food', ownerId: 'o', memberCount: 4,
+        createdAt: '2026-12-01T09:00:00Z', updatedAt: '2026-12-01T09:00:00Z',
+      },
+      members: MEMBERS, memberName: nameOf, currentUserId: 'o', isOwner: true, canManage: true, pendingInvites: 0,
+      onClose: noop, onSearch: noop, onOpenSection: noop, onOpenPhotos: noop, onEdit: noop, onInvite: noop, onLeave: noop,
+      onDelete: noop, onSelectMember: noop, onMakeOwner: noop, onRemoveMember: noop, onChangeSettings: noop, showShared: true,
+      ...over,
+    }),
+  );
+}
+const tiles = (html: string) => [...html.matchAll(/class="cu-tile".*?<span>(.*?)<\/span>/g)].map((found) => found[1]);
+const managed = (html: string) => [...html.matchAll(/aria-label="Manage (.*?)"/g)].map((found) => found[1]);
+
+test('members are listed by role, then who is online, then name, and can be searched', () => {
+  const names = (query?: string) => listMembers(MEMBERS, nameOf, ONLINE, query).map(nameOf);
+  assert.deepEqual(names(), ['Omar', 'Meera', 'Zoya', 'Bala']);
+  assert.deepEqual(names(' BA '), ['Bala']);
+  assert.deepEqual(names('nobody'), []);
+});
+
+test('the owner sees every action and can manage everyone else', async () => {
+  const html = await page();
+  assert.deepEqual(tiles(html), ['Open Group', 'Search', 'Leave', 'Mute', 'More']);
+  assert.match(html, /Beach and food/);
+  assert.match(html, /Members.*Media.*Files.*Links/s);
+  assert.match(html, /Add Members/);
+  assert.deepEqual(managed(html), ['Meera', 'Bala', 'Zoya']);
+});
+
+test('a plain member cannot invite or manage, and hidden features leave no tiles or tabs', async () => {
+  const html = await page({ isOwner: false, canManage: false, currentUserId: 'b', onChangeSettings: undefined, showShared: false });
+  assert.deepEqual(tiles(html), ['Open Group', 'Search', 'Leave']);
+  assert.doesNotMatch(html, /Add Members/);
+  assert.doesNotMatch(html, />Media</);
+  assert.deepEqual(managed(html), []);
+});
+
+test('an admin can remove others but not the owner', async () => {
+  assert.deepEqual(managed(await page({ isOwner: false, currentUserId: 'm' })), ['Bala', 'Zoya']);
+});

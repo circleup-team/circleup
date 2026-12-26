@@ -71,6 +71,21 @@ test('missed and test notifications', () => {
   assert.equal(missed.options.requireInteraction, undefined);
 
   assert.equal(buildMissedNotification({ callId: CALL_ID, groupId: GROUP_ID }).title, 'Missed group call');
+  const directMissed = buildMissedNotification(
+    { callId: CALL_ID, groupId: null, callScope: 'DIRECT' },
+    null,
+    'Missed call',
+    'Arjun Mehta',
+  );
+  assert.equal(directMissed.title, 'Missed call · Arjun Mehta');
+  assert.equal(directMissed.options.data.url, '/calls');
+  const directRing = buildRingNotification(
+    { callId: CALL_ID, callType: 'AUDIO', eventId: null, callScope: 'DIRECT', groupId: null },
+    null,
+    'Arjun Mehta',
+  );
+  assert.equal(directRing.title, 'Incoming audio call · Arjun Mehta');
+  assert.equal(directRing.options.body, 'Arjun Mehta is calling you. Tap to answer.');
   assert.equal(buildTestNotification().options.data.kind, 'test');
 });
 

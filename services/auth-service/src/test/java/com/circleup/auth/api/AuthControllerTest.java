@@ -71,7 +71,7 @@ class AuthControllerTest {
                         "in-south", null, UserRole.USER, UserStatus.ACTIVE, null, Instant.now()
                 )
         );
-        when(authService.register(any())).thenReturn(okResponse);
+        when(authService.register(any(), any())).thenReturn(okResponse);
 
         // Even if role=ADMIN is injected in body, controller/service creates USER and omits secrets (TC-AUTH-08).
         mockMvc.perform(post("/api/v1/auth/register")
@@ -112,7 +112,7 @@ class AuthControllerTest {
 
     @Test
     void returnsExpectedStatusesForUnderageDuplicateBlockedAndPublicKey() throws Exception {
-        when(authService.register(any()))
+        when(authService.register(any(), any()))
                 .thenThrow(new AuthRuleViolationException(
                         HttpStatus.valueOf(422), "AGE_NOT_ALLOWED", "User age 12 outside [13, 100]"
                 ))
@@ -151,7 +151,7 @@ class AuthControllerTest {
                 .andExpect(jsonPath("$.error").value("DUPLICATE_EMAIL"));
 
         // Blocked user login -> 403
-        when(authService.login(any())).thenThrow(new AccountBlockedException("ACCOUNT_BLOCKED", "Account is blocked"));
+        when(authService.login(any(), any())).thenThrow(new AccountBlockedException("ACCOUNT_BLOCKED", "Account is blocked"));
         mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"blocked@example.com\",\"password\":\"Password1\"}"))
@@ -236,7 +236,7 @@ class AuthControllerTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.error").value("ACCOUNT_BLOCKED"));
 
-        when(authService.login(any()))
+        when(authService.login(any(), any()))
                 .thenThrow(new AccountLockedException("ACCOUNT_LOCKED", "Account is locked for 15 minutes"));
         mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)

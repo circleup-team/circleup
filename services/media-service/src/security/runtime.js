@@ -1,8 +1,9 @@
 import http from 'node:http';
 import https from 'node:https';
+import { createChatClient } from '../grpc/chatClient.js';
 import { createGroupClient } from '../grpc/groupClient.js';
 import { allowAllGatewayTrust, createApisixGatewayTrust } from './gatewayTrust.js';
-import { createGroupAccess, noGroupAccessCheck } from './groupAccess.js';
+import { createChatAccess, createGroupAccess, noGroupAccessCheck } from './groupAccess.js';
 import { loadServiceTls } from './tls.js';
 
 /**
@@ -10,7 +11,7 @@ import { loadServiceTls } from './tls.js';
  * Java services do:
  *  - HTTPS with the service certificate; X-User-* headers believed only from APISIX's cert
  *  - TLS material for the mTLS gRPC server (client certificate required)
- *  - an mTLS Group Service client for membership checks
+ *  - mTLS clients of Group Service and Chat Service for membership checks
  *
  * Without CIRCLEUP_CERTS_DIR the service refuses to start, unless CIRCLEUP_INSECURE_DEV=true
  * (laptop runs only: plain HTTP and gRPC, headers believed, no membership check).
@@ -32,6 +33,7 @@ export function createSecurityRuntime(config, log = console) {
       tls: null,
       gatewayTrust: allowAllGatewayTrust,
       groupAccess: noGroupAccessCheck,
+      chatAccess: noGroupAccessCheck,
       createHttpServer: (app) => http.createServer(app),
       close() {},
     };
@@ -44,11 +46,13 @@ export function createSecurityRuntime(config, log = console) {
     protoPath: config.groupProtoPath,
     tls,
   });
+  const chatClient = createChatClient({ ...config.chatService, protoPath: config.chatProtoPath, tls });
 
   return {
     tls,
     gatewayTrust: createApisixGatewayTrust(tls.caCertificate),
     groupAccess: createGroupAccess(groupClient),
+    chatAccess: createChatAccess(groupClient, chatClient),
     // Every connection must present a certificate issued by the CircleUp CA: APISIX, and the
     // container health check (src/healthcheck.js) with the service's own certificate.
     // gatewayTrust then decides whether the X-User-* headers on it count.
@@ -59,6 +63,7 @@ export function createSecurityRuntime(config, log = console) {
       ),
     close() {
       groupClient.close();
+      chatClient.close();
     },
   };
 }

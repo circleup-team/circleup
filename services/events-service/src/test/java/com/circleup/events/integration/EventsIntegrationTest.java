@@ -663,6 +663,22 @@ class EventsIntegrationTest {
         return new CurrentUser(userId, "USER", "IN-KL", "org-1");
     }
 
+    @Test
+    void aPointOnTheMapIsKeptChangedAndCleared() {
+        EventDto event = eventService.createEvent(user(ORGANISER), GROUP,
+                new EventRequest("Picnic", null, "Lal Bagh", inDays(2), null, 12.9507, 77.5848));
+        assertThat(eventService.getEvent(event.eventId(), ORGANISER))
+                .satisfies(kept -> {
+                    assertThat(kept.latitude()).isEqualTo(12.9507);
+                    assertThat(kept.longitude()).isEqualTo(77.5848);
+                });
+
+        EventDto cleared = eventService.updateEvent(event.eventId(), ORGANISER,
+                new EventRequest("Picnic", null, "Lal Bagh", inDays(2), null));
+        assertThat(cleared.latitude()).isNull();
+        assertThat(cleared.longitude()).isNull();
+    }
+
     private static EventRequest request(String title, Instant startsAt) {
         return new EventRequest(title, null, null, startsAt, null);
     }

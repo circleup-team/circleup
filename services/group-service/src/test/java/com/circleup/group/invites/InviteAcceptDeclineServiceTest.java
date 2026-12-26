@@ -3,9 +3,14 @@ package com.circleup.group.invites;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.circleup.group.group.GroupEntity;
@@ -13,6 +18,7 @@ import com.circleup.group.group.GroupMemberEntity;
 import com.circleup.group.group.GroupMemberRepository;
 import com.circleup.group.group.GroupRepository;
 import com.circleup.group.group.GroupRole;
+import com.circleup.group.group.UserAccountLookup;
 import com.circleup.group.rules.RulesService;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
@@ -26,6 +32,9 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
+import org.springframework.transaction.support.TransactionCallback;
+import org.springframework.transaction.support.TransactionOperations;
 
 class InviteAcceptDeclineServiceTest {
 
@@ -37,6 +46,8 @@ class InviteAcceptDeclineServiceTest {
     private GroupRepository groupRepository;
     private GroupMemberRepository groupMemberRepository;
     private RulesService rulesService;
+    private UserAccountLookup userAccountLookup;
+    private TransactionOperations transactionOperations;
     private InviteService inviteService;
 
     @BeforeEach
@@ -45,14 +56,27 @@ class InviteAcceptDeclineServiceTest {
         groupRepository = mock(GroupRepository.class);
         groupMemberRepository = mock(GroupMemberRepository.class);
         rulesService = mock(RulesService.class);
+        userAccountLookup = mock(UserAccountLookup.class);
+        when(userAccountLookup.getAccountCreatedAt(any())).thenReturn(ELIGIBLE_CREATED_AT);
+        transactionOperations = spy(new DirectTransactionOperations());
         inviteService = new InviteService(
                 inviteRepository,
                 groupRepository,
                 groupMemberRepository,
                 rulesService,
+                null,
+                userAccountLookup,
+                transactionOperations,
                 FIXED_CLOCK,
                 () -> "unused-code"
         );
+    }
+
+    private static class DirectTransactionOperations implements TransactionOperations {
+        @Override
+        public <T> T execute(TransactionCallback<T> action) {
+            return action.doInTransaction(null);
+        }
     }
 
     @Test
@@ -78,11 +102,16 @@ class InviteAcceptDeclineServiceTest {
         when(inviteRepository.save(any(InviteEntity.class))).thenAnswer(inv -> inv.getArgument(0));
         when(groupMemberRepository.save(any(GroupMemberEntity.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        InviteResponse response = inviteService.acceptInvite("join-code-1", inviteeId, ELIGIBLE_CREATED_AT);
+        InviteResponse response = inviteService.acceptInvite("join-code-1", inviteeId);
 
         assertThat(response.status()).isEqualTo(InviteStatus.ACCEPTED);
         assertThat(response.inviteeUserId()).isEqualTo(inviteeId);
         assertThat(response.groupName()).isEqualTo("Weekend Hikers");
+
+        // Auth gRPC lookup must complete before opening the database transaction.
+        InOrder order = inOrder(userAccountLookup, transactionOperations);
+        order.verify(userAccountLookup).getAccountCreatedAt(inviteeId);
+        order.verify(transactionOperations).execute(any());
 
         ArgumentCaptor<GroupMemberEntity> memberCaptor = ArgumentCaptor.forClass(GroupMemberEntity.class);
         verify(groupMemberRepository).save(memberCaptor.capture());
@@ -90,6 +119,54 @@ class InviteAcceptDeclineServiceTest {
         assertThat(memberCaptor.getValue().getUserId()).isEqualTo(inviteeId);
         assertThat(memberCaptor.getValue().getRole()).isEqualTo(GroupRole.MEMBER);
         assertThat(memberCaptor.getValue().getJoinedAt()).isEqualTo(FIXED_NOW);
+    }
+
+    @Test
+    void aLinkLetsEveryoneJoinAndStaysOpenWhenSomeoneDeclines() {
+        UUID groupId = UUID.randomUUID();
+        UUID ownerId = UUID.randomUUID();
+        InviteEntity link = new InviteEntity(
+                groupId, ownerId, null, null, "link-1", InviteStatus.PENDING, FIXED_NOW.plusSeconds(3600)
+        );
+        link.setId(UUID.randomUUID());
+        when(inviteRepository.findByToken("link-1")).thenReturn(Optional.of(link));
+        when(groupRepository.findById(groupId)).thenReturn(Optional.of(group(groupId, ownerId, "Trip", Map.of())));
+        when(rulesService.getEffectiveJoinRules(null, null))
+                .thenReturn(new RulesService.GroupJoinRules(10, Duration.ZERO, 5));
+
+        UUID first = UUID.randomUUID();
+        UUID second = UUID.randomUUID();
+        assertThat(inviteService.acceptInvite("link-1", first).inviteeUserId()).isEqualTo(first);
+        assertThat(inviteService.declineInvite("link-1", UUID.randomUUID()).status()).isEqualTo(InviteStatus.DECLINED);
+        InviteResponse joined = inviteService.acceptInvite("link-1", second);
+
+        assertThat(joined.status()).isEqualTo(InviteStatus.ACCEPTED);
+        assertThat(joined.inviteeUserId()).isEqualTo(second);
+        assertThat(link.getStatus()).isEqualTo(InviteStatus.PENDING);
+        assertThat(link.getInviteeUserId()).isNull();
+        verify(groupMemberRepository, times(2)).save(any(GroupMemberEntity.class));
+        verify(inviteRepository, never()).save(any());
+    }
+
+    @Test
+    void anEmailInviteWithoutAnAccountIsUsedUpByWhoeverAccepts() {
+        UUID groupId = UUID.randomUUID();
+        UUID ownerId = UUID.randomUUID();
+        InviteEntity invite = new InviteEntity(
+                groupId, ownerId, null, "new@example.com", "mail-1", InviteStatus.PENDING, FIXED_NOW.plusSeconds(3600)
+        );
+        invite.setId(UUID.randomUUID());
+        when(inviteRepository.findByToken("mail-1")).thenReturn(Optional.of(invite));
+        when(groupRepository.findById(groupId)).thenReturn(Optional.of(group(groupId, ownerId, "Trip", Map.of())));
+        when(rulesService.getEffectiveJoinRules(null, null))
+                .thenReturn(new RulesService.GroupJoinRules(10, Duration.ZERO, 5));
+
+        UUID userId = UUID.randomUUID();
+        assertThat(inviteService.acceptInvite("mail-1", userId).status()).isEqualTo(InviteStatus.ACCEPTED);
+
+        assertThat(invite.getStatus()).isEqualTo(InviteStatus.ACCEPTED);
+        assertThat(invite.getInviteeUserId()).isEqualTo(userId);
+        verify(inviteRepository).save(invite);
     }
 
     @Test
@@ -160,7 +237,10 @@ class InviteAcceptDeclineServiceTest {
         when(groupMemberRepository.countByGroupId(groupId)).thenReturn(2L);
 
         Instant tooRecent = FIXED_NOW.minus(Duration.ofHours(23));
-        assertThatThrownBy(() -> inviteService.acceptInvite("age-1", inviteeId, tooRecent))
+        when(userAccountLookup.getAccountCreatedAt(inviteeId)).thenReturn(tooRecent);
+        // Even if caller supplies a forged old date, server uses Auth Service's created_at.
+        Instant forgedOldDate = FIXED_NOW.minus(Duration.ofDays(365));
+        assertThatThrownBy(() -> inviteService.acceptInvite("age-1", inviteeId, forgedOldDate))
                 .isInstanceOf(StatusRuntimeException.class)
                 .satisfies(ex -> {
                     StatusRuntimeException sre = (StatusRuntimeException) ex;
@@ -170,6 +250,30 @@ class InviteAcceptDeclineServiceTest {
 
         verify(inviteRepository, never()).save(any());
         verify(groupMemberRepository, never()).save(any());
+    }
+
+    @Test
+    void acceptInviteRefusesWhenAuthServiceIsUnavailableOrUserUnknownWithoutOpeningTransaction() {
+        UUID inviteeId = UUID.randomUUID();
+        when(userAccountLookup.getAccountCreatedAt(inviteeId))
+                .thenThrow(Status.UNAVAILABLE.withDescription("Auth service is unavailable").asRuntimeException());
+
+        assertThatThrownBy(() -> inviteService.acceptInvite("any-token", inviteeId))
+                .isInstanceOf(StatusRuntimeException.class)
+                .extracting(ex -> ((StatusRuntimeException) ex).getStatus().getCode())
+                .isEqualTo(Status.Code.UNAVAILABLE);
+
+        verifyNoInteractions(transactionOperations, inviteRepository, groupRepository, groupMemberRepository);
+
+        doThrow(Status.NOT_FOUND.withDescription("User account not found").asRuntimeException())
+                .when(userAccountLookup).getAccountCreatedAt(inviteeId);
+
+        assertThatThrownBy(() -> inviteService.acceptInvite("any-token", inviteeId))
+                .isInstanceOf(StatusRuntimeException.class)
+                .extracting(ex -> ((StatusRuntimeException) ex).getStatus().getCode())
+                .isEqualTo(Status.Code.NOT_FOUND);
+
+        verifyNoInteractions(transactionOperations, inviteRepository, groupRepository, groupMemberRepository);
     }
 
     @Test

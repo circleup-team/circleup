@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import { randomBytes, randomInt } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import test from 'node:test';
+import { assertSafeTarget } from '../infra/scripts/stack-safety.mjs';
 
 const gateway = new URL(process.env.GATEWAY_URL || 'https://localhost:9443');
 assert.equal(gateway.protocol, 'https:');
+assertSafeTarget(gateway.href);
 
 async function request(path, status, token, method = 'GET', body) {
   const headers = {};

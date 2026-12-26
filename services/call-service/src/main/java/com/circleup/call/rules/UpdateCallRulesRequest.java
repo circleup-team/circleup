@@ -15,10 +15,21 @@ public record UpdateCallRulesRequest(
         @Min(value = 1, message = "maxDurationMinutes must be at least 1")
         Integer maxDurationMinutes,
 
-        Boolean videoAllowed
+        Boolean videoAllowed,
+
+        Boolean directCallsEnabled
 ) {
 
+    public UpdateCallRulesRequest(
+            Boolean callsEnabled,
+            Integer maxParticipants,
+            Integer maxDurationMinutes,
+            Boolean videoAllowed
+    ) {
+        this(callsEnabled, maxParticipants, maxDurationMinutes, videoAllowed, null);
+    }
+
     CallRuleValues toValues() {
-        return new CallRuleValues(callsEnabled, maxParticipants, maxDurationMinutes, videoAllowed);
+        return new CallRuleValues(callsEnabled, maxParticipants, maxDurationMinutes, videoAllowed, directCallsEnabled);
     }
 }

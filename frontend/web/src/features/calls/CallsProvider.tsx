@@ -5,6 +5,7 @@ import { createGroupsClient } from '../groups/groupsClient.ts';
 import { formatApiErrorMessage } from '../groups/validation.ts';
 import { buildDisplayNames, displayNameFor } from './callNames.ts';
 import { createCallsClient, resolveCallsApiRoot, type CallsClient } from './callsClient.ts';
+import { answeredRing, RingLog } from './ringLog.ts';
 import { CallsContext, requestAutoJoin, type CallsContextValue } from './callsContext.ts';
 import {
   buildNotificationsSocketUrl,
@@ -110,7 +111,7 @@ export function CallsProvider({
 
   const listenersRef = useRef(new Set<(signal: CallSignal) => void>());
   const notificationListenersRef = useRef(new Set<(notification: NotificationPayload) => void>());
-  const handledRef = useRef(new Set<string>());
+  const [ringLog] = useState(() => new RingLog());
   const currentCallIdRef = useRef<string | null>(null);
   /** The call screen is open: no alerts prompt over the call controls. */
   const [onCallScreen, setOnCallScreen] = useState(false);
@@ -129,7 +130,7 @@ export function CallsProvider({
 
   const showRing = useCallback((call: IncomingCall) => {
     if (
-      handledRef.current.has(call.callId) ||
+      !ringLog.isNew(call) ||
       currentCallIdRef.current === call.callId ||
       call.startedBy === userIdRef.current ||
       !isRingFresh(call)
@@ -140,9 +141,12 @@ export function CallsProvider({
     if (showing && showing.callId !== call.callId && isRingFresh(showing)) {
       return;
     }
+    if (showing && ringLog.isSame(showing, call)) {
+      return;
+    }
     incomingRef.current = call;
     setIncomingCall(call);
-  }, []);
+  }, [ringLog]);
 
   const clearRing = useCallback((callId?: string) => {
     if (callId && incomingRef.current?.callId !== callId) {
@@ -168,11 +172,13 @@ export function CallsProvider({
 
   /** A ring stopped unanswered: swap its system notification for a "missed call" one. */
   const reportMissed = useCallback(
-    (call: { callId: string; groupId: string }, message?: string) => {
+    (call: { callId: string; groupId: string | null; callScope?: 'GROUP' | 'DIRECT' }, message?: string) => {
       const wentToSystem = systemRingRef.current?.callId === call.callId;
       void notifier.close(ringTag(call.callId));
       if (wentToSystem && (pageIsHidden() || !pageHasFocus())) {
-        void notifier.show(buildMissedNotification(call, ringNamesRef.current.groupName, message));
+        void notifier.show(
+          buildMissedNotification(call, ringNamesRef.current.groupName, message, ringNamesRef.current.callerName),
+        );
       }
     },
     [notifier],
@@ -185,12 +191,20 @@ export function CallsProvider({
       } else if (signal.kind === 'ended') {
         const wasRinging = incomingRef.current?.callId === signal.callId;
         if (wasRinging) {
-          reportMissed({ callId: signal.callId, groupId: signal.groupId }, signal.message);
+          reportMissed(
+            { callId: signal.callId, groupId: signal.groupId, callScope: signal.callScope },
+            signal.message,
+          );
         }
-        handledRef.current.add(signal.callId);
+        ringLog.ended(signal.callId);
         clearRing(signal.callId);
         if (wasRinging) {
-          showToast({ tone: 'info', title: 'Missed group call', message: signal.message });
+          const isDirect = signal.callScope === 'DIRECT' || !signal.groupId;
+          showToast({
+            tone: 'info',
+            title: isDirect ? 'Missed call' : 'Missed group call',
+            message: signal.message,
+          });
         }
       } else if (signal.kind === 'declined' && currentCallIdRef.current === signal.callId) {
         showToast({ tone: 'info', title: 'Call declined', message: signal.message });
@@ -199,7 +213,7 @@ export function CallsProvider({
         listener(signal);
       }
     },
-    [clearRing, reportMissed, showRing, showToast],
+    [clearRing, reportMissed, ringLog, showRing, showToast],
   );
 
   /** Rings sent while the socket was down (page load, reconnect) are found among unread notifications. */
@@ -220,17 +234,18 @@ export function CallsProvider({
       }
       rings.sort((a, b) => b.receivedAt - a.receivedAt);
       for (const ring of rings) {
-        if (handledRef.current.has(ring.callId)) {
+        if (!ringLog.isNew(ring)) {
           continue;
         }
         try {
           const details = await client.getCall(ring.callId);
           const alreadyIn = details.participants.some((p) => p.userId === userIdRef.current);
-          if (details.call.status !== 'ENDED' && !alreadyIn) {
+          const answered = answeredRing(details.away?.find((away) => away.userId === userIdRef.current));
+          if (details.call.status !== 'ENDED' && !alreadyIn && !answered) {
             showRing(ring);
             return;
           }
-          handledRef.current.add(ring.callId);
+          ringLog.handled(ring);
         } catch {
           // Call gone or not visible: skip it.
         }
@@ -238,7 +253,7 @@ export function CallsProvider({
     } catch {
       // Best effort.
     }
-  }, [apiBaseUrl, authorizedFetch, client, showRing]);
+  }, [apiBaseUrl, authorizedFetch, client, ringLog, showRing]);
 
   useEffect(() => {
     if (!enableSocket || !isAuthenticated || typeof WebSocket === 'undefined') {
@@ -289,6 +304,21 @@ export function CallsProvider({
     const { callId } = incomingCall;
     const merge = (patch: { groupName?: string; callerName?: string }) =>
       setRingNames((prev) => ({ ...(prev?.callId === callId ? prev : {}), callId, ...patch }));
+    if (!incomingCall.groupId) {
+      groupsClient
+        .listContacts()
+        .then((contacts) => {
+          if (cancelled) return;
+          const caller = contacts.find((c) => c.userId === incomingCall.startedBy);
+          if (caller) {
+            merge({ callerName: caller.displayName });
+          }
+        })
+        .catch(() => undefined);
+      return () => {
+        cancelled = true;
+      };
+    }
     groupsClient
       .getGroup(incomingCall.groupId)
       .then((group) => {
@@ -319,11 +349,11 @@ export function CallsProvider({
     const remaining = Math.max(0, RING_TIMEOUT_MS - (Date.now() - incomingCall.receivedAt));
     const timer = setTimeout(() => {
       reportMissed(incomingCall);
-      handledRef.current.add(incomingCall.callId);
+      ringLog.handled(incomingCall);
       clearRing(incomingCall.callId);
     }, remaining);
     return () => clearTimeout(timer);
-  }, [incomingCall, clearRing, reportMissed]);
+  }, [incomingCall, clearRing, reportMissed, ringLog]);
 
   const namesForRing = incomingCall && ringNames?.callId === incomingCall.callId ? ringNames : null;
   const incomingGroupName = namesForRing?.groupName ?? null;
@@ -428,11 +458,11 @@ export function CallsProvider({
     if (!call) {
       return;
     }
-    handledRef.current.add(call.callId);
+    ringLog.handled(call);
     markNotificationRead(call.notificationId);
     clearRing();
     openCall(call.callId, { autoJoin: true });
-  }, [clearRing, markNotificationRead, openCall]);
+  }, [clearRing, markNotificationRead, openCall, ringLog]);
 
   const declineIncoming = useCallback(async () => {
     const call = incomingRef.current;
@@ -440,7 +470,7 @@ export function CallsProvider({
       return;
     }
     setIncomingBusy(true);
-    handledRef.current.add(call.callId);
+    ringLog.handled(call);
     markNotificationRead(call.notificationId);
     try {
       await client.declineCall(call.callId);
@@ -456,15 +486,15 @@ export function CallsProvider({
     } finally {
       clearRing(call.callId);
     }
-  }, [client, clearRing, markNotificationRead, showToast]);
+  }, [client, clearRing, markNotificationRead, ringLog, showToast]);
 
   const dismissIncoming = useCallback(() => {
     const call = incomingRef.current;
     if (call) {
-      handledRef.current.add(call.callId);
+      ringLog.handled(call);
     }
     clearRing();
-  }, [clearRing]);
+  }, [clearRing, ringLog]);
 
   // Accept / Decline pressed in the system notification, or a missed-call notification opened.
   useEffect(() => {
@@ -475,10 +505,7 @@ export function CallsProvider({
         else openCall(callId);
       } else if (action === 'decline') {
         if (ringing) void declineIncoming();
-        else {
-          handledRef.current.add(callId);
-          client.declineCall(callId).catch(() => undefined);
-        }
+        else client.declineCall(callId).catch(() => undefined);
       }
       // 'open': the service worker already focused the tab, where the ring is on screen.
     });
@@ -516,8 +543,16 @@ export function CallsProvider({
   }, [notifier, ringtone]);
 
   const startCall = useCallback(
-    async (groupId: string, type: 'AUDIO' | 'VIDEO') => {
-      const call = await client.startCall(groupId, type);
+    async (groupId: string, type: 'AUDIO' | 'VIDEO', memberIds?: readonly string[] | null) => {
+      const call = await client.startCall(groupId, type, memberIds);
+      openCall(call.callId, { autoJoin: true });
+    },
+    [client, openCall],
+  );
+
+  const startDirectCall = useCallback(
+    async (targetUserId: string, type: 'AUDIO' | 'VIDEO', conversationId?: string | null) => {
+      const call = await client.startDirectCall(targetUserId, type, conversationId);
       openCall(call.callId, { autoJoin: true });
     },
     [client, openCall],
@@ -528,11 +563,12 @@ export function CallsProvider({
       currentCallIdRef.current = callId;
       setOnCallScreen(callId !== null);
       if (callId) {
-        handledRef.current.add(callId);
+        const ring = incomingRef.current;
+        if (ring?.callId === callId) ringLog.handled(ring);
         clearRing(callId);
       }
     },
-    [clearRing],
+    [clearRing, ringLog],
   );
 
   const subscribe = useCallback((listener: (signal: CallSignal) => void) => {
@@ -560,6 +596,7 @@ export function CallsProvider({
       declineIncoming,
       dismissIncoming,
       startCall,
+      startDirectCall,
       openCall,
       setCurrentCallId,
       subscribe,
@@ -583,6 +620,7 @@ export function CallsProvider({
       declineIncoming,
       dismissIncoming,
       startCall,
+      startDirectCall,
       openCall,
       setCurrentCallId,
       subscribe,

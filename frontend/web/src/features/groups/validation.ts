@@ -75,6 +75,19 @@ export function buildInviteShareUrl(token: string): string {
   return `${window.location.origin}${path}`;
 }
 
+/** An address that means "this computer": a link with it opens on no other device. */
+export function isThisComputerOnly(hostname: string): boolean {
+  return /^(localhost|127(\.\d+){3}|\[::1\])$/i.test(hostname);
+}
+
+/** Who can use a new invite, and whether anyone was told about it. */
+export function inviteReadyText(channel: 'LINK' | 'EMAIL' | 'PHONE'): string {
+  return channel === 'LINK'
+    ? 'Anyone with this link can join, until it expires or you revoke it.'
+    : `If they use CircleUp with this ${channel === 'EMAIL' ? 'email' : 'number'}, they get a notification now. ` +
+        'We do not send emails or text messages, so otherwise send them the link yourself. It works for one person.';
+}
+
 /**
  * Accepts what people actually paste: a bare token, an invite link
  * (https://host/invites/TOKEN), or a link that was itself URL-encoded into the

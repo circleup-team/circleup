@@ -31,8 +31,10 @@ export function IncomingCallScreen({
   const descId = useId();
   const acceptRef = useRef<HTMLButtonElement | null>(null);
   const isVideo = call.callType === 'VIDEO';
-  const caller = callerName?.trim() || 'A group member';
+  const isDirect = call.callScope === 'DIRECT' || !call.groupId;
+  const caller = callerName?.trim() || (isDirect ? 'Someone' : 'A group member');
   const group = groupName?.trim() || 'your group';
+  const displayTarget = isDirect ? caller : group;
 
   useEffect(() => {
     acceptRef.current?.focus();
@@ -65,15 +67,21 @@ export function IncomingCallScreen({
           <div className="cu-call-incoming-avatar" aria-hidden="true">
             <span className="cu-call-ring-pulse" />
             <span className="cu-call-ring-pulse cu-call-ring-pulse-delay" />
-            <span className="cu-call-incoming-initials">{initialsFor(group)}</span>
+            <span className="cu-call-incoming-initials">{initialsFor(displayTarget)}</span>
           </div>
           <p className="cu-call-incoming-kind">{isVideo ? 'Incoming video call' : 'Incoming audio call'}</p>
           <h2 id={titleId} className="cu-call-incoming-title">
-            {group}
+            {displayTarget}
           </h2>
           <p id={descId} className="cu-call-incoming-desc">
-            {caller} is calling the group.
-            {call.eventId ? ' This call was started for an event.' : ''}
+            {isDirect ? (
+              <>{caller} is calling you.</>
+            ) : (
+              <>
+                {caller} is calling the group.
+                {call.eventId ? ' This call was started for an event.' : ''}
+              </>
+            )}
           </p>
         </div>
         <div className="cu-call-incoming-footer">

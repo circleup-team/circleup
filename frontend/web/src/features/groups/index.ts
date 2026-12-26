@@ -2,6 +2,8 @@ export { GroupFormModal } from './GroupFormModal.tsx';
 export type { GroupFormModalProps } from './GroupFormModal.tsx';
 export { GroupHomePage } from './GroupHomePage.tsx';
 export type { GroupHomePageProps } from './GroupHomePage.tsx';
+export { GroupSidebar } from './GroupSidebar.tsx';
+export type { GroupSidebarProps } from './GroupSidebar.tsx';
 export { GroupsListPage } from './GroupsListPage.tsx';
 export type { GroupsListPageProps } from './GroupsListPage.tsx';
 export { InviteAcceptPage } from './InviteAcceptPage.tsx';

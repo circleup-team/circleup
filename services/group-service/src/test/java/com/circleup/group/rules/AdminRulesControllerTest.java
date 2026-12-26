@@ -169,4 +169,37 @@ class AdminRulesControllerTest {
                 .andExpect(jsonPath("$.minAge").value(18))
                 .andExpect(jsonPath("$.maxImageMb").value(5));
     }
+
+    @Test
+    void updateRulesReturnsBadRequestWhenMergedMinExceedsMax() throws Exception {
+        UUID adminId = UUID.randomUUID();
+        CurrentUser admin = new CurrentUser(adminId, "ADMIN", "EU", null);
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                admin, null, List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))
+        ));
+
+        RuleSet invalidOrgOverride = RuleSet.builder().maxGroupSize(1).build();
+        when(rulesService.updateRules(RuleScope.ORG, "org-1", invalidOrgOverride, adminId))
+                .thenThrow(new IllegalArgumentException(
+                        "ORG:org-1 rules conflict with GLOBAL defaults: minGroupSize (2) must be <= maxGroupSize (1)"
+                ));
+
+        mockMvc.perform(put("/api/admin/rules")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "scope": "ORG",
+                                  "scopeId": "org-1",
+                                  "rules": {
+                                    "maxGroupSize": 1
+                                  }
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.error").value("Bad Request"))
+                .andExpect(jsonPath("$.message")
+                        .value("ORG:org-1 rules conflict with GLOBAL defaults: minGroupSize (2) must be <= maxGroupSize (1)"))
+                .andExpect(jsonPath("$.path").value("/api/admin/rules"));
+    }
 }

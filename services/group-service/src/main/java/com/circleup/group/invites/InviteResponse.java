@@ -20,6 +20,19 @@ public record InviteResponse(
         Instant createdAt
 ) {
 
+    /** For the inviter: whether an address or number belongs to an account is not theirs to learn. */
+    InviteResponse withoutPendingInvitee() {
+        return inviteeContact == null || status != InviteStatus.PENDING ? this
+                : new InviteResponse(id, groupId, groupName, invitedBy, null, inviteeContact, channel, token,
+                        status, expiresAt, createdAt);
+    }
+
+    /** What a user answered to a link, which itself stays open for the others. */
+    InviteResponse answeredBy(UUID userId, InviteStatus answer) {
+        return new InviteResponse(id, groupId, groupName, invitedBy, userId, inviteeContact, channel, token,
+                answer, expiresAt, createdAt);
+    }
+
     public static InviteResponse from(InviteEntity entity, String groupName, Instant now) {
         return new InviteResponse(
                 entity.getId(),

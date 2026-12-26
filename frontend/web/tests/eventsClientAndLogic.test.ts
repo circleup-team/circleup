@@ -129,6 +129,8 @@ test('events client: lists, reads and changes events on the Events Service route
     title: 'Movie night',
     description: null,
     location: "Riya's place",
+    latitude: null,
+    longitude: null,
     startsAt: EVENT.startsAt,
     endsAt: null,
   });
@@ -136,6 +138,8 @@ test('events client: lists, reads and changes events on the Events Service route
     title: 'Movie night',
     description: null,
     location: null,
+    latitude: null,
+    longitude: null,
     startsAt: EVENT.startsAt,
     endsAt: EVENT.endsAt,
   });
@@ -283,8 +287,11 @@ test('validateEventForm mirrors the server checks and builds the request', () =>
   assert.equal(ok.isValid, true);
   assert.deepEqual(
     { ...ok.request, startsAt: undefined },
-    { title: 'Movie night', description: 'Bring snacks', location: null, startsAt: undefined, endsAt: null },
+    { title: 'Movie night', description: 'Bring snacks', location: null, latitude: null, longitude: null, startsAt: undefined, endsAt: null },
   );
+
+  const pinned = validateEventForm(form({ point: { lat: 12.95, lng: 77.58 } }), NOW).request;
+  assert.deepEqual([pinned?.latitude, pinned?.longitude], [12.95, 77.58]);
 
   assert.equal(validateEventForm(form({ title: '   ' }), NOW).fieldErrors.title, 'Give the event a title.');
   assert.match(validateEventForm(form({ title: 'x'.repeat(201) }), NOW).fieldErrors.title ?? '', /at most 200/);

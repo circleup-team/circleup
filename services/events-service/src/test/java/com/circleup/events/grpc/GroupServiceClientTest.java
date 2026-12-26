@@ -2,7 +2,13 @@ package com.circleup.events.grpc;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
+import com.circleup.events.grpc.client.ChatServiceClient;
+import com.circleup.events.grpc.client.ChatServiceClient.DirectChat;
+import com.circleup.events.grpc.client.ConversationClient;
 import com.circleup.events.grpc.client.GroupServiceClient;
 import com.circleup.events.grpc.client.GroupServiceClientProperties;
 import com.circleup.events.grpc.client.GroupServiceException;
@@ -23,6 +29,7 @@ import io.grpc.stub.StreamObserver;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
@@ -63,6 +70,38 @@ class GroupServiceClientTest {
         assertThat(client.memberRole(GROUP, MEMBER)).contains("MEMBER");
         assertThat(client.memberRole(GROUP, ADMIN)).contains("ADMIN");
         assertThat(client.memberRole(GROUP, UUID.randomUUID())).isEmpty();
+    }
+
+    @Test
+    void asksChatServiceAboutWhatIsNoGroup() {
+        ChatServiceClient chat = mock(ChatServiceClient.class);
+        GroupServiceClient conversations = new ConversationClient(
+                GroupServiceGrpc.newBlockingStub(channel), Duration.ofSeconds(2), chat);
+        UUID asha = UUID.randomUUID();
+        UUID ravi = UUID.randomUUID();
+        when(chat.directChat(GROUP)).thenReturn(new DirectChat(Set.of(asha, ravi), true));
+
+        assertThat(conversations.memberRole(GROUP, ADMIN)).contains("ADMIN");
+        assertThat(conversations.memberIds(GROUP)).containsExactlyInAnyOrder(MEMBER, ADMIN);
+        conversations.notifyGroup(GROUP, "EVENT_CREATED", "t", "m", List.of(ADMIN), Map.of());
+        assertThat(lastNotify.get().getGroupId()).isEqualTo(GROUP.toString());
+        verifyNoInteractions(chat);
+
+        memberIds.set(List.of());
+        assertThat(conversations.memberRole(GROUP, asha)).contains(ConversationClient.ROLE_DIRECT);
+        assertThat(conversations.memberRole(GROUP, UUID.randomUUID())).isEmpty();
+        assertThat(conversations.memberIds(GROUP)).containsExactlyInAnyOrder(asha, ravi);
+        conversations.notifyGroup(GROUP, "EVENT_CREATED", "t", "m", List.of(asha), Map.of("eventId", "e"));
+        assertThat(lastNotifyUsers.get().getUserIdsList()).containsExactly(ravi.toString());
+        assertThat(lastNotifyUsers.get().getDataMap())
+                .containsEntry("conversationId", GROUP.toString()).containsEntry("eventId", "e");
+
+        when(chat.directChat(GROUP)).thenReturn(new DirectChat(Set.of(asha, ravi), false));
+        assertThat(conversations.memberRole(GROUP, ravi)).contains(ConversationClient.ROLE_DIRECT_READ_ONLY);
+        assertThat(conversations.notifyGroup(GROUP, "EVENT_CREATED", "t", "m", List.of(asha), Map.of())).isZero();
+
+        when(chat.directChat(GROUP)).thenThrow(Status.UNAVAILABLE.asRuntimeException());
+        assertThatThrownBy(() -> conversations.memberRole(GROUP, asha)).isInstanceOf(GroupServiceException.class);
     }
 
     @Test

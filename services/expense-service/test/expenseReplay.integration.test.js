@@ -1,0 +1,89 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { test } from 'node:test';
+import pg from 'pg';
+import { createApp } from '../src/app.js';
+import { createSettlementsRouter } from '../src/balances/settlementsRoutes.js';
+import { createExpensesService } from '../src/expenses/expensesService.js';
+import { runMigrations } from '../src/migrate.js';
+import { noGroupAccessCheck } from '../src/security/groupAccess.js';
+
+test('a retried expense is saved once, and each expense keeps its own payment status', {
+  skip: !process.env.B19_DATABASE_URL,
+  timeout: 30000,
+}, async (t) => {
+  const schema = 'expense_' + randomUUID().replaceAll('-', '');
+  const pool = new pg.Pool({ connectionString: process.env.B19_DATABASE_URL, options: '-c search_path=' + schema });
+  t.after(async () => {
+    try {
+      await pool.query('DROP SCHEMA IF EXISTS ' + schema + ' CASCADE');
+    } finally {
+      await pool.end();
+    }
+  });
+  await pool.query('CREATE SCHEMA ' + schema);
+  await runMigrations(pool);
+
+  const [group, asha, ravi, meera] = Array.from({ length: 4 }, () => randomUUID());
+  const posted = [];
+  const refreshed = [];
+  const payments = [];
+  const chatCards = {
+    expenseCreated: async (expense) => posted.push(expense.id),
+    expensesChanged: async (groupId) => refreshed.push(groupId),
+    paymentRecorded: async (payment) => payments.push(payment.amount),
+  };
+  const rulesService = {
+    getEffectiveRules: async () => ({
+      expensesEnabled: true, maxExpenseAmountCents: 10_000_000, maxParticipantsPerExpense: 50,
+    }),
+  };
+  const balanceCache = { get: async () => null, set: async () => {}, invalidate: async () => {} };
+  const app = createApp({
+    rulesService,
+    expensesService: createExpensesService({ pool, rulesService, balanceCache, chatCards }),
+    settlementsRouter: createSettlementsRouter({ pool, balanceCache, groupAccess: noGroupAccessCheck, chatCards }),
+  });
+  const server = app.listen(0, '127.0.0.1');
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  await once(server, 'listening');
+  const call = (path, { user = asha, method = 'GET', key, body } = {}) =>
+    fetch(`http://127.0.0.1:${server.address().port}/api/v1${path}`, {
+      method,
+      headers: { 'Content-Type': 'application/json', 'X-User-Id': user, ...(key ? { 'Idempotency-Key': key } : {}) },
+      body: body && JSON.stringify(body),
+    });
+  const dinner = {
+    title: 'dinner', amount: 500, splitType: 'EQUAL', participants: [asha, ravi, meera].map((userId) => ({ userId })),
+  };
+  const add = (key, changes = {}, user = asha) =>
+    call(`/groups/${group}/expenses`, { method: 'POST', key, user, body: { ...dinner, ...changes } });
+  const listed = async () => (await (await call(`/groups/${group}/expenses`)).json()).items;
+  const left = (expense, userId) => expense.splits.find((split) => split.userId === userId).outstanding;
+
+  const key = randomUUID();
+  const answers = await Promise.all([add(key), add(key)]);
+  assert.deepEqual(answers.map(({ status }) => status).sort(), [200, 201]);
+  const [first, again] = await Promise.all(answers.map((answer) => answer.json()));
+  assert.equal(first.id, again.id);
+  assert.equal((await listed()).length, 1);
+  assert.deepEqual(new Set(posted), new Set([first.id]), 'every card posted is for that one expense');
+
+  assert.equal((await add(key, { amount: 501 })).status, 409);
+  assert.equal((await add(key, { participants: dinner.participants.slice(0, 2) })).status, 409);
+  assert.equal((await add('not-a-uuid')).status, 400);
+  assert.equal((await add(key, {}, ravi)).status, 201, 'keys belong to one member');
+  const [theirs] = await listed();
+  assert.equal((await call(`/expenses/${theirs.id}`, { method: 'DELETE', user: ravi })).status, 200);
+
+  // Ravi pays, then the same expense is added again on purpose: the paid one stays settled.
+  const pay = { method: 'POST', user: ravi, key: randomUUID(), body: { toUserId: asha, amount: left(first.id && (await listed()).find(({ id }) => id === first.id), ravi) } };
+  assert.equal((await call(`/groups/${group}/settlements`, pay)).status, 201);
+  const second = await (await add(randomUUID())).json();
+  const items = await listed();
+  assert.equal(left(items.find(({ id }) => id === first.id), ravi), 0);
+  assert.equal(left(items.find(({ id }) => id === second.id), ravi), 166.67);
+  assert.equal(refreshed.length, 2, 'the cancellation and the payment refreshed the cards');
+  assert.deepEqual(payments.map(Number), [166.67], 'the payment got one card');
+});

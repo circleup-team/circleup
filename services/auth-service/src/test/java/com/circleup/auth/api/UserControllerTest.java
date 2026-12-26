@@ -3,8 +3,12 @@ package com.circleup.auth.api;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -18,6 +22,7 @@ import com.circleup.auth.controller.UserController;
 import com.circleup.auth.dto.MessageResponse;
 import com.circleup.auth.dto.PagedResponse;
 import com.circleup.auth.dto.PublicUserProfileDto;
+import com.circleup.auth.dto.SessionDto;
 import com.circleup.auth.dto.UserSummaryDto;
 import com.circleup.auth.entity.UserRole;
 import com.circleup.auth.entity.UserStatus;
@@ -25,6 +30,7 @@ import com.circleup.auth.exception.AuthExceptionHandler;
 import com.circleup.auth.exception.AuthNotFoundException;
 import com.circleup.auth.exception.SecurityApiErrorHandlers;
 import com.circleup.auth.service.UserService;
+import com.circleup.auth.service.UserSessionService;
 import com.circleup.common.security.CurrentUser;
 import com.circleup.common.security.GatewayHeaderFilter;
 import java.time.Instant;
@@ -50,6 +56,9 @@ class UserControllerTest {
 
     @MockitoBean
     private UserService userService;
+
+    @MockitoBean
+    private UserSessionService userSessions;
 
     @Test
     void rejectsUnauthenticatedAndSpoofedIdentityHeadersUnderFailClosed() throws Exception {
@@ -104,6 +113,30 @@ class UserControllerTest {
                         .content("{\"currentPassword\":\"OldPass1\",\"newPassword\":\"NewPass2\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.message").exists());
+    }
+
+    @Test
+    void listsAndEndsTheCallersOwnSessions() throws Exception {
+        UUID userId = UUID.fromString("11111111-1111-4111-8111-111111111111");
+        UUID sessionId = UUID.fromString("33333333-3333-4333-8333-333333333333");
+        when(userSessions.list(eq(userId), any())).thenReturn(List.of(new SessionDto(sessionId,
+                "Phone browser", Instant.parse("2026-12-22T09:00:00Z"), Instant.parse("2026-12-22T09:05:00Z"), true)));
+        doThrow(new AuthNotFoundException("Session not found")).when(userSessions).end(eq(userId), any());
+        doNothing().when(userSessions).end(userId, sessionId);
+        var userAuth = authFor(userId, "USER");
+
+        mockMvc.perform(get("/api/v1/users/me/sessions")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/users/me/sessions").with(userAuth))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(sessionId.toString()))
+                .andExpect(jsonPath("$[0].current").value(true));
+        mockMvc.perform(delete("/api/v1/users/me/sessions/" + sessionId).with(userAuth))
+                .andExpect(status().is2xxSuccessful());
+        mockMvc.perform(delete("/api/v1/users/me/sessions/" + UUID.randomUUID()).with(userAuth))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(delete("/api/v1/users/me/sessions").with(userAuth))
+                .andExpect(status().is2xxSuccessful());
+        verify(userSessions).endOthers(eq(userId), any());
     }
 
     @Test

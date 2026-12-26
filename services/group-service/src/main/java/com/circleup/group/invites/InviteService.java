@@ -5,6 +5,7 @@ import com.circleup.group.group.GroupMemberEntity;
 import com.circleup.group.group.GroupMemberRepository;
 import com.circleup.group.group.GroupRepository;
 import com.circleup.group.group.GroupRole;
+import com.circleup.group.group.UserAccountLookup;
 import com.circleup.group.grpc.GroupMemberCache;
 import com.circleup.group.rules.RulesService;
 import io.grpc.Status;
@@ -26,7 +27,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Application service managing group invite creation, preview, listing, revocation,
@@ -48,8 +52,11 @@ public class InviteService {
     private final GroupMemberRepository groupMemberRepository;
     private final RulesService rulesService;
     private final GroupMemberCache groupMemberCache;
+    private final UserAccountLookup userAccountLookup;
+    private final TransactionOperations transactionOperations;
     private final Clock clock;
     private final Supplier<String> tokenGenerator;
+    private InviteeContacts inviteeContacts;
 
     @Autowired
     public InviteService(
@@ -57,7 +64,9 @@ public class InviteService {
             GroupRepository groupRepository,
             GroupMemberRepository groupMemberRepository,
             RulesService rulesService,
-            GroupMemberCache groupMemberCache
+            GroupMemberCache groupMemberCache,
+            UserAccountLookup userAccountLookup,
+            PlatformTransactionManager transactionManager
     ) {
         this(
                 inviteRepository,
@@ -65,6 +74,9 @@ public class InviteService {
                 groupMemberRepository,
                 rulesService,
                 groupMemberCache,
+                userAccountLookup,
+                new TransactionTemplate(Objects.requireNonNull(
+                        transactionManager, "transactionManager must not be null")),
                 Clock.systemUTC(),
                 InviteService::generateSecureToken
         );
@@ -82,6 +94,46 @@ public class InviteService {
                 groupMemberRepository,
                 rulesService,
                 null,
+                unavailableAccountLookup(),
+                TransactionOperations.withoutTransaction(),
+                Clock.systemUTC(),
+                InviteService::generateSecureToken
+        );
+    }
+
+    public InviteService(
+            InviteRepository inviteRepository,
+            GroupRepository groupRepository,
+            GroupMemberRepository groupMemberRepository,
+            RulesService rulesService,
+            GroupMemberCache groupMemberCache
+    ) {
+        this(
+                inviteRepository,
+                groupRepository,
+                groupMemberRepository,
+                rulesService,
+                groupMemberCache,
+                unavailableAccountLookup()
+        );
+    }
+
+    public InviteService(
+            InviteRepository inviteRepository,
+            GroupRepository groupRepository,
+            GroupMemberRepository groupMemberRepository,
+            RulesService rulesService,
+            GroupMemberCache groupMemberCache,
+            UserAccountLookup userAccountLookup
+    ) {
+        this(
+                inviteRepository,
+                groupRepository,
+                groupMemberRepository,
+                rulesService,
+                groupMemberCache,
+                userAccountLookup,
+                TransactionOperations.withoutTransaction(),
                 Clock.systemUTC(),
                 InviteService::generateSecureToken
         );
@@ -101,6 +153,8 @@ public class InviteService {
                 groupMemberRepository,
                 rulesService,
                 null,
+                unavailableAccountLookup(),
+                TransactionOperations.withoutTransaction(),
                 clock,
                 tokenGenerator
         );
@@ -112,6 +166,8 @@ public class InviteService {
             GroupMemberRepository groupMemberRepository,
             RulesService rulesService,
             GroupMemberCache groupMemberCache,
+            UserAccountLookup userAccountLookup,
+            TransactionOperations transactionOperations,
             Clock clock,
             Supplier<String> tokenGenerator
     ) {
@@ -123,15 +179,35 @@ public class InviteService {
         );
         this.rulesService = Objects.requireNonNull(rulesService, "rulesService must not be null");
         this.groupMemberCache = groupMemberCache;
+        this.userAccountLookup = Objects.requireNonNull(userAccountLookup, "userAccountLookup must not be null");
+        this.transactionOperations = Objects.requireNonNull(
+                transactionOperations,
+                "transactionOperations must not be null"
+        );
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
         this.tokenGenerator = Objects.requireNonNull(tokenGenerator, "tokenGenerator must not be null");
     }
 
+    /** Not a constructor argument, so that code built without Spring makes plain invites. */
+    @Autowired(required = false)
+    void setInviteeContacts(InviteeContacts inviteeContacts) {
+        this.inviteeContacts = inviteeContacts;
+    }
+
+    private static UserAccountLookup unavailableAccountLookup() {
+        return userId -> {
+            throw Status.UNAVAILABLE
+                    .withDescription("Auth service is unavailable")
+                    .asRuntimeException();
+        };
+    }
+
     /**
      * Creates a new invite by link, email, or phone for the target group after verifying owner or
-     * admin permissions.
+     * admin permissions. An email or phone invite goes to the account that uses it, if there is one:
+     * it is listed among their invites and they get a notification. The gRPC lookup runs before the
+     * database transaction, as in {@link #acceptInvite}.
      */
-    @Transactional
     public InviteResponse createInvite(UUID groupId, CreateInviteRequest request, UUID actorId) {
         Objects.requireNonNull(groupId, "groupId must not be null");
         Objects.requireNonNull(request, "request must not be null");
@@ -140,6 +216,28 @@ public class InviteService {
             throw new IllegalArgumentException("channel is required");
         }
 
+        CreateInviteRequest addressed = addressToAccount(groupId, request, actorId);
+        InviteResponse created = transactionOperations.execute(
+                status -> createInviteInTransaction(groupId, addressed, actorId));
+        if (inviteeContacts != null && created.inviteeUserId() != null) {
+            inviteeContacts.notifyInvitee(created);
+        }
+        return request.inviteeUserId() == null ? created.withoutPendingInvitee() : created;
+    }
+
+    private CreateInviteRequest addressToAccount(UUID groupId, CreateInviteRequest request, UUID actorId) {
+        if (inviteeContacts == null || request.channel() == InviteChannel.LINK || request.inviteeUserId() != null) {
+            return request;
+        }
+        // Only those who may invite can make the service look an account up.
+        requireOwnerOrAdmin(findGroupOrThrow(groupId), actorId, "create invites");
+        String contact = normalizeContact(request.channel(), request.contact(), null);
+        UUID inviteeId = inviteeContacts.find(request.channel(), contact, actorId);
+        return new CreateInviteRequest(
+                request.channel(), contact, inviteeId, request.expiresAt(), request.expiresInHours());
+    }
+
+    private InviteResponse createInviteInTransaction(UUID groupId, CreateInviteRequest request, UUID actorId) {
         GroupEntity group = findGroupOrThrow(groupId);
         if (group.isFrozen()) {
             throw Status.FAILED_PRECONDITION
@@ -249,7 +347,7 @@ public class InviteService {
 
         Instant now = Instant.now(clock);
         Page<InviteEntity> page = findGroupPage(groupId, statusFilter, now, pageable);
-        return page.map(invite -> InviteResponse.from(invite, group.getName(), now));
+        return page.map(invite -> InviteResponse.from(invite, group.getName(), now).withoutPendingInvitee());
     }
 
     /**
@@ -283,35 +381,70 @@ public class InviteService {
     }
 
     /**
-     * Accepts an active pending invite by ID or token after enforcing effective group rules from
-     * {@link RulesService}, then atomically updates the invite and inserts the new member.
+     * Accepts an active pending invite by ID or token after fetching the caller's account creation
+     * timestamp from Auth Service and enforcing effective group rules from {@link RulesService}.
      */
-    @Transactional
-    public InviteResponse acceptInvite(String inviteIdOrToken, UUID userId, Instant userAccountCreatedAt) {
-        return acceptInvite(inviteIdOrToken, userId, userAccountCreatedAt, null, null);
+    public InviteResponse acceptInvite(String inviteIdOrToken, UUID userId) {
+        return acceptInvite(inviteIdOrToken, userId, null, null);
     }
 
     /**
      * Accepts an active pending invite by ID or token using caller org/region fallback context
-     * when the group metadata does not specify an organization or region.
+     * when the group metadata does not specify an organization or region. The gRPC lookup runs
+     * before opening the database transaction so no connection is held across network I/O.
      */
-    @Transactional
     public InviteResponse acceptInvite(
             String inviteIdOrToken,
             UUID userId,
-            Instant userAccountCreatedAt,
             String callerOrgId,
             String callerRegionId
     ) {
         Objects.requireNonNull(userId, "userId must not be null");
-        if (userAccountCreatedAt == null) {
-            throw new IllegalArgumentException("userAccountCreatedAt is required");
+
+        Instant accountCreatedAt = userAccountLookup.getAccountCreatedAt(userId);
+        if (accountCreatedAt == null) {
+            throw Status.UNAVAILABLE
+                    .withDescription("Auth service did not provide account creation timestamp")
+                    .asRuntimeException();
         }
 
+        return transactionOperations.execute(status -> acceptInviteInTransaction(
+                inviteIdOrToken,
+                userId,
+                accountCreatedAt,
+                callerOrgId,
+                callerRegionId
+        ));
+    }
+
+    /**
+     * Backwards-compatible overload; {@code ignoredClientCreatedAt} is never used for rule checks.
+     */
+    public InviteResponse acceptInvite(String inviteIdOrToken, UUID userId, Instant ignoredClientCreatedAt) {
+        return acceptInvite(inviteIdOrToken, userId, null, null);
+    }
+
+    /**
+     * Backwards-compatible overload; {@code ignoredClientCreatedAt} is never used for rule checks.
+     */
+    public InviteResponse acceptInvite(
+            String inviteIdOrToken,
+            UUID userId,
+            Instant ignoredClientCreatedAt,
+            String callerOrgId,
+            String callerRegionId
+    ) {
+        return acceptInvite(inviteIdOrToken, userId, callerOrgId, callerRegionId);
+    }
+
+    private InviteResponse acceptInviteInTransaction(
+            String inviteIdOrToken,
+            UUID userId,
+            Instant accountCreatedAt,
+            String callerOrgId,
+            String callerRegionId
+    ) {
         Instant now = Instant.now(clock);
-        if (userAccountCreatedAt.isAfter(now)) {
-            throw new IllegalArgumentException("userAccountCreatedAt must not be in the future");
-        }
 
         InviteEntity invite = findInviteByIdOrToken(inviteIdOrToken);
         requireIntendedRecipient(invite, userId, "accept");
@@ -346,8 +479,8 @@ public class InviteService {
                     .asRuntimeException();
         }
 
-        Duration accountAge = Duration.between(userAccountCreatedAt, now);
-        if (accountAge.compareTo(rules.minAccountAge()) < 0) {
+        Duration accountAge = Duration.between(accountCreatedAt, now);
+        if (!rules.minAccountAge().isZero() && accountAge.compareTo(rules.minAccountAge()) < 0) {
             throw Status.FAILED_PRECONDITION
                     .withDescription("Account does not meet minimum join age of " + rules.minAccountAge())
                     .asRuntimeException();
@@ -360,11 +493,12 @@ public class InviteService {
                     .asRuntimeException();
         }
 
-        if (invite.getInviteeUserId() == null) {
+        boolean link = invite.isLink();
+        if (!link) {
             invite.setInviteeUserId(userId);
+            invite.setStatus(InviteStatus.ACCEPTED);
+            inviteRepository.save(invite);
         }
-        invite.setStatus(InviteStatus.ACCEPTED);
-        InviteEntity savedInvite = inviteRepository.save(invite);
 
         GroupMemberEntity member = new GroupMemberEntity(group.getId(), userId, GroupRole.MEMBER);
         member.setJoinedAt(now);
@@ -373,11 +507,13 @@ public class InviteService {
             groupMemberCache.addMember(group.getId(), userId);
         }
 
-        return InviteResponse.from(savedInvite, group.getName(), now);
+        InviteResponse response = InviteResponse.from(invite, group.getName(), now);
+        return link ? response.answeredBy(userId, InviteStatus.ACCEPTED) : response;
     }
 
     /**
-     * Declines an active pending invite by ID or token after validating state and ownership.
+     * Declines an active pending invite by ID or token after validating state and ownership. A link
+     * stays open: one person's no does not close it for the others.
      */
     @Transactional
     public InviteResponse declineInvite(String inviteIdOrToken, UUID userId) {
@@ -400,6 +536,9 @@ public class InviteService {
         }
 
         GroupEntity group = findGroupOrThrow(invite.getGroupId());
+        if (invite.isLink()) {
+            return InviteResponse.from(invite, group.getName(), now).answeredBy(userId, InviteStatus.DECLINED);
+        }
         invite.setStatus(InviteStatus.DECLINED);
         InviteEntity saved = inviteRepository.save(invite);
         return InviteResponse.from(saved, group.getName(), now);

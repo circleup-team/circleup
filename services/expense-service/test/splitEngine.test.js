@@ -214,7 +214,7 @@ describe('createExpensesService rule enforcement and authz', () => {
       },
     });
 
-    const created = await service.createExpense({
+    const { expense: created } = await service.createExpense({
       groupId: GROUP_ID,
       actor: { userId: U1, role: 'USER', orgId: 'o1', region: 'IN' },
       payload: {
@@ -293,8 +293,16 @@ describe('createExpensesService rule enforcement and authz', () => {
 
   it('prevents non-payer non-admin from cancelling an expense', async () => {
     const pool = {
-      async query() {
-        return { rows: [{ id: GROUP_ID, paid_by: U1, status: 'OPEN' }] };
+      async connect() {
+        return {
+          async query(sql) {
+            if (['BEGIN', 'COMMIT', 'ROLLBACK'].includes(sql) || sql.includes('pg_advisory_xact_lock')) {
+              return { rows: [] };
+            }
+            return { rows: [{ id: GROUP_ID, group_id: GROUP_ID, paid_by: U1, status: 'OPEN' }] };
+          },
+          release() {},
+        };
       },
     };
     const svc = createExpensesService({ pool, rulesService: {} });

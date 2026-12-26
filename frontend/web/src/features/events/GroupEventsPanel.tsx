@@ -19,7 +19,12 @@ export interface GroupEventsPanelProps {
 }
 
 /** A group's events, upcoming or past, with a New event button (FR-EVT-01). */
-export function GroupEventsPanel({ groupId, onOpenEvent, eventsEnabled, client: clientOverride }: GroupEventsPanelProps) {
+export function GroupEventsPanel({
+  groupId,
+  onOpenEvent,
+  eventsEnabled,
+  client: clientOverride,
+}: GroupEventsPanelProps) {
   const client = useEventsClient(clientOverride);
   const [when, setWhen] = useState<EventListWhen>('upcoming');
   const [events, setEvents] = useState<EventDto[] | null>(null);
@@ -156,7 +161,7 @@ export function GroupEventsPanel({ groupId, onOpenEvent, eventsEnabled, client: 
       )}
 
       <EventFormModal
-        open={createOpen}
+        open={createOpen && canCreate}
         onClose={() => setCreateOpen(false)}
         client={client}
         mode="create"

@@ -44,6 +44,11 @@ circleup:
       cache-ttl: ${AUTH_RULES_CACHE_TTL:PT15M}
     profile:
       cache-ttl: ${AUTH_PROFILE_CACHE_TTL:PT15M}
+    google:
+      # OAuth client id of "Sign in with Google" (public value, not a secret). Empty = feature off.
+      client-id: ${GOOGLE_CLIENT_ID:}
+      jwks-uri: ${GOOGLE_JWKS_URI:https://www.googleapis.com/oauth2/v3/certs}
+      signup-token-ttl: ${GOOGLE_SIGNUP_TOKEN_TTL:PT10M}
     jwt:
       key-id: ${AUTH_JWT_KEY_ID:circleup-auth-rs256}
       private-key-pem: ${AUTH_JWT_PRIVATE_KEY_PEM:}

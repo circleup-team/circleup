@@ -1,5 +1,6 @@
 package com.circleup.call.api;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -30,6 +31,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
@@ -71,6 +73,22 @@ class CallControllerTest {
                 .andExpect(jsonPath("$.status").value("RINGING"))
                 .andExpect(jsonPath("$.startedBy").value(USER_ID.toString()))
                 .andExpect(jsonPath("$.startedAt").value("2026-12-21T10:00:00Z"));
+    }
+
+    @Test
+    void startsACallToChosenMembers() throws Exception {
+        UUID member = UUID.randomUUID();
+        when(callService.startCall(any())).thenReturn(new CallDto(
+                UUID.randomUUID(), GROUP, CallType.AUDIO, CallStatus.RINGING, USER_ID, null, Instant.now(),
+                null, null));
+
+        mockMvc.perform(post(CALLS).with(authentication(USER)).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\":\"AUDIO\",\"memberIds\":[\"" + member + "\"]}"))
+                .andExpect(status().isCreated());
+
+        ArgumentCaptor<StartCallCommand> command = ArgumentCaptor.forClass(StartCallCommand.class);
+        verify(callService).startCall(command.capture());
+        assertThat(command.getValue().memberIds()).containsExactly(member);
     }
 
     @Test

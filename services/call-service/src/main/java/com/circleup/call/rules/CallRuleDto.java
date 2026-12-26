@@ -15,9 +15,25 @@ public record CallRuleDto(
         Integer maxParticipants,
         Integer maxDurationMinutes,
         Boolean videoAllowed,
+        Boolean directCallsEnabled,
         UUID updatedBy,
         Instant updatedAt
 ) {
+
+    public CallRuleDto(
+            UUID id,
+            RuleScope scope,
+            String scopeId,
+            Boolean callsEnabled,
+            Integer maxParticipants,
+            Integer maxDurationMinutes,
+            Boolean videoAllowed,
+            UUID updatedBy,
+            Instant updatedAt
+    ) {
+        this(id, scope, scopeId, callsEnabled, maxParticipants, maxDurationMinutes, videoAllowed, null,
+                updatedBy, updatedAt);
+    }
 
     static CallRuleDto from(CallRuleEntity entity) {
         CallRuleValues values = entity.getValues();
@@ -29,6 +45,7 @@ public record CallRuleDto(
                 values.maxParticipants(),
                 values.maxDurationMinutes(),
                 values.videoAllowed(),
+                values.directCallsEnabled(),
                 entity.getUpdatedBy(),
                 entity.getUpdatedAt()
         );

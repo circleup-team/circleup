@@ -196,6 +196,21 @@ class CallAutoEndIntegrationTest {
     }
 
     @Test
+    void ringingAgainGivesAnotherFullRing() {
+        CallDto call = start();
+        lifecycle.join(call.callId(), user(CALLER), null);
+        startedAgo(call, Duration.ofSeconds(90));
+        jdbc.update("UPDATE call_rings SET rung_at = rung_at - INTERVAL '90 seconds'");
+
+        lifecycle.ring(call.callId(), user(CALLER), List.of(ANNA));
+        assertThat(autoEnd.endDueCalls()).as("Anna's phone rings").isZero();
+
+        jdbc.update("UPDATE calls SET last_rung_at = last_rung_at - INTERVAL '61 seconds'");
+        assertThat(autoEnd.endDueCalls()).isOne();
+        assertThat(row(call)).containsEntry("end_reason", "NO_ANSWER");
+    }
+
+    @Test
     void anAnsweredCallRunsUntilTheMaxDurationOfItsOrg() {
         CallDto call = start();
         lifecycle.join(call.callId(), user(CALLER), null);

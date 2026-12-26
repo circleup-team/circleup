@@ -1,5 +1,6 @@
 import type {
   CallRuleValuesDto,
+  ChatRuleValuesDto,
   EventRuleValuesDto,
   ExpenseRuleValuesDto,
   MediaRuleValuesDto,
@@ -27,6 +28,8 @@ export interface RuleFieldSpec<K extends string> {
   kind: 'boolean' | 'integer';
   /** Smallest value the service accepts (integers only). */
   min?: number;
+  /** Largest value the service accepts (integers only); unbounded when absent. */
+  max?: number;
   /** Shown after an integer value, e.g. "minutes". */
   unit?: string;
   /** Shown after the value 1 instead of {@link unit}, e.g. "event". */
@@ -49,12 +52,13 @@ export interface ServiceRulesConfig<K extends string> {
 
 export type CallRuleKey = keyof CallRuleValuesDto;
 export type EventRuleKey = keyof EventRuleValuesDto;
+export type ChatRuleKey = keyof ChatRuleValuesDto;
 
 export const CALL_RULES_CONFIG: ServiceRulesConfig<CallRuleKey> = {
   noun: 'Call',
   title: 'Call Rules',
   subtitle:
-    'R-CALL-1 to R-CALL-4 for Call Service. ORG overrides REGION, REGION overrides GLOBAL; a blank field inherits.',
+    'R-CALL-1 to R-CALL-5 for Call Service. ORG overrides REGION, REGION overrides GLOBAL; a blank field inherits.',
   fields: [
     {
       key: 'callsEnabled',
@@ -63,7 +67,7 @@ export const CALL_RULES_CONFIG: ServiceRulesConfig<CallRuleKey> = {
       kind: 'boolean',
       trueLabel: 'Enabled',
       falseLabel: 'Disabled',
-      help: 'Whether users may start group calls.',
+      help: 'Whether users may start calls.',
     },
     {
       key: 'maxParticipants',
@@ -92,8 +96,23 @@ export const CALL_RULES_CONFIG: ServiceRulesConfig<CallRuleKey> = {
       falseLabel: 'Audio only',
       help: 'Whether video calls and cameras are allowed.',
     },
+    {
+      key: 'directCallsEnabled',
+      code: 'R-CALL-5',
+      label: 'Direct calls',
+      kind: 'boolean',
+      trueLabel: 'Enabled',
+      falseLabel: 'Disabled',
+      help: 'Whether users may start 1:1 personal calls.',
+    },
   ],
-  defaults: { callsEnabled: true, maxParticipants: 8, maxDurationMinutes: 60, videoAllowed: true },
+  defaults: {
+    callsEnabled: true,
+    maxParticipants: 8,
+    maxDurationMinutes: 60,
+    videoAllowed: true,
+    directCallsEnabled: true,
+  },
 };
 
 export const EVENT_RULES_CONFIG: ServiceRulesConfig<EventRuleKey> = {
@@ -135,6 +154,65 @@ export const EVENT_RULES_CONFIG: ServiceRulesConfig<EventRuleKey> = {
     },
   ],
   defaults: { eventsEnabled: true, maxUpcomingEventsPerGroup: 20, maxRemindersPerEvent: 3 },
+};
+
+export const CHAT_RULES_CONFIG: ServiceRulesConfig<ChatRuleKey> = {
+  noun: 'Chat',
+  title: 'Chat Rules',
+  subtitle:
+    'R-CHAT-1 to R-CHAT-4 for Chat Service. ORG overrides REGION, REGION overrides GLOBAL; a blank field inherits.',
+  fields: [
+    {
+      key: 'chatEnabled',
+      code: 'R-CHAT-1',
+      label: 'Sending messages',
+      shortLabel: 'Sending',
+      kind: 'boolean',
+      trueLabel: 'Allowed',
+      falseLabel: 'Read only',
+      help: 'Whether members may send messages. Reading the history stays allowed.',
+    },
+    {
+      key: 'maxMessageLength',
+      code: 'R-CHAT-2',
+      label: 'Longest message',
+      shortLabel: 'Max length',
+      kind: 'integer',
+      min: 1,
+      max: 4000,
+      unit: 'characters',
+      unitOne: 'character',
+      help: 'Longer messages are refused. An emoji counts as one character.',
+    },
+    {
+      key: 'maxMessagesPerMinute',
+      code: 'R-CHAT-3',
+      label: 'Messages per minute',
+      shortLabel: 'Per minute',
+      kind: 'integer',
+      min: 1,
+      max: 600,
+      unit: 'messages',
+      unitOne: 'message',
+      help: 'How many messages one member may send to one group each minute.',
+    },
+    {
+      key: 'directMessagesEnabled',
+      code: 'R-CHAT-4',
+      label: 'Direct messages',
+      shortLabel: 'Direct chats',
+      kind: 'boolean',
+      trueLabel: 'Enabled',
+      falseLabel: 'Disabled',
+      help: 'Whether users may start or send messages in 1:1 personal chats. History stays readable.',
+    },
+  ],
+  defaults: {
+    chatEnabled: true,
+    maxMessageLength: 2000,
+    maxMessagesPerMinute: 30,
+    directMessagesEnabled: true,
+  },
 };
 
 export const MAX_SCOPE_ID_LENGTH = 128;
@@ -240,6 +318,9 @@ export function validateRuleForm<K extends string>(
       values[field.key] = null;
     } else if (parsed < min) {
       errors[field.key] = `Must be at least ${min}.`;
+      values[field.key] = null;
+    } else if (field.max !== undefined && parsed > field.max) {
+      errors[field.key] = `Must be at most ${field.max}.`;
       values[field.key] = null;
     } else {
       values[field.key] = parsed;

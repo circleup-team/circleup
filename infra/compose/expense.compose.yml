@@ -18,6 +18,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+    env_file:
+      - ../../config/feature-flags.env
     environment:
       PORT: 8086
       GRPC_PORT: 9086
@@ -32,6 +34,9 @@ services:
       CIRCLEUP_CERTS_DIR: /etc/circleup/certs
       GROUP_GRPC_HOST: group-service
       GROUP_GRPC_PORT: ${GROUP_GRPC_PORT:-9087}
+      # Chat Service gRPC for expense cards in the group chat (FEATURE_EXPENSE_CARDS).
+      CHAT_GRPC_HOST: chat-service
+      CHAT_GRPC_PORT: ${CHAT_GRPC_PORT:-9088}
     volumes:
       - ../certs/ca/ca.crt:/etc/circleup/certs/ca/ca.crt:ro
       - ../certs/expense-service/expense-service.crt:/etc/circleup/certs/expense-service/expense-service.crt:ro

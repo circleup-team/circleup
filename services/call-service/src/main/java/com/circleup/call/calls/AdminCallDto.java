@@ -21,8 +21,26 @@ public record AdminCallDto(
         String region,
         String orgId,
         Instant startedAt,
-        List<UUID> participantIds
+        List<UUID> participantIds,
+        CallScope callScope,
+        UUID targetUserId
 ) {
+
+    public AdminCallDto(
+            UUID callId,
+            UUID groupId,
+            CallType type,
+            CallStatus status,
+            UUID startedBy,
+            UUID eventId,
+            String region,
+            String orgId,
+            Instant startedAt,
+            List<UUID> participantIds
+    ) {
+        this(callId, groupId, type, status, startedBy, eventId, region, orgId, startedAt,
+                participantIds, CallScope.GROUP, null);
+    }
 
     public AdminCallDto {
         participantIds = participantIds == null ? List.of() : List.copyOf(participantIds);
@@ -31,6 +49,6 @@ public record AdminCallDto(
     public static AdminCallDto of(CallEntity call, List<UUID> participantIds) {
         return new AdminCallDto(call.getId(), call.getGroupId(), call.getType(), call.getStatus(),
                 call.getStartedBy(), call.getEventId(), call.getRegion(), call.getOrgId(), call.getStartedAt(),
-                participantIds);
+                participantIds, call.getCallScope(), call.getTargetUserId());
     }
 }

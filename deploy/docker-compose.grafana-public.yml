@@ -1,0 +1,20 @@
+# Server-only overlay (4th -f file): exposes Grafana at $GRAFANA_HOST through Caddy basic auth.
+# Prometheus stays internal and no new port is published here; the existing 127.0.0.1 ports are untouched.
+services:
+  caddy:
+    volumes:
+      - ./deploy/caddy-grafana.caddy:/etc/caddy/conf.d/grafana.caddy:ro
+    environment:
+      GRAFANA_HOST: ${GRAFANA_HOST:?set GRAFANA_HOST}
+      GRAFANA_BASIC_AUTH_HASH: ${GRAFANA_BASIC_AUTH_HASH:?set GRAFANA_BASIC_AUTH_HASH}
+
+  grafana:
+    environment:
+      GF_SERVER_DOMAIN: ${GRAFANA_HOST}
+      GF_SERVER_ROOT_URL: https://${GRAFANA_HOST}/
+      GF_SECURITY_COOKIE_SECURE: "true"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_SECURITY_DISABLE_GRAVATAR: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"

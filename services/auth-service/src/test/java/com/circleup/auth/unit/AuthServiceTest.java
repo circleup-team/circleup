@@ -32,6 +32,7 @@ import com.circleup.auth.rules.EffectiveAuthRulesResponse;
 import com.circleup.auth.service.AuthRedisSecurityStore;
 import com.circleup.auth.service.AuthService;
 import com.circleup.auth.service.TokenService;
+import com.circleup.auth.service.UserSessionService;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
@@ -60,6 +61,7 @@ class AuthServiceTest {
     private TokenService tokenService;
     private JwtDecoder jwtDecoder;
     private AuthRedisSecurityStore redisSecurityStore;
+    private UserSessionService userSessions;
     private AuthService authService;
 
     @BeforeEach
@@ -68,6 +70,7 @@ class AuthServiceTest {
         refreshTokenRepository = mock(RefreshTokenRepository.class);
         authRuleService = mock(AuthRuleService.class);
         redisSecurityStore = mock(AuthRedisSecurityStore.class);
+        userSessions = mock(UserSessionService.class);
 
         JwtProperties jwtProps = new JwtProperties(
                 "unit-kid", null, null, null, null,
@@ -92,6 +95,7 @@ class AuthServiceTest {
                 tokenService,
                 jwtDecoder,
                 redisSecurityStore,
+                userSessions,
                 Clock.fixed(FIXED_NOW, ZoneOffset.UTC)
         );
     }
@@ -254,7 +258,7 @@ class AuthServiceTest {
     void verifiesBearerWebSocketAndQueryTokensAndRejectsRevokedExpiredTamperedAndBlocked() {
         AuthService liveClockService = new AuthService(
                 userRepository, refreshTokenRepository, authRuleService,
-                passwordEncoder, tokenService, jwtDecoder, redisSecurityStore, Clock.systemUTC()
+                passwordEncoder, tokenService, jwtDecoder, redisSecurityStore, userSessions, Clock.systemUTC()
         );
         UserEntity active = userEntity(UserStatus.ACTIVE, "GoodPass1");
         active.setOrgId("org-1");
@@ -346,7 +350,7 @@ class AuthServiceTest {
     void logoutBlacklistsAccessTokenJtiAndRejectsForeignAccessToken() {
         AuthService liveClockService = new AuthService(
                 userRepository, refreshTokenRepository, authRuleService,
-                passwordEncoder, tokenService, jwtDecoder, redisSecurityStore, Clock.systemUTC()
+                passwordEncoder, tokenService, jwtDecoder, redisSecurityStore, userSessions, Clock.systemUTC()
         );
         UserEntity caller = userEntity(UserStatus.ACTIVE, "GoodPass1");
         String callerJwt = tokenService.issueAccessToken(caller, Instant.now());

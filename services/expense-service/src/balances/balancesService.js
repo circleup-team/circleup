@@ -1,3 +1,4 @@
+import { HttpError } from '../middleware/auth.js';
 import { computeNetBalances, formatNetBalances, simplifyDebts } from './debtSimplifier.js';
 
 export function createBalancesService({ pool, balanceCache = null }) {
@@ -9,11 +10,22 @@ export function createBalancesService({ pool, balanceCache = null }) {
       }
 
       const expRes = await pool.query(
-        `SELECT id, paid_by, amount_cents, status
+        `SELECT id, paid_by, amount_cents, currency, status
          FROM expenses
          WHERE group_id = $1 AND status <> 'CANCELLED'`,
         [groupId]
       );
+
+      const currencies = [...new Set(
+        expRes.rows.map((r) => String(r.currency || 'INR').trim().toUpperCase())
+      )];
+      if (currencies.length > 1) {
+        throw new HttpError(
+          409,
+          'Conflict',
+          `Mixed currencies found (${currencies.join(', ')}); balances cannot be combined safely`
+        );
+      }
 
       let splitRows = [];
       if (expRes.rows.length > 0) {
@@ -37,7 +49,7 @@ export function createBalancesService({ pool, balanceCache = null }) {
       const netByUser = computeNetBalances(expRes.rows, splitRows, settleRes.rows);
       const result = {
         groupId,
-        currency: 'INR',
+        currency: currencies[0] || 'INR',
         balances: formatNetBalances(netByUser),
         simplifiedDebts: simplifyDebts(netByUser),
       };

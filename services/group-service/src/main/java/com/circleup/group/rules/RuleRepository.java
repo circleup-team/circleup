@@ -1,6 +1,7 @@
 package com.circleup.group.rules;
 
 import com.circleup.common.rules.RuleScope;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -13,6 +14,8 @@ public interface RuleRepository extends JpaRepository<RuleEntity, UUID> {
     Optional<RuleEntity> findByScopeAndScopeId(RuleScope scope, String scopeId);
 
     Optional<RuleEntity> findByScopeAndScopeIdIsNull(RuleScope scope);
+
+    List<RuleEntity> findAllByScope(RuleScope scope);
 
     /**
      * Finds a rule row handling {@code NULL scope_id} for {@link RuleScope#GLOBAL}.

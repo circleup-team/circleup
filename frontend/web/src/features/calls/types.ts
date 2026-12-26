@@ -15,10 +15,12 @@ export type CallEndReason =
   | 'NO_ANSWER'
   | 'MAX_DURATION';
 
+export type CallScope = 'GROUP' | 'DIRECT';
+
 /** A call as returned by the Call Service REST API. */
 export interface CallDto {
   callId: string;
-  groupId: string;
+  groupId: string | null;
   type: CallType;
   status: CallStatus;
   startedBy: string;
@@ -26,11 +28,36 @@ export interface CallDto {
   startedAt: string;
   endedAt: string | null;
   endReason: CallEndReason | null;
+  callScope?: CallScope;
+  targetUserId?: string | null;
+  conversationId?: string | null;
+}
+
+export interface StartDirectCallRequest {
+  targetUserId: string;
+  type: CallType;
+  conversationId?: string | null;
 }
 
 /** {@code GET /api/v1/groups/{groupId}/calls/active}: the call plus who is in it now. */
 export interface ActiveCallDto extends CallDto {
   participantIds: string[];
+}
+
+/** What a call was to the user whose history it is in (Call Service {@code CallOutcome}). */
+export type CallOutcome = 'OUTGOING' | 'JOINED' | 'DECLINED' | 'MISSED' | 'WAITING';
+
+export interface CallHistoryItemDto {
+  call: CallDto;
+  outcome: CallOutcome;
+  /** Whether anyone but the caller joined. */
+  answered: boolean;
+}
+
+/** {@code GET /api/v1/calls/history}: the user's calls, newest first. */
+export interface CallHistoryResponse {
+  items: CallHistoryItemDto[];
+  hasMore: boolean;
 }
 
 /** Someone in a call, with their microphone and camera state (FR-CALL-07). */
@@ -45,6 +72,16 @@ export interface ParticipantDto {
 export interface CallDetailsDto {
   call: CallDto;
   participants: ParticipantDto[];
+  /** Everyone who was rung, declined or left, and is not in the call now. */
+  away?: AwayMemberDto[];
+}
+
+/** Someone who is not in the call: when they were last rung, declined and left. */
+export interface AwayMemberDto {
+  userId: string;
+  rungAt: string | null;
+  declinedAt: string | null;
+  leftAt: string | null;
 }
 
 /** {@code POST /api/v1/calls/{callId}/join}: how the microphone and camera start out. */
@@ -75,10 +112,12 @@ export type CallNotificationType = 'CALL_RINGING' | 'CALL_ENDED' | 'CALL_DECLINE
 /** A ring delivered over {@code /ws/notifications} ({@code CALL_RINGING}). */
 export interface IncomingCall {
   callId: string;
-  groupId: string;
+  groupId: string | null;
   callType: CallType;
   startedBy: string;
   eventId: string | null;
+  callScope?: CallScope;
+  targetUserId?: string | null;
   /** The ring's notification, marked read once it is answered or declined. */
   notificationId: string | null;
   title: string;
@@ -90,8 +129,22 @@ export interface IncomingCall {
 /** A call signal parsed from a notification payload. */
 export type CallSignal =
   | { kind: 'ringing'; call: IncomingCall }
-  | { kind: 'ended'; callId: string; groupId: string; endReason: CallEndReason | null; message: string }
-  | { kind: 'declined'; callId: string; groupId: string; userId: string | null; message: string };
+  | {
+      kind: 'ended';
+      callId: string;
+      groupId: string | null;
+      callScope?: CallScope;
+      endReason: CallEndReason | null;
+      message: string;
+    }
+  | {
+      kind: 'declined';
+      callId: string;
+      groupId: string | null;
+      callScope?: CallScope;
+      userId: string | null;
+      message: string;
+    };
 
 export class CallsApiError extends Error {
   readonly status: number;

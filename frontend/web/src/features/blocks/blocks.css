@@ -1,0 +1,171 @@
+.cu-member-profile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+}
+
+.cu-member-profile-name {
+  margin: 0;
+  color: var(--profile-accent-color, var(--text-h));
+  font-size: 1.15rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.cu-member-profile-sub {
+  margin: 0;
+  color: var(--text);
+  font-size: 0.88rem;
+}
+
+/* What can be done with someone: equal tiles, the icon centred above the label. */
+.cu-tiles {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 8px;
+  width: 100%;
+}
+
+.cu-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  min-height: 66px;
+  padding: 8px 4px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--panel);
+  color: var(--accent-text);
+  font: inherit;
+  font-size: 0.84rem;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.cu-tile span {
+  max-width: 100%;
+  overflow-wrap: break-word;
+}
+
+.cu-tile:hover:not(:disabled) {
+  background: var(--row-hover);
+}
+
+.cu-tile:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+.cu-tile:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.cu-tile[aria-busy='true'] {
+  cursor: progress;
+}
+
+.cu-tile-danger {
+  color: var(--danger-text);
+}
+
+/* The window has the colour of a tile. */
+.cu-member-profile .cu-tile {
+  background: var(--row-hover);
+}
+
+.cu-member-profile .cu-tile:hover:not(:disabled) {
+  background: var(--accent-bg);
+}
+
+.cu-member-row-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cu-member-row-btn:hover {
+  color: var(--accent-text);
+}
+
+.cu-member-row-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.cu-blocks-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 720px;
+}
+
+.cu-blocks-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cu-blocks-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+}
+
+.cu-blocks-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cu-blocks-name {
+  font-weight: 600;
+  color: var(--text-h);
+  overflow-wrap: anywhere;
+}
+
+.cu-blocks-date {
+  font-size: 0.82rem;
+  color: var(--text);
+}
+
+@media (max-width: 600px) {
+  .cu-blocks-row {
+    flex-wrap: wrap;
+  }
+
+  .cu-blocks-row > button {
+    width: 100%;
+  }
+
+  .cu-tiles {
+    gap: 6px;
+  }
+
+  .cu-tile {
+    font-size: 0.76rem;
+  }
+}

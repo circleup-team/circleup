@@ -52,17 +52,27 @@ export interface RingNotification {
 
 /** The system notification for a ring: who is calling which group, with Accept and Decline. */
 export function buildRingNotification(
-  call: Pick<IncomingCall, 'callId' | 'callType' | 'eventId'>,
+  call: Pick<IncomingCall, 'callId' | 'callType' | 'eventId'> & {
+    callScope?: 'GROUP' | 'DIRECT';
+    groupId?: string | null;
+  },
   groupName?: string | null,
   callerName?: string | null,
 ): RingNotification {
+  const isDirect = call.callScope === 'DIRECT' || call.groupId === null;
   const group = groupName?.trim() || 'your group';
-  const caller = callerName?.trim() || 'A group member';
+  const caller = callerName?.trim() || (isDirect ? 'Someone' : 'A group member');
   const kind = call.callType === 'VIDEO' ? 'video' : 'audio';
   return {
-    title: `Incoming ${kind} call · ${group}`,
+    title: isDirect
+      ? callerName?.trim()
+        ? `Incoming ${kind} call · ${caller}`
+        : `Incoming ${kind} call`
+      : `Incoming ${kind} call · ${group}`,
     options: {
-      body: `${caller} is calling the group${call.eventId ? ' for an event' : ''}. Tap to answer.`,
+      body: isDirect
+        ? `${caller} is calling you. Tap to answer.`
+        : `${caller} is calling the group${call.eventId ? ' for an event' : ''}. Tap to answer.`,
       tag: ringTag(call.callId),
       icon: '/favicon.svg',
       badge: '/favicon.svg',
@@ -81,18 +91,26 @@ export function buildRingNotification(
 
 /** Left behind when a ring stops unanswered while the page was in the background. */
 export function buildMissedNotification(
-  call: Pick<IncomingCall, 'callId' | 'groupId'>,
+  call: Pick<IncomingCall, 'callId' | 'groupId' | 'callScope'>,
   groupName?: string | null,
   message?: string | null,
+  callerName?: string | null,
 ): RingNotification {
+  const isDirect = call.callScope === 'DIRECT' || !call.groupId;
+  const label = isDirect ? callerName?.trim() : groupName?.trim();
+  const title = isDirect
+    ? `Missed call${label ? ` · ${label}` : ''}`
+    : `Missed group call${label ? ` · ${label}` : ''}`;
+  const url =
+    isDirect || !call.groupId ? '/calls' : `/groups/${encodeURIComponent(call.groupId)}`;
   return {
-    title: `Missed group call${groupName?.trim() ? ` · ${groupName.trim()}` : ''}`,
+    title,
     options: {
       body: message?.trim() || 'The call ended before you answered.',
       tag: missedTag(call.callId),
       icon: '/favicon.svg',
       badge: '/favicon.svg',
-      data: { callId: call.callId, kind: 'missed', url: `/groups/${encodeURIComponent(call.groupId)}` },
+      data: { callId: call.callId, kind: 'missed', url },
     },
   };
 }

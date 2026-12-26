@@ -20,6 +20,9 @@ services:
         condition: service_healthy
       minio:
         condition: service_started
+    # FEATURE_* switches, shared with the web app.
+    env_file:
+      - ../../config/feature-flags.env
     environment:
       PORT: 8083
       GRPC_PORT: 9083
@@ -37,11 +40,16 @@ services:
       MINIO_BUCKET: ${MINIO_BUCKET:-circleup-media}
       # Browsers reach MinIO through APISIX (or the Vite dev proxy) at /circleup-media/...
       MINIO_PUBLIC_URL: ${MINIO_PUBLIC_URL:-/}
+      MINIO_PUBLIC_ENDPOINT: ${MINIO_PUBLIC_ENDPOINT:-}
+      MINIO_PUBLIC_PORT: ${MINIO_PUBLIC_PORT:-9000}
+      MINIO_PUBLIC_USE_SSL: ${MINIO_PUBLIC_USE_SSL:-false}
       # C-01 certificates: HTTPS for APISIX (identity headers only from the APISIX cert),
-      # mTLS gRPC server, and mTLS client of Group Service.
+      # mTLS gRPC server, and mTLS client of Group Service and Chat Service.
       CIRCLEUP_CERTS_DIR: /etc/circleup/certs
       GROUP_GRPC_HOST: group-service
       GROUP_GRPC_PORT: ${GROUP_GRPC_PORT:-9087}
+      CHAT_GRPC_HOST: chat-service
+      CHAT_GRPC_PORT: ${CHAT_GRPC_PORT:-9088}
     volumes:
       - ../certs/ca/ca.crt:/etc/circleup/certs/ca/ca.crt:ro
       - ../certs/media-service/media-service.crt:/etc/circleup/certs/media-service/media-service.crt:ro

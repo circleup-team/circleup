@@ -43,6 +43,9 @@ public class CallRuleEntity {
     @Column(name = "video_allowed")
     private Boolean videoAllowed;
 
+    @Column(name = "direct_calls_enabled")
+    private Boolean directCallsEnabled;
+
     @Column(name = "updated_by")
     private UUID updatedBy;
 
@@ -63,12 +66,13 @@ public class CallRuleEntity {
         maxParticipants = values.maxParticipants();
         maxDurationMinutes = values.maxDurationMinutes();
         videoAllowed = values.videoAllowed();
+        directCallsEnabled = values.directCallsEnabled();
         updatedBy = actorId;
         updatedAt = now;
     }
 
     public CallRuleValues getValues() {
-        return new CallRuleValues(callsEnabled, maxParticipants, maxDurationMinutes, videoAllowed);
+        return new CallRuleValues(callsEnabled, maxParticipants, maxDurationMinutes, videoAllowed, directCallsEnabled);
     }
 
     public UUID getId() {

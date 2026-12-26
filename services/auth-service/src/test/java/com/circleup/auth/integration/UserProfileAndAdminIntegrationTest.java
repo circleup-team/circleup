@@ -5,31 +5,37 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.circleup.auth.dto.ChangePasswordRequest;
 import com.circleup.auth.dto.LoginRequest;
+import com.circleup.auth.dto.LogoutRequest;
 import com.circleup.auth.dto.RefreshTokenRequest;
 import com.circleup.auth.dto.RegisterRequest;
+import com.circleup.auth.dto.SessionDto;
 import com.circleup.auth.dto.UpdateProfileRequest;
 import com.circleup.auth.dto.UpdateUserRoleRequest;
 import com.circleup.auth.dto.UpdateUserStatusRequest;
 import com.circleup.auth.entity.UserRole;
 import com.circleup.auth.entity.UserStatus;
 
+import com.circleup.auth.exception.AuthNotFoundException;
 import com.circleup.auth.exception.AuthUnauthorizedException;
 import com.circleup.auth.repository.AuthAuditLogRepository;
 import com.circleup.auth.repository.UserRepository;
 import com.circleup.auth.service.AuthService;
 import com.circleup.auth.service.UserProfileCache;
 import com.circleup.auth.service.UserService;
+import com.circleup.auth.service.UserSessionService;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.time.LocalDate;
 import java.util.Base64;
 import java.util.UUID;
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.GenericContainer;
@@ -78,6 +84,12 @@ class UserProfileAndAdminIntegrationTest extends com.circleup.auth.grpc.AuthHttp
 
     @Autowired
     private UserService userService;
+
+    @Autowired
+    private UserSessionService userSessions;
+
+    @Autowired
+    private JdbcTemplate jdbc;
 
     @Autowired
     private UserRepository userRepository;
@@ -162,6 +174,93 @@ class UserProfileAndAdminIntegrationTest extends com.circleup.auth.grpc.AuthHttp
         // 6. Search and admin pagination return expected DTO contracts
         assertThat(userService.searchUser("member.c08@example.com", null).name()).isEqualTo("Member Renamed");
         assertThat(userService.listUsers("Renamed", 0, 20).total()).isEqualTo(1L);
+    }
+
+    @Test
+    void listsSessionsAndSignsDevicesOut() {
+        var laptop = authService.register(new RegisterRequest(
+                "Session User", "sessions@example.com", "+919877710003", "Password1",
+                LocalDate.of(2000, 5, 10), "in-south", null), "Laptop browser");
+        var login = new LoginRequest("sessions@example.com", "Password1");
+        var phone = authService.login(login, "Phone browser");
+        var tablet = authService.login(login, "x".repeat(900));
+        var stranger = authService.register(new RegisterRequest(
+                "Other User", "other.sessions@example.com", "+919877710004", "Password1",
+                LocalDate.of(2000, 5, 10), "in-south", null), null);
+        UUID userId = laptop.user().id();
+        UUID strangerId = stranger.user().id();
+        String onLaptop = "Bearer " + laptop.accessToken();
+
+        // Every sign-in is one session; the asking device is marked, long device names are cut.
+        var all = userSessions.list(userId, onLaptop);
+        assertThat(all).hasSize(3);
+        assertThat(all).filteredOn(SessionDto::current).singleElement()
+                .extracting(SessionDto::userAgent).isEqualTo("Laptop browser");
+        assertThat(all).extracting(SessionDto::userAgent).contains("Phone browser", "x".repeat(400));
+
+        // A refresh keeps the session instead of adding one.
+        var laptopAgain = authService.refresh(new RefreshTokenRequest(laptop.refreshToken()));
+        assertThat(userSessions.list(userId, "Bearer " + laptopAgain.accessToken())).hasSize(3)
+                .filteredOn(SessionDto::current).singleElement()
+                .extracting(SessionDto::userAgent).isEqualTo("Laptop browser");
+
+        // Someone else cannot end it, and their own list does not show it.
+        UUID phoneSession = all.stream().filter(s -> "Phone browser".equals(s.userAgent())).findFirst().orElseThrow().id();
+        assertThatThrownBy(() -> userSessions.end(strangerId, phoneSession)).isInstanceOf(AuthNotFoundException.class);
+        assertThat(userSessions.list(strangerId, "Bearer " + stranger.accessToken())).hasSize(1);
+        assertThat(authService.verifyToken("Bearer " + phone.accessToken(), null, null).userId()).isEqualTo(userId);
+
+        // Ended: the phone's access token stops at once and it cannot refresh; the others go on.
+        userSessions.end(userId, phoneSession);
+        assertThatThrownBy(() -> authService.verifyToken("Bearer " + phone.accessToken(), null, null))
+                .isInstanceOf(AuthUnauthorizedException.class);
+        assertThatThrownBy(() -> authService.refresh(new RefreshTokenRequest(phone.refreshToken())))
+                .isInstanceOf(AuthUnauthorizedException.class);
+        assertThat(authService.verifyToken("Bearer " + tablet.accessToken(), null, null).userId()).isEqualTo(userId);
+        assertThatThrownBy(() -> userSessions.end(userId, phoneSession)).isInstanceOf(AuthNotFoundException.class);
+
+        // All others: only the asking device stays, other people are untouched.
+        userSessions.endOthers(userId, "Bearer " + laptopAgain.accessToken());
+        assertThatThrownBy(() -> authService.verifyToken("Bearer " + tablet.accessToken(), null, null))
+                .isInstanceOf(AuthUnauthorizedException.class);
+        assertThat(userSessions.list(userId, "Bearer " + laptopAgain.accessToken())).singleElement()
+                .extracting(SessionDto::current).isEqualTo(true);
+        var stillIn = authService.refresh(new RefreshTokenRequest(laptopAgain.refreshToken()));
+        assertThat(authService.verifyToken("Bearer " + stillIn.accessToken(), null, null).userId()).isEqualTo(userId);
+        assertThat(authService.verifyToken("Bearer " + stranger.accessToken(), null, null).userId()).isEqualTo(strangerId);
+
+        // Without a token that names its session, "all others" would include the asker.
+        assertThatThrownBy(() -> userSessions.endOthers(userId, null)).isInstanceOf(IllegalArgumentException.class);
+
+        // Signing out ends the session as well.
+        authService.logout(userId, "Bearer " + stillIn.accessToken(), new LogoutRequest(stillIn.refreshToken()));
+        assertThat(userSessions.list(userId, null)).isEmpty();
+    }
+
+    @Test
+    void migrationKeepsSignedInDevicesSignedIn() {
+        String schema = "sessions_upgrade";
+        var old = Flyway.configure().dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
+                .schemas(schema).target("2").load();
+        old.migrate();
+        UUID userId = UUID.randomUUID();
+        UUID active = UUID.randomUUID();
+        UUID revoked = UUID.randomUUID();
+        jdbc.update("INSERT INTO sessions_upgrade.users (id, name, email, phone, password_hash, date_of_birth, region) "
+                + "VALUES (?, 'Old', 'old@example.com', '+919877710009', 'x', DATE '2000-01-01', 'in-south')", userId);
+        String token = "INSERT INTO sessions_upgrade.refresh_tokens (id, user_id, token_hash, expires_at, revoked_at) "
+                + "VALUES (?, ?, ?, NOW() + INTERVAL '1 day', ";
+        jdbc.update(token + "NULL)", active, userId, "a".repeat(64));
+        jdbc.update(token + "NOW())", revoked, userId, "b".repeat(64));
+
+        Flyway.configure().dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
+                .schemas(schema).load().migrate();
+
+        assertThat(jdbc.queryForList("SELECT id FROM sessions_upgrade.user_sessions", UUID.class)).containsExactly(active);
+        assertThat(jdbc.queryForObject("SELECT session_id FROM sessions_upgrade.refresh_tokens WHERE id = ?",
+                UUID.class, active)).isEqualTo(active);
+        assertThat(jdbc.queryForObject("SELECT session_id FROM sessions_upgrade.refresh_tokens WHERE id = ?",
+                UUID.class, revoked)).isNull();
     }
 
     private static KeyPair generateRsaKeyPair() {

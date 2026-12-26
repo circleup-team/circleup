@@ -3,6 +3,7 @@ import { createBalancesService } from './balances/balancesService.js';
 import { createSettlementsRouter } from './balances/settlementsRoutes.js';
 import { config } from './config.js';
 import { createPool } from './db.js';
+import { createExpenseChatCards, noExpenseCards } from './expenses/expenseChatCards.js';
 import { createExpensesService } from './expenses/expensesService.js';
 import { createExpenseGrpcServer, startGrpcServer } from './grpc/expenseGrpcServer.js';
 import { runMigrations } from './migrate.js';
@@ -31,14 +32,21 @@ async function main() {
   const cache = createRulesCache(redisClient);
   const balanceCache = createBalanceCache(redisClient);
   const rulesService = createRulesService({ pool, cache });
-  const expensesService = createExpensesService({ pool, rulesService, balanceCache });
+  const chatCards = security.chatClient
+    ? createExpenseChatCards(security.chatClient, {
+        expenses: config.expenseCardsEnabled, payments: config.paymentCardsEnabled,
+      })
+    : noExpenseCards;
+  const expensesService = createExpensesService({ pool, rulesService, balanceCache, chatCards });
   const balancesService = createBalancesService({ pool, balanceCache });
 
   const app = createApp({
     rulesService,
     expensesService,
     balancesService,
-    settlementsRouter: createSettlementsRouter({ pool, redisClient, balanceCache, groupAccess: security.groupAccess }),
+    settlementsRouter: createSettlementsRouter({
+      pool, redisClient, balanceCache, groupAccess: security.groupAccess, chatCards,
+    }),
     gatewayTrust: security.gatewayTrust,
     groupAccess: security.groupAccess,
   });
@@ -48,7 +56,7 @@ async function main() {
   });
 
   const grpcServer = createExpenseGrpcServer(rulesService, config.protoPath, {
-    pool, balanceCache, redisClient, groupAccess: security.groupAccess,
+    pool, balanceCache, redisClient, groupAccess: security.groupAccess, chatCards,
   });
   const grpcPort = await startGrpcServer(grpcServer, config.grpcPort, security.tls);
   console.log(`expense-service gRPC (${security.tls ? 'mTLS' : 'plaintext'}) listening on port ${grpcPort}`);

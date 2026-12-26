@@ -10,6 +10,8 @@ export interface ModalProps {
   subtitle?: string;
   footer?: ReactNode;
   size?: ModalSize;
+  className?: string;
+  hideHeader?: boolean;
   closeOnBackdrop?: boolean;
   closeOnEscape?: boolean;
   children: ReactNode;
@@ -22,6 +24,8 @@ export function Modal({
   subtitle,
   footer,
   size = 'md',
+  className,
+  hideHeader = false,
   closeOnBackdrop = true,
   closeOnEscape = true,
   children,
@@ -69,30 +73,33 @@ export function Modal({
       <div
         role="dialog"
         aria-modal="true"
-        aria-labelledby={titleId}
-        aria-describedby={subtitle ? subtitleId : undefined}
-        className={['cu-modal', `cu-modal-${size}`].join(' ')}
+        aria-labelledby={hideHeader ? undefined : titleId}
+        aria-label={hideHeader ? title : undefined}
+        aria-describedby={subtitle && !hideHeader ? subtitleId : undefined}
+        className={['cu-modal', `cu-modal-${size}`, className].filter(Boolean).join(' ')}
       >
-        <div className="cu-modal-header">
-          <div>
-            <h2 id={titleId} className="cu-modal-title">
-              {title}
-            </h2>
-            {subtitle && (
-              <p id={subtitleId} className="cu-modal-subtitle">
-                {subtitle}
-              </p>
-            )}
+        {!hideHeader && (
+          <div className="cu-modal-header">
+            <div>
+              <h2 id={titleId} className="cu-modal-title">
+                {title}
+              </h2>
+              {subtitle && (
+                <p id={subtitleId} className="cu-modal-subtitle">
+                  {subtitle}
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              className="cu-icon-close"
+              aria-label="Close dialog"
+              onClick={onClose}
+            >
+              ×
+            </button>
           </div>
-          <button
-            type="button"
-            className="cu-icon-close"
-            aria-label="Close dialog"
-            onClick={onClose}
-          >
-            ×
-          </button>
-        </div>
+        )}
         <div className="cu-modal-body">{children}</div>
         {footer && <div className="cu-modal-footer">{footer}</div>}
       </div>

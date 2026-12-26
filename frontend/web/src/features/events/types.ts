@@ -21,6 +21,9 @@ export interface EventDto {
   title: string;
   description: string | null;
   location: string | null;
+  /** The point chosen on the map; both or neither. */
+  latitude?: number | null;
+  longitude?: number | null;
   startsAt: string;
   /** null if the event has no set end. */
   endsAt: string | null;
@@ -50,6 +53,8 @@ export interface EventRequest {
   title: string;
   description?: string | null;
   location?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
   startsAt: string;
   endsAt?: string | null;
 }

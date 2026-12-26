@@ -23,6 +23,7 @@ EXPECTED_SERVICES = {
     "payment-service": 8089,
     "expense-service": 8086,
     "group-service": 8087,
+    "chat-service": 8088,
 }
 
 EXPECTED_USER_HEADERS = ["X-User-Id", "X-User-Role", "X-User-Region", "X-User-Org"]
@@ -157,6 +158,13 @@ def main() -> int:
                 "/api/v1/auth/refresh",
                 "/api/v1/auth/public-key",
             }
+        elif rid == "auth-google-public":
+            assert "forward-auth" not in plugins
+            assert set(route["uris"]) == {
+                "/api/v1/auth/google",
+                "/api/v1/auth/google/complete",
+            }
+            assert set(route["methods"]) == {"POST", "OPTIONS"}
         elif rid == "payment-webhook":
             assert "forward-auth" not in plugins
             assert route["methods"] == ["POST"]
@@ -191,13 +199,20 @@ def main() -> int:
         ("POST", "/api/v1/auth/login", "auth-public-endpoints", None),
         ("POST", "/api/v1/auth/refresh", "auth-public-endpoints", None),
         ("GET", "/api/v1/auth/public-key", "auth-public-endpoints", None),
+        ("POST", "/api/v1/auth/google", "auth-google-public", "auth-service-upstream"),
+        ("POST", "/api/v1/auth/google/complete", "auth-google-public", "auth-service-upstream"),
         ("GET", "/api/v1/auth/verify", "auth-verify-internal-deny", None),
         ("POST", "/api/v1/auth/logout", "auth-protected-user", "auth-service-upstream"),
         ("GET", "/api/v1/auth/rules/effective", "auth-protected-user", "auth-service-upstream"),
         ("GET", "/api/v1/users/me", "auth-protected-user", "auth-service-upstream"),
+        ("GET", "/api/v1/users/me/sessions", "auth-protected-user", "auth-service-upstream"),
+        ("DELETE", "/api/v1/users/me/sessions", "auth-protected-user", "auth-service-upstream"),
+        ("DELETE", "/api/v1/users/me/sessions/123", "auth-protected-user", "auth-service-upstream"),
         ("PUT", "/api/v1/admin/auth/rules/GLOBAL/GLOBAL", "auth-admin", "auth-service-upstream"),
         ("POST", "/api/v1/groups", "group-protected-user", "group-service-upstream"),
         ("POST", "/api/v1/groups/abc/members", "group-protected-user", "group-service-upstream"),
+        ("GET", "/api/groups/settings", "group-protected-user", "group-service-upstream"),
+        ("PATCH", "/api/groups/abc/settings", "group-protected-user", "group-service-upstream"),
         ("GET", "/api/v1/invites/code123", "group-protected-user", "group-service-upstream"),
         ("GET", "/api/v1/notifications", "group-protected-user", "group-service-upstream"),
         ("GET", "/ws/notifications", "group-notifications-websocket", "group-service-upstream"),
@@ -207,6 +222,9 @@ def main() -> int:
         ("GET", "/api/v1/groups/abc/storage", "media-group-scoped", "media-service-upstream"),
         ("PUT", "/circleup-media/groups/abc/albums/def/p.jpg", "media-storage-presigned", "media-storage-upstream"),
         ("GET", "/circleup-media/groups/abc/albums/def/thumbs/p.jpg", "media-storage-presigned", "media-storage-upstream"),
+        ("PUT", "/api/v1/avatars/me", "media-protected-user", "media-service-upstream"),
+        ("DELETE", "/api/v1/avatars/me", "media-protected-user", "media-service-upstream"),
+        ("GET", "/api/v1/avatars/u1/a1", "media-protected-user", "media-service-upstream"),
         ("GET", "/api/v1/photos/p1/download", "media-protected-user", "media-service-upstream"),
         ("DELETE", "/api/v1/admin/photos/p1", "media-admin", "media-service-upstream"),
         ("POST", "/api/v1/payments/webhook", "payment-webhook", "payment-service-upstream"),
@@ -237,6 +255,9 @@ def main() -> int:
         # CallRulesController) reaches call-service-upstream through the right route.
         ("GET", "/api/v1/groups/abc/calls/active", "call-group-scoped", "call-service-upstream"),
         ("OPTIONS", "/api/v1/groups/abc/calls", "call-group-scoped", "call-service-upstream"),
+        ("GET", "/api/v1/calls/history", "call-protected-user", "call-service-upstream"),
+        ("POST", "/api/v1/calls/direct", "call-protected-user", "call-service-upstream"),
+        ("GET", "/api/v1/calls/direct/u1/active", "call-protected-user", "call-service-upstream"),
         ("GET", "/api/v1/calls/c1", "call-protected-user", "call-service-upstream"),
         ("POST", "/api/v1/calls/c1/decline", "call-protected-user", "call-service-upstream"),
         ("POST", "/api/v1/calls/c1/leave", "call-protected-user", "call-service-upstream"),
@@ -245,6 +266,34 @@ def main() -> int:
         ("GET", "/api/v1/call/rules/effective", "call-protected-user", "call-service-upstream"),
         ("GET", "/api/v1/admin/call/rules", "call-admin", "call-service-upstream"),
         ("PUT", "/api/v1/admin/call/rules/GROUP/abc", "call-admin", "call-service-upstream"),
+        # D-18: every REST endpoint of chat-service (MessageController, ChatRulesController)
+        # reaches chat-service-upstream through the right route, and group pages stay with Group.
+        ("POST", "/api/v1/groups/abc/messages", "chat-group-scoped", "chat-service-upstream"),
+        ("GET", "/api/v1/groups/abc/messages", "chat-group-scoped", "chat-service-upstream"),
+        ("OPTIONS", "/api/v1/groups/abc/messages", "chat-group-scoped", "chat-service-upstream"),
+        ("GET", "/api/v1/chat/rules/effective", "chat-protected-user", "chat-service-upstream"),
+        ("POST", "/api/v1/chats/direct", "chat-direct", "chat-service-upstream"),
+        ("GET", "/api/v1/chats/direct", "chat-direct", "chat-service-upstream"),
+        ("GET", "/api/v1/chats/direct/c1", "chat-direct", "chat-service-upstream"),
+        ("PUT", "/api/v1/chat/privacy", "chat-protected-user", "chat-service-upstream"),
+        ("GET", "/api/v1/admin/chat/rules", "chat-admin", "chat-service-upstream"),
+        ("PUT", "/api/v1/admin/chat/rules/REGION/IN-KL", "chat-admin", "chat-service-upstream"),
+        # D-20: delete own message, unread count, read position and the live chat socket.
+        ("DELETE", "/api/v1/groups/abc/messages/m-1", "chat-group-scoped", "chat-service-upstream"),
+        ("GET", "/api/v1/groups/abc/messages/unread", "chat-group-scoped", "chat-service-upstream"),
+        ("PUT", "/api/v1/groups/abc/messages/read", "chat-group-scoped", "chat-service-upstream"),
+        ("GET", "/api/v1/groups/abc/messages/reads", "chat-group-scoped", "chat-service-upstream"),
+        ("PUT", "/api/v1/groups/abc/messages/m-1/reaction", "chat-group-scoped", "chat-service-upstream"),
+        ("DELETE", "/api/v1/groups/abc/messages/m-1/reaction", "chat-group-scoped", "chat-service-upstream"),
+        ("GET", "/api/v1/groups/abc/messages/search", "chat-group-scoped", "chat-service-upstream"),
+        ("GET", "/api/v1/groups/abc/presence", "chat-group-scoped", "chat-service-upstream"),
+        ("GET", "/ws/chat", "chat-websocket", "chat-service-upstream"),
+        ("GET", "/api/v1/groups/abc", "group-protected-user", "group-service-upstream"),
+        ("GET", "/api/v1/groups/abc/members", "group-protected-user", "group-service-upstream"),
+        ("GET", "/api/v1/blocks", "group-protected-user", "group-service-upstream"),
+        ("GET", "/api/v1/blocks/u1/status", "group-protected-user", "group-service-upstream"),
+        ("POST", "/api/v1/blocks/u1", "group-protected-user", "group-service-upstream"),
+        ("DELETE", "/api/v1/blocks/u1", "group-protected-user", "group-service-upstream"),
         # D-11: every REST endpoint of events-service (EventController, EventCallController,
         # EventRulesController) reaches events-service-upstream through the right route.
         ("GET", "/api/v1/groups/abc/events", "events-group-scoped", "events-service-upstream"),

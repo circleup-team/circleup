@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import { Alert, Button, Card, EmptyState, Spinner } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
+import { createChatClient } from '../chat/chatClient.ts';
 import { createGroupsClient } from '../groups/groupsClient.ts';
 import type { GroupDto } from '../groups/types.ts';
 import { formatApiErrorMessage } from '../groups/validation.ts';
@@ -27,6 +28,8 @@ export function EventsHomePage({ onNavigate }: EventsHomePageProps) {
   const groupSelectId = useId();
 
   const [groups, setGroups] = useState<GroupDto[] | null>(null);
+  /** Names of the people the user has a personal chat with, by conversation. */
+  const [directNames, setDirectNames] = useState<ReadonlyMap<string, string>>(new Map());
   const [groupsError, setGroupsError] = useState<string | null>(null);
   const [selectedGroupId, setSelectedGroupId] = useState('');
   const [mine, setMine] = useState<EventDto[] | null>(null);
@@ -48,6 +51,13 @@ export function EventsHomePage({ onNavigate }: EventsHomePageProps) {
         setGroups([]);
         setGroupsError(formatApiErrorMessage(err, 'Unable to load your groups.'));
       });
+    Promise.all([createChatClient(authorizedFetch, apiBaseUrl).listDirectChats(), groupsClient.listContacts()])
+      .then(([chats, contacts]) => {
+        if (cancelled) return;
+        const names = new Map(contacts.map((contact) => [contact.userId, contact.displayName]));
+        setDirectNames(new Map(chats.map((chat) => [chat.conversationId, names.get(chat.peerUserId) ?? 'Direct chat'])));
+      })
+      .catch(() => undefined);
     client
       .listMyUpcoming({ page: 0, size: 50 })
       .then((page) => {
@@ -67,9 +77,9 @@ export function EventsHomePage({ onNavigate }: EventsHomePageProps) {
     return () => {
       cancelled = true;
     };
-  }, [client, groupsClient]);
+  }, [client, groupsClient, authorizedFetch, apiBaseUrl]);
 
-  const groupNames = useMemo(() => new Map((groups ?? []).map((g) => [g.id, g.name])), [groups]);
+  const groupNames = useMemo(() => new Map([...directNames, ...(groups ?? []).map((g) => [g.id, g.name] as const)]), [groups, directNames]);
   const openEvent = (eventId: string) => onNavigate(eventPath(eventId));
   const hasGroups = (groups?.length ?? 0) > 0;
 
@@ -77,7 +87,7 @@ export function EventsHomePage({ onNavigate }: EventsHomePageProps) {
     <div className="cu-events-stack">
       <Card
         title="Your upcoming events"
-        subtitle="Events you're going or might go to, in all your groups."
+        subtitle="Events you're going or might go to, in all your groups and chats."
         actions={
           eventsEnabled && hasGroups ? (
             <Button variant="primary" size="sm" onClick={() => setCreateOpen(true)}>

@@ -2,10 +2,12 @@ package com.circleup.call.grpc.client;
 
 import com.circleup.proto.group.GetMemberIdsRequest;
 import com.circleup.proto.group.GroupServiceGrpc;
+import com.circleup.proto.group.IsBlockedRequest;
 import com.circleup.proto.group.IsMemberRequest;
 import com.circleup.proto.group.IsMemberResponse;
 import com.circleup.proto.group.NotifyGroupRequest;
 import com.circleup.proto.group.NotifyUsersRequest;
+import com.circleup.proto.group.SharesGroupRequest;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import java.time.Duration;
@@ -80,6 +82,44 @@ public class GroupServiceClient {
                 return Set.of();
             }
             throw new GroupServiceException("GetMemberIds", ex);
+        }
+    }
+
+    /**
+     * @return whether {@code userA} and {@code userB} share membership in at least one group
+     * @throws GroupServiceException if Group Service cannot answer
+     */
+    public boolean sharesGroup(UUID userA, UUID userB) {
+        if (userA.equals(userB)) {
+            return false;
+        }
+        SharesGroupRequest request = SharesGroupRequest.newBuilder()
+                .setUserA(userA.toString())
+                .setUserB(userB.toString())
+                .build();
+        try {
+            return withDeadline().sharesGroup(request).getSharesGroup();
+        } catch (StatusRuntimeException ex) {
+            throw new GroupServiceException("SharesGroup", ex);
+        }
+    }
+
+    /**
+     * @return whether either user has blocked the other
+     * @throws GroupServiceException if Group Service cannot answer
+     */
+    public boolean isBlocked(UUID userA, UUID userB) {
+        if (userA.equals(userB)) {
+            return false;
+        }
+        IsBlockedRequest request = IsBlockedRequest.newBuilder()
+                .setUserA(userA.toString())
+                .setUserB(userB.toString())
+                .build();
+        try {
+            return withDeadline().isBlocked(request).getBlocked();
+        } catch (StatusRuntimeException ex) {
+            throw new GroupServiceException("IsBlocked", ex);
         }
     }
 

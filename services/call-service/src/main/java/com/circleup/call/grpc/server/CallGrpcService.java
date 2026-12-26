@@ -123,6 +123,7 @@ public class CallGrpcService extends CallServiceGrpc.CallServiceImplBase {
                 .setMaxParticipants(rules.maxParticipants())
                 .setMaxDurationMinutes(rules.maxDurationMinutes())
                 .setVideoAllowed(rules.videoAllowed())
+                .setDirectCallsEnabled(rules.directCallsEnabled())
                 .build());
         responseObserver.onCompleted();
     }
@@ -144,7 +145,7 @@ public class CallGrpcService extends CallServiceGrpc.CallServiceImplBase {
     static Call toProto(CallDto call) {
         Call.Builder builder = Call.newBuilder()
                 .setCallId(call.callId().toString())
-                .setGroupId(call.groupId().toString())
+                .setCallScope(call.callScope().name())
                 .setType(switch (call.type()) {
                     case AUDIO -> CallType.CALL_TYPE_AUDIO;
                     case VIDEO -> CallType.CALL_TYPE_VIDEO;
@@ -159,6 +160,12 @@ public class CallGrpcService extends CallServiceGrpc.CallServiceImplBase {
                         .setSeconds(call.startedAt().getEpochSecond())
                         .setNanos(call.startedAt().getNano())
                         .build());
+        if (call.groupId() != null) {
+            builder.setGroupId(call.groupId().toString());
+        }
+        if (call.targetUserId() != null) {
+            builder.setTargetUserId(call.targetUserId().toString());
+        }
         if (call.eventId() != null) {
             builder.setEventId(call.eventId().toString());
         }

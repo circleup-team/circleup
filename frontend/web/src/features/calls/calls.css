@@ -25,7 +25,7 @@
   align-items: center;
   justify-content: center;
   padding: 16px;
-  background: rgba(8, 6, 13, 0.72);
+  background: var(--backdrop);
   backdrop-filter: blur(6px);
 }
 
@@ -151,7 +151,7 @@
 }
 
 .cu-call-accept:hover:not(:disabled) {
-  background: #15803d;
+  background: #157a38;
   border-color: #15803d;
 }
 
@@ -202,57 +202,216 @@
 /* ---------- Call room ---------- */
 
 .cu-call-room {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 12px;
-  min-height: min(78vh, 760px);
-  padding: 14px;
+  /* As high as the window leaves, below the page's bar and inside its padding. */
+  min-height: max(420px, calc(100vh - var(--shell-header-height) - 44px));
+  min-height: max(420px, calc(100dvh - var(--shell-header-height) - 44px));
+  box-sizing: border-box;
+  padding: 16px;
   border-radius: 16px;
-  background: #111118;
+  background: linear-gradient(145deg, #4b8cf5 0%, #6e68d8 50%, #9b4dca 100%);
+  background-size: 200% 200%;
+  animation: cu-call-gradient-shift 10s ease infinite;
   color: #f3f4f6;
+  overflow: hidden;
+  box-shadow: var(--shadow);
+}
+
+.cu-call-room.cu-call-room-video {
+  background: linear-gradient(165deg, #101827 0%, #162134 55%, #0e1621 100%);
+  animation: none;
+}
+
+.cu-call-room::before,
+.cu-call-room::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.cu-call-room::before {
+  top: 0;
+  height: 112px;
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.45), transparent);
+}
+
+.cu-call-room::after {
+  bottom: 0;
+  height: 140px;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.6), transparent);
+}
+
+@keyframes cu-call-gradient-shift {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
 }
 
 .cu-call-header {
+  position: relative;
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
 
+.cu-call-header-meta {
+  min-width: 0;
+}
+
+.cu-call-header-status {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cu-call-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(10px);
+  color: #ffffff;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.cu-call-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #fde047;
+  animation: cu-call-dot-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes cu-call-dot-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.8);
+  }
+}
+
 .cu-call-header-title {
   margin: 0;
   font-size: 20px;
-  color: #fff;
+  color: #ffffff;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.28);
   overflow-wrap: anywhere;
 }
 
 .cu-call-header-sub {
   margin: 2px 0 0;
   font-size: 14px;
-  color: #9ca3af;
+  color: rgba(255, 255, 255, 0.82);
 }
 
 .cu-call-stage {
   position: relative;
+  z-index: 2;
   flex: 1 1 auto;
   min-height: 320px;
   display: flex;
 }
 
-/*
- * The grid fills the stage exactly. LiveKit sizes its rows from the grid's own measured height, so a
- * grid that only grows with its content measures ~0px and every tile collapses to nothing.
- */
+/* The tiles are placed by callLayout.ts from the stage's measured size; a big group scrolls. */
 .cu-call-grid {
   position: absolute;
   inset: 0;
-  width: auto;
-  height: auto;
+  overflow: hidden auto;
 }
 
 .cu-call-tile {
-  border-radius: 12px;
+  border-radius: 14px;
   overflow: hidden;
+  transition: left 200ms ease, top 200ms ease, width 200ms ease, height 200ms ease;
+}
+
+/* Your own preview, over the others. */
+.cu-call-self {
+  z-index: 3;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.22), 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+.cu-call-self .cu-call-tile-label {
+  left: 4px;
+  bottom: 4px;
+  max-width: calc(100% - 8px);
+  padding: 2px 8px;
+  font-size: 12px;
+}
+
+.cu-call-stage-note {
+  position: absolute;
+  z-index: 4;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+/* ---------- Camera or microphone does not work ---------- */
+
+.cu-call-notices {
+  position: relative;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cu-call-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.5);
+  color: #fff;
+  font-size: 14px;
+}
+
+.cu-call-notice > div:first-child {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.cu-call-notice p {
+  margin: 2px 0 0;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.cu-call-notice-actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
 }
 
 .cu-call-tile-inner {
@@ -260,32 +419,98 @@
   inset: 0;
   display: grid;
   place-items: center;
-  background: #1f2028;
-  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.26);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 14px;
   outline: 3px solid transparent;
-  transition: outline-color 120ms ease;
+  outline-offset: -3px;
+  transition: outline-color 140ms ease, background-color 140ms ease;
+}
+
+/* A person whose camera is off, in a video call. */
+.cu-call-room-video .cu-call-tile-inner {
+  background: linear-gradient(145deg, #2f5fa8 0%, #4b469c 55%, #6b3690 100%);
+  border-color: transparent;
 }
 
 .cu-call-tile-speaking {
   outline-color: #22c55e;
 }
 
+/*
+ * The video is pinned to the tile instead of sitting in the tile's grid. As a grid item, its 100%
+ * height doesn't resolve while the row is sized, so the row grows to the video's natural height.
+ * Safari on iPhone then pushed a portrait phone camera below the tile, leaving only a thin strip
+ * visible at the bottom; Chrome showed just the top of the picture.
+ */
 .cu-call-video {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
+  background: #000;
+}
+
+/* Portrait cameras and shared screens are shown whole rather than cropped, as LiveKit does. */
+.cu-call-video[data-lk-orientation='portrait'],
+.cu-call-video[data-lk-source='screen_share'] {
+  object-fit: contain;
+  background: #182533;
+}
+
+.cu-call-self .cu-call-tile-avatar-wrap {
+  width: 44px;
+  margin-bottom: 18px;
+}
+
+.cu-call-self .cu-call-tile-avatar {
+  font-size: 16px;
+}
+
+/* In the small corner tile a portrait camera fills it. */
+.cu-call-self .cu-call-video[data-lk-orientation='portrait'] {
+  object-fit: cover;
+}
+
+/* LiveKit mirrors your preview; from the back camera that would turn signs and text around. */
+.cu-call-tile .cu-call-tile-inner[data-back-camera] .cu-call-video.cu-call-video {
+  transform: none;
+}
+
+.cu-call-tile-avatar-wrap {
+  position: relative;
+  width: clamp(64px, 24%, 116px);
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+}
+
+.cu-call-tile-pulse {
+  position: absolute;
+  inset: -8px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.14);
+  border: 2px solid rgba(255, 255, 255, 0.36);
+  animation: cu-call-ring 2s ease-out infinite;
 }
 
 .cu-call-tile-avatar {
-  width: clamp(56px, 22%, 112px);
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
   aspect-ratio: 1;
   display: grid;
   place-items: center;
   border-radius: 50%;
-  background: var(--accent);
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.08));
+  border: 2px solid rgba(255, 255, 255, 0.35);
   color: #fff;
   font-size: clamp(18px, 3vw, 36px);
   font-weight: 600;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
 }
 
 .cu-call-tile-label {
@@ -296,9 +521,10 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 10px;
+  padding: 4px 10px;
   border-radius: 999px;
-  background: rgba(0, 0, 0, 0.55);
+  background: rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(8px);
   color: #fff;
   font-size: 13px;
 }
@@ -310,25 +536,27 @@
 }
 
 .cu-call-tile-muted {
-  padding: 0 6px;
-  border-radius: 999px;
-  background: #dc2626;
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  flex-shrink: 0;
+  display: inline-flex;
+  color: #ff8a80;
 }
 
 .cu-call-controls {
+  position: relative;
+  z-index: 2;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: 12px;
+  padding-top: 4px;
 }
 
 .cu-call-controls .lk-control-bar {
   border-top: none;
   padding: 0;
+  gap: 10px;
+  background: transparent;
 }
 
 .cu-call-media-row {
@@ -336,17 +564,58 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 10px;
 }
 
-.cu-call-controls .lk-button.cu-call-speaker[aria-pressed='true'] {
+.cu-call-controls .lk-button {
+  min-height: 46px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(10px);
+  color: #ffffff;
+  transition: background-color 150ms ease, transform 120ms ease, border-color 150ms ease;
+}
+
+.cu-call-controls .lk-button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.26);
+}
+
+.cu-call-controls .lk-button:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.cu-call-controls .lk-button.cu-call-speaker[aria-pressed='true'],
+.cu-call-controls .lk-button[aria-label='Grid view'][aria-pressed='true'] {
   background-color: var(--lk-accent-bg, #1f8cf9);
+  border-color: rgba(255, 255, 255, 0.4);
   color: var(--lk-accent-fg, #fff);
 }
 
 .cu-call-end-actions {
   display: flex;
-  gap: 8px;
+  gap: 10px;
+}
+
+.cu-call-end-actions > .cu-btn-secondary {
+  border-radius: 999px;
+  border-color: rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(10px);
+  color: #ffffff;
+}
+
+.cu-call-end-actions > .cu-btn-secondary:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.26);
+}
+
+.cu-call-end-actions > .cu-btn-danger {
+  border-radius: 999px;
+  border-color: transparent;
+  background: linear-gradient(135deg, #e53935, #d32f2f);
+  color: #ffffff;
+  box-shadow: 0 4px 14px rgba(211, 47, 47, 0.35);
 }
 
 .cu-call-start-audio {
@@ -367,9 +636,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 12px 0;
+  gap: 12px;
+  padding: 10px 0;
   border-bottom: 1px solid var(--border);
 }
 
@@ -378,6 +646,8 @@
 }
 
 .cu-call-group-name {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -394,6 +664,27 @@
 .cu-call-group-meta {
   font-size: 13px;
   font-weight: 400;
+  color: var(--text);
+}
+
+/* Recent calls: an arrow pointing in (down left) or out (up right). */
+.cu-call-direction {
+  display: inline-block;
+  margin-right: 4px;
+  vertical-align: -2px;
+  transform: rotate(-45deg);
+}
+
+.cu-call-direction.is-outgoing {
+  transform: rotate(135deg);
+}
+
+.cu-call-missed {
+  color: var(--danger-text);
+}
+
+.cu-call-time {
+  font-size: 13px;
   color: var(--text);
 }
 
@@ -434,10 +725,11 @@
 
 .cu-ring-prompt {
   position: fixed;
-  left: 20px;
-  bottom: 20px;
-  z-index: 1050;
-  width: min(380px, calc(100vw - 40px));
+  left: 12px;
+  bottom: 12px;
+  z-index: 40; /* below dialogs */
+  /* Stays over the group list (AppLayout.css), never over the message box. */
+  width: calc(clamp(280px, 34vw, 380px) - 24px);
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -469,11 +761,227 @@
   gap: 8px;
 }
 
-/* ---------- Tablets and small laptops ---------- */
+/* The phone's own system picks the microphone; without the lists all buttons fit in one row. */
+@media (max-width: 640px) and (pointer: coarse) {
+  .cu-call-controls .lk-button-group-menu {
+    display: none;
+  }
 
-@media (max-width: 820px) {
-  .cu-call-room {
-    min-height: min(72vh, 680px);
+  .cu-call-controls .lk-button-group > .lk-button.lk-button {
+    border-radius: 999px;
+  }
+}
+
+/* ---------- Whom to call ---------- */
+
+.cu-call-everyone {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--accent-border);
+  border-radius: 12px;
+  background: var(--accent-bg);
+  color: var(--text-h);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cu-call-everyone:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.cu-call-everyone small {
+  display: block;
+  color: var(--text);
+}
+
+.cu-call-everyone-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+}
+
+.cu-call-pick-title {
+  margin: 16px 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.cu-call-pick-search {
+  width: 100%;
+  box-sizing: border-box;
+  margin-bottom: 6px;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text-h);
+  font: inherit;
+}
+
+.cu-call-pick-list {
+  max-height: min(320px, 38dvh);
+  margin: 0 -8px;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.cu-call-pick {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 4px 8px;
+  border-radius: 10px;
+  color: var(--text-h);
+  cursor: pointer;
+}
+
+.cu-call-pick:hover {
+  background: var(--accent-bg);
+}
+
+.cu-call-pick > span:not(.cu-avatar) {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cu-call-pick input {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  accent-color: var(--accent);
+}
+
+.cu-call-pick-none {
+  padding: 12px 8px;
+  color: var(--text);
+}
+
+/* ---------- People in the call ---------- */
+
+.cu-call-people-button,
+.cu-call-people-close {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  cursor: pointer;
+}
+
+.cu-call-people-button:hover,
+.cu-call-people-button[aria-expanded='true'] {
+  background: rgba(255, 255, 255, 0.3);
+}
+
+.cu-call-people-close {
+  background: none;
+}
+
+.cu-call-people {
+  position: absolute;
+  z-index: 6;
+  top: 68px;
+  right: 16px;
+  display: flex;
+  flex-direction: column;
+  width: min(330px, calc(100% - 32px));
+  max-height: calc(100% - 180px);
+  box-sizing: border-box;
+  padding: 8px 14px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 14px;
+  background: #1b2636;
+  color: #fff;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+.cu-call-people-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.cu-call-people-head h3 {
+  margin: 0;
+  font-size: 17px;
+  color: #fff;
+}
+
+.cu-call-people ul {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.cu-call-people li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+}
+
+.cu-call-people-name {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.cu-call-people-name strong {
+  display: block;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cu-call-people-name small {
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.cu-call-people-name small[data-state='in-call'] {
+  color: #6ee7a0;
+}
+
+.cu-call-people-name small[data-state='ringing'] {
+  color: #93c5fd;
+}
+
+.cu-call-people-all {
+  flex-shrink: 0;
+  margin-top: 10px;
+}
+
+/* One pane at a time (AppLayout.css): the prompt goes below the header, not over the message box. */
+@media (max-width: 767px) {
+  .cu-ring-prompt {
+    left: 12px;
+    right: 12px;
+    /* Below the header, not over the message box. */
+    top: calc(var(--shell-header-height) + 8px);
+    bottom: auto;
+    width: auto;
   }
 }
 
@@ -615,26 +1123,6 @@
     flex: 1 1 140px;
   }
 
-  .cu-call-group-row {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .cu-call-group-row .cu-call-button-group > .cu-btn {
-    flex: 1 1 0;
-  }
-
-  .cu-call-button-group {
-    width: 100%;
-  }
-
-  .cu-ring-prompt {
-    left: 12px;
-    right: 12px;
-    bottom: max(12px, env(safe-area-inset-bottom));
-    width: auto;
-  }
-
   .cu-ring-prompt-actions > .cu-btn {
     flex: 1 1 0;
   }
@@ -705,7 +1193,17 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .cu-call-ring-pulse {
+  .cu-call-room {
+    animation: none;
+  }
+
+  .cu-call-tile {
+    transition: none;
+  }
+
+  .cu-call-ring-pulse,
+  .cu-call-tile-pulse,
+  .cu-call-status-dot {
     animation: none;
     opacity: 0.5;
   }

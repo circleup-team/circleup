@@ -1,10 +1,12 @@
 import type { ApiErrorPayload } from '../../shared/auth/index.ts';
 import {
   GroupsApiError,
+  type ContactDto,
   type CreateGroupRequest,
   type CreateInviteRequest,
   type GroupDto,
   type GroupMemberDto,
+  type GroupSettingsDto,
   type InviteDto,
   type InvitePreviewDto,
   type InviteStatus,
@@ -50,6 +52,7 @@ async function parseJsonOrThrow<T>(response: Response, fallbackMessage: string):
 
 export interface GroupsClient {
   listGroups(params?: ListGroupsParams): Promise<PagedResponseDto<GroupDto>>;
+  listContacts(): Promise<ContactDto[]>;
   getGroup(groupId: string): Promise<GroupDto>;
   createGroup(request: CreateGroupRequest): Promise<GroupDto>;
   updateGroup(groupId: string, request: UpdateGroupRequest): Promise<GroupDto>;
@@ -58,6 +61,12 @@ export interface GroupsClient {
   removeMember(groupId: string, userId: string): Promise<void>;
   transferOwnership(groupId: string, newOwnerId: string): Promise<GroupDto>;
   leaveGroup(groupId: string): Promise<void>;
+  /** Only the groups you muted or archived. */
+  listGroupSettings(): Promise<GroupSettingsDto[]>;
+  updateGroupSettings(
+    groupId: string,
+    change: Partial<Pick<GroupSettingsDto, 'muted' | 'archived'>>,
+  ): Promise<GroupSettingsDto>;
   listGroupInvites(
     groupId: string,
     page?: number,
@@ -72,7 +81,7 @@ export interface GroupsClient {
   createInvite(groupId: string, request: CreateInviteRequest): Promise<InviteDto>;
   cancelInvite(groupId: string, inviteId: string): Promise<InviteDto>;
   previewInvite(token: string): Promise<InvitePreviewDto>;
-  acceptInvite(tokenOrId: string, userAccountCreatedAt: string): Promise<InviteDto>;
+  acceptInvite(tokenOrId: string): Promise<InviteDto>;
   declineInvite(tokenOrId: string): Promise<InviteDto>;
 }
 
@@ -93,6 +102,11 @@ export function createGroupsClient(
       const query = searchParams.toString();
       const response = await authorizedFetch(`${root}/api/groups${query ? `?${query}` : ''}`);
       return parseJsonOrThrow<PagedResponseDto<GroupDto>>(response, 'Unable to load groups.');
+    },
+
+    async listContacts() {
+      const response = await authorizedFetch(`${root}/api/groups/contacts`);
+      return parseJsonOrThrow<ContactDto[]>(response, 'Unable to load contacts.');
     },
 
     async getGroup(groupId) {
@@ -165,6 +179,19 @@ export function createGroupsClient(
       return parseJsonOrThrow<void>(response, 'Unable to leave group.');
     },
 
+    async listGroupSettings() {
+      const response = await authorizedFetch(`${root}/api/groups/settings`);
+      return parseJsonOrThrow<GroupSettingsDto[]>(response, 'Unable to load muted and archived groups.');
+    },
+
+    async updateGroupSettings(groupId, change) {
+      const response = await authorizedFetch(`${root}/api/groups/${encodeURIComponent(groupId)}/settings`, {
+        method: 'PATCH',
+        body: JSON.stringify(change),
+      });
+      return parseJsonOrThrow<GroupSettingsDto>(response, 'Unable to change this group.');
+    },
+
     async listGroupInvites(groupId, page = 0, size = 20, status) {
       const searchParams = new URLSearchParams({
         page: String(page),
@@ -199,6 +226,7 @@ export function createGroupsClient(
           body: JSON.stringify({
             channel: request.channel,
             ...(request.contact?.trim() ? { contact: request.contact.trim() } : {}),
+            ...(request.inviteeUserId ? { inviteeUserId: request.inviteeUserId } : {}),
             ...(request.expiresInHours !== undefined ? { expiresInHours: request.expiresInHours } : {}),
           }),
         },
@@ -222,13 +250,10 @@ export function createGroupsClient(
       return parseJsonOrThrow<InvitePreviewDto>(response, 'Unable to preview invite.');
     },
 
-    async acceptInvite(tokenOrId, userAccountCreatedAt) {
+    async acceptInvite(tokenOrId) {
       const response = await authorizedFetch(
         `${root}/api/invites/${encodeURIComponent(tokenOrId.trim())}/accept`,
-        {
-          method: 'POST',
-          body: JSON.stringify({ userAccountCreatedAt }),
-        },
+        { method: 'POST' },
       );
       return parseJsonOrThrow<InviteDto>(response, 'Unable to accept invite.');
     },

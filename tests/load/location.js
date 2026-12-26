@@ -4,6 +4,7 @@ import ws from 'k6/ws';
 import { Counter, Trend } from 'k6/metrics';
 import { SharedArray } from 'k6/data';
 import exec from 'k6/execution';
+import { assertLocalBase } from './local-only.mjs';
 
 // Use one viewer per group. The original single-group environment is also supported.
 const owners = new SharedArray('owners', () => {
@@ -27,6 +28,7 @@ if (!Number.isFinite(spread) || spread < 0 || spread > 10) {
   throw new Error('SPREAD_SECONDS must be between zero and ten');
 }
 const base = __ENV.BASE || 'https://localhost:9443';
+assertLocalBase(base, __ENV);
 const latency = new Trend('position_delivery_ms', true);
 const received = new Counter('received_positions');
 const accepted = new Counter('accepted_positions');

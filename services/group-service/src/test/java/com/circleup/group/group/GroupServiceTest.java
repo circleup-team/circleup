@@ -190,8 +190,31 @@ class GroupServiceTest {
 
         List<GroupMemberResponse> members = groupService.listMembers(groupId, memberId);
         assertThat(members).containsExactly(
-                new GroupMemberResponse(groupId, ownerId, GroupRole.OWNER, FIXED_INSTANT),
-                new GroupMemberResponse(groupId, memberId, GroupRole.MEMBER, FIXED_INSTANT.plusSeconds(60))
+                new GroupMemberResponse(groupId, ownerId, GroupMemberResponse.UNKNOWN_DISPLAY_NAME, GroupRole.OWNER, FIXED_INSTANT),
+                new GroupMemberResponse(groupId, memberId, GroupMemberResponse.UNKNOWN_DISPLAY_NAME, GroupRole.MEMBER, FIXED_INSTANT.plusSeconds(60))
+        );
+
+        UserProfileLookup profileLookup = mock(UserProfileLookup.class);
+        when(profileLookup.findDisplayNames(List.of(ownerId, memberId)))
+                .thenReturn(Map.of(ownerId, "Owner Alice", memberId, "Member Bob"));
+        GroupService serviceWithProfiles = new GroupService(
+                groupRepository,
+                groupMemberRepository,
+                null,
+                com.circleup.group.cleanup.GroupCleanupClient.NOOP,
+                profileLookup,
+                FIXED_CLOCK
+        );
+        assertThat(serviceWithProfiles.listMembers(groupId, memberId)).containsExactly(
+                new GroupMemberResponse(groupId, ownerId, "Owner Alice", GroupRole.OWNER, FIXED_INSTANT),
+                new GroupMemberResponse(groupId, memberId, "Member Bob", GroupRole.MEMBER, FIXED_INSTANT.plusSeconds(60))
+        );
+
+        // Graceful fallback if lookup throws or omits a member
+        when(profileLookup.findDisplayNames(any())).thenThrow(new RuntimeException("auth-service unavailable"));
+        assertThat(serviceWithProfiles.listMembers(groupId, memberId)).containsExactly(
+                new GroupMemberResponse(groupId, ownerId, GroupMemberResponse.UNKNOWN_DISPLAY_NAME, GroupRole.OWNER, FIXED_INSTANT),
+                new GroupMemberResponse(groupId, memberId, GroupMemberResponse.UNKNOWN_DISPLAY_NAME, GroupRole.MEMBER, FIXED_INSTANT.plusSeconds(60))
         );
 
         assertThatThrownBy(() -> groupService.listMembers(groupId, outsiderId))

@@ -27,7 +27,7 @@ public class CallController {
         this.callService = callService;
     }
 
-    /** Starts a call and rings the other members. 409 if the group already has one. */
+    /** Starts a call and rings the other members, or those chosen. 409 if the group already has one. */
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public CallDto startCall(
@@ -35,7 +35,7 @@ public class CallController {
             @PathVariable UUID groupId,
             @Valid @RequestBody StartCallRequest request
     ) {
-        return callService.startCall(StartCallCommand.byUser(user, groupId, request.type()));
+        return callService.startCall(StartCallCommand.byUser(user, groupId, request));
     }
 
     /** The group's ringing or active call, with who is in it now; 204 if it has none. */

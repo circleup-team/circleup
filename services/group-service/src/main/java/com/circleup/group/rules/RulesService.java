@@ -9,6 +9,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -183,6 +184,7 @@ public class RulesService {
         String normalizedScopeId = normalizeAndValidateScopeId(scope, scopeId);
         validateRuleSetForScope(scope, newRules);
         Objects.requireNonNull(actorId, "actorId must not be null");
+        validateMergedEffectiveRules(scope, normalizedScopeId, newRules);
 
         Instant now = Instant.now(clock);
         Optional<RuleEntity> existingOpt = ruleRepository.findRule(scope, normalizedScopeId);
@@ -255,6 +257,109 @@ public class RulesService {
                 || rules.maxCallUsers() == null)) {
             throw new IllegalArgumentException("All rule fields are required when updating GLOBAL scope");
         }
+    }
+
+    /**
+     * Ensures the candidate rule set stays consistent (`min <= max`) when merged with every wider
+     * inherited scope and any existing narrower overrides that could inherit from it.
+     */
+    private void validateMergedEffectiveRules(RuleScope scope, String normalizedScopeId, RuleSet newRules) {
+        RuleSet effectiveGlobal = scope == RuleScope.GLOBAL
+                ? newRules
+                : ruleRepository.findRule(RuleScope.GLOBAL, null)
+                        .map(RuleEntity::getRules)
+                        .orElse(RuleSet.DEFAULT);
+
+        switch (scope) {
+            case GLOBAL -> {
+                List<RuleEntity> regionRows = safeList(ruleRepository.findAllByScope(RuleScope.REGION));
+                List<RuleEntity> orgRows = safeList(ruleRepository.findAllByScope(RuleScope.ORG));
+                for (RuleEntity region : regionRows) {
+                    mergeOrThrow(
+                            null,
+                            region.getRules(),
+                            newRules,
+                            "GLOBAL update conflicts with existing " + formatScope(RuleScope.REGION, region.getScopeId())
+                    );
+                }
+                for (RuleEntity org : orgRows) {
+                    String orgLabel = formatScope(RuleScope.ORG, org.getScopeId());
+                    mergeOrThrow(
+                            org.getRules(),
+                            null,
+                            newRules,
+                            "GLOBAL update conflicts with existing " + orgLabel
+                    );
+                    for (RuleEntity region : regionRows) {
+                        mergeOrThrow(
+                                org.getRules(),
+                                region.getRules(),
+                                newRules,
+                                "GLOBAL update conflicts with existing " + orgLabel
+                                        + " and " + formatScope(RuleScope.REGION, region.getScopeId())
+                        );
+                    }
+                }
+            }
+            case REGION -> {
+                String regionLabel = formatScope(RuleScope.REGION, normalizedScopeId);
+                mergeOrThrow(
+                        null,
+                        newRules,
+                        effectiveGlobal,
+                        regionLabel + " rules conflict with GLOBAL defaults"
+                );
+                for (RuleEntity org : safeList(ruleRepository.findAllByScope(RuleScope.ORG))) {
+                    mergeOrThrow(
+                            org.getRules(),
+                            newRules,
+                            effectiveGlobal,
+                            regionLabel + " update conflicts with existing "
+                                    + formatScope(RuleScope.ORG, org.getScopeId())
+                    );
+                }
+            }
+            case ORG -> {
+                String orgLabel = formatScope(RuleScope.ORG, normalizedScopeId);
+                mergeOrThrow(
+                        newRules,
+                        null,
+                        effectiveGlobal,
+                        orgLabel + " rules conflict with GLOBAL defaults"
+                );
+                // ORG rows do not specify a region, so validate against every existing REGION row.
+                for (RuleEntity region : safeList(ruleRepository.findAllByScope(RuleScope.REGION))) {
+                    mergeOrThrow(
+                            newRules,
+                            region.getRules(),
+                            effectiveGlobal,
+                            orgLabel + " rules conflict with existing "
+                                    + formatScope(RuleScope.REGION, region.getScopeId())
+                    );
+                }
+            }
+        }
+    }
+
+    private static void mergeOrThrow(
+            RuleSet orgRules,
+            RuleSet regionRules,
+            RuleSet globalRules,
+            String context
+    ) {
+        try {
+            RuleResolver.merge(orgRules, regionRules, globalRules, RuleSet.DEFAULT);
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalArgumentException(context + ": " + ex.getMessage(), ex);
+        }
+    }
+
+    private static List<RuleEntity> safeList(List<RuleEntity> rows) {
+        return rows != null ? rows : List.of();
+    }
+
+    private static String formatScope(RuleScope scope, String scopeId) {
+        return scopeId != null ? scope.name() + ":" + scopeId : scope.name();
     }
 
     private static Map<String, Object> toStateSnapshot(RuleEntity entity) {

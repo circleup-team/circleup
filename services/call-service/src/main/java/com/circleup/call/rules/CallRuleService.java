@@ -24,8 +24,8 @@ public class CallRuleService {
     public static final String ACTION_RULES_UPDATED = "CALL_RULES_UPDATED";
 
     static final String GLOBAL_SCOPE_ID = "GLOBAL";
-    /** Same values as the GLOBAL row seeded by V1__init.sql. Used only if that row is missing. */
-    static final CallRuleValues DEFAULTS = new CallRuleValues(true, 8, 60, true);
+    /** Same values as the GLOBAL row seeded by V1+V5 migrations. Used only if that row is missing. */
+    static final CallRuleValues DEFAULTS = new CallRuleValues(true, 8, 60, true, true);
 
     private static final int MAX_SCOPE_ID_LENGTH = 128;
 
@@ -67,7 +67,8 @@ public class CallRuleService {
                 values.callsEnabled(),
                 values.maxParticipants(),
                 values.maxDurationMinutes(),
-                values.videoAllowed()
+                values.videoAllowed(),
+                Boolean.TRUE.equals(values.directCallsEnabled())
         );
     }
 
@@ -93,12 +94,23 @@ public class CallRuleService {
         requireEnoughRules(scope, newValues);
 
         Optional<CallRuleEntity> existing = ruleRepository.findForUpdate(scope, scopeId);
+        if (scope == RuleScope.GLOBAL && newValues.directCallsEnabled() == null) {
+            Boolean fallbackDirect = existing.map(entity -> entity.getValues().directCallsEnabled()).orElse(Boolean.TRUE);
+            newValues = new CallRuleValues(
+                    newValues.callsEnabled(),
+                    newValues.maxParticipants(),
+                    newValues.maxDurationMinutes(),
+                    newValues.videoAllowed(),
+                    fallbackDirect != null ? fallbackDirect : Boolean.TRUE
+            );
+        }
         String oldJson = existing.map(CallRuleEntity::getValues).map(jsonMapper::writeValueAsString).orElse(null);
 
         Instant now = Instant.now();
         CallRuleEntity rule = existing.orElseGet(() -> new CallRuleEntity(scope, scopeId));
         rule.update(newValues, actorId, now);
         ruleRepository.save(rule);
+        CallRuleValues cachedValues = newValues;
         auditLogRepository.save(new AuditLogEntity(
                 actorId,
                 ACTION_RULES_UPDATED,
@@ -113,7 +125,7 @@ public class CallRuleService {
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
-                cache.replace(scope, scopeId, newValues);
+                cache.replace(scope, scopeId, cachedValues);
             }
         });
         return CallRuleDto.from(rule);

@@ -10,6 +10,7 @@ COPY services/location-service/pom.xml services/location-service/
 COPY services/group-service/pom.xml services/group-service/
 COPY services/call-service/pom.xml services/call-service/
 COPY services/events-service/pom.xml services/events-service/
+COPY services/chat-service/pom.xml services/chat-service/
 COPY services/auth-service/pom.xml services/auth-service/
 COPY services/payment-service/src services/payment-service/src
 RUN mvn -B -pl services/payment-service -am package

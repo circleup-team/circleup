@@ -5,6 +5,8 @@ import type { InviteChannel, InviteDto } from './types.ts';
 import {
   buildInviteShareUrl,
   formatApiErrorMessage,
+  inviteReadyText,
+  isThisComputerOnly,
   validateInviteForm,
   type InviteFormField,
 } from './validation.ts';
@@ -52,16 +54,14 @@ function InviteSheetModalBody({
 
   async function handleCopy(text: string) {
     try {
-      if (typeof navigator !== 'undefined' && navigator.clipboard) {
-        await navigator.clipboard.writeText(text);
-        setCopied(true);
-        showToast({ tone: 'success', title: 'Invite link copied', message: 'Ready to share.' });
-      }
+      await navigator.clipboard.writeText(text); // Not there at all on a page without HTTPS.
+      setCopied(true);
+      showToast({ tone: 'success', title: 'Invite link copied', message: 'Ready to share.' });
     } catch {
       showToast({
         tone: 'warning',
         title: 'Copy manually',
-        message: 'Clipboard access was blocked by the browser.',
+        message: 'The browser did not allow copying. Select the link and copy it.',
       });
     }
   }
@@ -133,8 +133,14 @@ function InviteSheetModalBody({
         {createdInvite ? (
           <div className="cu-groups-stack">
             <Alert tone="success" title="Invite ready to share">
-              Expires {new Date(createdInvite.expiresAt).toLocaleString()}.
+              {inviteReadyText(channel)} Expires {new Date(createdInvite.expiresAt).toLocaleString()}.
             </Alert>
+            {isThisComputerOnly(window.location.hostname) && (
+              <Alert tone="warning" title="This link opens on this computer only">
+                You opened CircleUp at {window.location.hostname}. To invite someone on another device, open CircleUp
+                at its network or public address and create the invite there.
+              </Alert>
+            )}
             <div className="cu-groups-link-box">
               <div style={{ minWidth: 0, flex: '1 1 200px' }}>
                 <div className="cu-field-label">Invite URL</div>

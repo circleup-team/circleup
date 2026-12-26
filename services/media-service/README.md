@@ -4,7 +4,7 @@ CircleUp Media Service — Tasks **B-04** (V1 schema + rules `R-MED-1` to `R-MED
 
 ## Tech Stack
 - **Express 5** (HTTP REST on port `8083`)
-- **PostgreSQL** (`pg` + versioned SQL runner `src/migrate.js` for `migrations/V1__init.sql`, `migrations/V2__add_thumbnail_key.sql`)
+- **PostgreSQL** (`pg` + versioned SQL runner `src/migrate.js` for `migrations/V1__init.sql`, `migrations/V2__add_thumbnail_key.sql`, `migrations/V3__user_avatars.sql`)
 - **Redis** (`redis` cache for `circleup:media:rules:...` and `circleup:media:album:<albumId>`)
 - **MinIO** (`minio` S3-compatible client targeting bucket `circleup-media`)
 - **gRPC** (`@grpc/grpc-js` + `@grpc/proto-loader` loading `proto/src/main/proto/media.proto` on port `9083`)
@@ -29,6 +29,12 @@ CircleUp Media Service — Tasks **B-04** (V1 schema + rules `R-MED-1` to `R-MED
 | `DELETE` | `/api/v1/photos/:photoId` | Uploader or `ADMIN` | Deletes photo row, removes MinIO original + thumbnail objects, invalidates album cache |
 | `DELETE` | `/api/v1/admin/photos/:photoId` | Admin (`X-User-Role: ADMIN`) | Admin removes a photo, writes `audit_log`, removes MinIO objects, invalidates album cache |
 | `GET` | `/api/v1/groups/:groupId/storage` | Authenticated (`X-User-Id`) | Returns `albumCount`, `itemCount`, and `totalBytes` for a group |
+| `PUT` | `/api/v1/avatars/me` | Authenticated (`X-User-Id`) | Body is the photo. Checks `R-MED-1` and `R-MED-2` (never more than 20 MB), stores a 320 px square JPEG without metadata, returns its `path` |
+| `GET` | `/api/v1/avatars/:userId/:avatarId` | Authenticated (`X-User-Id`) | The profile photo itself |
+| `DELETE` | `/api/v1/avatars/me` | Authenticated (`X-User-Id`) | Removes the caller's photo |
+| `DELETE` | `/api/v1/media/cache` | Authenticated (`X-User-Id`) | Changes nothing on the server: answers `Clear-Site-Data: "cache"`, so the browser drops the photos and files it kept |
+
+The three avatar routes answer `404` with `FEATURE_PROFILE_PHOTO=false` (`config/feature-flags.env`).
 
 **gRPC RPCs implemented:** `GetRules`, `GetAlbum`, `ListGroupAlbums`, `GetGroupStorageUsage`, `DeleteGroupMedia`.
 
@@ -61,6 +67,8 @@ Like the Java services, media-service only trusts what it can verify:
 - **HTTPS for APISIX.** With `CIRCLEUP_CERTS_DIR` set (Docker Compose sets it), the REST port serves HTTPS with the `media-service` certificate and accepts only clients with a certificate from the CircleUp CA (APISIX, and the container health check `src/healthcheck.js`). The `X-User-*` identity headers count only on a connection that presented the APISIX certificate (`src/security/gatewayTrust.js`, the counterpart of `ApisixGatewayTrustVerifier`). Anyone else inside `circleup-net` who sends them gets `401`.
 - **mTLS gRPC server.** The gRPC port requires a client certificate issued by the CircleUp CA.
 - **Group membership over gRPC.** Group-scoped routes call `GroupService.IsMember` over mTLS (`GROUP_GRPC_HOST`, `GROUP_GRPC_PORT`, `GROUP_GRPC_DEADLINE_MS`). A user who is not in the group gets `403`; if Group Service cannot answer, the route returns `503` and does nothing. Platform admins can still edit or delete albums and delete photos of any group, but cannot read another group's data.
+- **Direct chats.** Attachments sent in a chat may also belong to a direct chat, which Group Service does not know. For those, `ChatService.IsDirectParticipant` is asked over mTLS (`CHAT_GRPC_HOST`, `CHAT_GRPC_PORT`, `CHAT_GRPC_DEADLINE_MS`).
+- **Chat attachments.** `POST /api/v1/groups/{groupId}/chat-attachments?kind=IMAGE|FILE|VOICE` takes the raw bytes. A `VOICE` recording must be WebM, Ogg or MP4 (told from the bytes) and at most 10 MB; 404 with `FEATURE_VOICE_MESSAGES` off.
 
 Without `CIRCLEUP_CERTS_DIR` the service does not start. For a quick run on a laptop without certificates, set `CIRCLEUP_INSECURE_DEV=true`: plain HTTP and gRPC, identity headers are believed from anyone, and membership is **not** checked. Never set it in Docker.
 

@@ -520,11 +520,14 @@ function RuleFieldInput<K extends string>({
         type="number"
         inputMode="numeric"
         min={field.min}
+        max={field.max}
         step={1}
         placeholder={allowInherit ? 'Inherit' : undefined}
         value={value}
         error={error}
-        hint={`${field.help} Minimum ${field.min ?? 0}${field.unit ? ` ${field.unit}` : ''}.`}
+        hint={`${field.help} ${
+          field.max === undefined ? 'Minimum' : 'From'
+        } ${field.min ?? 0}${field.max === undefined ? '' : ` to ${field.max}`}${field.unit ? ` ${field.unit}` : ''}.`}
         onChange={(e) => onChange(e.target.value)}
       />
     );

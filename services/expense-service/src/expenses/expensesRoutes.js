@@ -1,11 +1,48 @@
 import { Router } from 'express';
-import { requireUser } from '../middleware/auth.js';
+import { HttpError, requireUser } from '../middleware/auth.js';
 import { noGroupAccessCheck } from '../security/groupAccess.js';
 import {
   validateCreateExpenseBody,
   validateSplitPreviewBody,
   validateUuid,
 } from './expensesValidation.js';
+
+function peopleOf(payload) {
+  return [payload.paidBy, ...payload.participants.map((participant) => participant.userId)];
+}
+
+async function assertGroupMembers(
+  groupAccess,
+  groupId,
+  actor,
+  payload,
+  { actorConfirmed = false, checkPayer = true } = {},
+) {
+  if (!groupAccess.enforcing) return;
+  const confirmed = new Set();
+  if (actorConfirmed && actor?.userId) confirmed.add(actor.userId.toLowerCase());
+
+  const ensureMember = async (userId, roleLabel) => {
+    const normalized = userId.toLowerCase();
+    if (confirmed.has(normalized)) return;
+    try {
+      await groupAccess.requireMember(groupId, { userId: normalized });
+    } catch (err) {
+      if (err instanceof HttpError && err.status === 403) {
+        throw new HttpError(400, 'Bad Request', `The selected ${roleLabel} is not a member of this group`);
+      }
+      throw err;
+    }
+    confirmed.add(normalized);
+  };
+
+  if (checkPayer) {
+    await ensureMember(payload.paidBy, 'payer');
+  }
+  for (const participant of payload.participants) {
+    await ensureMember(participant.userId, 'participant');
+  }
+}
 
 export function createExpensesRouter(expensesService, groupAccess = noGroupAccessCheck) {
   const router = Router();
@@ -18,9 +55,12 @@ export function createExpensesRouter(expensesService, groupAccess = noGroupAcces
   router.post('/api/v1/groups/:groupId/expenses', requireUser, async (req, res) => {
     const groupId = validateUuid(req.params.groupId, 'groupId');
     const payload = validateCreateExpenseBody(req.body, req.currentUser.userId);
-    await groupAccess.requireMember(groupId, req.currentUser);
-    const created = await expensesService.createExpense({ groupId, actor: req.currentUser, payload });
-    res.status(201).json(created);
+    await groupAccess.requireMember(groupId, req.currentUser, peopleOf(payload));
+    await assertGroupMembers(groupAccess, groupId, req.currentUser, payload, { actorConfirmed: true });
+    const header = req.get('Idempotency-Key');
+    const key = header === undefined ? null : validateUuid(header, 'Idempotency-Key').toLowerCase();
+    const { expense, created } = await expensesService.createExpense({ groupId, actor: req.currentUser, payload, key });
+    res.status(created ? 201 : 200).json(expense);
   });
 
   router.get('/api/v1/groups/:groupId/expenses', requireUser, async (req, res) => {
@@ -42,9 +82,13 @@ export function createExpensesRouter(expensesService, groupAccess = noGroupAcces
     const expense = await expensesService.getExpense(expenseId);
     if (actor.role !== 'ADMIN') await groupAccess.requireMember(expense.groupId, actor);
     const payload = validateCreateExpenseBody(req.body, expense.paidBy);
-    payload.participants = payload.participants.map((item) => ({
-      ...item, userId: item.userId.trim().toLowerCase(),
-    }));
+    if (actor.role !== 'ADMIN') {
+      await groupAccess.requireMember(expense.groupId, actor, peopleOf(payload));
+    }
+    await assertGroupMembers(groupAccess, expense.groupId, actor, payload, {
+      actorConfirmed: actor.role !== 'ADMIN',
+      checkPayer: false,
+    });
     res.json(await expensesService.updateExpense({ expenseId, groupId: expense.groupId, actor, payload }));
   });
 

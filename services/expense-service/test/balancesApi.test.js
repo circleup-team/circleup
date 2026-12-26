@@ -97,4 +97,25 @@ describe('expense-service balances REST API', () => {
     assert.equal(dbQueries, queriesAfterFirst);
     assert.deepEqual(await res2.json(), body1);
   });
+
+  it('refuses to combine balances across mixed currencies', async () => {
+    const mixedPool = {
+      async query(sql) {
+        if (sql.includes('FROM expenses')) {
+          return {
+            rows: [
+              { id: 'e1', paid_by: U1, amount_cents: '10000', currency: 'INR', status: 'OPEN' },
+              { id: 'e2', paid_by: U2, amount_cents: '5000', currency: 'USD', status: 'OPEN' },
+            ],
+          };
+        }
+        return { rows: [] };
+      },
+    };
+    const svc = createBalancesService({ pool: mixedPool });
+    await assert.rejects(
+      () => svc.getGroupBalances(GROUP_ID),
+      (err) => err.status === 409 && /mixed currencies/i.test(err.message)
+    );
+  });
 });

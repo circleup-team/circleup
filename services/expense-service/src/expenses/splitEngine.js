@@ -63,13 +63,14 @@ export function computeSplits({ amount, splitType, participants }) {
     throw new HttpError(400, 'Bad Request', 'participants cannot be empty');
   }
 
-  // Stop duplicate users.
+  // Stop duplicate users (case-insensitive so mixed-case IDs cannot bypass checks).
   const seen = new Set();
   for (const p of participants) {
     const id = typeof p?.userId === 'string' ? p.userId.trim() : '';
     if (!id) throw new HttpError(400, 'Bad Request', 'Each participant needs a userId');
-    if (seen.has(id)) throw new HttpError(400, 'Bad Request', `Duplicate userId: ${id}`);
-    seen.add(id);
+    const normalized = id.toLowerCase();
+    if (seen.has(normalized)) throw new HttpError(400, 'Bad Request', `Duplicate userId: ${id}`);
+    seen.add(normalized);
   }
 
   const totalUnits = parseRupeesToUnits(amount, 'amount');

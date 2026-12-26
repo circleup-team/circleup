@@ -29,6 +29,9 @@ import org.springframework.stereotype.Service;
 @Service
 public class TokenService {
 
+    /** Claim with the ID of the sign-in (user_sessions) a token was issued to. */
+    public static final String CLAIM_SESSION = "sid";
+
     private static final int REFRESH_TOKEN_BYTE_LENGTH = 32;
 
     private final JwtEncoder jwtEncoder;
@@ -53,6 +56,11 @@ public class TokenService {
      * optional {@code orgId}, {@code jti}, {@code iat}, and {@code exp}.
      */
     public String issueAccessToken(UserEntity user, Instant issuedAt) {
+        return issueAccessToken(user, issuedAt, null);
+    }
+
+    /** @param sessionId the sign-in the token belongs to, so signing that device out ends it */
+    public String issueAccessToken(UserEntity user, Instant issuedAt, UUID sessionId) {
         Objects.requireNonNull(user, "user must not be null");
         Objects.requireNonNull(issuedAt, "issuedAt must not be null");
 
@@ -65,6 +73,9 @@ public class TokenService {
                 .claim("role", user.getRole().name())
                 .claim("region", user.getRegion());
 
+        if (sessionId != null) {
+            claims.claim(CLAIM_SESSION, sessionId.toString());
+        }
         // JWT iat has second precision. Bind new sessions to the exact persisted revocation epoch.
         if (user.getTokensValidAfter() != null) {
             claims.claim("sessionEpoch", user.getTokensValidAfter().toString());

@@ -1,0 +1,1707 @@
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type Ref,
+  type UIEvent,
+} from 'react';
+import {
+  Alert,
+  Badge,
+  Button,
+  colourIndex,
+  EmptyState,
+  Icon,
+  Modal,
+  PopupMenu,
+  type MenuItem,
+} from '../../components/ui/index.ts';
+import { useAuth } from '../../shared/auth/index.ts';
+import { isFlagOn } from '../../shared/flags/index.ts';
+import { UserAvatar } from '../../shared/photos/index.ts';
+import { useChatEvents } from '../events/useChatEvents.ts';
+import { useGroupExpenses, useGroupPayments } from '../expenses/useGroupExpenses.ts';
+import type { PaymentRuleState } from '../payments/onlinePayments.ts';
+import { createPaymentsClient } from '../payments/paymentsClient.ts';
+import { MessageContent, SystemMessage, type CardHost } from './cards/index.ts';
+import { createChatClient } from './chatClient.ts';
+import { toMessageRows } from './chatDisplay.ts';
+import {
+  advanceRead,
+  applyOptimisticPollVote,
+  applyPollUpdate,
+  applyReaction,
+  canDeleteMessage,
+  canEditMessage,
+  canForwardMessage,
+  canPinMessage,
+  characterCount,
+  checkDraft,
+  DEFAULT_CHAT_RULES,
+  formatFileSize,
+  isPinned,
+  isReadByAll,
+  keepOwnVotes,
+  latestPinnedMessage,
+  mergeMessages,
+  messagePreviewText,
+  newestMessageId,
+  ownReaction,
+  quoteFor,
+  REACTION_EMOJI,
+  senderLabel,
+  typingNames,
+  type ReadPositions,
+} from './chatLogic.ts';
+import { ChatSearch } from './ChatSearch.tsx';
+import { ChatSocket } from './chatSocket.ts';
+import { CreatePollModal } from './CreatePollModal.tsx';
+import { EmojiPicker } from './EmojiPicker.tsx';
+import { ForwardMessageModal } from './ForwardMessageModal.tsx';
+import { PinDurationModal, PinnedListModal } from './PinModals.tsx';
+import {
+  ChatApiError,
+  type ChatAttachmentKind,
+  type ChatMessageDto,
+  type ChatMessageType,
+  type ChatSocketStatus,
+  type CreatePollRequest,
+  type EffectiveChatRulesDto,
+  type PinDuration,
+} from './types.ts';
+import { useChatSocketUrl } from './useChatSocketUrl.ts';
+import { useVoiceRecorder, type VoiceControls } from './useVoiceRecorder.ts';
+import { VoiceComposer } from './VoiceComposer.tsx';
+import type { VoiceClip } from './voiceRecorder.ts';
+import './chat.css';
+
+/** A group member as the chat needs it: who wrote a message. */
+export interface ChatMember {
+  userId: string;
+  displayName?: string | null;
+}
+
+/** A file selected from disk waiting to be uploaded and sent. */
+export interface StagedAttachment {
+  file: File;
+  kind: ChatAttachmentKind;
+  previewUrl: string | null;
+}
+
+export interface ChatViewProps {
+  messages: readonly ChatMessageDto[];
+  namesById: ReadonlyMap<string, string>;
+  currentUserId: string | null | undefined;
+  rules: EffectiveChatRulesDto;
+  status: ChatSocketStatus;
+  loading?: boolean;
+  loadError?: string | null;
+  hasMore?: boolean;
+  loadingOlder?: boolean;
+  draft: string;
+  sending?: boolean;
+  sendError?: string | null;
+  deletingId?: string | null;
+  now?: Date;
+  onLoadOlder?: () => void;
+  onDraftChange: (draft: string) => void;
+  onSend: () => void;
+  onDelete?: (message: ChatMessageDto) => void;
+  onDismissSendError?: () => void;
+  onRetryLoad?: () => void;
+  /** The scrolling message list, for keeping it at the newest message. */
+  logRef?: Ref<HTMLDivElement>;
+  onLogScroll?: (event: UIEvent<HTMLDivElement>) => void;
+  /** What the paperclip offers; without it there is no paperclip. */
+  attachItems?: readonly MenuItem[];
+  /** The message a search jumped to. */
+  highlightedId?: string | null;
+  /** Shows the button back to the newest message. */
+  scrolledUp?: boolean;
+  onJumpToNewest?: () => void;
+  /** How far the others have read; own messages get two ticks once all have. */
+  readPositions?: ReadPositions;
+  /** The message being answered, above the composer. */
+  replyingTo?: ChatMessageDto | null;
+  /** Offers Reply; called with null to stop answering. */
+  onReply?: (message: ChatMessageDto | null) => void;
+  /** Offers reactions; null takes your emoji off. */
+  onReact?: (message: ChatMessageDto, emoji: string | null) => void;
+  /** Records or toggles a vote on a poll option. */
+  onVotePoll?: (message: ChatMessageDto, optionId: string) => void;
+  /** Lets cards load their live data. */
+  cardHost?: CardHost;
+  /** The quote of a reply was clicked. */
+  onOpenQuote?: (messageId: string) => void;
+  /** File or photo staged above the composer before sending. */
+  stagedAttachment?: StagedAttachment | null;
+  onClearStagedAttachment?: () => void;
+  onPickAttachment?: (kind: ChatAttachmentKind) => void;
+  /** Recording voice messages; without it there is no microphone button. */
+  voice?: VoiceControls;
+  /** Newest pinned message shown in the banner under the chat header. */
+  pinnedMessage?: ChatMessageDto | null;
+  /** Whether the viewer can pin or unpin messages (owner/admin). */
+  canPin?: boolean;
+  /** Message currently being edited in the composer; null otherwise. */
+  editingMessage?: ChatMessageDto | null;
+  /** Starts or cancels editing a message. */
+  onEdit?: (message: ChatMessageDto | null) => void;
+  /** Pins or unpins a message. */
+  onPinToggle?: (message: ChatMessageDto) => void;
+  /** Opens forwarding picker for a message. */
+  onForward?: (message: ChatMessageDto) => void;
+  /** Clicking the pinned bar jumps to the pinned message. */
+  onOpenPinned?: (messageId: string) => void;
+  /** 'GROUP' (default) or 'DIRECT' 1:1 personal conversation. */
+  conversationKind?: 'GROUP' | 'DIRECT';
+  /** Neutral explanation shown above the disabled composer when sending is blocked. */
+  readOnlyReason?: string | null;
+  /** Empty-state description override. */
+  emptyDescription?: string;
+  /** Opens the list of everything that is pinned. */
+  onShowPinnedList?: () => void;
+  /** The members who are writing now, shown as a bubble after the newest message. */
+  typing?: readonly ChatTyper[];
+}
+
+export interface ChatTyper {
+  userId: string;
+  name: string;
+}
+
+const NO_READS: ReadPositions = new Map();
+
+const STATUS_TEXT: Record<ChatSocketStatus, string> = {
+  connecting: 'Connecting',
+  live: 'Live',
+  reconnecting: 'Reconnecting',
+  offline: 'Offline',
+};
+
+/** The chat of one group: history, live status and the composer. Holds only which menu is open. */
+export function ChatView({
+  messages,
+  namesById,
+  currentUserId,
+  rules,
+  status,
+  loading = false,
+  loadError = null,
+  hasMore = false,
+  loadingOlder = false,
+  draft,
+  sending = false,
+  sendError = null,
+  deletingId = null,
+  now,
+  onLoadOlder,
+  onDraftChange,
+  onSend,
+  onDelete,
+  onDismissSendError,
+  onRetryLoad,
+  logRef,
+  onLogScroll,
+  attachItems,
+  highlightedId = null,
+  scrolledUp = false,
+  onJumpToNewest,
+  readPositions = NO_READS,
+  replyingTo = null,
+  onReply,
+  onReact,
+  onVotePoll,
+  cardHost,
+  onOpenQuote,
+  stagedAttachment = null,
+  onClearStagedAttachment,
+  onPickAttachment,
+  pinnedMessage = null,
+  canPin = false,
+  editingMessage = null,
+  onEdit,
+  onPinToggle,
+  onForward,
+  onOpenPinned,
+  conversationKind = 'GROUP',
+  readOnlyReason = null,
+  emptyDescription,
+  onShowPinnedList,
+  typing = [],
+  voice,
+}: ChatViewProps) {
+  const [menu, setMenu] = useState<'attach' | 'emoji' | null>(null);
+  const [messageMenu, setMessageMenu] = useState<{ message: ChatMessageDto; x: number; y: number } | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const rulesWritable =
+    rules.chatEnabled && (conversationKind !== 'DIRECT' || rules.directMessagesEnabled !== false);
+  const canWrite = rulesWritable && !readOnlyReason;
+  const effectiveReply = canWrite ? onReply : undefined;
+  const recording = voice !== undefined && voice.phase !== 'idle';
+  const effectiveEdit = canWrite && !recording ? onEdit : undefined;
+  const effectivePin = canWrite ? onPinToggle : undefined;
+  const effectiveReact = canWrite ? onReact : undefined;
+  const effectiveVotePoll = canWrite ? onVotePoll : undefined;
+  const check = checkDraft(draft, rules.maxMessageLength);
+  const canSend = stagedAttachment ? (check.ok || check.error === null) : check.ok;
+  const length = characterCount(draft.trim());
+  const nearLimit = length > rules.maxMessageLength * 0.9;
+
+  // The box grows with the text, up to the max-height in chat.css.
+  useEffect(() => {
+    const input = inputRef.current;
+    if (!input) return;
+    input.style.height = 'auto';
+    input.style.height = `${input.scrollHeight}px`;
+  }, [draft]);
+
+  // Ready to type once a message was picked to answer or edit.
+  useEffect(() => {
+    if (replyingTo || editingMessage) inputRef.current?.focus();
+  }, [replyingTo, editingMessage]);
+
+  function insertEmoji(emoji: string) {
+    const input = inputRef.current;
+    const start = input?.selectionStart ?? draft.length;
+    const end = input?.selectionEnd ?? draft.length;
+    onDraftChange(draft.slice(0, start) + emoji + draft.slice(end));
+    requestAnimationFrame(() => input?.setSelectionRange(start + emoji.length, start + emoji.length));
+  }
+
+  function openMessageMenu(message: ChatMessageDto, x: number, y: number) {
+    // Kept inside the window: the menu is at most 290 wide and 330 high.
+    setMessageMenu({
+      message,
+      x: Math.max(8, Math.min(x, window.innerWidth - 298)),
+      y: Math.max(8, Math.min(y, window.innerHeight - 338)),
+    });
+  }
+
+  function messageMenuItems(message: ChatMessageDto): MenuItem[] {
+    const items: MenuItem[] = [];
+    if (effectiveReply) items.push({ id: 'reply', label: 'Reply', icon: 'reply', onSelect: () => effectiveReply(message) });
+    // The body of a card is only its preview; attachments may have no caption.
+    if (!message.referenceId && message.body) {
+      items.push({
+        id: 'copy',
+        label: 'Copy text',
+        icon: 'copy',
+        onSelect: () => void navigator.clipboard?.writeText(message.body ?? '').catch(() => undefined),
+      });
+    }
+    if (onForward && canForwardMessage(message)) {
+      items.push({ id: 'forward', label: 'Forward', icon: 'forward', onSelect: () => onForward(message) });
+    }
+    if (effectivePin && canPinMessage(message, canPin)) {
+      items.push({
+        id: 'pin',
+        label: isPinned(message) ? 'Unpin' : 'Pin',
+        icon: 'bookmark',
+        onSelect: () => effectivePin(message),
+      });
+    }
+    if (effectiveEdit && canEditMessage(message, currentUserId)) {
+      items.push({ id: 'edit', label: 'Edit', icon: 'edit', onSelect: () => effectiveEdit(message) });
+    }
+    if (onDelete && canDeleteMessage(message, currentUserId)) {
+      items.push({ id: 'delete', label: 'Delete', icon: 'trash', danger: true, onSelect: () => onDelete(message) });
+    }
+    return items;
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    // Enter sends, Shift+Enter starts a new line; not while an IME is composing.
+    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      if (canSend && !sending) onSend();
+    }
+    if (event.key === 'Escape') {
+      if (editingMessage) onEdit?.(null);
+      else if (replyingTo) onReply?.(null);
+    }
+  }
+
+  function renderMessage(message: ChatMessageDto, first: boolean, last: boolean) {
+    if (message.type === 'SYSTEM') {
+      return <SystemMessage message={message} />;
+    }
+    const own = Boolean(currentUserId) && message.senderId === currentUserId;
+    const sender = senderLabel(message, namesById, currentUserId);
+    const quote = quoteFor(message, messages);
+    const read = own && isReadByAll(message, readPositions);
+    return (
+      <li
+        id={`cu-msg-${message.messageId}`}
+        className={[
+          'cu-chat-msg',
+          own ? 'cu-chat-msg-own' : '',
+          message.deleted ? 'cu-chat-msg-deleted' : '',
+          first ? 'cu-chat-msg-first' : '',
+          last ? 'cu-chat-msg-last' : '',
+          highlightedId === message.messageId ? 'cu-chat-msg-found' : '',
+        ]
+          .filter(Boolean)
+          .join(' ')}
+        onContextMenu={(event) => {
+          if (message.deleted) return;
+          event.preventDefault();
+          openMessageMenu(message, event.clientX, event.clientY);
+        }}
+      >
+        {!own && last && conversationKind !== 'DIRECT' && (
+          <span className="cu-chat-msg-avatar">
+            <UserAvatar id={message.senderId ?? ''} name={sender} size={34} />
+          </span>
+        )}
+        <div className="cu-chat-bubble">
+          <span className={own || !first || conversationKind === 'DIRECT' ? 'cu-sr-only' : `cu-chat-msg-sender cu-name-${colourIndex(message.senderId ?? '')}`}>
+            {sender}
+          </span>
+          {!message.deleted && message.forwardedFromGroupId && (
+            <div className="cu-chat-forwarded">
+              <Icon name="forward" size={13} />
+              <span>Forwarded</span>
+            </div>
+          )}
+          {quote && (
+            <button
+              type="button"
+              className={`cu-chat-quote cu-name-${colourIndex(quote.senderId ?? '')}`}
+              aria-label={`Reply to ${senderLabel(quote, namesById, currentUserId)}. Go to that message`}
+              onClick={() => onOpenQuote?.(quote.messageId)}
+            >
+              <strong>{senderLabel(quote, namesById, currentUserId)}</strong>
+              <span>{quote.deleted ? 'Message deleted' : quote.body}</span>
+            </button>
+          )}
+          <MessageContent
+            message={message}
+            own={own}
+            read={read}
+            chatEnabled={canWrite}
+            host={cardHost}
+            onVotePoll={effectiveVotePoll}
+          />
+          {!message.deleted && message.reactions && message.reactions.length > 0 && (
+            <div className="cu-chat-reactions">
+              {message.reactions.map(({ emoji, userIds }) => {
+                const mine = Boolean(currentUserId) && userIds.includes(currentUserId!);
+                const who = userIds.map((senderId) => senderLabel({ senderId }, namesById, currentUserId)).join(', ');
+                return (
+                  <button
+                    key={emoji}
+                    type="button"
+                    className={mine ? 'cu-chat-reaction cu-chat-reaction-mine' : 'cu-chat-reaction'}
+                    aria-pressed={mine}
+                    aria-label={`${emoji} ${who}`}
+                    title={who}
+                    disabled={!effectiveReact}
+                    onClick={() => effectiveReact?.(message, mine ? null : emoji)}
+                  >
+                    {emoji} {userIds.length}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+        {!message.deleted && (
+          <span className="cu-chat-msg-actions">
+            <button
+              type="button"
+              aria-label="Message options"
+              aria-haspopup="menu"
+              onClick={(event) => {
+                const box = event.currentTarget.getBoundingClientRect();
+                openMessageMenu(message, box.left, box.bottom + 4);
+              }}
+            >
+              <Icon name="down" size={18} />
+            </button>
+            {onDelete && canDeleteMessage(message, currentUserId) && (
+              <button
+                type="button"
+                aria-label="Delete message"
+                disabled={deletingId === message.messageId}
+                onClick={() => onDelete(message)}
+              >
+                <Icon name="trash" size={16} />
+              </button>
+            )}
+          </span>
+        )}
+      </li>
+    );
+  }
+
+  return (
+    <section
+      className={conversationKind === 'DIRECT' ? 'cu-chat cu-chat-direct' : 'cu-chat'}
+      aria-label={conversationKind === 'DIRECT' ? 'Direct chat' : 'Group chat'}
+    >
+      <div className={['cu-chat-head', status === 'live' ? 'cu-chat-head-live' : ''].filter(Boolean).join(' ')}>
+        <span className={`cu-chat-status cu-chat-status-${status}`} role="status">
+          <span className="cu-chat-status-dot" aria-hidden="true" />
+          {STATUS_TEXT[status]}
+        </span>
+        {!canWrite && <Badge tone="warning">Read only</Badge>}
+      </div>
+
+      {pinnedMessage && !pinnedMessage.deleted && (
+        <div className="cu-chat-pinned-bar" role="region" aria-label="Pinned message">
+          <button
+            type="button"
+            className="cu-chat-pinned-jump"
+            onClick={() => (onOpenPinned ?? onOpenQuote)?.(pinnedMessage.messageId)}
+          >
+            <Icon name="bookmark" size={16} />
+            <span className="cu-chat-pinned-text">
+              <strong>Pinned message</strong>
+              <span>{messagePreviewText(pinnedMessage)}</span>
+            </span>
+          </button>
+          {onShowPinnedList && (
+            <button
+              type="button"
+              className="cu-icon-btn cu-chat-pinned-unpin"
+              aria-label="Show all pinned messages"
+              onClick={onShowPinnedList}
+            >
+              <Icon name="list" size={18} />
+            </button>
+          )}
+          {canPin && effectivePin && (
+            <button
+              type="button"
+              className="cu-icon-btn cu-chat-pinned-unpin"
+              aria-label="Unpin message"
+              onClick={() => effectivePin(pinnedMessage)}
+            >
+              <Icon name="close" size={16} />
+            </button>
+          )}
+        </div>
+      )}
+
+      <div className="cu-chat-log" role="log" aria-live="polite" aria-busy={loading} ref={logRef} onScroll={onLogScroll}>
+        {hasMore && (
+          <div className="cu-chat-older">
+            <Button variant="ghost" size="sm" loading={loadingOlder} onClick={onLoadOlder}>
+              Load older messages
+            </Button>
+          </div>
+        )}
+
+        {loadError && (
+          <Alert
+            tone="danger"
+            title="Messages could not be loaded"
+            actions={onRetryLoad ? <Button size="sm" variant="secondary" onClick={onRetryLoad}>Try again</Button> : undefined}
+          >
+            {loadError}
+          </Alert>
+        )}
+
+        {loading && messages.length === 0 && <p className="cu-chat-hint cu-chat-note">Loading messages…</p>}
+
+        {!loading && !loadError && messages.length === 0 && (
+          <div className="cu-chat-empty">
+            <EmptyState
+              title="No messages yet"
+              description={
+                emptyDescription ??
+                (conversationKind === 'DIRECT' ? 'Say hello to start chatting.' : 'Say hello to the group.')
+              }
+            />
+          </div>
+        )}
+
+        <ol className="cu-chat-list">
+          {toMessageRows(messages, now).map(({ message, dayLabel, first, last }) => (
+            <Fragment key={message.messageId}>
+              {dayLabel && (
+                <li className="cu-chat-day">
+                  <span>{dayLabel}</span>
+                </li>
+              )}
+              {renderMessage(message, first, last)}
+            </Fragment>
+          ))}
+        </ol>
+
+        {/* The header says the same in words, for screen readers too. */}
+        {typing.length > 0 && (
+          <div className="cu-chat-typing" aria-hidden="true">
+            {conversationKind !== 'DIRECT' && <UserAvatar id={typing[0].userId} name={typing[0].name} size={34} />}
+            <span className="cu-chat-typing-bubble">
+              {conversationKind !== 'DIRECT' && (
+                <span className={`cu-chat-typing-name cu-name-${colourIndex(typing[0].userId)}`}>
+                  {typingNames(typing.map(({ name }) => name))}
+                </span>
+              )}
+              <span className="cu-chat-typing-dots">
+                <i />
+                <i />
+                <i />
+              </span>
+            </span>
+          </div>
+        )}
+      </div>
+
+      {scrolledUp && (
+        <button type="button" className="cu-chat-newest" aria-label="Go to the newest message" onClick={onJumpToNewest}>
+          <Icon name="down" size={26} />
+        </button>
+      )}
+
+      {messageMenu && (
+        <PopupMenu
+          label="Message"
+          className="cu-chat-msg-menu"
+          style={{ left: messageMenu.x, top: messageMenu.y }}
+          items={messageMenuItems(messageMenu.message)}
+          header={
+            effectiveReact && (
+              <div className="cu-chat-react-row">
+                {REACTION_EMOJI.map((emoji) => {
+                  const mine = ownReaction(messageMenu.message, currentUserId) === emoji;
+                  return (
+                    <button
+                      key={emoji}
+                      type="button"
+                      aria-label={`React with ${emoji}`}
+                      aria-pressed={mine}
+                      onClick={() => {
+                        setMessageMenu(null);
+                        effectiveReact(messageMenu.message, mine ? null : emoji);
+                      }}
+                    >
+                      {emoji}
+                    </button>
+                  );
+                })}
+              </div>
+            )
+          }
+          onClose={() => setMessageMenu(null)}
+        />
+      )}
+
+      {sendError && (
+        <Alert tone="danger" title="Not sent" onDismiss={onDismissSendError}>
+          {sendError}
+        </Alert>
+      )}
+
+      {canWrite ? (
+        <form
+          className="cu-chat-composer"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (canSend && !sending && !recording) onSend();
+          }}
+        >
+          <span
+            id="cu-chat-count"
+            className={
+              !check.ok && check.error ? 'cu-chat-count cu-chat-count-over' : nearLimit ? 'cu-chat-count' : 'cu-sr-only'
+            }
+          >
+            {!check.ok && check.error
+              ? check.error
+              : nearLimit
+                ? `${length} / ${rules.maxMessageLength}`
+                : 'Enter to send, Shift+Enter for a new line'}
+          </span>
+          {stagedAttachment && (
+            <div className="cu-chat-staged">
+              {stagedAttachment.previewUrl ? (
+                <img src={stagedAttachment.previewUrl} alt="" className="cu-chat-staged-thumb" />
+              ) : (
+                <span className="cu-chat-staged-icon" aria-hidden="true">
+                  <Icon name={stagedAttachment.kind === 'IMAGE' ? 'image' : 'file'} size={22} />
+                </span>
+              )}
+              <div className="cu-chat-staged-text">
+                <strong>{stagedAttachment.file.name}</strong>
+                <span>
+                  {stagedAttachment.kind === 'IMAGE' ? 'Photo' : 'File'} · {formatFileSize(stagedAttachment.file.size)}
+                </span>
+              </div>
+              <button
+                type="button"
+                className="cu-icon-btn"
+                aria-label="Remove attachment"
+                disabled={sending}
+                onClick={() => onClearStagedAttachment?.()}
+              >
+                <Icon name="close" size={20} />
+              </button>
+            </div>
+          )}
+          {editingMessage ? (
+            <div className="cu-chat-reply cu-chat-editing-banner">
+              <Icon name="edit" size={20} />
+              <div className="cu-chat-reply-text">
+                <strong>Editing message</strong>
+                <span>{editingMessage.body}</span>
+              </div>
+              <button type="button" className="cu-icon-btn" aria-label="Cancel edit" onClick={() => onEdit?.(null)}>
+                <Icon name="close" size={20} />
+              </button>
+            </div>
+          ) : (
+            replyingTo && (
+              <div className={`cu-chat-reply cu-name-${colourIndex(replyingTo.senderId ?? '')}`}>
+                <Icon name="reply" size={22} />
+                <div className="cu-chat-reply-text">
+                  <strong>Reply to {senderLabel(replyingTo, namesById, currentUserId)}</strong>
+                  <span>{messagePreviewText(replyingTo)}</span>
+                </div>
+                <button type="button" className="cu-icon-btn" aria-label="Cancel reply" onClick={() => onReply?.(null)}>
+                  <Icon name="close" size={20} />
+                </button>
+              </div>
+            )
+          )}
+          {voice && recording ? (
+            <VoiceComposer voice={voice} />
+          ) : (
+            <div className="cu-chat-composer-row">
+              <div className="cu-chat-composer-box">
+                <button
+                  type="button"
+                  className="cu-icon-btn"
+                  aria-label="Emoji"
+                  aria-expanded={menu === 'emoji'}
+                  onClick={() => setMenu(menu === 'emoji' ? null : 'emoji')}
+                >
+                  <Icon name="smile" size={24} />
+                </button>
+                <label className="cu-sr-only" htmlFor="cu-chat-draft">
+                  Message
+                </label>
+                <textarea
+                  ref={inputRef}
+                  id="cu-chat-draft"
+                  className="cu-chat-input"
+                  rows={1}
+                  placeholder={stagedAttachment ? 'Add a caption…' : 'Message'}
+                  value={draft}
+                  aria-invalid={!check.ok && check.error !== null}
+                  aria-describedby="cu-chat-count"
+                  onChange={(event) => onDraftChange(event.target.value)}
+                  onKeyDown={handleKeyDown}
+                />
+                {attachItems && (
+                  <button
+                    type="button"
+                    className="cu-icon-btn"
+                    aria-label="Attach"
+                    aria-haspopup="menu"
+                    aria-expanded={menu === 'attach'}
+                    onClick={() => setMenu(menu === 'attach' ? null : 'attach')}
+                  >
+                    <Icon name="attach" size={24} />
+                  </button>
+                )}
+                {menu === 'attach' && attachItems && (
+                  <PopupMenu
+                    label="Attach"
+                    className="cu-chat-attach-menu"
+                    items={attachItems.map((item) => {
+                      if (item.id === 'chat-photo' && onPickAttachment && !item.onSelect) {
+                        return { ...item, onSelect: () => onPickAttachment('IMAGE') };
+                      }
+                      if (item.id === 'file' && onPickAttachment && !item.onSelect) {
+                        return { ...item, onSelect: () => onPickAttachment('FILE') };
+                      }
+                      return item;
+                    })}
+                    onClose={() => setMenu(null)}
+                  />
+                )}
+                {menu === 'emoji' && <EmojiPicker onPick={insertEmoji} onClose={() => setMenu(null)} />}
+              </div>
+              {draft.trim() || stagedAttachment || editingMessage || !voice ? (
+                <button
+                  type="submit"
+                  className="cu-chat-send"
+                  aria-label={editingMessage ? 'Save edit' : 'Send message'}
+                  aria-busy={sending}
+                  disabled={!canSend || sending}
+                >
+                  <Icon name={editingMessage ? 'check' : 'send'} size={26} />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="cu-chat-send"
+                  aria-label="Record a voice message"
+                  title="Record a voice message"
+                  disabled={sending}
+                  onClick={voice.onStart}
+                >
+                  <Icon name="mic" size={26} />
+                </button>
+              )}
+            </div>
+          )}
+        </form>
+      ) : (
+        <p className="cu-chat-readonly">
+          {readOnlyReason?.trim() ||
+            (!rules.chatEnabled
+              ? 'Sending messages is turned off for your region or organization. You can still read the chat.'
+              : 'Direct messages are turned off for your region or organization. You can still read the chat.')}
+        </p>
+      )}
+    </section>
+  );
+}
+
+export interface GroupChatPanelProps {
+  groupId: string;
+  members: readonly ChatMember[];
+  /** Called with 0 whenever the chat is marked read, so the tab badge can clear. */
+  onUnreadChange?: (count: number) => void;
+  /** Called with the newest message whenever it changes, for the group list. */
+  onLastMessage?: (message: ChatMessageDto) => void;
+  /** Called with the names of the members who are writing now. */
+  onTypingChange?: (names: string[]) => void;
+  attachItems?: readonly MenuItem[];
+  searchOpen?: boolean;
+  onCloseSearch?: () => void;
+  createPollOpen?: boolean;
+  onCloseCreatePoll?: () => void;
+  canPin?: boolean;
+  conversationKind?: 'GROUP' | 'DIRECT';
+  readOnlyReason?: string | null;
+  emptyDescription?: string;
+  /** Notified when the backend refuses a write with 403 (e.g. a peer just blocked or DMs toggled off). */
+  onWriteForbidden?: () => void;
+  /** Opens "Settle up" at what the user owes this member (the expense card). */
+  onSettleUp?: (payeeId: string) => void;
+  /** Opens the group's Map tab (the location card). */
+  onOpenLocation?: () => void;
+  /** Increment to silently pull new messages (e.g. right after sharing a location from a modal). */
+  refreshSignal?: number;
+  /** Opens an event's page (the event card). */
+  onOpenEvent?: (eventId: string) => void;
+  /** Calls the other person of a personal chat again (the call bubble). */
+  onCall?: (video: boolean) => void;
+}
+
+const PAGE_SIZE = 50;
+/** A jump to an old message loads at most this many pages of 100 to reach it. */
+const MAX_JUMP_PAGES = 30;
+
+/** Someone counts as writing for this long after their last TYPING event (sent every 3 s). */
+const TYPING_SHOWN_MS = 5_000;
+
+/** Unsent text per user and group, so opening Expenses or another group does not lose it. */
+const drafts = new Map<string, string>();
+
+/**
+ * The Chat tab of a group (D-22): loads the newest messages, follows the chat live on
+ * {@code /ws/chat}, marks what is shown as read, and sends and deletes messages.
+ */
+export function GroupChatPanel({
+  groupId,
+  members,
+  onUnreadChange,
+  onLastMessage,
+  onTypingChange,
+  attachItems,
+  searchOpen = false,
+  onCloseSearch,
+  createPollOpen = false,
+  onCloseCreatePoll,
+  canPin = false,
+  conversationKind = 'GROUP',
+  readOnlyReason = null,
+  emptyDescription,
+  onWriteForbidden,
+  onSettleUp,
+  onOpenLocation,
+  refreshSignal = 0,
+  onOpenEvent,
+  onCall,
+}: GroupChatPanelProps) {
+  const { authorizedFetch, apiBaseUrl, accessToken, user } = useAuth();
+  const getSocketUrl = useChatSocketUrl();
+  const client = useMemo(() => createChatClient(authorizedFetch, apiBaseUrl), [authorizedFetch, apiBaseUrl]);
+  const currentUserId = user?.id ?? null;
+
+  const [messages, setMessages] = useState<ChatMessageDto[]>([]);
+  const [hasMore, setHasMore] = useState(false);
+  const [nextBefore, setNextBefore] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [rules, setRules] = useState<EffectiveChatRulesDto>(DEFAULT_CHAT_RULES);
+  const [paymentRule, setPaymentRule] = useState<PaymentRuleState>(null);
+  const [status, setStatus] = useState<ChatSocketStatus>('connecting');
+  const draftKey = `${currentUserId}:${groupId}`;
+  const [draft, setDraftState] = useState(() => drafts.get(draftKey) ?? '');
+  const [scrolledUp, setScrolledUp] = useState(false);
+  const [foundId, setFoundId] = useState<string | null>(null);
+  const [replyingTo, setReplyingTo] = useState<ChatMessageDto | null>(null);
+  const [editingMessage, setEditingMessage] = useState<ChatMessageDto | null>(null);
+  const [forwardTarget, setForwardTarget] = useState<ChatMessageDto | null>(null);
+  const [pinnedList, setPinnedList] = useState<ChatMessageDto[]>([]);
+  const [pinTarget, setPinTarget] = useState<ChatMessageDto | null>(null);
+  const [pinnedListOpen, setPinnedListOpen] = useState(false);
+  const [pinClock, setPinClock] = useState(() => Date.now());
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState<string | null>(null);
+  const [staged, setStaged] = useState<StagedAttachment | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<ChatMessageDto | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
+
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const clearStaged = useCallback(() => {
+    setStaged((prev) => {
+      if (prev?.previewUrl) URL.revokeObjectURL(prev.previewUrl);
+      return null;
+    });
+  }, []);
+
+  useEffect(() => () => {
+    clearStaged();
+  }, [clearStaged]);
+
+  const handleFileChosen = useCallback(
+    (kind: ChatAttachmentKind, file: File | undefined) => {
+      if (!file) return;
+      if (file.size === 0) {
+        setSendError('The selected file is empty.');
+        return;
+      }
+      setSendError(null);
+      setStaged((prev) => {
+        if (prev?.previewUrl) URL.revokeObjectURL(prev.previewUrl);
+        return {
+          file,
+          kind,
+          previewUrl: kind === 'IMAGE' ? URL.createObjectURL(file) : null,
+        };
+      });
+    },
+    [],
+  );
+
+  const [reads, setReads] = useState<ReadPositions>(NO_READS);
+  const [typingIds, setTypingIds] = useState<readonly string[]>([]);
+
+  const logRef = useRef<HTMLDivElement | null>(null);
+  const stickToBottomRef = useRef(true);
+  const scrollTopRef = useRef(0);
+  const pendingJumpRef = useRef<string | null>(null);
+  const lastMarkedRef = useRef<string | null>(null);
+  const pendingSendRef = useRef<{ body: string; replyToId?: string; clientMessageId: string } | null>(null);
+  const rulesRequestRef = useRef(0);
+  const currentUserIdRef = useRef(currentUserId);
+  const onUnreadChangeRef = useRef(onUnreadChange);
+  const onLastMessageRef = useRef(onLastMessage);
+  const onTypingChangeRef = useRef(onTypingChange);
+  const socketRef = useRef<ChatSocket | null>(null);
+
+  useEffect(() => {
+    currentUserIdRef.current = currentUserId;
+    onUnreadChangeRef.current = onUnreadChange;
+    onLastMessageRef.current = onLastMessage;
+    onTypingChangeRef.current = onTypingChange;
+  }, [currentUserId, onUnreadChange, onLastMessage, onTypingChange]);
+
+  const setDraft = useCallback(
+    (text: string) => {
+      if (text) drafts.set(draftKey, text);
+      else drafts.delete(draftKey);
+      setDraftState(text);
+    },
+    [draftKey],
+  );
+
+  const lastMessage = messages[messages.length - 1];
+  useEffect(() => {
+    if (lastMessage) onLastMessageRef.current?.(lastMessage);
+  }, [lastMessage]);
+
+  const namesById = useMemo(() => {
+    const names = new Map<string, string>();
+    for (const member of members) {
+      // A current member whose name is not known yet is still a member, not a former one.
+      const name = member.displayName?.trim().replace(/\s*\(You\)$/, '');
+      names.set(member.userId, name && name !== 'Unknown member' ? name : 'Group member');
+    }
+    return names;
+  }, [members]);
+  const { expenses, refresh: refreshExpenses } = useGroupExpenses(
+    authorizedFetch,
+    groupId,
+    isFlagOn('FEATURE_EXPENSE_CARDS') && messages.some(({ type }) => type === 'EXPENSE'),
+  );
+  const { payments, refresh: refreshPayments } = useGroupPayments(
+    authorizedFetch,
+    groupId,
+    isFlagOn('FEATURE_PAYMENT_CARDS') && messages.some(({ type }) => type === 'PAYMENT'),
+  );
+  const {
+    events,
+    refresh: refreshEvents,
+    client: eventsClient,
+  } = useChatEvents(
+    authorizedFetch,
+    apiBaseUrl,
+    groupId,
+    isFlagOn('FEATURE_EVENT_CARDS') && messages.some(({ type }) => type === 'EVENT'),
+  );
+  /** Loads again what the cards of one type show; without a type, of all. */
+  const refreshCards = useCallback(
+    (type?: ChatMessageType) => {
+      if (!type || type === 'EXPENSE') refreshExpenses();
+      if (!type || type === 'PAYMENT') refreshPayments();
+      if (!type || type === 'EVENT') refreshEvents();
+    },
+    [refreshExpenses, refreshPayments, refreshEvents],
+  );
+  const cardHost: CardHost = {
+    currentUserId,
+    memberName: (senderId) => senderLabel({ senderId }, namesById, currentUserId),
+    authorizedFetch,
+    apiBaseUrl,
+    accessToken,
+    expenses,
+    paymentRule,
+    onSettleUp,
+    onOpenLocation,
+    events,
+    onAnswerEvent: async (eventId, response) => {
+      await eventsClient.answer(eventId, response);
+      refreshEvents();
+    },
+    onOpenEvent,
+    payments,
+    onCall,
+  };
+
+  useEffect(() => {
+    onTypingChangeRef.current?.(typingIds.map((id) => namesById.get(id) ?? 'Someone'));
+  }, [typingIds, namesById]);
+
+  const markRead = useCallback(
+    (list: readonly ChatMessageDto[]) => {
+      const newest = newestMessageId(list);
+      if (!newest || newest === lastMarkedRef.current) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      lastMarkedRef.current = newest;
+      client
+        .markRead(groupId, newest)
+        .then((result) => onUnreadChangeRef.current?.(result.unreadCount))
+        .catch(() => {
+          lastMarkedRef.current = null;
+        });
+    },
+    [client, groupId],
+  );
+
+  // An admin can change the rules while the chat is open. Only the latest answer counts, and a
+  // failed check keeps the rules already shown.
+  const refreshRules = useCallback(async () => {
+    const request = ++rulesRequestRef.current;
+    try {
+      const effective = await client.getEffectiveRules();
+      if (request === rulesRequestRef.current) setRules(effective);
+    } catch {
+      // Chat Service still enforces the rules on every send.
+    }
+  }, [client]);
+
+  // The newest page and the rules that apply to this user; again after a reconnect.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      setLoading(true);
+      try {
+        const [history, pinned] = await Promise.all([
+          client.listMessages(groupId, { limit: PAGE_SIZE }),
+          isFlagOn('FEATURE_PIN_MESSAGE') ? client.listPinned(groupId).catch(() => []) : Promise.resolve([]),
+          refreshRules(),
+        ]);
+        if (cancelled) return;
+        setMessages((previous) => mergeMessages(previous, history.items));
+        setPinnedList(pinned);
+        setHasMore(history.hasMore);
+        setNextBefore(history.nextBefore);
+        setLoadError(null);
+      } catch (err) {
+        if (!cancelled) setLoadError(err instanceof Error ? err.message : 'Unable to load messages.');
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [client, groupId, reloadNonce, refreshRules]);
+
+  // Silently merge newest messages when triggered externally (e.g. right after sending a location card).
+  useEffect(() => {
+    if (!refreshSignal) return;
+    let cancelled = false;
+    const pull = () => {
+      client
+        .listMessages(groupId, { limit: PAGE_SIZE })
+        .then((history) => {
+          if (cancelled) return;
+          stickToBottomRef.current = true;
+          setMessages((previous) => mergeMessages(previous, history.items));
+          setLoadError(null);
+        })
+        .catch(() => undefined);
+    };
+    pull();
+    const followUp = setTimeout(pull, 650);
+    return () => {
+      cancelled = true;
+      clearTimeout(followUp);
+    };
+  }, [client, groupId, refreshSignal]);
+
+  // How far the others have read; again after a reconnect and when someone joins or leaves.
+  const memberKey = useMemo(() => members.map((member) => member.userId).sort().join(), [members]);
+  useEffect(() => {
+    if (!isFlagOn('FEATURE_READ_TICKS')) return;
+    let cancelled = false;
+    client
+      .getReads(groupId)
+      .then((result) => {
+        if (cancelled) return;
+        // Keeps a position that a live event moved further while this was loading.
+        setReads((previous) => {
+          let next: ReadPositions = new Map(result.members.map((member) => [member.userId, member.lastReadAt]));
+          for (const [userId, readAt] of previous) if (readAt) next = advanceRead(next, userId, readAt);
+          return next;
+        });
+      })
+      .catch(() => undefined); // One tick stays: "sent" is still true.
+    return () => {
+      cancelled = true;
+    };
+  }, [client, groupId, reloadNonce, memberKey]);
+
+  // Live messages while the tab is open.
+  useEffect(() => {
+    const typingTimers = new Map<string, ReturnType<typeof setTimeout>>();
+    const stopTyping = (userId: string) => {
+      clearTimeout(typingTimers.get(userId));
+      typingTimers.delete(userId);
+      setTypingIds((ids) => (ids.includes(userId) ? ids.filter((id) => id !== userId) : ids));
+    };
+    const socket = new ChatSocket({
+      groupId,
+      getUrl: getSocketUrl,
+      onEvent: ({ type, message }) => {
+        setMessages((previous) => mergeMessages(previous, [keepOwnVotes(previous, message)]));
+        if (type === 'MESSAGE_PINNED') {
+          setPinnedList((previous) => {
+            const without = previous.filter((item) => item.messageId !== message.messageId);
+            return [message, ...without];
+          });
+        } else if (type === 'MESSAGE_UNPINNED' || type === 'DELETED') {
+          setPinnedList((previous) => previous.filter((item) => item.messageId !== message.messageId));
+        } else if (type === 'MESSAGE_EDITED') {
+          setPinnedList((previous) =>
+            previous.map((item) => (item.messageId === message.messageId ? message : item)),
+          );
+        }
+        // A new expense or payment also changes what is left on the other expenses.
+        if (message.type === 'EXPENSE' || message.type === 'EVENT') refreshCards(message.type);
+        if (message.type === 'PAYMENT') {
+          refreshCards('PAYMENT');
+          refreshCards('EXPENSE');
+        }
+        // Whoever writes has read what came before.
+        if (type === 'MESSAGE' && message.senderId) {
+          const { senderId, createdAt } = message;
+          stopTyping(senderId);
+          setReads((previous) => advanceRead(previous, senderId, createdAt));
+        }
+      },
+      onRead: ({ userId, lastReadAt }) => setReads((previous) => advanceRead(previous, userId, lastReadAt)),
+      onTyping: ({ userId }) => {
+        clearTimeout(typingTimers.get(userId));
+        typingTimers.set(userId, setTimeout(() => stopTyping(userId), TYPING_SHOWN_MS));
+        setTypingIds((ids) => (ids.includes(userId) ? ids : [...ids, userId]));
+      },
+      onReaction: (event) => setMessages((previous) => applyReaction(previous, event)),
+      onPollUpdated: (event) => setMessages((previous) => applyPollUpdate(previous, event, currentUserIdRef.current)),
+      onCardsChanged: ({ cardType }) => refreshCards(cardType),
+      onStatus: setStatus,
+      onServerError: (message) => setLoadError(message),
+      onResubscribed: () => {
+        setReloadNonce((n) => n + 1);
+        refreshCards();
+      },
+    });
+    socketRef.current = socket;
+    socket.start();
+    return () => {
+      socketRef.current = null;
+      socket.stop();
+      typingTimers.forEach((timer) => clearTimeout(timer));
+      setTypingIds([]);
+    };
+  }, [groupId, getSocketUrl, refreshCards]);
+
+  // Keep the view at the newest message unless the user scrolled up to read; mark it read.
+  useEffect(() => {
+    const log = logRef.current;
+    if (log && stickToBottomRef.current) log.scrollTop = log.scrollHeight;
+    if (!loading) markRead(messages);
+  }, [messages, loading, markRead]);
+
+  // The list also changes height on its own: cards and photos load late, the composer grows, the
+  // typing bubble comes and goes. Someone reading older messages is not moved.
+  useEffect(() => {
+    const log = logRef.current;
+    const list = log?.querySelector('.cu-chat-list');
+    if (!log || !list || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      if (stickToBottomRef.current) log.scrollTop = log.scrollHeight;
+    });
+    observer.observe(log);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, []);
+  useLayoutEffect(() => {
+    const log = logRef.current;
+    if (log && stickToBottomRef.current) log.scrollTop = log.scrollHeight;
+  }, [typingIds]);
+
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') markRead(messages);
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [messages, markRead]);
+
+  // Decides whether the expense cards offer Settle; again when the user comes back to the chat.
+  useEffect(() => {
+    if (!isFlagOn('FEATURE_EXPENSE_CARDS')) return;
+    let latest = 0;
+    let cancelled = false;
+    const payments = createPaymentsClient(authorizedFetch, apiBaseUrl);
+    const load = () => {
+      const request = ++latest;
+      payments
+        .getEffectiveRule()
+        .catch((): PaymentRuleState => 'unavailable')
+        .then((rule) => {
+          if (!cancelled && request === latest) setPaymentRule(rule);
+        });
+    };
+    load();
+    window.addEventListener('focus', load);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('focus', load);
+    };
+  }, [authorizedFetch, apiBaseUrl]);
+
+  // Coming back to the chat picks up a rule changed meanwhile.
+  useEffect(() => {
+    const onFocus = () => {
+      void refreshRules();
+      refreshCards();
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [refreshRules, refreshCards]);
+
+  function jumpToNewest() {
+    stickToBottomRef.current = true;
+    const log = logRef.current;
+    log?.scrollTo({ top: log.scrollHeight, behavior: 'smooth' });
+  }
+
+  function jumpToMessage(messageId: string) {
+    stickToBottomRef.current = false;
+    setFoundId(messageId);
+    const shown = document.getElementById(`cu-msg-${messageId}`);
+    if (shown) shown.scrollIntoView({ block: 'center' });
+    else void loadUntil(messageId);
+  }
+
+  /** Loads older messages until {@code messageId} is there; the effect below then scrolls to it. */
+  async function loadUntil(messageId: string) {
+    if (loadingOlder) return;
+    setLoadingOlder(true);
+    try {
+      let before = nextBefore;
+      for (let page = 0; before && page < MAX_JUMP_PAGES; page += 1) {
+        const older = await client.listMessages(groupId, { before, limit: 100 });
+        const found = older.items.some((message) => message.messageId === messageId);
+        if (found) pendingJumpRef.current = messageId;
+        setMessages((previous) => mergeMessages(previous, older.items));
+        setHasMore(older.hasMore);
+        setNextBefore(older.nextBefore);
+        if (found) return;
+        before = older.nextBefore;
+      }
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Unable to load older messages.');
+    } finally {
+      setLoadingOlder(false);
+    }
+  }
+
+  useEffect(() => {
+    const messageId = pendingJumpRef.current;
+    const shown = messageId && document.getElementById(`cu-msg-${messageId}`);
+    if (!shown) return;
+    pendingJumpRef.current = null;
+    shown.scrollIntoView({ block: 'center' });
+  }, [messages]);
+
+  async function loadOlder() {
+    if (!nextBefore || loadingOlder) return;
+    setLoadingOlder(true);
+    stickToBottomRef.current = false;
+    try {
+      const page = await client.listMessages(groupId, { before: nextBefore, limit: PAGE_SIZE });
+      setMessages((previous) => mergeMessages(previous, page.items));
+      setHasMore(page.hasMore);
+      setNextBefore(page.nextBefore);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Unable to load older messages.');
+    } finally {
+      setLoadingOlder(false);
+    }
+  }
+
+  async function sendVoice({ file, durationMs }: VoiceClip, clientMessageId: string) {
+    try {
+      const uploaded = await client.uploadAttachment(groupId, file, 'VOICE');
+      const sent = await client.sendMessage(groupId, '', clientMessageId, replyingTo?.messageId, {
+        attachmentId: uploaded.attachmentId,
+        kind: uploaded.kind,
+        fileName: uploaded.fileName,
+        contentType: uploaded.contentType,
+        sizeBytes: uploaded.sizeBytes,
+        durationMs,
+      });
+      stickToBottomRef.current = true;
+      setMessages((previous) => mergeMessages(previous, [sent]));
+      setReplyingTo(null);
+    } catch (err) {
+      if (err instanceof ChatApiError && err.status === 403) {
+        await refreshRules();
+        onWriteForbidden?.();
+      }
+      throw err;
+    }
+  }
+
+  async function send() {
+    const check = checkDraft(draft, rules.maxMessageLength);
+    if (sending) return;
+    if (editingMessage) {
+      if (!check.ok) return;
+      setSending(true);
+      setSendError(null);
+      try {
+        const edited = await client.editMessage(groupId, editingMessage.messageId, check.body);
+        setMessages((previous) => mergeMessages(previous, [edited]));
+        setPinnedList((previous) =>
+          previous.map((item) => (item.messageId === edited.messageId ? edited : item)),
+        );
+        setEditingMessage(null);
+        setDraft('');
+      } catch (err) {
+        setSendError(err instanceof Error ? err.message : 'Unable to edit the message.');
+        if (err instanceof ChatApiError && err.status === 403) {
+          await refreshRules();
+          onWriteForbidden?.();
+        }
+      } finally {
+        setSending(false);
+      }
+      return;
+    }
+    if (staged) {
+      if (!check.ok && check.error !== null) return;
+      const caption = check.ok ? check.body : '';
+      setSending(true);
+      setSendError(null);
+      try {
+        const uploaded = await client.uploadAttachment(groupId, staged.file, staged.kind);
+        const sent = await client.sendMessage(groupId, caption, crypto.randomUUID(), replyingTo?.messageId, {
+          attachmentId: uploaded.attachmentId,
+          kind: uploaded.kind,
+          fileName: uploaded.fileName,
+          contentType: uploaded.contentType,
+          sizeBytes: uploaded.sizeBytes,
+        });
+        stickToBottomRef.current = true;
+        setMessages((previous) => mergeMessages(previous, [sent]));
+        setDraft('');
+        setReplyingTo(null);
+        clearStaged();
+      } catch (err) {
+        setSendError(err instanceof Error ? err.message : 'Unable to send the attachment.');
+        if (err instanceof ChatApiError && err.status === 403) {
+          await refreshRules();
+          onWriteForbidden?.();
+        }
+      } finally {
+        setSending(false);
+      }
+      return;
+    }
+    if (!check.ok) return;
+    // A retry of the same text after a failure reuses its ID, so it is never stored twice.
+    const pending =
+      pendingSendRef.current?.body === check.body && pendingSendRef.current.replyToId === replyingTo?.messageId
+        ? pendingSendRef.current
+        : { body: check.body, replyToId: replyingTo?.messageId, clientMessageId: crypto.randomUUID() };
+    pendingSendRef.current = pending;
+    setSending(true);
+    setSendError(null);
+    try {
+      const sent = await client.sendMessage(groupId, pending.body, pending.clientMessageId, pending.replyToId);
+      pendingSendRef.current = null;
+      stickToBottomRef.current = true;
+      setMessages((previous) => mergeMessages(previous, [sent]));
+      setDraft('');
+      setReplyingTo(null);
+    } catch (err) {
+      setSendError(err instanceof Error ? err.message : 'Unable to send the message.');
+      // Refused: chat may have just been turned off, so show it as read only right away.
+      if (err instanceof ChatApiError && err.status === 403) {
+        await refreshRules();
+        onWriteForbidden?.();
+      }
+    } finally {
+      setSending(false);
+    }
+  }
+
+  async function react(message: ChatMessageDto, emoji: string | null) {
+    if (!currentUserId) return;
+    const before = ownReaction(message, currentUserId);
+    const show = (shown: string | null) =>
+      setMessages((previous) => applyReaction(previous, { messageId: message.messageId, userId: currentUserId, emoji: shown }));
+    // Shown at once, and put back if Chat Service refuses.
+    show(emoji);
+    try {
+      await client.react(groupId, message.messageId, emoji);
+    } catch (err) {
+      show(before);
+      setSendError(err instanceof Error ? err.message : 'Unable to react to the message.');
+      if (err instanceof ChatApiError && err.status === 403) {
+        await refreshRules();
+        onWriteForbidden?.();
+      }
+    }
+  }
+
+  async function votePoll(message: ChatMessageDto, optionId: string) {
+    const previousPoll = message.poll;
+    if (!previousPoll || previousPoll.closed) return;
+    setMessages((previous) => applyOptimisticPollVote(previous, message.messageId, optionId));
+    try {
+      const updated = await client.votePoll(groupId, message.messageId, optionId);
+      setMessages((previous) =>
+        applyPollUpdate(previous, { messageId: message.messageId, poll: updated }, currentUserId),
+      );
+    } catch (err) {
+      setMessages((previous) =>
+        applyPollUpdate(previous, { messageId: message.messageId, poll: previousPoll }, currentUserId),
+      );
+      setSendError(err instanceof Error ? err.message : 'Unable to submit vote.');
+    }
+  }
+
+  async function createPoll(request: CreatePollRequest) {
+    const created = await client.createPoll(groupId, request);
+    stickToBottomRef.current = true;
+    setMessages((previous) => mergeMessages(previous, [created]));
+    onCloseCreatePoll?.();
+  }
+
+  function startEdit(target: ChatMessageDto | null) {
+    if (!target) {
+      setEditingMessage(null);
+      setDraft('');
+      return;
+    }
+    setReplyingTo(null);
+    setEditingMessage(target);
+    setDraft(target.body ?? '');
+  }
+
+  /** Without a duration: unpins. */
+  async function changePin(target: ChatMessageDto, duration: PinDuration | null) {
+    try {
+      const updated = duration
+        ? await client.pinMessage(groupId, target.messageId, duration)
+        : await client.unpinMessage(groupId, target.messageId);
+      setMessages((previous) => mergeMessages(previous, [updated]));
+      setPinnedList((previous) => {
+        if (updated.pinnedAt) {
+          return [updated, ...previous.filter((item) => item.messageId !== updated.messageId)];
+        }
+        return previous.filter((item) => item.messageId !== updated.messageId);
+      });
+    } catch (err) {
+      setSendError(err instanceof Error ? err.message : 'Unable to update pinned message.');
+    }
+  }
+
+  async function forwardConfirmed(target: ChatMessageDto, targetGroupId: string) {
+    await client.forwardMessage(groupId, target.messageId, targetGroupId);
+  }
+
+  const pinnedNow = pinnedList.filter((message) => isPinned(message, pinClock));
+  const activePinned = pinnedNow[0] ?? latestPinnedMessage(messages, pinClock);
+
+  // Looks again when the next pin ends, at most an hour later (long timers are not reliable).
+  useEffect(() => {
+    const ends = pinnedList
+      .filter((message) => message.pinnedUntil && isPinned(message, pinClock))
+      .map((message) => Date.parse(message.pinnedUntil!));
+    if (ends.length === 0) return;
+    const wait = Math.min(Math.max(Math.min(...ends) - Date.now(), 0) + 50, 3_600_000);
+    const timer = setTimeout(() => setPinClock(Date.now()), wait);
+    return () => clearTimeout(timer);
+  }, [pinnedList, pinClock]);
+
+  async function deleteConfirmed() {
+    const target = confirmDelete;
+    if (!target) return;
+    setDeletingId(target.messageId);
+    try {
+      const deleted = await client.deleteMessage(groupId, target.messageId);
+      setMessages((previous) => mergeMessages(previous, [deleted]));
+      setPinnedList((previous) => previous.filter((item) => item.messageId !== deleted.messageId));
+      if (editingMessage?.messageId === deleted.messageId) {
+        setEditingMessage(null);
+      }
+      setConfirmDelete(null);
+    } catch (err) {
+      setSendError(err instanceof Error ? err.message : 'Unable to delete the message.');
+      setConfirmDelete(null);
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
+  const rulesWritable =
+    rules.chatEnabled && (conversationKind !== 'DIRECT' || rules.directMessagesEnabled !== false);
+  const canWrite = rulesWritable && !readOnlyReason;
+  const voice = useVoiceRecorder({ enabled: canWrite, send: sendVoice, onError: setSendError });
+
+  return (
+    <div className="cu-chat-panel">
+      {searchOpen && (
+        <ChatSearch
+          messages={messages}
+          search={
+            isFlagOn('FEATURE_CHAT_SEARCH') ? (query, before) => client.searchMessages(groupId, query, before) : undefined
+          }
+          namesById={namesById}
+          currentUserId={currentUserId}
+          onPick={jumpToMessage}
+          onClose={() => {
+            setFoundId(null);
+            onCloseSearch?.();
+          }}
+        />
+      )}
+      <input
+        ref={photoInputRef}
+        type="file"
+        accept="image/jpeg,image/png,image/webp,image/gif"
+        className="cu-sr-only"
+        aria-label="Choose a photo to send in chat"
+        onChange={(event) => {
+          handleFileChosen('IMAGE', event.target.files?.[0]);
+          event.target.value = '';
+        }}
+      />
+      <input
+        ref={fileInputRef}
+        type="file"
+        className="cu-sr-only"
+        aria-label="Choose a file to send in chat"
+        onChange={(event) => {
+          handleFileChosen('FILE', event.target.files?.[0]);
+          event.target.value = '';
+        }}
+      />
+      <ChatView
+        logRef={logRef}
+        voice={isFlagOn('FEATURE_VOICE_MESSAGES') ? voice : undefined}
+        stagedAttachment={staged}
+        onClearStagedAttachment={clearStaged}
+        onPickAttachment={(kind) => {
+          if (kind === 'IMAGE') photoInputRef.current?.click();
+          else fileInputRef.current?.click();
+        }}
+        onLogScroll={(event) => {
+          const log = event.currentTarget;
+          const fromBottom = log.scrollHeight - log.scrollTop - log.clientHeight;
+          // Only scrolling up lets go of the end: a photo that loads also moves it away.
+          if (fromBottom < 80) stickToBottomRef.current = true;
+          else if (log.scrollTop < scrollTopRef.current) stickToBottomRef.current = false;
+          scrollTopRef.current = log.scrollTop;
+          setScrolledUp(fromBottom > 300);
+        }}
+        attachItems={attachItems}
+        highlightedId={foundId}
+        scrolledUp={scrolledUp}
+        onJumpToNewest={jumpToNewest}
+        readPositions={reads}
+        replyingTo={replyingTo}
+        onReply={
+          isFlagOn('FEATURE_MESSAGE_REPLIES')
+            ? (target) => {
+                if (target) setEditingMessage(null);
+                setReplyingTo(target);
+              }
+            : undefined
+        }
+        editingMessage={editingMessage}
+        onEdit={isFlagOn('FEATURE_EDIT_MESSAGE') ? startEdit : undefined}
+        onPinToggle={
+          isFlagOn('FEATURE_PIN_MESSAGE')
+            ? (target) => {
+                if (isPinned(target)) void changePin(target, null);
+                else setPinTarget(target);
+              }
+            : undefined
+        }
+        onShowPinnedList={() => {
+          setPinClock(Date.now());
+          setPinnedListOpen(true);
+        }}
+        typing={
+          isFlagOn('FEATURE_TYPING_INDICATOR')
+            ? typingIds.map((userId) => ({ userId, name: namesById.get(userId) ?? 'Someone' }))
+            : undefined
+        }
+        onForward={isFlagOn('FEATURE_FORWARD_MESSAGE') ? setForwardTarget : undefined}
+        pinnedMessage={activePinned}
+        canPin={canPin}
+        onOpenPinned={jumpToMessage}
+        onReact={
+          isFlagOn('FEATURE_MESSAGE_REACTIONS') && rules.chatEnabled
+            ? (message, emoji) => void react(message, emoji)
+            : undefined
+        }
+        onVotePoll={
+          (conversationKind !== 'DIRECT' || isFlagOn('FEATURE_DIRECT_CARDS')) && isFlagOn('FEATURE_POLLS') && canWrite
+            ? (message, optionId) => void votePoll(message, optionId)
+            : undefined
+        }
+        cardHost={cardHost}
+        onOpenQuote={jumpToMessage}
+        conversationKind={conversationKind}
+        readOnlyReason={readOnlyReason}
+        emptyDescription={emptyDescription}
+        messages={messages}
+        namesById={namesById}
+        currentUserId={currentUserId}
+        rules={rules}
+        status={status}
+        loading={loading}
+        loadError={loadError}
+        hasMore={hasMore}
+        loadingOlder={loadingOlder}
+        draft={draft}
+        sending={sending}
+        sendError={sendError}
+        deletingId={deletingId}
+        onLoadOlder={() => void loadOlder()}
+        onDraftChange={(text) => {
+          setDraft(text);
+          if (canWrite && text.trim() && isFlagOn('FEATURE_TYPING_INDICATOR')) socketRef.current?.typing();
+        }}
+        onSend={() => void send()}
+        onDelete={setConfirmDelete}
+        onDismissSendError={() => setSendError(null)}
+        onRetryLoad={() => {
+          setLoadError(null);
+          setReloadNonce((n) => n + 1);
+        }}
+      />
+      <Modal
+        open={confirmDelete !== null}
+        onClose={() => setConfirmDelete(null)}
+        title="Delete this message?"
+        subtitle={
+          conversationKind === 'DIRECT'
+            ? 'The other person will see “Message deleted” instead.'
+            : 'Everyone in the group will see “Message deleted” instead.'
+        }
+        size="sm"
+        footer={
+          <>
+            <Button variant="secondary" size="sm" onClick={() => setConfirmDelete(null)}>
+              Keep
+            </Button>
+            <Button
+              variant="danger"
+              size="sm"
+              loading={deletingId !== null}
+              onClick={() => void deleteConfirmed()}
+            >
+              Delete
+            </Button>
+          </>
+        }
+      >
+        <p className="cu-chat-confirm-body">{confirmDelete ? messagePreviewText(confirmDelete) : ''}</p>
+      </Modal>
+      <PinDurationModal
+        key={pinTarget?.messageId ?? 'none'}
+        message={pinTarget}
+        onClose={() => setPinTarget(null)}
+        onPin={async (target, duration) => {
+          await changePin(target, duration);
+          setPinTarget(null);
+        }}
+      />
+      <PinnedListModal
+        open={pinnedListOpen}
+        messages={pinnedNow}
+        senderName={(senderId) => senderLabel({ senderId }, namesById, currentUserId)}
+        canPin={canPin}
+        now={pinClock}
+        onClose={() => setPinnedListOpen(false)}
+        onOpen={jumpToMessage}
+        onUnpin={(target) => void changePin(target, null)}
+      />
+      <CreatePollModal open={createPollOpen} onClose={() => onCloseCreatePoll?.()} onSubmit={createPoll} />
+      <ForwardMessageModal
+        message={forwardTarget}
+        sourceGroupId={groupId}
+        onClose={() => setForwardTarget(null)}
+        onForward={forwardConfirmed}
+      />
+    </div>
+  );
+}

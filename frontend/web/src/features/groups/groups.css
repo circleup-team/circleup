@@ -29,8 +29,8 @@
   min-height: 40px;
   padding: 8px 12px;
   border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg);
+  border-radius: 10px;
+  background: var(--search-bg);
   color: var(--text-h);
   font-family: var(--sans);
   font-size: 0.92rem;
@@ -42,8 +42,8 @@
   min-height: 92px;
   padding: 10px 12px;
   border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg);
+  border-radius: 10px;
+  background: var(--search-bg);
   color: var(--text-h);
   font-family: var(--sans);
   font-size: 0.92rem;
@@ -138,18 +138,6 @@
   gap: 8px;
 }
 
-.cu-groups-member-form {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 10px;
-}
-
-.cu-groups-member-form-field {
-  flex: 1 1 240px;
-  min-width: 0;
-}
-
 .cu-skeleton {
   border-radius: 8px;
   background: linear-gradient(
@@ -238,6 +226,10 @@
   gap: 8px;
 }
 
+.cu-groups-mobile-card-actions:empty {
+  display: none;
+}
+
 @keyframes cu-skeleton-pulse {
   0% {
     background-position: 200% 0;
@@ -298,16 +290,6 @@
     flex: 1 1 120px;
   }
 
-  .cu-groups-member-form {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .cu-groups-member-form-field {
-    flex: 1 1 auto;
-  }
-
-  .cu-groups-member-form > .cu-btn,
   .cu-invite-actions > .cu-btn {
     width: 100%;
   }

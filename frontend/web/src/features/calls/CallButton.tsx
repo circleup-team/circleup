@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Badge, Button, useToast } from '../../components/ui/index.ts';
-import { formatApiErrorMessage } from '../groups/validation.ts';
-import { useCalls, useOptionalCalls } from './callsContext.ts';
-import { CallsApiError, type ActiveCallDto, type CallType } from './types.ts';
+import { Badge, Button, Icon } from '../../components/ui/index.ts';
+import { useOptionalCalls } from './callsContext.ts';
+import { useGroupCall } from './useGroupCall.ts';
+import type { ActiveCallDto, CallType } from './types.ts';
 import './calls.css';
 
 export interface CallButtonProps {
@@ -17,18 +16,22 @@ export interface CallButtonViewProps {
   starting?: CallType | null;
   onStart: (type: CallType) => void;
   onJoin: (callId: string) => void;
+  /** Little room: only "Join call" is shown; starting a call is in the header's menu. */
+  compact?: boolean;
 }
 
 /** Presentational part of {@link CallButton}: start buttons, or Join when the group has a call. */
-export function CallButtonView({ activeCall, loading = false, starting = null, onStart, onJoin }: CallButtonViewProps) {
+export function CallButtonView({ activeCall, loading = false, starting = null, onStart, onJoin, compact = false }: CallButtonViewProps) {
   if (activeCall && activeCall.status !== 'ENDED') {
     const inCall = activeCall.participantIds.length;
     const label = activeCall.type === 'VIDEO' ? 'Video call' : 'Audio call';
     return (
       <div className="cu-call-button-group" role="group" aria-label="Group call">
-        <Badge tone="success">
-          {activeCall.status === 'RINGING' ? `${label} ringing` : `${label} · ${inCall} in call`}
-        </Badge>
+        {!compact && (
+          <Badge tone="success">
+            {activeCall.status === 'RINGING' ? `${label} ringing` : `${label} · ${inCall} in call`}
+          </Badge>
+        )}
         <Button variant="primary" size="sm" onClick={() => onJoin(activeCall.callId)}>
           Join call
         </Button>
@@ -36,28 +39,32 @@ export function CallButtonView({ activeCall, loading = false, starting = null, o
     );
   }
 
+  if (compact) return null;
+
   return (
     <div className="cu-call-button-group" role="group" aria-label="Start a group call">
-      <Button
-        variant="secondary"
-        size="sm"
-        loading={starting === 'AUDIO'}
-        disabled={loading || starting !== null}
-        onClick={() => onStart('AUDIO')}
-        aria-label="Start audio call"
-      >
-        Audio call
-      </Button>
-      <Button
-        variant="primary"
-        size="sm"
-        loading={starting === 'VIDEO'}
+      <button
+        type="button"
+        className="cu-icon-btn"
+        aria-label="Start video call"
+        title="Video call"
+        aria-busy={starting === 'VIDEO'}
         disabled={loading || starting !== null}
         onClick={() => onStart('VIDEO')}
-        aria-label="Start video call"
       >
-        Video call
-      </Button>
+        <Icon name="video" />
+      </button>
+      <button
+        type="button"
+        className="cu-icon-btn"
+        aria-label="Start audio call"
+        title="Audio call"
+        aria-busy={starting === 'AUDIO'}
+        disabled={loading || starting !== null}
+        onClick={() => onStart('AUDIO')}
+      >
+        <Icon name="phone" />
+      </button>
     </div>
   );
 }
@@ -73,79 +80,13 @@ export function CallButton(props: CallButtonProps) {
 }
 
 function ConnectedCallButton({ groupId, initialActiveCall }: CallButtonProps) {
-  const { client, startCall, openCall, subscribe } = useCalls();
-  const { showToast } = useToast();
-  const [activeCall, setActiveCall] = useState<ActiveCallDto | null>(initialActiveCall ?? null);
-  const [loading, setLoading] = useState(initialActiveCall === undefined);
-  const [starting, setStarting] = useState<CallType | null>(null);
-  const [reloadNonce, setReloadNonce] = useState(0);
-
-  useEffect(() => {
-    if (initialActiveCall !== undefined && reloadNonce === 0) {
-      return;
-    }
-    let cancelled = false;
-    client
-      .getActiveCall(groupId)
-      .then((call) => {
-        if (!cancelled) setActiveCall(call);
-      })
-      .catch(() => {
-        if (!cancelled) setActiveCall(null);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [client, groupId, initialActiveCall, reloadNonce]);
-
-  useEffect(
-    () =>
-      subscribe((signal) => {
-        const signalGroup = signal.kind === 'ringing' ? signal.call.groupId : signal.groupId;
-        if (signalGroup === groupId) {
-          setReloadNonce((n) => n + 1);
-        }
-      }),
-    [subscribe, groupId],
-  );
-
-  const handleStart = useCallback(
-    async (type: CallType) => {
-      setStarting(type);
-      try {
-        await startCall(groupId, type);
-      } catch (err) {
-        if (err instanceof CallsApiError && err.status === 409) {
-          showToast({
-            tone: 'info',
-            title: 'Call already in progress',
-            message: 'This group already has a call. Join it instead.',
-          });
-          setReloadNonce((n) => n + 1);
-        } else {
-          showToast({
-            tone: 'danger',
-            title: 'Could not start call',
-            message: formatApiErrorMessage(err, 'Unable to start the call.'),
-          });
-        }
-      } finally {
-        setStarting(null);
-      }
-    },
-    [groupId, showToast, startCall],
-  );
-
+  const call = useGroupCall(groupId, initialActiveCall);
+  if (!call) return null;
+  const { picker, ...view } = call;
   return (
-    <CallButtonView
-      activeCall={activeCall}
-      loading={loading}
-      starting={starting}
-      onStart={(type) => void handleStart(type)}
-      onJoin={(callId) => openCall(callId, { autoJoin: true })}
-    />
+    <>
+      <CallButtonView {...view} />
+      {picker}
+    </>
   );
 }

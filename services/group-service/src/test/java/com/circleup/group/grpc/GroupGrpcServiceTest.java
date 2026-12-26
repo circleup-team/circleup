@@ -7,6 +7,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.circleup.group.blocks.UserBlockRepository;
 import com.circleup.group.group.GroupEntity;
 import com.circleup.group.group.GroupMemberEntity;
 import com.circleup.group.group.GroupMemberRepository;
@@ -19,11 +20,15 @@ import com.circleup.proto.group.GetGroupResponse;
 import com.circleup.proto.group.GetMemberIdsRequest;
 import com.circleup.proto.group.GetMemberIdsResponse;
 import com.circleup.proto.group.GroupServiceGrpc;
+import com.circleup.proto.group.IsBlockedRequest;
+import com.circleup.proto.group.IsBlockedResponse;
 import com.circleup.proto.group.IsMemberRequest;
 import com.circleup.proto.group.IsMemberResponse;
 import com.circleup.proto.group.NotifyGroupRequest;
 import com.circleup.proto.group.NotifyResponse;
 import com.circleup.proto.group.NotifyUsersRequest;
+import com.circleup.proto.group.SharesGroupRequest;
+import com.circleup.proto.group.SharesGroupResponse;
 import io.grpc.ManagedChannel;
 import io.grpc.Server;
 import io.grpc.Status;
@@ -46,6 +51,7 @@ class GroupGrpcServiceTest {
     private GroupMemberRepository groupMemberRepository;
     private GroupMemberCache groupMemberCache;
     private NotificationService notificationService;
+    private UserBlockRepository userBlockRepository;
     private Server server;
     private ManagedChannel channel;
     private GroupServiceGrpc.GroupServiceBlockingStub stub;
@@ -56,12 +62,16 @@ class GroupGrpcServiceTest {
         groupMemberRepository = mock(GroupMemberRepository.class);
         groupMemberCache = mock(GroupMemberCache.class);
         notificationService = mock(NotificationService.class);
+        userBlockRepository = mock(UserBlockRepository.class);
 
         GroupGrpcService service = new GroupGrpcService(
                 groupRepository,
                 groupMemberRepository,
                 groupMemberCache,
-                notificationService
+                notificationService,
+                userBlockRepository,
+                true,
+                true
         );
         String serverName = InProcessServerBuilder.generateName();
         server = InProcessServerBuilder.forName(serverName)
@@ -238,6 +248,133 @@ class GroupGrpcServiceTest {
                 .setTitle("Empty targets")
                 .setMessage("Body")
                 .setNotificationType("INFO")
+                .build()))
+                .isInstanceOf(StatusRuntimeException.class)
+                .extracting(ex -> ((StatusRuntimeException) ex).getStatus().getCode())
+                .isEqualTo(Status.Code.INVALID_ARGUMENT);
+    }
+
+    @Test
+    void sharesGroupReturnsSharedStatusHandlesSelfAndValidatesUuids() {
+        UUID userA = UUID.randomUUID();
+        UUID userB = UUID.randomUUID();
+        UUID outsider = UUID.randomUUID();
+
+        when(groupMemberRepository.existsSharedGroup(userA, userB)).thenReturn(true);
+        when(groupMemberRepository.existsSharedGroup(userA, outsider)).thenReturn(false);
+
+        SharesGroupResponse shared = stub.sharesGroup(SharesGroupRequest.newBuilder()
+                .setUserA(userA.toString())
+                .setUserB(userB.toString())
+                .build());
+        assertThat(shared.getSharesGroup()).isTrue();
+
+        SharesGroupResponse notShared = stub.sharesGroup(SharesGroupRequest.newBuilder()
+                .setUserA(userA.toString())
+                .setUserB(outsider.toString())
+                .build());
+        assertThat(notShared.getSharesGroup()).isFalse();
+
+        SharesGroupResponse selfCheck = stub.sharesGroup(SharesGroupRequest.newBuilder()
+                .setUserA(userA.toString())
+                .setUserB(userA.toString())
+                .build());
+        assertThat(selfCheck.getSharesGroup()).isFalse();
+        verifyNoInteractions(groupRepository);
+
+        assertThatThrownBy(() -> stub.sharesGroup(SharesGroupRequest.newBuilder()
+                .setUserA("bad-uuid")
+                .setUserB(userB.toString())
+                .build()))
+                .isInstanceOf(StatusRuntimeException.class)
+                .extracting(ex -> ((StatusRuntimeException) ex).getStatus().getCode())
+                .isEqualTo(Status.Code.INVALID_ARGUMENT);
+
+        assertThatThrownBy(() -> stub.sharesGroup(SharesGroupRequest.newBuilder()
+                .setUserA(userA.toString())
+                .setUserB("")
+                .build()))
+                .isInstanceOf(StatusRuntimeException.class)
+                .extracting(ex -> ((StatusRuntimeException) ex).getStatus().getCode())
+                .isEqualTo(Status.Code.INVALID_ARGUMENT);
+    }
+
+    @Test
+    void sharesGroupReturnsUnimplementedWhenFeatureFlagIsOff() throws Exception {
+        GroupGrpcService disabledService = new GroupGrpcService(
+                groupRepository,
+                groupMemberRepository,
+                groupMemberCache,
+                notificationService,
+                false
+        );
+        String disabledServerName = InProcessServerBuilder.generateName();
+        Server disabledServer = InProcessServerBuilder.forName(disabledServerName)
+                .directExecutor()
+                .addService(disabledService)
+                .build()
+                .start();
+        ManagedChannel disabledChannel = InProcessChannelBuilder.forName(disabledServerName)
+                .directExecutor()
+                .build();
+        try {
+            GroupServiceGrpc.GroupServiceBlockingStub disabledStub =
+                    GroupServiceGrpc.newBlockingStub(disabledChannel);
+            assertThatThrownBy(() -> disabledStub.sharesGroup(SharesGroupRequest.newBuilder()
+                    .setUserA(UUID.randomUUID().toString())
+                    .setUserB(UUID.randomUUID().toString())
+                    .build()))
+                    .isInstanceOf(StatusRuntimeException.class)
+                    .extracting(ex -> ((StatusRuntimeException) ex).getStatus().getCode())
+                    .isEqualTo(Status.Code.UNIMPLEMENTED);
+        } finally {
+            disabledChannel.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
+            disabledServer.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    void isBlockedReportsDirectionalAndSymmetricBlocksAndValidatesUuids() {
+        UUID userA = UUID.randomUUID();
+        UUID userB = UUID.randomUUID();
+        UUID userC = UUID.randomUUID();
+
+        when(userBlockRepository.existsByIdBlockerIdAndIdBlockedId(userA, userB)).thenReturn(true);
+        when(userBlockRepository.existsByIdBlockerIdAndIdBlockedId(userB, userA)).thenReturn(false);
+        when(userBlockRepository.existsByIdBlockerIdAndIdBlockedId(userA, userC)).thenReturn(false);
+        when(userBlockRepository.existsByIdBlockerIdAndIdBlockedId(userC, userA)).thenReturn(false);
+
+        IsBlockedResponse aBlocksB = stub.isBlocked(IsBlockedRequest.newBuilder()
+                .setUserA(userA.toString())
+                .setUserB(userB.toString())
+                .build());
+        assertThat(aBlocksB.getBlocked()).isTrue();
+        assertThat(aBlocksB.getBlockedByA()).isTrue();
+        assertThat(aBlocksB.getBlockedByB()).isFalse();
+
+        IsBlockedResponse bChecksA = stub.isBlocked(IsBlockedRequest.newBuilder()
+                .setUserA(userB.toString())
+                .setUserB(userA.toString())
+                .build());
+        assertThat(bChecksA.getBlocked()).isTrue();
+        assertThat(bChecksA.getBlockedByA()).isFalse();
+        assertThat(bChecksA.getBlockedByB()).isTrue();
+
+        IsBlockedResponse clear = stub.isBlocked(IsBlockedRequest.newBuilder()
+                .setUserA(userA.toString())
+                .setUserB(userC.toString())
+                .build());
+        assertThat(clear.getBlocked()).isFalse();
+
+        IsBlockedResponse self = stub.isBlocked(IsBlockedRequest.newBuilder()
+                .setUserA(userA.toString())
+                .setUserB(userA.toString())
+                .build());
+        assertThat(self.getBlocked()).isFalse();
+
+        assertThatThrownBy(() -> stub.isBlocked(IsBlockedRequest.newBuilder()
+                .setUserA("bad")
+                .setUserB(userB.toString())
                 .build()))
                 .isInstanceOf(StatusRuntimeException.class)
                 .extracting(ex -> ((StatusRuntimeException) ex).getStatus().getCode())

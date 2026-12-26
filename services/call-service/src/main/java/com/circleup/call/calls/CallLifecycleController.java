@@ -41,6 +41,16 @@ public class CallLifecycleController {
         return lifecycle.join(callId, user, request);
     }
 
+    /** Rings members who are not in the call. */
+    @PostMapping("/ring")
+    public RingResponse ring(
+            @AuthenticationPrincipal CurrentUser user,
+            @PathVariable UUID callId,
+            @Valid @RequestBody(required = false) RingRequest request
+    ) {
+        return lifecycle.ring(callId, user, request == null ? null : request.userIds());
+    }
+
     /** Turns down the ring. */
     @PostMapping("/decline")
     public CallDto decline(@AuthenticationPrincipal CurrentUser user, @PathVariable UUID callId) {

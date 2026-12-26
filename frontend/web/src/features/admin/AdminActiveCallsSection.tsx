@@ -237,8 +237,8 @@ export function AdminActiveCallsView({
       key: 'group',
       header: 'Group',
       render: (call) => (
-        <span className="cu-admin-mono cu-admin-id" title={call.groupId}>
-          {shortId(call.groupId)}
+        <span className="cu-admin-mono cu-admin-id" title={call.groupId ?? 'Direct 1:1 call'}>
+          {call.groupId ? shortId(call.groupId) : 'Direct'}
         </span>
       ),
     },
@@ -378,7 +378,9 @@ export function AdminActiveCallsView({
                       <Badge tone={call.type === 'VIDEO' ? 'accent' : 'neutral'}>{call.type}</Badge>{' '}
                       <CallStatusBadge call={call} nowMs={nowMs} />
                     </span>
-                    <span className="cu-admin-mono cu-admin-id">Group {shortId(call.groupId)}</span>
+                    <span className="cu-admin-mono cu-admin-id">
+                      {call.groupId ? `Group ${shortId(call.groupId)}` : 'Direct call'}
+                    </span>
                   </div>
                   <Button variant="secondary" size="sm" onClick={() => onInspect(call)}>
                     Inspect
@@ -427,8 +429,23 @@ export function AdminCallDetails({ call, nowMs }: { call: AdminCallDto; nowMs: n
       <dd>
         <CallStatusBadge call={call} nowMs={nowMs} /> for {formatElapsed(call.startedAt, nowMs)}
       </dd>
-      <dt>Group ID</dt>
-      <dd className="cu-admin-mono">{call.groupId}</dd>
+      {call.groupId ? (
+        <>
+          <dt>Group ID</dt>
+          <dd className="cu-admin-mono">{call.groupId}</dd>
+        </>
+      ) : (
+        <>
+          <dt>Scope</dt>
+          <dd>Direct (1:1)</dd>
+          {call.targetUserId && (
+            <>
+              <dt>Target user ID</dt>
+              <dd className="cu-admin-mono">{call.targetUserId}</dd>
+            </>
+          )}
+        </>
+      )}
       <dt>Started by</dt>
       <dd className="cu-admin-mono">{call.startedBy}</dd>
       <dt>Region · Org</dt>

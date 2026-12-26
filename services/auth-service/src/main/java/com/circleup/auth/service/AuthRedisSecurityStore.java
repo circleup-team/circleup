@@ -3,17 +3,20 @@ package com.circleup.auth.service;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
+import java.util.UUID;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
 /**
- * Manages Redis-backed access-token revocation ({@code auth:blacklist:{jti}}) and
+ * Manages Redis-backed access-token revocation ({@code auth:blacklist:{jti}}, and
+ * {@code auth:session-ended:{sessionId}} for every token of a signed-out device) and
  * login failure lockout counters ({@code auth:login-fail:{email}}).
  */
 @Service
 public class AuthRedisSecurityStore {
 
     public static final String BLACKLIST_PREFIX = "auth:blacklist:";
+    public static final String SESSION_ENDED_PREFIX = "auth:session-ended:";
     public static final String LOGIN_FAIL_PREFIX = "auth:login-fail:";
     public static final int MAX_FAILED_ATTEMPTS = 5;
     public static final Duration LOCKOUT_DURATION = Duration.ofMinutes(15);
@@ -40,6 +43,18 @@ public class AuthRedisSecurityStore {
             return false;
         }
         return Boolean.TRUE.equals(redisTemplate.hasKey(BLACKLIST_PREFIX + jti.trim()));
+    }
+
+    /** Kept for as long as an access token issued to the session just now can live. */
+    public void endSession(UUID sessionId, long accessTokenSeconds) {
+        redisTemplate.opsForValue().set(SESSION_ENDED_PREFIX + sessionId, "1", Duration.ofSeconds(accessTokenSeconds));
+    }
+
+    public boolean isSessionEnded(String sessionId) {
+        if (sessionId == null || sessionId.isBlank()) {
+            return false; // Issued before sessions were kept.
+        }
+        return Boolean.TRUE.equals(redisTemplate.hasKey(SESSION_ENDED_PREFIX + sessionId.trim()));
     }
 
     public boolean isLoginLocked(String normalizedEmail) {

@@ -9,6 +9,8 @@ RUN npm ci --omit=dev
 COPY proto/src/main/proto/media.proto /app/proto/src/main/proto/media.proto
 # group.proto: mTLS client of Group Service (IsMember) for group membership checks.
 COPY proto/src/main/proto/group.proto /app/proto/src/main/proto/group.proto
+# chat.proto: mTLS client of Chat Service (IsDirectParticipant) for attachments of direct chats.
+COPY proto/src/main/proto/chat.proto /app/proto/src/main/proto/chat.proto
 COPY services/media-service/migrations ./migrations
 COPY services/media-service/src ./src
 

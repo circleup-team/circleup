@@ -13,9 +13,12 @@ import com.circleup.call.rules.CallRuleService;
 import com.circleup.call.rules.EffectiveCallRules;
 import com.circleup.common.security.CurrentUser;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,6 +28,7 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 /**
@@ -49,10 +53,17 @@ public class CallLifecycleService {
     static final Set<String> ROLES_THAT_MAY_END = Set.of("OWNER", "ADMIN");
 
     static final String MSG_NOT_MEMBER = "You are not a member of this group";
+    static final String MSG_NOT_PARTICIPANT = "You are not a participant of this call";
     static final String MSG_CALLS_DISABLED = "Calls are turned off";
+    static final String MSG_DIRECT_CALLS_DISABLED = "Direct calls are turned off";
+    static final String MSG_BLOCKED = "You cannot join this call right now";
     static final String MSG_MAY_NOT_END =
             "Only the person who started the call or a group admin can end it for everyone";
+    static final String MSG_CHOOSE_MEMBERS = "Choose members of this group";
     static final String MSG_GROUP_UNAVAILABLE = "Could not reach Group Service. Try again";
+
+    /** The same person is not rung twice within this time, unless they declined. */
+    static final Duration RING_PAUSE = Duration.ofSeconds(10);
 
     private static final Logger log = LoggerFactory.getLogger(CallLifecycleService.class);
 
@@ -66,6 +77,8 @@ public class CallLifecycleService {
     private final CallPresence presence;
     private final CallEndAnnouncer endAnnouncer;
     private final Clock clock;
+    @Value("${FEATURE_CALL_MEMBERS:true}")
+    private boolean ringMembersEnabled = true;
 
     @Autowired
     public CallLifecycleService(
@@ -114,37 +127,33 @@ public class CallLifecycleService {
      */
     public CallDetailsDto getCall(UUID callId, UUID userId) {
         CallEntity call = find(callId);
-        requireMember(call.getGroupId(), userId);
+        requireCallAccess(call, userId);
         return store.details(callId).orElseThrow(CallLifecycleService::notFound);
     }
 
     /**
-     * Lets a member into the call and gives them a LiveKit token for its room (FR-CALL-03).
-     *
-     * <ol>
-     *   <li>The user must be a member of the group, and calls must be on both for them and for
-     *       the org and region the call was started in (R-CALL-1).</li>
-     *   <li>At most R-CALL-2 people can be in the call at once.</li>
-     *   <li>The token lets them publish the microphone, and the camera only in a video call while
-     *       R-CALL-4 allows video for both them and the call.</li>
-     *   <li>The first member other than the caller to join makes a ringing call active.</li>
-     * </ol>
-     *
-     * @throws CallException NOT_FOUND, FORBIDDEN, CONFLICT (ended or full), UNAVAILABLE
+     * Lets a member or direct-call participant into the call and gives them a LiveKit token.
      */
     public JoinCallResponse join(UUID callId, CurrentUser user, JoinCallRequest request) {
         CallEntity call = find(callId);
-        requireMember(call.getGroupId(), user.userId());
+        requireCallAccess(call, user.userId());
+        if (call.isDirect() && call.getTargetUserId() != null) {
+            requireNotBlocked(call.getStartedBy(), call.getTargetUserId());
+        }
         EffectiveCallRules userRules = ruleService.getEffectiveRules(user.orgId(), user.region());
         EffectiveCallRules callRules = ruleService.getEffectiveRules(call.getOrgId(), call.getRegion());
         if (!userRules.callsEnabled() || !callRules.callsEnabled()) {
             throw new CallException(Reason.FORBIDDEN, MSG_CALLS_DISABLED);
         }
+        if (call.isDirect() && (!userRules.directCallsEnabled() || !callRules.directCallsEnabled())) {
+            throw new CallException(Reason.FORBIDDEN, MSG_DIRECT_CALLS_DISABLED);
+        }
         boolean videoPermitted = videoPermitted(call, userRules, callRules);
+        int maxParticipants = call.isDirect() ? 2 : callRules.maxParticipants();
 
         CallStateStore.Joined joined = store.join(callId, user.userId(),
                 request == null ? JoinCallRequest.DEFAULTS : request,
-                callRules.maxParticipants(), videoPermitted, now());
+                maxParticipants, videoPermitted, now());
         presence.joined(callId, user.userId());
 
         List<String> sources = new ArrayList<>(List.of(LiveKitTokenSigner.SOURCE_MICROPHONE));
@@ -152,8 +161,7 @@ public class CallLifecycleService {
             sources.add(LiveKitTokenSigner.SOURCE_CAMERA);
         }
         Map<String, String> metadata = new LinkedHashMap<>();
-        metadata.put("callId", callId.toString());
-        metadata.put("groupId", call.getGroupId().toString());
+        call.writeContextTo(metadata);
         JoinToken token = tokenSigner.joinToken(call.getRoomName(), user.userId().toString(), metadata, sources,
                 liveKitProperties.joinTokenTtl());
 
@@ -168,6 +176,53 @@ public class CallLifecycleService {
     }
 
     /**
+     * Rings people who are not in the call: those who declined, left or did not answer, and members
+     * of the group who were not called. Only someone in the call can do this.
+     *
+     * @param userIds whom to ring; null for everyone who is not in the call
+     * @throws IllegalArgumentException if one of them cannot be in this call
+     * @throws CallException NOT_FOUND, FORBIDDEN, CONFLICT (ended, or not in the call), UNAVAILABLE
+     */
+    public RingResponse ring(UUID callId, CurrentUser user, List<UUID> userIds) {
+        if (!ringMembersEnabled) {
+            throw new CallException(Reason.NOT_FOUND, "Ringing again is switched off");
+        }
+        CallEntity call = find(callId);
+        requireCallAccess(call, user.userId());
+        if (!ruleService.getEffectiveRules(user.orgId(), user.region()).callsEnabled()) {
+            throw new CallException(Reason.FORBIDDEN, MSG_CALLS_DISABLED);
+        }
+        Set<UUID> others;
+        if (call.isDirect()) {
+            requireNotBlocked(call.getStartedBy(), call.getTargetUserId());
+            others = new HashSet<>(Set.of(call.getStartedBy(), call.getTargetUserId()));
+        } else {
+            try {
+                others = new HashSet<>(groupService.getMemberIds(call.getGroupId()));
+            } catch (GroupServiceException ex) {
+                log.warn("Could not list the members of group {}", call.getGroupId(), ex);
+                throw new CallException(Reason.UNAVAILABLE, MSG_GROUP_UNAVAILABLE, ex);
+            }
+        }
+        others.remove(user.userId());
+        Collection<UUID> targets = userIds == null ? others : userIds;
+        if (!others.containsAll(targets)) {
+            throw new IllegalArgumentException(MSG_CHOOSE_MEMBERS);
+        }
+
+        Instant now = now();
+        List<UUID> rung = store.ringAgain(callId, user.userId(), targets, now.minus(RING_PAUSE), now);
+        if (!rung.isEmpty()) {
+            Map<String, String> data = CallService.ringData(call);
+            data.put("rungBy", user.userId().toString());
+            notifyUsers(rung, CallService.RING_NOTIFICATION_TYPE, CallService.ringTitle(call),
+                    CallService.ringMessage(call), data);
+            log.info("{} rang {} people for call {}", user.userId(), rung.size(), callId);
+        }
+        return new RingResponse(rung);
+    }
+
+    /**
      * Turns down the ring (FR-CALL-04). The caller is told; if the call is still ringing and every
      * other member has declined, it ends. Declining twice, or declining a call that has ended,
      * changes nothing.
@@ -176,8 +231,17 @@ public class CallLifecycleService {
      */
     public CallDto decline(UUID callId, UUID userId) {
         CallEntity call = find(callId);
-        requireMember(call.getGroupId(), userId);
-        Set<UUID> memberIds = call.getStatus() == CallStatus.RINGING ? memberIdsOrNull(call.getGroupId()) : null;
+        requireCallAccess(call, userId);
+        Set<UUID> memberIds;
+        if (call.getStatus() != CallStatus.RINGING) {
+            memberIds = null;
+        } else if (call.isDirect()) {
+            memberIds = call.getTargetUserId() == null
+                    ? Set.of(call.getStartedBy())
+                    : Set.of(call.getStartedBy(), call.getTargetUserId());
+        } else {
+            memberIds = memberIdsOrNull(call.getGroupId());
+        }
 
         CallStateStore.Outcome outcome = store.decline(callId, userId, memberIds, now());
         CallEntity after = outcome.call();
@@ -185,8 +249,11 @@ public class CallLifecycleService {
             log.info("{} declined call {}", userId, callId);
             Map<String, String> data = callData(after);
             data.put("userId", userId.toString());
-            notifyUsers(List.of(after.getStartedBy()), DECLINED_NOTIFICATION_TYPE, "Call declined",
-                    "A member declined your call", data);
+            String declineText = after.isDirect() ? "Call declined" : "A member declined your call";
+            if (!userId.equals(after.getStartedBy())) {
+                notifyUsers(List.of(after.getStartedBy()), DECLINED_NOTIFICATION_TYPE, "Call declined",
+                        declineText, data);
+            }
         }
         if (outcome.ended()) {
             endAnnouncer.callEnded(after, null);
@@ -207,7 +274,7 @@ public class CallLifecycleService {
         if (!outcome.changed()) {
             // Someone removed from the group can still leave a call they are in, but nobody else
             // may learn about the call this way.
-            requireMember(call.getGroupId(), userId);
+            requireCallAccess(call, userId);
             return CallDto.from(after);
         }
 
@@ -226,19 +293,25 @@ public class CallLifecycleService {
     }
 
     /**
-     * Ends the call for everyone (FR-CALL-06): the caller or an owner or admin of the group may.
-     * Everyone is disconnected and the group is told. Ending a call that has ended changes nothing.
+     * Ends the call for everyone (FR-CALL-06): the caller, an owner/admin of the group, or either
+     * participant of a direct call may.
      *
      * @throws CallException NOT_FOUND, FORBIDDEN, UNAVAILABLE
      */
     public CallDto end(UUID callId, UUID userId) {
         CallEntity call = find(callId);
-        Optional<String> role = memberRole(call.getGroupId(), userId);
-        if (role.isEmpty()) {
-            throw new CallException(Reason.FORBIDDEN, MSG_NOT_MEMBER);
-        }
-        if (!userId.equals(call.getStartedBy()) && !ROLES_THAT_MAY_END.contains(role.get())) {
-            throw new CallException(Reason.FORBIDDEN, MSG_MAY_NOT_END);
+        if (call.isDirect()) {
+            if (!call.isParticipant(userId)) {
+                throw new CallException(Reason.FORBIDDEN, MSG_NOT_PARTICIPANT);
+            }
+        } else {
+            Optional<String> role = memberRole(call.getGroupId(), userId);
+            if (role.isEmpty()) {
+                throw new CallException(Reason.FORBIDDEN, MSG_NOT_MEMBER);
+            }
+            if (!userId.equals(call.getStartedBy()) && !ROLES_THAT_MAY_END.contains(role.get())) {
+                throw new CallException(Reason.FORBIDDEN, MSG_MAY_NOT_END);
+            }
         }
 
         CallStateStore.Outcome outcome = store.endByUser(callId, userId, now());
@@ -281,6 +354,29 @@ public class CallLifecycleService {
         return new CallException(Reason.NOT_FOUND, CallStateStore.MSG_CALL_NOT_FOUND);
     }
 
+    private void requireCallAccess(CallEntity call, UUID userId) {
+        if (call.isDirect()) {
+            if (!call.isParticipant(userId)) {
+                throw new CallException(Reason.FORBIDDEN, MSG_NOT_PARTICIPANT);
+            }
+            return;
+        }
+        requireMember(call.getGroupId(), userId);
+    }
+
+    private void requireNotBlocked(UUID userA, UUID userB) {
+        boolean blocked;
+        try {
+            blocked = groupService.isBlocked(userA, userB);
+        } catch (GroupServiceException ex) {
+            log.warn("Could not check block state between {} and {}", userA, userB, ex);
+            throw new CallException(Reason.UNAVAILABLE, MSG_GROUP_UNAVAILABLE, ex);
+        }
+        if (blocked) {
+            throw new CallException(Reason.FORBIDDEN, MSG_BLOCKED);
+        }
+    }
+
     private void requireMember(UUID groupId, UUID userId) {
         if (memberRole(groupId, userId).isEmpty()) {
             throw new CallException(Reason.FORBIDDEN, MSG_NOT_MEMBER);
@@ -316,8 +412,7 @@ public class CallLifecycleService {
 
     private static Map<String, String> callData(CallEntity call) {
         Map<String, String> data = new LinkedHashMap<>();
-        data.put("callId", call.getId().toString());
-        data.put("groupId", call.getGroupId().toString());
+        call.writeContextTo(data);
         return data;
     }
 

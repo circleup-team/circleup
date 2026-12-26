@@ -115,6 +115,7 @@ Synchronous service-to-service queries and lifecycle side-effects use **Proto3 g
 | `location.proto` (`circleup.location.v1.LocationService`) | `location-service` | `9085` | `GetRules`, `StopUserShares` | `group-service` (cleanup on member remove/leave & group delete) |
 | `expense.proto` (`circleup.expense.v1.ExpenseService`) | `expense-service` | `9086` | `GetRules`, `HasUnsettledBalances`, `GetGroupBalanceSummary`, `CancelGroupExpenses` | `group-service` |
 | `group.proto` (`circleup.group.GroupService`) | `group-service` | `9087` | `IsMember`, `GetMemberIds`, `GetGroup`, `NotifyUsers`, `NotifyGroup`, `GetRules` | `call-service`, `events-service`, `location-service`, `media-service`, `expense-service` |
+| `chat.proto` (`circleup.chat.v1.ChatService`) | `chat-service` | `9088` | `GetRules`, `PostSystemMessage`, `PostDirectCallSystemMessage`, `PostCardMessage`, `CardsChanged`, `IsDirectParticipant` | `call-service`, `expense-service`, `media-service` |
 
 ### Key Cross-Service Flows
 

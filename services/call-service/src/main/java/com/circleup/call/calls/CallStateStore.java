@@ -3,11 +3,13 @@ package com.circleup.call.calls;
 import com.circleup.call.exception.CallException;
 import com.circleup.call.exception.CallException.Reason;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,21 +30,25 @@ public class CallStateStore {
     static final String MSG_CALL_FULL = "This call is full";
     static final String MSG_NOT_IN_CALL = "You are not in this call";
     static final String MSG_VIDEO_NOT_ALLOWED = "Video is not allowed in this call";
+    static final String MSG_RING_NOT_IN_CALL = "Join the call to ring someone";
     static final String MSG_CALLER_CANNOT_DECLINE = "You started this call. End it instead";
     static final String MSG_IN_CALL_CANNOT_DECLINE = "You are in this call. Leave it instead";
 
     private final CallRepository calls;
     private final CallParticipantRepository participants;
     private final CallDeclineRepository declines;
+    private final CallRingStore rings;
 
     public CallStateStore(
             CallRepository calls,
             CallParticipantRepository participants,
-            CallDeclineRepository declines
+            CallDeclineRepository declines,
+            CallRingStore rings
     ) {
         this.calls = calls;
         this.participants = participants;
         this.declines = declines;
+        this.rings = rings;
     }
 
     /** The user's stay in the call after joining it. */
@@ -63,7 +69,8 @@ public class CallStateStore {
                 CallDto.from(call),
                 participants.findByCallIdAndLeftAtIsNullOrderByJoinedAtAsc(callId).stream()
                         .map(ParticipantDto::from)
-                        .toList()));
+                        .toList(),
+                rings.findAway(callId)));
     }
 
     /**
@@ -113,7 +120,8 @@ public class CallStateStore {
 
     /**
      * Records that the user turned down the ring (FR-CALL-04). The call ends when it is still
-     * ringing and every member other than the caller has declined.
+     * ringing and every member other than the caller has declined, or every one of those the
+     * caller chose.
      *
      * @param memberIds the group's members, or null if they could not be fetched; then the call
      *                  is never ended here
@@ -125,7 +133,8 @@ public class CallStateStore {
         if (call.isEnded()) {
             return new Outcome(call, false, false);
         }
-        if (userId.equals(call.getStartedBy())) {
+        // The caller is only ever rung by the others, after leaving a call that goes on.
+        if (userId.equals(call.getStartedBy()) && !rings.findUserIds(callId).contains(userId)) {
             throw new CallException(Reason.CONFLICT, MSG_CALLER_CANNOT_DECLINE);
         }
         if (participants.findByCallIdAndUserIdAndLeftAtIsNull(callId, userId).isPresent()) {
@@ -141,12 +150,51 @@ public class CallStateStore {
         if (call.getStatus() == CallStatus.RINGING && memberIds != null) {
             Set<UUID> others = new HashSet<>(memberIds);
             others.remove(call.getStartedBy());
+            if (!call.ringsEveryone()) {
+                others.retainAll(rings.findUserIds(callId));
+            }
             if (!others.isEmpty() && declines.findUserIdsByCallId(callId).containsAll(others)) {
                 end(call, CallEndReason.EVERYONE_DECLINED, null, now);
                 return new Outcome(call, recorded, true);
             }
         }
         return new Outcome(call, recorded, false);
+    }
+
+    /**
+     * Notes that someone in the call rings others again. Their decline no longer counts, and a call
+     * that nobody has answered keeps ringing for another full ring.
+     *
+     * @param rungAfter those rung later than this are left alone, so that phones are not rung in a row
+     * @return whom to ring: {@code targets} without those in the call and those rung just now
+     * @throws CallException NOT_FOUND, CONFLICT if the call has ended or the user is not in it
+     */
+    @Transactional
+    public List<UUID> ringAgain(UUID callId, UUID userId, Collection<UUID> targets, Instant rungAfter, Instant now) {
+        CallEntity call = lock(callId);
+        if (call.isEnded()) {
+            throw new CallException(Reason.CONFLICT, MSG_CALL_ENDED);
+        }
+        Set<UUID> present = new HashSet<>();
+        participants.findByCallIdAndLeftAtIsNullOrderByJoinedAtAsc(callId)
+                .forEach(participant -> present.add(participant.getUserId()));
+        if (!present.contains(userId)) {
+            throw new CallException(Reason.CONFLICT, MSG_RING_NOT_IN_CALL);
+        }
+        // Someone who has declined that ring, or answered it and left, may be rung again at once.
+        Set<UUID> justRung = rings.findAway(callId).stream()
+                .filter(away -> away.stillRingingAfter(rungAfter))
+                .map(AwayMemberDto::userId)
+                .collect(Collectors.toSet());
+        List<UUID> ringing = targets.stream().distinct()
+                .filter(target -> !present.contains(target) && !justRung.contains(target))
+                .toList();
+        if (!ringing.isEmpty()) {
+            declines.deleteAllById(ringing.stream().map(target -> new CallDeclineEntity.Key(callId, target)).toList());
+            rings.save(callId, ringing, now);
+            call.rungAgain(now);
+        }
+        return ringing;
     }
 
     /**

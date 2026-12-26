@@ -35,6 +35,12 @@ public class EventEntity {
     @Column(name = "location", length = 500)
     private String location;
 
+    @Column(name = "latitude")
+    private Double latitude;
+
+    @Column(name = "longitude")
+    private Double longitude;
+
     @Column(name = "starts_at", nullable = false)
     private Instant startsAt;
 
@@ -89,6 +95,8 @@ public class EventEntity {
         this.title = details.title();
         this.description = details.description();
         this.location = details.location();
+        this.latitude = details.latitude();
+        this.longitude = details.longitude();
         this.startsAt = details.startsAt();
         this.endsAt = details.endsAt();
         this.updatedAt = now;
@@ -124,6 +132,14 @@ public class EventEntity {
 
     public String getLocation() {
         return location;
+    }
+
+    public Double getLatitude() {
+        return latitude;
+    }
+
+    public Double getLongitude() {
+        return longitude;
     }
 
     public Instant getStartsAt() {

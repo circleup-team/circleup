@@ -18,6 +18,7 @@ export function AdminCallRulesSection({ client }: AdminCallRulesSectionProps) {
         maxParticipants: values.maxParticipants as number | null,
         maxDurationMinutes: values.maxDurationMinutes as number | null,
         videoAllowed: values.videoAllowed as boolean | null,
+        directCallsEnabled: values.directCallsEnabled as boolean | null,
       }),
     [client],
   );

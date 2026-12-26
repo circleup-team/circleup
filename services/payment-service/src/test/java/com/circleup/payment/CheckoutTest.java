@@ -177,6 +177,24 @@ class CheckoutTest {
     }
 
     @Test
+    void readsTheRuleOfAnyRegionOrOrgNameUsersCanRegisterWith() {
+        var rules = new PaymentRulesController(db, checkout);
+        var inSouth = new CurrentUser(UUID.randomUUID(), "USER", "in-south", "org-demo");
+        var tamilNadu = new CurrentUser(UUID.randomUUID(), "USER", "Tamil Nadu", null);
+        // Without a rule of their own both follow GLOBAL.
+        assertTrue(rules.effective(inSouth).paymentsEnabled());
+        assertTrue(rules.effective(tamilNadu).paymentsEnabled());
+
+        db.update("INSERT INTO rules(scope_type,scope_id,payments_enabled,max_amount_cents) VALUES('REGION','in-south',false,1)");
+        db.update("INSERT INTO rules(scope_type,scope_id,payments_enabled,max_amount_cents) VALUES('REGION','Tamil Nadu',false,1)");
+        assertFalse(rules.effective(inSouth).paymentsEnabled());
+        assertFalse(rules.effective(tamilNadu).paymentsEnabled());
+
+        db.update("INSERT INTO rules(scope_type,scope_id,payments_enabled,max_amount_cents) VALUES('ORG','org-demo',true,500)");
+        assertEquals(new PaymentRulesController.Values(true, 500L), rules.effective(inSouth));
+    }
+
+    @Test
     void readsEffectiveLimitsAndRejectsInvalidAdminRules() {
         var rules = new PaymentRulesController(db, checkout);
         assertEquals(1, rules.list().size());

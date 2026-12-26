@@ -31,6 +31,7 @@ import com.circleup.group.group.GroupMemberRepository;
 import com.circleup.group.group.GroupRepository;
 import com.circleup.group.group.GroupRequestExceptionHandler;
 import com.circleup.group.group.GroupRole;
+import com.circleup.group.group.UserAccountLookup;
 import com.circleup.group.grpc.GroupMemberCache;
 import com.circleup.group.invites.CreateInviteRequest;
 import com.circleup.group.invites.InviteChannel;
@@ -101,6 +102,7 @@ class GroupTcGrpPart5InvitesRulesAndCacheTest {
     private RedisRulesCache rulesCache;
     private RulesService rulesService;
     private GroupMemberCache groupMemberCache;
+    private UserAccountLookup userAccountLookup;
     private InviteService inviteService;
     private MockMvc mockMvc;
 
@@ -112,6 +114,8 @@ class GroupTcGrpPart5InvitesRulesAndCacheTest {
         groupMemberRepository = mock(GroupMemberRepository.class);
         ruleRepository = mock(RuleRepository.class);
         auditLogRepository = mock(AuditLogRepository.class);
+        userAccountLookup = mock(UserAccountLookup.class);
+        when(userAccountLookup.getAccountCreatedAt(any())).thenReturn(Instant.now().minus(Duration.ofHours(25)));
         redisTemplate = mock(StringRedisTemplate.class);
         valueOperations = mock(ValueOperations.class);
         setOperations = mock(SetOperations.class);
@@ -139,7 +143,8 @@ class GroupTcGrpPart5InvitesRulesAndCacheTest {
                 groupRepository,
                 groupMemberRepository,
                 rulesService,
-                groupMemberCache
+                groupMemberCache,
+                userAccountLookup
         );
 
         InviteController inviteController = new InviteController(inviteService);
@@ -339,27 +344,14 @@ class GroupTcGrpPart5InvitesRulesAndCacheTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.status").value(403));
 
-        // Missing or future account creation date rejected on accept -> 400
-        authenticate(targetUserId, "USER");
-        mockMvc.perform(post("/api/invites/{tokenOrId}/accept", "tok-directed")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{}"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value("userAccountCreatedAt is required"));
-
-        assertThatThrownBy(() -> inviteService.acceptInvite(
-                "tok-directed",
-                targetUserId,
-                Instant.now().plusSeconds(300)
-        )).isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("future");
-
         // Boundary 1: memberCount == maxGroupSize (3 == 3) rejects with FAILED_PRECONDITION
+        authenticate(targetUserId, "USER");
         when(groupMemberRepository.existsByGroupIdAndUserId(groupId, targetUserId)).thenReturn(false);
         when(groupMemberRepository.countByGroupId(groupId)).thenReturn(3L);
         Instant eligibleCreatedAt = Instant.now().minus(Duration.ofHours(25));
+        when(userAccountLookup.getAccountCreatedAt(targetUserId)).thenReturn(eligibleCreatedAt);
 
-        assertThatThrownBy(() -> inviteService.acceptInvite("tok-directed", targetUserId, eligibleCreatedAt))
+        assertThatThrownBy(() -> inviteService.acceptInvite("tok-directed", targetUserId))
                 .isInstanceOf(StatusRuntimeException.class)
                 .satisfies(ex -> {
                     StatusRuntimeException sre = (StatusRuntimeException) ex;
@@ -367,10 +359,11 @@ class GroupTcGrpPart5InvitesRulesAndCacheTest {
                     assertThat(sre.getStatus().getDescription()).contains("maximum size of 3");
                 });
 
-        // Boundary 2: accountAge slightly under 24h (23h 59m) rejected even when memberCount = maxGroupSize - 1
+        // Boundary 2: accountAge slightly under 24h (23h 59m) rejected even if forged date is sent
         when(groupMemberRepository.countByGroupId(groupId)).thenReturn(2L);
         Instant tooYoungCreatedAt = Instant.now().minus(Duration.ofHours(23).plusMinutes(59));
-        assertThatThrownBy(() -> inviteService.acceptInvite("tok-directed", targetUserId, tooYoungCreatedAt))
+        when(userAccountLookup.getAccountCreatedAt(targetUserId)).thenReturn(tooYoungCreatedAt);
+        assertThatThrownBy(() -> inviteService.acceptInvite("tok-directed", targetUserId, eligibleCreatedAt))
                 .isInstanceOf(StatusRuntimeException.class)
                 .satisfies(ex -> {
                     StatusRuntimeException sre = (StatusRuntimeException) ex;
@@ -379,8 +372,9 @@ class GroupTcGrpPart5InvitesRulesAndCacheTest {
                 });
 
         // Boundary 3: userGroupCount == maxGroupsPerUser (5 == 5) rejected
+        when(userAccountLookup.getAccountCreatedAt(targetUserId)).thenReturn(eligibleCreatedAt);
         when(groupMemberRepository.countByUserId(targetUserId)).thenReturn(5L);
-        assertThatThrownBy(() -> inviteService.acceptInvite("tok-directed", targetUserId, eligibleCreatedAt))
+        assertThatThrownBy(() -> inviteService.acceptInvite("tok-directed", targetUserId))
                 .isInstanceOf(StatusRuntimeException.class)
                 .satisfies(ex -> {
                     StatusRuntimeException sre = (StatusRuntimeException) ex;
@@ -397,8 +391,7 @@ class GroupTcGrpPart5InvitesRulesAndCacheTest {
         String memberCacheKey = GroupMemberCache.cacheKey(groupId);
         when(redisTemplate.hasKey(memberCacheKey)).thenReturn(true);
 
-        mockMvc.perform(post("/api/invites/{tokenOrId}/accept", inviteUuid)
-                        .header("X-User-Created-At", eligibleCreatedAt.toString()))
+        mockMvc.perform(post("/api/invites/{tokenOrId}/accept", inviteUuid))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("ACCEPTED"))
                 .andExpect(jsonPath("$.inviteeUserId").value(targetUserId.toString()));

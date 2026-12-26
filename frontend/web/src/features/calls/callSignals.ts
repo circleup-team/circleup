@@ -54,14 +54,17 @@ export function parseCallSignal(raw: unknown, nowMs: number = Date.now()): CallS
   }
   const data = notification.data && typeof notification.data === 'object' ? notification.data : {};
   const callId = readString(data, 'callId');
+  const callScope = readString(data, 'callScope') === 'DIRECT' ? 'DIRECT' : undefined;
   const groupId = readString(data, 'groupId') ?? notification.groupId ?? null;
-  if (!callId || !groupId) {
+  const targetUserId = readString(data, 'targetUserId');
+  if (!callId || (!groupId && callScope !== 'DIRECT')) {
     return null;
   }
 
   switch (notification.notificationType) {
     case 'CALL_RINGING': {
-      const startedBy = readString(data, 'startedBy');
+      // Rung again by someone in the call, who need not be the one who started it.
+      const startedBy = readString(data, 'rungBy') ?? readString(data, 'startedBy');
       if (!startedBy) {
         return null;
       }
@@ -73,9 +76,11 @@ export function parseCallSignal(raw: unknown, nowMs: number = Date.now()): CallS
         callType,
         startedBy,
         eventId: readString(data, 'eventId'),
+        ...(callScope ? { callScope } : {}),
+        ...(callScope === 'DIRECT' && targetUserId ? { targetUserId } : {}),
         notificationId: notification.id ?? null,
         title: notification.title || (callType === 'VIDEO' ? 'Incoming video call' : 'Incoming audio call'),
-        message: notification.message || 'Tap to join the group call',
+        message: notification.message || (callScope === 'DIRECT' ? 'Tap to answer' : 'Tap to join the group call'),
         receivedAt: Number.isFinite(createdAtMs) ? Math.min(createdAtMs, nowMs) : nowMs,
       };
       return { kind: 'ringing', call };
@@ -86,8 +91,9 @@ export function parseCallSignal(raw: unknown, nowMs: number = Date.now()): CallS
         kind: 'ended',
         callId,
         groupId,
+        ...(callScope ? { callScope } : {}),
         endReason: reason && (END_REASONS as readonly string[]).includes(reason) ? (reason as CallEndReason) : null,
-        message: notification.message || 'The group call has ended',
+        message: notification.message || (callScope === 'DIRECT' ? 'The call has ended' : 'The group call has ended'),
       };
     }
     case 'CALL_DECLINED':
@@ -95,8 +101,9 @@ export function parseCallSignal(raw: unknown, nowMs: number = Date.now()): CallS
         kind: 'declined',
         callId,
         groupId,
+        ...(callScope ? { callScope } : {}),
         userId: readString(data, 'userId'),
-        message: notification.message || 'A member declined the call',
+        message: notification.message || (callScope === 'DIRECT' ? 'Call declined' : 'A member declined the call'),
       };
     default:
       return null;

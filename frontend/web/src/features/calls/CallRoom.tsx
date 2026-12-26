@@ -1,27 +1,20 @@
 import {
   ConnectionStateToast,
   ControlBar,
-  GridLayout,
   LayoutContextProvider,
   LiveKitRoom,
-  ParticipantTile,
   RoomAudioRenderer,
   StartAudio,
-  useEnsureTrackRef,
-  useIsMuted,
-  useIsSpeaking,
   useLocalParticipant,
   useParticipants,
   useConnectionState,
   useRoomContext,
-  useTracks,
-  VideoTrack,
-  isTrackReference,
 } from '@livekit/components-react';
 import '@livekit/components-styles';
 import { ConnectionState, RoomEvent, Track, type LocalTrackPublication } from 'livekit-client';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Badge, Button } from '../../components/ui/index.ts';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Badge, Button, Icon } from '../../components/ui/index.ts';
+import { isFlagOn } from '../../shared/flags/index.ts';
 import {
   canShareScreen,
   findSpeakerRoutes,
@@ -31,9 +24,14 @@ import {
   useMediaQuery,
   useScreenWakeLock,
 } from './callEnvironment.ts';
-import { displayNameFor, initialsFor } from './callNames.ts';
+import { DeviceNotices, GridToggle, SwitchCameraButton } from './CallControls.tsx';
+import { classifyDeviceError, type DeviceKind, type DeviceProblem, type DeviceProblems } from './callDevices.ts';
+import { AloneNotice, CallPeoplePanel } from './CallPeople.tsx';
+import type { CallsClient } from './callsClient.ts';
+import { CallStage } from './CallStage.tsx';
 import { classifyDisconnect, diffMediaState, type CallRoomDisconnect } from './callRoomLogic.ts';
 import { formatCallDuration } from './callSignals.ts';
+import { useCallPeople } from './useCallPeople.ts';
 import type { CallType, JoinCallResponse, UpdateMediaRequest } from './types.ts';
 import './calls.css';
 
@@ -51,10 +49,16 @@ export interface CallRoomProps {
   /** Called with the new microphone / camera state so Call Service can show it to others (FR-CALL-07). */
   onMediaChange: (request: UpdateMediaRequest) => void;
   onDeviceError: (message: string) => void;
+  /** What the browser refused before joining. */
+  deviceProblems?: DeviceProblems;
+  client: CallsClient;
+  /** Everyone who may be in the call, with the user. */
+  memberIds: readonly string[];
+  onRingError: (error: unknown) => void;
 }
 
 /**
- * The call screen once joined: LiveKit room with a participant grid, mic / camera / screen-share
+ * The call screen once joined: the people, microphone / camera / screen-share
  * controls, Leave, and End for everyone for the caller and group admins.
  */
 export default function CallRoom({
@@ -70,6 +74,10 @@ export default function CallRoom({
   onDisconnected,
   onMediaChange,
   onDeviceError,
+  deviceProblems,
+  client,
+  memberIds,
+  onRingError,
 }: CallRoomProps) {
   const isVideo = callType === 'VIDEO';
   // Initial devices follow what Call Service recorded for this join; changes are synced back.
@@ -81,6 +89,13 @@ export default function CallRoom({
   const [screenShare] = useState(() => isVideo && canShareScreen());
   const phone = useMediaQuery(PHONE_MEDIA_QUERY);
   useScreenWakeLock(true);
+  const [gridOnly, setGridOnly] = useState(false);
+  const [backCamera, setBackCamera] = useState(false);
+  const [problems, setProblems] = useState<DeviceProblems>(deviceProblems ?? {});
+  const setProblem = useCallback(
+    (kind: DeviceKind, problem?: DeviceProblem) => setProblems((before) => ({ ...before, [kind]: problem })),
+    [],
+  );
 
   return (
     <LiveKitRoom
@@ -90,26 +105,33 @@ export default function CallRoom({
       audio={initialMedia.audio}
       video={initialMedia.video}
       data-lk-theme="default"
-      className="cu-call-room"
+      className={`cu-call-room${isVideo ? ' cu-call-room-video' : ' cu-call-room-audio'}`}
       onDisconnected={(reason) => onDisconnected(classifyDisconnect(reason))}
-      onMediaDeviceFailure={(_failure, kind) =>
-        onDeviceError(
-          kind === 'videoinput'
-            ? 'Camera unavailable. Check browser permissions.'
-            : 'Microphone unavailable. Check browser permissions.',
-        )
-      }
     >
       <LayoutContextProvider>
-        <CallHeader
-          groupName={groupName}
-          callType={callType}
-          startedAt={join.call.startedAt}
-          ringing={join.call.status === 'RINGING'}
-        />
-        <div className="cu-call-stage">
-          <CallGrid selfId={selfId} names={names} isVideo={isVideo} />
-        </div>
+        {isFlagOn('FEATURE_CALL_MEMBERS') ? (
+          <HeaderWithPeople
+            groupName={groupName}
+            callType={callType}
+            startedAt={join.call.startedAt}
+            ringing={join.call.status === 'RINGING'}
+            client={client}
+            callId={join.call.callId}
+            memberIds={memberIds}
+            names={names}
+            selfId={selfId}
+            onRingError={onRingError}
+          />
+        ) : (
+          <CallHeader
+            groupName={groupName}
+            callType={callType}
+            startedAt={join.call.startedAt}
+            ringing={join.call.status === 'RINGING'}
+          />
+        )}
+        <DeviceProblemNotices problems={problems} onProblem={setProblem} />
+        <CallStage selfId={selfId} names={names} isVideo={isVideo} gridOnly={gridOnly} backCamera={backCamera} />
         <div className="cu-call-controls">
           <div className="cu-call-media-row">
             <ControlBar
@@ -123,14 +145,24 @@ export default function CallRoom({
                 settings: false,
                 leave: false,
               }}
-              onDeviceError={({ source }) =>
-                onDeviceError(
-                  source === Track.Source.Camera
-                    ? 'Could not turn the camera on. Video may not be allowed in this call.'
-                    : 'Could not change the microphone or screen share.',
-                )
-              }
+              onDeviceError={({ source, error }) => {
+                const problem = classifyDeviceError(error);
+                if (problem && source === Track.Source.Camera) setProblem('camera', problem);
+                else if (problem && source === Track.Source.Microphone) setProblem('microphone', problem);
+                // Closing the browser's screen picker is not a problem.
+                else if (source !== Track.Source.ScreenShare || problem !== 'blocked') {
+                  onDeviceError(
+                    source === Track.Source.Camera
+                      ? 'Could not turn the camera on. Video may not be allowed in this call.'
+                      : 'Could not change the microphone or screen share.',
+                  );
+                }
+              }}
             />
+            {isVideo && (
+              <SwitchCameraButton backCamera={backCamera} onSwitched={setBackCamera} onDeviceError={onDeviceError} />
+            )}
+            {isVideo && <GridToggle gridOnly={gridOnly} onToggle={() => setGridOnly((v) => !v)} />}
             <SpeakerToggle isVideo={isVideo} micStartsOn={initialMedia.audio} onDeviceError={onDeviceError} />
           </div>
           <div className="cu-call-end-actions">
@@ -156,87 +188,142 @@ export default function CallRoom({
   );
 }
 
-function CallHeader({
-  groupName,
-  callType,
-  startedAt,
-  ringing,
+/** The device notices; each goes away by itself once its device works. */
+function DeviceProblemNotices({
+  problems,
+  onProblem,
 }: {
+  problems: DeviceProblems;
+  onProblem: (kind: DeviceKind, problem?: DeviceProblem) => void;
+}) {
+  const { localParticipant, isCameraEnabled, isMicrophoneEnabled } = useLocalParticipant();
+  const current: DeviceProblems = {
+    camera: isCameraEnabled ? undefined : problems.camera,
+    microphone: isMicrophoneEnabled ? undefined : problems.microphone,
+  };
+  const retry = async (kinds: readonly DeviceKind[]) => {
+    for (const kind of kinds) {
+      try {
+        if (kind === 'camera') await localParticipant.setCameraEnabled(true);
+        else await localParticipant.setMicrophoneEnabled(true);
+        onProblem(kind);
+      } catch (error) {
+        onProblem(kind, classifyDeviceError(error) ?? 'busy');
+      }
+    }
+  };
+  return (
+    <DeviceNotices problems={current} onDismiss={(kinds) => kinds.forEach((kind) => onProblem(kind))} onRetry={retry} />
+  );
+}
+
+interface CallHeaderProps {
   groupName: string;
   callType: CallType;
   startedAt: string;
   ringing: boolean;
+  children?: ReactNode;
+}
+
+/** The header with the People button, its panel, and the way to ring the others again. */
+function HeaderWithPeople({
+  client,
+  callId,
+  memberIds,
+  names,
+  selfId,
+  onRingError,
+  ringing,
+  ...header
+}: Omit<CallHeaderProps, 'children'> & {
+  client: CallsClient;
+  callId: string;
+  memberIds: readonly string[];
+  names: ReadonlyMap<string, string>;
+  selfId: string;
+  onRingError: (error: unknown) => void;
 }) {
+  const [open, setOpen] = useState(false);
+  const { people, known, alone, ringingIds, ring } = useCallPeople({
+    client,
+    callId,
+    memberIds,
+    watching: open,
+    onError: onRingError,
+  });
+  const connected = useConnectionState() === ConnectionState.Connected;
+  return (
+    <>
+      <CallHeader {...header} ringing={known ? people.some(({ state }) => state === 'ringing') : ringing}>
+        <button
+          type="button"
+          className="cu-call-people-button"
+          aria-label="People"
+          title="People"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          <Icon name="users" size={20} />
+        </button>
+      </CallHeader>
+      {alone && known && connected && !open && (
+        <AloneNotice
+          people={people}
+          names={names}
+          busy={ringingIds.size > 0}
+          onRing={(ids) => void ring(ids)}
+          onChoose={() => setOpen(true)}
+        />
+      )}
+      {open && (
+        <CallPeoplePanel
+          people={people}
+          names={names}
+          selfId={selfId}
+          busyIds={ringingIds}
+          onRing={(ids) => void ring(ids)}
+          onClose={() => setOpen(false)}
+        />
+      )}
+    </>
+  );
+}
+
+function CallHeader({ groupName, callType, startedAt, ringing, children }: CallHeaderProps) {
   const participants = useParticipants();
+  const connectionState = useConnectionState();
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
   const startedMs = Date.parse(startedAt);
+  const connecting =
+    connectionState === ConnectionState.Connecting ||
+    connectionState === ConnectionState.Reconnecting;
   const waiting = ringing && participants.length <= 1;
 
   return (
     <div className="cu-call-header">
-      <div>
+      <div className="cu-call-header-meta">
         <h2 className="cu-call-header-title">{groupName}</h2>
         <p className="cu-call-header-sub">
           {callType === 'VIDEO' ? 'Video call' : 'Audio call'} · {participants.length}{' '}
           {participants.length === 1 ? 'person' : 'people'}
         </p>
       </div>
-      {waiting ? (
-        <Badge tone="accent">Ringing members…</Badge>
-      ) : (
-        <Badge tone="success">{Number.isFinite(startedMs) ? formatCallDuration(now - startedMs) : 'Live'}</Badge>
-      )}
-    </div>
-  );
-}
-
-function CallGrid({ selfId, names, isVideo }: { selfId: string; names: ReadonlyMap<string, string>; isVideo: boolean }) {
-  const tracks = useTracks(
-    [
-      { source: Track.Source.Camera, withPlaceholder: true },
-      { source: Track.Source.ScreenShare, withPlaceholder: false },
-    ],
-    { onlySubscribed: false },
-  );
-  return (
-    <GridLayout tracks={tracks} className="cu-call-grid">
-      <ParticipantTile className="cu-call-tile">
-        <CallTileContent selfId={selfId} names={names} isVideo={isVideo} />
-      </ParticipantTile>
-    </GridLayout>
-  );
-}
-
-function CallTileContent({ selfId, names, isVideo }: { selfId: string; names: ReadonlyMap<string, string>; isVideo: boolean }) {
-  const trackRef = useEnsureTrackRef();
-  const participant = trackRef.participant;
-  const micMuted = useIsMuted({ participant, source: Track.Source.Microphone });
-  const speaking = useIsSpeaking(participant);
-  const name = displayNameFor(participant.identity, names, selfId);
-  const isScreen = trackRef.source === Track.Source.ScreenShare;
-  const showVideo =
-    isVideo && isTrackReference(trackRef) && trackRef.publication !== undefined && !trackRef.publication.isMuted;
-
-  return (
-    <div className={`cu-call-tile-inner${speaking ? ' cu-call-tile-speaking' : ''}`}>
-      {showVideo && isTrackReference(trackRef) ? (
-        <VideoTrack trackRef={trackRef} className="cu-call-video" />
-      ) : (
-        <div className="cu-call-tile-avatar" aria-hidden="true">
-          {initialsFor(name)}
-        </div>
-      )}
-      <div className="cu-call-tile-label">
-        <span className="cu-call-tile-name">{isScreen ? `${name} · screen` : name}</span>
-        {!isScreen && micMuted && (
-          <span className="cu-call-tile-muted" aria-label="Microphone off" title="Microphone off">
-            muted
+      <div className="cu-call-header-status">
+        {connecting ? (
+          <span className="cu-call-status-pill cu-call-status-connecting" role="status">
+            <span className="cu-call-status-dot" aria-hidden="true" />
+            {connectionState === ConnectionState.Reconnecting ? 'Reconnecting…' : 'Connecting…'}
           </span>
+        ) : waiting ? (
+          <Badge tone="accent">Ringing…</Badge>
+        ) : (
+          <Badge tone="success">{Number.isFinite(startedMs) ? formatCallDuration(now - startedMs) : 'Live'}</Badge>
         )}
+        {children}
       </div>
     </div>
   );

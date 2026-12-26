@@ -1,0 +1,91 @@
+.cu-contacts-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.cu-contacts-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.cu-contacts-search {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.cu-contacts-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.cu-contacts-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 8px;
+  border-radius: 10px;
+  border-bottom: 1px solid var(--border);
+  transition: background-color 140ms ease;
+}
+
+.cu-contacts-row:last-child {
+  border-bottom: 0;
+}
+
+.cu-contacts-row:hover {
+  background: var(--row-hover);
+}
+
+.cu-contacts-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cu-contacts-name {
+  font-size: 0.96rem;
+  font-weight: 600;
+  color: var(--text-h);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cu-contacts-meta {
+  font-size: 0.82rem;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cu-contacts-actions {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .cu-contacts-row {
+    flex-wrap: wrap;
+  }
+
+  .cu-contacts-actions {
+    width: 100%;
+    justify-content: flex-end;
+    padding-top: 4px;
+  }
+
+  .cu-contacts-actions > .cu-btn {
+    flex: 1 1 0;
+  }
+}

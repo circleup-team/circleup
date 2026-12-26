@@ -9,11 +9,14 @@
 // The script needs `docker compose exec` for three things a user cannot do through the gateway:
 // make an admin account (there is no admin sign-up), check rows that only a database shows
 // (shares and media of a deleted group), and send forged identity headers from inside
-// circleup-net. Rules are set for a new org each run, so other orgs are not affected.
+// circleup-net. Rules are set for a new org each run, so other orgs are not affected, and at the
+// end every service has exactly the rules it had before. Local stack only, unless
+// ALLOW_SERVER_SMOKE=1 (docs/runbooks/deploy.md).
 import { execFileSync } from 'node:child_process';
 import { randomBytes, randomInt } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { assertSafeTarget, stackCommands, withRulesRestored } from './stack-safety.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -424,7 +427,8 @@ export async function runCp2Flow({
 
 const isDirectRun = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isDirectRun) {
-  runCp2Flow()
+  assertSafeTarget(process.env.GATEWAY_URL || 'https://localhost:9443');
+  withRulesRestored(stackCommands(dockerRunner([]), process.env.POSTGRES_USER), () => runCp2Flow())
     .then(({ passed }) => process.exit(passed ? 0 : 1))
     .catch((err) => {
       console.error('[FAIL] CP2 flow', err.message);

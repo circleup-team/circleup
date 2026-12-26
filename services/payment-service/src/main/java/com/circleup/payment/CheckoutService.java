@@ -12,6 +12,7 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.server.ResponseStatusException;
 
 import static org.springframework.http.HttpStatus.*;
@@ -72,6 +73,37 @@ class CheckoutService {
                 .stream().findFirst().orElse(null);
     }
 
+    private Payment openPair(UUID group, UUID payer, UUID payee) {
+        return db.query("""
+                SELECT * FROM payments WHERE group_id=? AND payer_id=? AND payee_id=? AND status IN ('PENDING','CREATED')
+                ORDER BY created_at DESC LIMIT 1
+                """, CheckoutService::read, group, payer, payee).stream().findFirst().orElse(null);
+    }
+
+    private Order resolveOpenPair(Payment open, long currentAmount, String keyId) {
+        if ("PENDING".equals(open.status)) {
+            throw new ResponseStatusException(CONFLICT, "Your order is still being prepared. Try again shortly.");
+        }
+        if ("CREATED".equals(open.status)) {
+            String captured;
+            try {
+                captured = gateway.findCapture(open.order);
+            } catch (RestClientException | ResponseStatusException ex) {
+                throw new ResponseStatusException(SERVICE_UNAVAILABLE, "Could not check existing order");
+            }
+            if (captured != null) {
+                reconcile(open.payer, open.id, open.order, captured);
+                throw new ResponseStatusException(CONFLICT, "This payment was already received");
+            }
+            if (open.amount == currentAmount) {
+                return new Order(open.id, open.order, keyId, open.amount, "INR", open.status);
+            }
+            db.update("UPDATE payments SET status='EXPIRED', updated_at=now() WHERE id=? AND status='CREATED'", open.id);
+            return null;
+        }
+        throw new ResponseStatusException(CONFLICT, "Order unavailable or awaiting reconciliation");
+    }
+
     Order create(CurrentUser user, UUID key, UUID group, UUID payee) {
         UUID payer = user.userId();
         if (group == null || payee == null || payer.equals(payee) || key == null) {
@@ -98,6 +130,12 @@ class CheckoutService {
             throw new ResponseStatusException(SERVICE_UNAVAILABLE, "Balance unavailable");
         }
 
+        Payment open = openPair(group, payer, payee);
+        if (open != null) {
+            Order reused = resolveOpenPair(open, amount, keyId);
+            if (reused != null) return reused;
+        }
+
         // Commit the unique reservation before calling Razorpay. A timeout must not create a second order.
         UUID id = UUID.randomUUID();
         String receipt = "CU" + id.toString().replace("-", "");
@@ -107,13 +145,24 @@ class CheckoutService {
                     VALUES (?,?,?,?,?,?,?)
                     """, id, group, payer, payee, amount, key, receipt);
         } catch (DuplicateKeyException race) {
-            return replay(existing(payer, key), group, payee);
+            Payment byKey = existing(payer, key);
+            if (byKey != null) return replay(byKey, group, payee);
+            Payment byPair = openPair(group, payer, payee);
+            if (byPair != null) {
+                Order reused = resolveOpenPair(byPair, amount, keyId);
+                if (reused != null) return reused;
+            }
+            throw new ResponseStatusException(CONFLICT, "Order already exists for this payment");
         }
         String order = gateway.create(amount, receipt);
-        tx.executeWithoutResult(status -> {
-            db.update("UPDATE payments SET razorpay_order_id=?, status='CREATED', updated_at=now() WHERE id=? AND status='PENDING'", order, id);
-            event(id, "ORDER_CREATED");
+        int updated = tx.execute(status -> {
+            int count = db.update("UPDATE payments SET razorpay_order_id=?, status='CREATED', updated_at=now() WHERE id=? AND status='PENDING'", order, id);
+            if (count == 1) event(id, "ORDER_CREATED");
+            return count;
         });
+        if (updated != 1) {
+            throw new ResponseStatusException(CONFLICT, "Order state changed before confirmation");
+        }
         return new Order(id, order, keyId, amount, "INR", "CREATED");
     }
 
@@ -146,7 +195,9 @@ class CheckoutService {
 
     private void capture(Payment p, String providerId) {
         if ("PAID".equals(p.status) && providerId.equals(p.providerPayment)) return;
-        if (!"CREATED".equals(p.status)) throw new ResponseStatusException(CONFLICT, "Order no longer payable");
+        if (!"CREATED".equals(p.status) && !"EXPIRED".equals(p.status)) {
+            throw new ResponseStatusException(CONFLICT, "Order no longer payable");
+        }
         gateway.verifyCapture(p.order, providerId, p.amount);
         db.update("""
                 UPDATE payments SET status='PAID', razorpay_payment_id=?, paid_at=now(), updated_at=now()

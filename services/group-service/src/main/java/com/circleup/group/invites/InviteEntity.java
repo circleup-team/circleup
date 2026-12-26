@@ -139,6 +139,14 @@ public class InviteEntity {
     }
 
     /**
+     * A shareable link: anyone who has it can join until it expires or is revoked. Every other invite
+     * is for one person and is used up by their answer.
+     */
+    public boolean isLink() {
+        return inviteeContact == null && inviteeUserId == null;
+    }
+
+    /**
      * Resolves the effective invite status at {@code now}, treating {@link InviteStatus#PENDING}
      * invites whose {@code expiresAt} is at or before {@code now} as {@link InviteStatus#EXPIRED}.
      */

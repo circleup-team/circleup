@@ -1,5 +1,6 @@
 package com.circleup.group.grpc;
 
+import com.circleup.group.blocks.UserBlockRepository;
 import com.circleup.group.group.GroupEntity;
 import com.circleup.group.group.GroupMemberEntity;
 import com.circleup.group.group.GroupMemberRepository;
@@ -11,11 +12,15 @@ import com.circleup.proto.group.GetGroupResponse;
 import com.circleup.proto.group.GetMemberIdsRequest;
 import com.circleup.proto.group.GetMemberIdsResponse;
 import com.circleup.proto.group.GroupServiceGrpc;
+import com.circleup.proto.group.IsBlockedRequest;
+import com.circleup.proto.group.IsBlockedResponse;
 import com.circleup.proto.group.IsMemberRequest;
 import com.circleup.proto.group.IsMemberResponse;
 import com.circleup.proto.group.NotifyGroupRequest;
 import com.circleup.proto.group.NotifyResponse;
 import com.circleup.proto.group.NotifyUsersRequest;
+import com.circleup.proto.group.SharesGroupRequest;
+import com.circleup.proto.group.SharesGroupResponse;
 import com.google.protobuf.Timestamp;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
@@ -29,6 +34,7 @@ import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 /**
@@ -43,13 +49,19 @@ public class GroupGrpcService extends GroupServiceGrpc.GroupServiceImplBase {
     private final GroupMemberRepository groupMemberRepository;
     private final GroupMemberCache groupMemberCache;
     private final NotificationService notificationService;
+    private final UserBlockRepository userBlockRepository;
+    private final boolean sharesGroupEnabled;
+    private final boolean blocksEnabled;
 
     @Autowired
     public GroupGrpcService(
             GroupRepository groupRepository,
             GroupMemberRepository groupMemberRepository,
             GroupMemberCache groupMemberCache,
-            NotificationService notificationService
+            NotificationService notificationService,
+            UserBlockRepository userBlockRepository,
+            @Value("${FEATURE_SHARES_GROUP:true}") boolean sharesGroupEnabled,
+            @Value("${FEATURE_USER_BLOCKS:true}") boolean blocksEnabled
     ) {
         this.groupRepository = Objects.requireNonNull(groupRepository, "groupRepository must not be null");
         this.groupMemberRepository = Objects.requireNonNull(
@@ -58,6 +70,28 @@ public class GroupGrpcService extends GroupServiceGrpc.GroupServiceImplBase {
         );
         this.groupMemberCache = Objects.requireNonNull(groupMemberCache, "groupMemberCache must not be null");
         this.notificationService = notificationService;
+        this.userBlockRepository = userBlockRepository;
+        this.sharesGroupEnabled = sharesGroupEnabled;
+        this.blocksEnabled = blocksEnabled;
+    }
+
+    public GroupGrpcService(
+            GroupRepository groupRepository,
+            GroupMemberRepository groupMemberRepository,
+            GroupMemberCache groupMemberCache,
+            NotificationService notificationService,
+            boolean sharesGroupEnabled
+    ) {
+        this(groupRepository, groupMemberRepository, groupMemberCache, notificationService, null, sharesGroupEnabled, true);
+    }
+
+    public GroupGrpcService(
+            GroupRepository groupRepository,
+            GroupMemberRepository groupMemberRepository,
+            GroupMemberCache groupMemberCache,
+            NotificationService notificationService
+    ) {
+        this(groupRepository, groupMemberRepository, groupMemberCache, notificationService, null, true, true);
     }
 
     public GroupGrpcService(
@@ -65,7 +99,7 @@ public class GroupGrpcService extends GroupServiceGrpc.GroupServiceImplBase {
             GroupMemberRepository groupMemberRepository,
             GroupMemberCache groupMemberCache
     ) {
-        this(groupRepository, groupMemberRepository, groupMemberCache, null);
+        this(groupRepository, groupMemberRepository, groupMemberCache, null, null, true, true);
     }
 
     @Override
@@ -138,6 +172,47 @@ public class GroupGrpcService extends GroupServiceGrpc.GroupServiceImplBase {
                         .build());
             }
             return builder.build();
+        });
+    }
+
+    @Override
+    public void sharesGroup(SharesGroupRequest request, StreamObserver<SharesGroupResponse> responseObserver) {
+        executeUnary(responseObserver, "Unexpected failure executing SharesGroup over gRPC", () -> {
+            if (!sharesGroupEnabled) {
+                throw Status.UNIMPLEMENTED
+                        .withDescription("SharesGroup is turned off")
+                        .asRuntimeException();
+            }
+            SharesGroupRequest safeRequest = requireRequest(request);
+            UUID userA = parseUuid(safeRequest.getUserA(), "user_a");
+            UUID userB = parseUuid(safeRequest.getUserB(), "user_b");
+            boolean shared = !userA.equals(userB) && groupMemberRepository.existsSharedGroup(userA, userB);
+            return SharesGroupResponse.newBuilder()
+                    .setSharesGroup(shared)
+                    .build();
+        });
+    }
+
+    @Override
+    public void isBlocked(IsBlockedRequest request, StreamObserver<IsBlockedResponse> responseObserver) {
+        executeUnary(responseObserver, "Unexpected failure executing IsBlocked over gRPC", () -> {
+            IsBlockedRequest safeRequest = requireRequest(request);
+            UUID userA = parseUuid(safeRequest.getUserA(), "user_a");
+            UUID userB = parseUuid(safeRequest.getUserB(), "user_b");
+            if (!blocksEnabled || userBlockRepository == null || userA.equals(userB)) {
+                return IsBlockedResponse.newBuilder()
+                        .setBlocked(false)
+                        .setBlockedByA(false)
+                        .setBlockedByB(false)
+                        .build();
+            }
+            boolean byA = userBlockRepository.existsByIdBlockerIdAndIdBlockedId(userA, userB);
+            boolean byB = userBlockRepository.existsByIdBlockerIdAndIdBlockedId(userB, userA);
+            return IsBlockedResponse.newBuilder()
+                    .setBlocked(byA || byB)
+                    .setBlockedByA(byA)
+                    .setBlockedByB(byB)
+                    .build();
         });
     }
 

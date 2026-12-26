@@ -34,6 +34,9 @@ export {
   type ApiFieldError,
   type AuthResponse,
   type AuthSession,
+  type GoogleCompleteRequest,
+  type GoogleProfileRequired,
+  type GoogleSignInResult,
   type JwtClaims,
   type LoginRequest,
   type LogoutRequest,
@@ -45,3 +48,4 @@ export {
   type UserSummaryDto,
 } from './types.ts';
 export { useAuth } from './useAuth.ts';
+export { googleClientId } from './googleIdentity.ts';

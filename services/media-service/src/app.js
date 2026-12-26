@@ -1,6 +1,8 @@
 import express from 'express';
 import { createAlbumsRouter } from './albums/albumsRoutes.js';
-import { HttpError } from './middleware/auth.js';
+import { createAvatarsRouter } from './avatars/avatarsRoutes.js';
+import { createChatAttachmentsRouter } from './chatAttachments/chatAttachmentsRoutes.js';
+import { HttpError, requireUser } from './middleware/auth.js';
 import { createPhotosRouter } from './photos/photosRoutes.js';
 import { createRulesRouter } from './rules/rulesRoutes.js';
 import { noGroupAccessCheck } from './security/groupAccess.js';
@@ -16,8 +18,11 @@ export function createApp({
   rulesService,
   albumsService = null,
   photosService = null,
+  avatarsService = null,
+  chatAttachmentsService = null,
   gatewayTrust = undefined,
   groupAccess = noGroupAccessCheck,
+  chatAccess = groupAccess,
 }) {
   const app = express();
   app.disable('x-powered-by');
@@ -31,12 +36,23 @@ export function createApp({
   app.get('/health', healthHandler);
   app.get('/actuator/health', healthHandler);
 
+  // Photos may stay in the browser's cache for a day; this answer makes it drop them.
+  app.delete('/api/v1/media/cache', requireUser, (_req, res) => {
+    res.set('Clear-Site-Data', '"cache"').status(204).end();
+  });
+
   app.use(createRulesRouter(rulesService));
   if (albumsService) {
     app.use(createAlbumsRouter(albumsService, groupAccess));
   }
   if (photosService) {
     app.use(createPhotosRouter(photosService, groupAccess, albumsService));
+  }
+  if (avatarsService) {
+    app.use(createAvatarsRouter(avatarsService));
+  }
+  if (chatAttachmentsService) {
+    app.use(createChatAttachmentsRouter(chatAttachmentsService, chatAccess));
   }
 
   // 404 handler in CircleUp ApiError format.

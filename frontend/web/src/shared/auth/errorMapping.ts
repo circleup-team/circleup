@@ -193,6 +193,30 @@ export function presentAuthError(error: unknown, fallback = 'Authentication requ
         fieldErrors,
         shouldClearSession: false,
       };
+    case 'INVALID_GOOGLE_TOKEN':
+      return {
+        summary: 'Google sign-in could not be verified. Please try again.',
+        fieldErrors,
+        shouldClearSession: false,
+      };
+    case 'GOOGLE_LOGIN_DISABLED':
+      return {
+        summary: 'Google sign-in is not available right now. Use your email and password.',
+        fieldErrors,
+        shouldClearSession: false,
+      };
+    case 'GOOGLE_ACCOUNT_MISMATCH':
+      return {
+        summary: 'This email is already linked to a different Google account.',
+        fieldErrors,
+        shouldClearSession: false,
+      };
+    case 'ACCOUNT_EXISTS':
+      return {
+        summary: 'This account already exists. Choose Continue with Google again to sign in.',
+        fieldErrors,
+        shouldClearSession: false,
+      };
     case 'INVALID_CURRENT_PASSWORD':
       return { summary: 'Your current password is incorrect.', fieldErrors, shouldClearSession: false };
     case 'INVALID_CREDENTIALS':

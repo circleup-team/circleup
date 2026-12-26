@@ -32,6 +32,7 @@ import com.circleup.group.group.GroupRepository;
 import com.circleup.group.group.GroupRequestExceptionHandler;
 import com.circleup.group.group.GroupRole;
 import com.circleup.group.group.GroupService;
+import com.circleup.group.group.UserAccountLookup;
 import com.circleup.group.grpc.GroupGrpcProperties;
 import com.circleup.group.grpc.GroupGrpcServerLifecycle;
 import com.circleup.group.grpc.GroupGrpcService;
@@ -111,6 +112,7 @@ class GroupTcGrpTraceabilityTest {
     private AuditLogRepository auditLogRepository;
     private RulesService rulesService;
     private GroupService groupService;
+    private UserAccountLookup userAccountLookup;
     private InviteService inviteService;
     private GroupMemberCache groupMemberCache;
     private StringRedisTemplate redisTemplate;
@@ -127,6 +129,8 @@ class GroupTcGrpTraceabilityTest {
         ruleRepository = mock(RuleRepository.class);
         auditLogRepository = mock(AuditLogRepository.class);
         rulesService = mock(RulesService.class);
+        userAccountLookup = mock(UserAccountLookup.class);
+        when(userAccountLookup.getAccountCreatedAt(any())).thenReturn(FIXED_NOW.minus(Duration.ofDays(10)));
         redisTemplate = mock(StringRedisTemplate.class);
         setOperations = mock(SetOperations.class);
         when(redisTemplate.opsForSet()).thenReturn(setOperations);
@@ -138,7 +142,8 @@ class GroupTcGrpTraceabilityTest {
                 groupRepository,
                 groupMemberRepository,
                 rulesService,
-                groupMemberCache
+                groupMemberCache,
+                userAccountLookup
         );
 
         GroupController groupController = new GroupController(groupService);
@@ -667,12 +672,14 @@ class GroupTcGrpTraceabilityTest {
 
         when(groupMemberRepository.countByGroupId(groupId)).thenReturn(2L);
         Instant tooNewAccount = now.minus(2, ChronoUnit.HOURS);
-        assertThatThrownBy(() -> inviteService.acceptInvite("rule-code-1", userId, tooNewAccount, null, "US"))
+        when(userAccountLookup.getAccountCreatedAt(userId)).thenReturn(tooNewAccount);
+        assertThatThrownBy(() -> inviteService.acceptInvite("rule-code-1", userId, null, "US"))
                 .isInstanceOf(StatusRuntimeException.class)
                 .hasMessageContaining("minimum join age");
 
+        when(userAccountLookup.getAccountCreatedAt(userId)).thenReturn(eligibleCreatedAt);
         when(groupMemberRepository.countByUserId(userId)).thenReturn(3L);
-        assertThatThrownBy(() -> inviteService.acceptInvite("rule-code-1", userId, eligibleCreatedAt, null, "US"))
+        assertThatThrownBy(() -> inviteService.acceptInvite("rule-code-1", userId, null, "US"))
                 .isInstanceOf(StatusRuntimeException.class)
                 .hasMessageContaining("maximum group limit");
 

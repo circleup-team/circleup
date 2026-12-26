@@ -2,10 +2,11 @@
 import assert from 'node:assert/strict';
 import { X509Certificate } from 'node:crypto';
 import { describe, it } from 'node:test';
+import { ChatServiceUnavailableError } from '../src/grpc/chatClient.js';
 import { GroupServiceUnavailableError } from '../src/grpc/groupClient.js';
 import { HttpError } from '../src/middleware/auth.js';
 import { createApisixGatewayTrust, failClosedGatewayTrust } from '../src/security/gatewayTrust.js';
-import { createGroupAccess, noGroupAccessCheck } from '../src/security/groupAccess.js';
+import { createChatAccess, createGroupAccess, noGroupAccessCheck } from '../src/security/groupAccess.js';
 import { createSecurityRuntime } from '../src/security/runtime.js';
 import { apisixPem, apisixServerOnlyPem, caPem, groupServicePem, rogueApisixPem } from './fixtures/gatewayCerts.js';
 
@@ -99,6 +100,36 @@ describe('group membership check', () => {
   });
 });
 
+describe('who may see what is sent in a chat', () => {
+  const user = { userId: '33333333-3333-3333-3333-333333333333' };
+  const status = (expected) => (err) => err instanceof HttpError && err.status === expected;
+  const access = (role, isDirectParticipant) =>
+    createChatAccess({ memberRole: async () => role }, { isDirectParticipant });
+
+  it('lets in group members without asking Chat Service', async () => {
+    const chat = access('ADMIN', () => assert.fail('not needed'));
+    assert.equal(await chat.requireMember('g', user), 'ADMIN');
+  });
+
+  it('lets in the two people of a direct chat and nobody else', async () => {
+    assert.equal(await access(null, async () => true).requireMember('c', user), 'MEMBER');
+    await assert.rejects(access(null, async () => false).requireMember('c', user), status(403));
+  });
+
+  it('answers 503 when Group or Chat Service cannot be reached', async () => {
+    const down = async () => {
+      throw new ChatServiceUnavailableError('IsDirectParticipant', new Error('UNAVAILABLE'));
+    };
+    await assert.rejects(access(null, down).requireMember('c', user), status(503));
+    const groupDown = createChatAccess({
+      memberRole: async () => {
+        throw new GroupServiceUnavailableError('IsMember', new Error('UNAVAILABLE'));
+      },
+    }, { isDirectParticipant: async () => true });
+    await assert.rejects(groupDown.requireMember('c', user), status(503));
+  });
+});
+
 describe('security runtime', () => {
   const quiet = { warn() {} };
   const baseConfig = {
@@ -124,6 +155,7 @@ describe('security runtime', () => {
     const runtime = createSecurityRuntime({ ...baseConfig, insecureDev: true }, quiet);
     assert.equal(runtime.tls, null);
     assert.equal(runtime.groupAccess, noGroupAccessCheck);
+    assert.equal(runtime.chatAccess, noGroupAccessCheck);
     assert.equal(runtime.gatewayTrust({}), true);
   });
 });

@@ -20,7 +20,9 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-    # No depends_on call-service / group-service: Compose rejects a dependency on a service the
+    env_file:
+      - ../../config/feature-flags.env
+    # No depends_on call-service / group-service / chat-service: Compose rejects a dependency on a service the
     # project does not define (even with required: false), and the gRPC channels to them
     # (StartCall for FR-EVT-06, IsMember/NotifyGroup) connect on first use anyway.
     environment:
@@ -50,6 +52,9 @@ services:
       CALL_GRPC_HOST: call-service
       CALL_GRPC_PORT: ${CALL_GRPC_PORT:-9082}
       CALL_GRPC_DEADLINE: ${CALL_GRPC_DEADLINE:-PT10S}
+      # Event cards, and the people of direct chats.
+      CHAT_GRPC_HOST: chat-service
+      CHAT_GRPC_PORT: ${CHAT_GRPC_PORT:-9088}
     volumes:
       - ../certs/ca/ca.crt:/etc/circleup/certs/ca/ca.crt:ro
       - ../certs/events-service/events-service.crt:/etc/circleup/certs/events-service/events-service.crt:ro

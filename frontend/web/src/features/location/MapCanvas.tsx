@@ -6,14 +6,80 @@ import type { Marker, Point } from './api.ts';
 import { fitMarkers, resizeMap } from './resizeMap.ts';
 
 type Canvas = { L: typeof Leaflet; map: Leaflet.Map };
-export function MapCanvas({ markers, select }: { markers: Marker[]; select: (p: Point) => void }) {
+type SelfFix = Point & { accuracy?: number };
+
+export function MapCanvas({
+  markers,
+  select,
+  currentUserId,
+}: {
+  markers: Marker[];
+  select: (p: Point) => void;
+  currentUserId?: string;
+}) {
   const host = useRef<HTMLDivElement>(null);
   const [canvas, setCanvas] = useState<Canvas>();
   const [failed, setFailed] = useState(false);
+  const [selfFix, setSelfFix] = useState<SelfFix>();
+  const [geoHint, setGeoHint] = useState('');
   const layers = useRef(new Map<string, Leaflet.CircleMarker>());
+  const selfDot = useRef<Leaflet.CircleMarker | undefined>(undefined);
+  const selfRing = useRef<Leaflet.Circle | undefined>(undefined);
   const previous = useRef(new Map<string, Marker>());
   const fitted = useRef(false);
+  const centeredOnSelf = useRef(false);
   const exploring = useRef(false);
+
+  const hasOwnLive = Boolean(currentUserId && markers.some(m => m.type === 'LIVE' && m.userId === currentUserId));
+
+  function locateMe(focusNow: boolean) {
+    if (typeof window === 'undefined' || !window.isSecureContext) {
+      if (focusNow) setGeoHint('Use HTTPS or localhost to see your current location.');
+      return;
+    }
+    let geo: Geolocation | undefined;
+    try { geo = navigator.geolocation; } catch { /* blocked by browser */ }
+    if (!geo) {
+      if (focusNow) setGeoHint('Geolocation is unavailable in this browser.');
+      return;
+    }
+    setGeoHint('');
+    const handleSuccess = ({ coords }: GeolocationPosition) => {
+      const next: SelfFix = {
+        lat: coords.latitude,
+        lng: coords.longitude,
+        accuracy: Number.isFinite(coords.accuracy) && coords.accuracy > 0 ? coords.accuracy : undefined,
+      };
+      setSelfFix(next);
+      if (canvas && (focusNow || !exploring.current)) {
+        centeredOnSelf.current = true;
+        if (focusNow) exploring.current = true;
+        canvas.map.setView([next.lat, next.lng], Math.max(canvas.map.getZoom(), 15), { animate: focusNow });
+      }
+    };
+    const handleError = (err: GeolocationPositionError, retried: boolean) => {
+      if (err.code === 1) {
+        setGeoHint('Allow location access in your browser to see your position on the map.');
+        return;
+      }
+      if (!retried) {
+        geo.getCurrentPosition(handleSuccess, e => handleError(e, true), {
+          enableHighAccuracy: false,
+          timeout: 10000,
+          maximumAge: 60000,
+        });
+        return;
+      }
+      setGeoHint(err.code === 3
+        ? 'Could not determine your location yet. Try My location again.'
+        : 'Your current position is temporarily unavailable.');
+    };
+    geo.getCurrentPosition(handleSuccess, e => handleError(e, false), {
+      enableHighAccuracy: true,
+      timeout: 10000,
+      maximumAge: 15000,
+    });
+  }
 
   useEffect(() => {
     const node = host.current!;
@@ -51,9 +117,101 @@ export function MapCanvas({ markers, select }: { markers: Marker[]; select: (p: 
       disposed = true;
       resize?.disconnect();
       cancelAnimationFrame(frame);
+      selfDot.current = undefined;
+      selfRing.current = undefined;
       map?.remove();
     };
   }, [select]);
+
+  // Locate the signed-in user as soon as the map loads so they see their own area immediately.
+  useEffect(() => {
+    if (!canvas) return;
+    if (typeof window === 'undefined' || !window.isSecureContext) return;
+    let geo: Geolocation | undefined;
+    try { geo = navigator.geolocation; } catch { /* blocked by browser */ }
+    if (!geo) return;
+    let cancelled = false;
+    const apply = ({ coords }: GeolocationPosition) => {
+      if (cancelled) return;
+      const next: SelfFix = {
+        lat: coords.latitude,
+        lng: coords.longitude,
+        accuracy: Number.isFinite(coords.accuracy) && coords.accuracy > 0 ? coords.accuracy : undefined,
+      };
+      setSelfFix(next);
+      setGeoHint('');
+      if (!exploring.current && !fitted.current) {
+        centeredOnSelf.current = true;
+        canvas.map.setView([next.lat, next.lng], 15, { animate: false });
+      }
+    };
+    const onError = (err: GeolocationPositionError, retried: boolean) => {
+      if (cancelled) return;
+      if (err.code === 1) {
+        setGeoHint('Allow location access in your browser to see your position on the map.');
+        return;
+      }
+      if (!retried) {
+        geo.getCurrentPosition(apply, e => onError(e, true), {
+          enableHighAccuracy: false,
+          timeout: 10000,
+          maximumAge: 60000,
+        });
+        return;
+      }
+      setGeoHint('Could not load your current location yet. Click My location to retry.');
+    };
+    geo.getCurrentPosition(apply, e => onError(e, false), {
+      enableHighAccuracy: true,
+      timeout: 10000,
+      maximumAge: 15000,
+    });
+    return () => { cancelled = true; };
+  }, [canvas]);
+
+  // Render a distinct blue "you are here" dot until an active LIVE marker replaces it.
+  useEffect(() => {
+    if (!canvas) return;
+    const { L, map } = canvas;
+    if (!selfFix || hasOwnLive) {
+      selfDot.current?.closePopup().remove();
+      selfDot.current = undefined;
+      selfRing.current?.remove();
+      selfRing.current = undefined;
+      return;
+    }
+    const point: Leaflet.LatLngTuple = [selfFix.lat, selfFix.lng];
+    if (selfFix.accuracy && selfFix.accuracy <= 5000) {
+      if (!selfRing.current) {
+        selfRing.current = L.circle(point, {
+          radius: selfFix.accuracy,
+          color: '#2563eb',
+          weight: 1,
+          opacity: 0.35,
+          fillColor: '#3b82f6',
+          fillOpacity: 0.12,
+          interactive: false,
+        }).addTo(map);
+      } else {
+        selfRing.current.setLatLng(point).setRadius(selfFix.accuracy);
+      }
+    } else if (selfRing.current) {
+      selfRing.current.remove();
+      selfRing.current = undefined;
+    }
+    if (!selfDot.current) {
+      selfDot.current = L.circleMarker(point, {
+        radius: 9,
+        color: '#ffffff',
+        weight: 3,
+        fillColor: '#2563eb',
+        fillOpacity: 1,
+        bubblingMouseEvents: false,
+      }).addTo(map).bindPopup('Your current location');
+    } else {
+      selfDot.current.setLatLng(point);
+    }
+  }, [canvas, selfFix, hasOwnLive]);
 
   useEffect(() => {
     if (!canvas) return;
@@ -88,7 +246,7 @@ export function MapCanvas({ markers, select }: { markers: Marker[]; select: (p: 
         autoPanPaddingBottomRight: [8, 30], autoPan: true,
       });
     }
-    if (!fitted.current && markers.length) {
+    if (!fitted.current && !centeredOnSelf.current && markers.length) {
       fitMarkers(map, layers.current);
       fitted.current = true;
     }
@@ -96,13 +254,19 @@ export function MapCanvas({ markers, select }: { markers: Marker[]; select: (p: 
 
   return <>
     <div className="cu-map-canvas" ref={host} role="region" aria-label="Interactive group map" />
-    {canvas && markers.length > 0 && (
-      <Button variant="secondary" size="sm" onClick={() => {
-        exploring.current = false;
-        canvas.map.closePopup();
-        fitMarkers(canvas.map, layers.current);
-      }}>Show all markers</Button>
+    {canvas && (
+      <div className="cu-map-actions">
+        <Button variant="secondary" size="sm" onClick={() => locateMe(true)}>My location</Button>
+        {markers.length > 0 && (
+          <Button variant="secondary" size="sm" onClick={() => {
+            exploring.current = false;
+            canvas.map.closePopup();
+            fitMarkers(canvas.map, layers.current);
+          }}>Show all markers</Button>
+        )}
+      </div>
     )}
+    {geoHint && <p className="cu-map-status" role="status">{geoHint}</p>}
     {failed && <p role="alert">Map tiles unavailable. Group locations are listed below.</p>}
   </>;
 }

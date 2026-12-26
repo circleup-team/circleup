@@ -8,12 +8,19 @@ import java.time.Instant;
  * @param description null if none
  * @param location    null if none
  * @param endsAt      null if the event has no set end
+ * @param latitude    null if no point on the map was chosen, as is {@code longitude}
  */
 public record EventDetails(
         String title,
         String description,
         String location,
         Instant startsAt,
-        Instant endsAt
+        Instant endsAt,
+        Double latitude,
+        Double longitude
 ) {
+
+    public EventDetails(String title, String description, String location, Instant startsAt, Instant endsAt) {
+        this(title, description, location, startsAt, endsAt, null, null);
+    }
 }
