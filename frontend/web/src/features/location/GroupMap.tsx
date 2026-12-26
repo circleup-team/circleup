@@ -3,6 +3,8 @@ import { Button, Spinner } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
 import { locationApi, type Marker, type Point, type Share } from './api.ts';
 import { feed } from './live.ts';
+import { PlaceSearchBox } from './PlaceSearchBox.tsx';
+import { formatPinLabel, type PlaceResult } from './placeSearch.ts';
 import { mapSession } from './session.ts';
 import { MapCanvas } from './MapCanvas.tsx';
 import './location.css';
@@ -80,6 +82,7 @@ function ShareSheet({ session, live, max, busy, tracking }: {
   session: Session; live?: Share; max: number; busy: boolean; tracking: boolean;
 }) {
   const [choice, choose] = useState(max >= 15 ? '15' : String(max));
+  const [pickedPlace, setPickedPlace] = useState<PlaceResult | null>(null);
   const duration = Number(choice);
   const start = () => {
     let geo: Geolocation | undefined;
@@ -99,6 +102,11 @@ function ShareSheet({ session, live, max, busy, tracking }: {
       void session.start(duration, undefined, true);
     }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 });
   };
+  const sendPlace = async () => {
+    if (!pickedPlace) return;
+    await session.pin({ lat: pickedPlace.lat, lng: pickedPlace.lng }, formatPinLabel(pickedPlace));
+    setPickedPlace(null);
+  };
   return <div className="cu-map-share">
     {live ? <div className="cu-loc-sharing-banner" role="status">
       <span className="cu-loc-sharing-dot" aria-hidden="true" />
@@ -108,16 +116,34 @@ function ShareSheet({ session, live, max, busy, tracking }: {
       </div>
       {!tracking && <Button size="sm" disabled={busy} onClick={start}>Resume</Button>}
       <Button size="sm" variant="danger" disabled={busy} onClick={() => void session.stop()}>Stop</Button>
-    </div> : <form onSubmit={e => { e.preventDefault(); start(); }}>
-      <label>Live duration
-        <select value={choice} onChange={e => choose(e.target.value)}>
-          {[15, 60, 480].filter(n => n <= max).map(n =>
-            <option key={n} value={n}>{n === 15 ? '15 minutes' : n === 60 ? '1 hour' : '8 hours'}</option>)}
-        </select>
-      </label>
-      <Button type="button" variant="secondary" disabled={busy} onClick={sendCurrent}>Send Current Location</Button>
-      <Button type="submit" disabled={busy}>Share Live Location</Button>
-    </form>}
+    </div> : <>
+      <PlaceSearchBox
+        variant="inline"
+        disabled={busy}
+        onSelect={setPickedPlace}
+        onClear={() => setPickedPlace(null)}
+      />
+      {pickedPlace && (
+        <div className="cu-loc-selected-place" role="status">
+          <div className="cu-loc-selected-place-copy">
+            <strong>{pickedPlace.name}</strong>
+            {pickedPlace.address && <span>{pickedPlace.address}</span>}
+          </div>
+          <Button type="button" size="sm" disabled={busy} onClick={() => void sendPlace()}>Send place</Button>
+          <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={() => setPickedPlace(null)}>Clear</Button>
+        </div>
+      )}
+      <form onSubmit={e => { e.preventDefault(); start(); }}>
+        <label>Live duration
+          <select value={choice} onChange={e => choose(e.target.value)}>
+            {[15, 60, 480].filter(n => n <= max).map(n =>
+              <option key={n} value={n}>{n === 15 ? '15 minutes' : n === 60 ? '1 hour' : '8 hours'}</option>)}
+          </select>
+        </label>
+        <Button type="button" variant="secondary" disabled={busy} onClick={sendCurrent}>Send Current Location</Button>
+        <Button type="submit" disabled={busy}>Share Live Location</Button>
+      </form>
+    </>}
   </div>;
 }
 

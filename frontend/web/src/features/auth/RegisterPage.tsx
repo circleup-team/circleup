@@ -13,7 +13,7 @@ import {
 } from '../../shared/auth/index.ts';
 import './auth.css';
 
-const SUGGESTED_REGIONS = ['in-south', 'in-north', 'in-west', 'in-east', 'us-east', 'eu-west'];
+const DEFAULT_REGION = 'in-south';
 
 export interface RegisterPageProps {
   /** Invoked after successful sign-up so router can navigate to the authenticated home view. */
@@ -38,8 +38,6 @@ export function RegisterPage({ onSuccess, onNavigateLogin }: RegisterPageProps) 
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [dateOfBirth, setDateOfBirth] = useState('');
-  const [region, setRegion] = useState('in-south');
-  const [orgId, setOrgId] = useState('');
 
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<RegisterFieldName, string>>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -87,8 +85,7 @@ export function RegisterPage({ onSuccess, onNavigateLogin }: RegisterPageProps) 
       phone,
       password,
       dateOfBirth,
-      region,
-      orgId: orgId.trim() ? orgId.trim() : undefined,
+      region: DEFAULT_REGION,
     };
 
     const validation = validateRegisterInput(request, todayIso);
@@ -246,63 +243,6 @@ export function RegisterPage({ onSuccess, onNavigateLogin }: RegisterPageProps) 
               {fieldErrors.dateOfBirth && (
                 <span id={`${baseId}-dateOfBirth-error`} className="cu-auth-field-error" role="alert">
                   {fieldErrors.dateOfBirth}
-                </span>
-              )}
-            </div>
-          </div>
-
-          <div className="cu-auth-row">
-            <div className="cu-auth-field">
-              <label className="cu-auth-label" htmlFor={`${baseId}-region`}>
-                Region
-              </label>
-              <input
-                id={`${baseId}-region`}
-                name="region"
-                type="text"
-                list={`${baseId}-regions`}
-                maxLength={64}
-                required
-                disabled={isSubmitting}
-                value={region}
-                onChange={(e) => setRegion(e.target.value)}
-                aria-invalid={Boolean(fieldErrors.region)}
-                aria-describedby={fieldErrors.region ? `${baseId}-region-error` : undefined}
-                className={`cu-auth-input${fieldErrors.region ? ' cu-auth-input-invalid' : ''}`}
-                placeholder="in-south"
-              />
-              <datalist id={`${baseId}-regions`}>
-                {SUGGESTED_REGIONS.map((opt) => (
-                  <option key={opt} value={opt} />
-                ))}
-              </datalist>
-              {fieldErrors.region && (
-                <span id={`${baseId}-region-error`} className="cu-auth-field-error" role="alert">
-                  {fieldErrors.region}
-                </span>
-              )}
-            </div>
-
-            <div className="cu-auth-field">
-              <label className="cu-auth-label" htmlFor={`${baseId}-orgId`}>
-                Organization ID <span className="cu-auth-optional">(optional)</span>
-              </label>
-              <input
-                id={`${baseId}-orgId`}
-                name="orgId"
-                type="text"
-                maxLength={128}
-                disabled={isSubmitting}
-                value={orgId}
-                onChange={(e) => setOrgId(e.target.value)}
-                aria-invalid={Boolean(fieldErrors.orgId)}
-                aria-describedby={fieldErrors.orgId ? `${baseId}-orgId-error` : undefined}
-                className={`cu-auth-input${fieldErrors.orgId ? ' cu-auth-input-invalid' : ''}`}
-                placeholder="org-demo"
-              />
-              {fieldErrors.orgId && (
-                <span id={`${baseId}-orgId-error`} className="cu-auth-field-error" role="alert">
-                  {fieldErrors.orgId}
                 </span>
               )}
             </div>

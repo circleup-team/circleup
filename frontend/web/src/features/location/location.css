@@ -343,6 +343,240 @@
   background: rgba(34, 197, 94, 0.12);
 }
 
+.cu-loc-option-icon-place {
+  border-color: #f59e0b;
+  color: #f59e0b;
+  background: rgba(245, 158, 11, 0.14);
+}
+
+.cu-loc-option-icon-place .cu-loc-option-check {
+  background: #f59e0b;
+  color: #1f2937;
+}
+
+/* Searchable place picker (Photon / OpenStreetMap) */
+.cu-loc-search {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cu-loc-search-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.cu-loc-search-icon {
+  position: absolute;
+  left: 12px;
+  display: grid;
+  place-items: center;
+  color: #9aa0a6;
+  pointer-events: none;
+}
+
+.cu-loc-search-input {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 40px;
+  padding: 8px 36px 8px 36px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #2b2d31;
+  color: #f8fafc;
+  font: inherit;
+  font-size: 0.92rem;
+}
+
+.cu-loc-search-input::placeholder {
+  color: #9aa0a6;
+}
+
+.cu-loc-search-input:focus-visible {
+  outline: 2px solid #787ff6;
+  outline-offset: 0;
+  border-color: transparent;
+}
+
+.cu-loc-search-input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.cu-loc-search-clear {
+  position: absolute;
+  right: 8px;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.1);
+  color: #e2e8f0;
+  cursor: pointer;
+}
+
+.cu-loc-search-clear:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.cu-loc-search-results {
+  max-height: 192px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #2b2d31;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
+}
+
+.cu-loc-search-status {
+  margin: 0;
+  padding: 10px 12px;
+  font-size: 0.84rem;
+  color: #cbd5e1;
+}
+
+.cu-loc-search-error {
+  color: #fecaca;
+}
+
+.cu-loc-search-item {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cu-loc-search-item:first-child {
+  border-top: 0;
+}
+
+.cu-loc-search-item:hover,
+.cu-loc-search-item:focus-visible {
+  background: rgba(120, 127, 246, 0.16);
+  outline: none;
+}
+
+.cu-loc-search-item-icon {
+  flex: none;
+  margin-top: 2px;
+  color: #787ff6;
+  display: grid;
+  place-items: center;
+}
+
+.cu-loc-search-item-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cu-loc-search-item-text strong {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: #ffffff;
+  overflow-wrap: anywhere;
+}
+
+.cu-loc-search-item-text span {
+  font-size: 0.78rem;
+  color: #9aa0a6;
+  overflow-wrap: anywhere;
+}
+
+/* Theme-aware inline variant inside GroupMap */
+.cu-loc-search-inline .cu-loc-search-icon {
+  color: var(--text);
+}
+
+.cu-loc-search-inline .cu-loc-search-input {
+  width: 100%;
+  min-height: 44px;
+  background: var(--search-bg);
+  color: var(--text-h);
+  border-color: var(--border);
+  font-size: max(16px, 0.95rem);
+}
+
+.cu-loc-search-inline .cu-loc-search-input::placeholder {
+  color: var(--text);
+  opacity: 0.75;
+}
+
+.cu-loc-search-inline .cu-loc-search-clear {
+  background: rgba(148, 163, 184, 0.2);
+  color: var(--text-h);
+}
+
+.cu-loc-search-inline .cu-loc-search-results {
+  background: var(--panel);
+  border-color: var(--border);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.16);
+}
+
+.cu-loc-search-inline .cu-loc-search-status {
+  color: var(--text);
+}
+
+.cu-loc-search-inline .cu-loc-search-error {
+  color: var(--danger-text);
+}
+
+.cu-loc-search-inline .cu-loc-search-item {
+  border-top-color: var(--border);
+  color: var(--text-h);
+}
+
+.cu-loc-search-inline .cu-loc-search-item-text strong {
+  color: var(--text-h);
+}
+
+.cu-loc-search-inline .cu-loc-search-item-text span {
+  color: var(--text);
+}
+
+.cu-loc-selected-place {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--text-h);
+}
+
+.cu-loc-selected-place-copy {
+  flex: 1;
+  min-width: 10rem;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cu-loc-selected-place-copy strong {
+  font-size: 0.92rem;
+}
+
+.cu-loc-selected-place-copy span {
+  font-size: 0.8rem;
+  color: var(--text);
+}
+
 .cu-loc-crosshair {
   position: relative;
   width: 18px;

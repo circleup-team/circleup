@@ -3,6 +3,7 @@ import type * as Leaflet from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { Icon } from '../../../components/ui/index.ts';
 import type { Marker } from '../../location/api.ts';
+import { buildGoogleMapsDirectionsUrl, splitPinLabel } from '../../location/placeSearch.ts';
 import {
   refreshGroupLocations,
   subscribeGroupLocations,
@@ -193,7 +194,6 @@ export function LocationCardView({
   message,
   own,
   read,
-  host,
   marker,
   ended = false,
   updatedAt,
@@ -218,7 +218,7 @@ export function LocationCardView({
   }
 
   const isLive = marker.type === 'LIVE';
-  const openMap = host?.onOpenLocation;
+  const directionsUrl = buildGoogleMapsDirectionsUrl(marker);
   const clockNow = now ?? Date.now();
   const minsLeft = remainingMinutes(marker.expiresAt, clockNow);
   const updatedText = formatUpdated(updatedAt ?? clockNow, clockNow);
@@ -240,15 +240,16 @@ export function LocationCardView({
     );
     return (
       <div className="cu-chat-location-wrap cu-chat-location-map-only cu-chat-location-has-map cu-chat-location-live-card">
-        {openMap ? (
-          <button
-            type="button"
+        {directionsUrl ? (
+          <a
+            href={directionsUrl}
+            target="_blank"
+            rel="noopener noreferrer"
             className="cu-chat-location-map-btn"
-            onClick={openMap}
-            aria-label="Open live location"
+            aria-label="Navigate to live location in Google Maps"
           >
             {liveContent}
-          </button>
+          </a>
         ) : (
           <div className="cu-chat-location-map-btn">{liveContent}</div>
         )}
@@ -256,7 +257,19 @@ export function LocationCardView({
     );
   }
 
-  const pinContent = (
+  const placeLabel = marker.label?.trim() ? splitPinLabel(marker.label) : null;
+  const pinContent = placeLabel ? (
+    <>
+      <MiniMap marker={marker} />
+      <div className="cu-chat-location-place-footer">
+        <div className="cu-chat-location-place-copy">
+          <strong>{placeLabel.title}</strong>
+          {placeLabel.subtitle && <span>{placeLabel.subtitle}</span>}
+        </div>
+        <MessageMeta message={message} own={own} read={read} />
+      </div>
+    </>
+  ) : (
     <>
       <MiniMap marker={marker} />
       <span className="cu-chat-location-overlay-meta">
@@ -267,15 +280,16 @@ export function LocationCardView({
 
   return (
     <div className="cu-chat-location-wrap cu-chat-location-map-only cu-chat-location-has-map">
-      {openMap ? (
-        <button
-          type="button"
+      {directionsUrl ? (
+        <a
+          href={directionsUrl}
+          target="_blank"
+          rel="noopener noreferrer"
           className="cu-chat-location-map-btn"
-          onClick={openMap}
-          aria-label="Open location preview"
+          aria-label={placeLabel ? `Navigate to ${placeLabel.title} in Google Maps` : 'Navigate to location in Google Maps'}
         >
           {pinContent}
-        </button>
+        </a>
       ) : (
         <div className="cu-chat-location-map-btn">{pinContent}</div>
       )}

@@ -51,6 +51,8 @@ test('renders Telegram-style Live Location bubble with updated status and countd
     },
   }));
   assert.match(html, /cu-chat-location-live-card/);
+  assert.match(html, /href="https:\/\/www\.google\.com\/maps\/dir\/\?api=1&amp;destination=12\.971600%2C77\.594600"/);
+  assert.match(html, /target="_blank"/);
   assert.match(html, /Live Location/);
   assert.match(html, /updated just now/);
   assert.match(html, /15 minutes remaining/);
@@ -89,4 +91,30 @@ test('renders pure clean map bubble for shared current location and ended fallba
   }));
   assert.doesNotMatch(endedHtml, /cu-chat-location-map-only/);
   assert.match(endedHtml, /Sharing ended/);
+});
+
+test('renders searched place name and address footer safely for labeled pins', async () => {
+  const { LocationCardView } = await vite.ssrLoadModule('/src/features/chat/cards/LocationCard.tsx');
+  const html = renderToStaticMarkup(React.createElement(LocationCardView, {
+    message: { ...baseMessage, body: 'Pinned location · Book Fair Grounds' },
+    own: true,
+    read: true,
+    chatEnabled: true,
+    marker: {
+      shareId: 's-2',
+      userId: 'u-1',
+      name: 'You',
+      type: 'PIN',
+      lat: 11.6141975,
+      lng: 79.4972459,
+      label: 'Book Fair Grounds, Neyveli Township, Tamil Nadu <script>',
+      expiresAt: null,
+    },
+  }));
+  assert.match(html, /cu-chat-location-place-footer/);
+  assert.match(html, /href="https:\/\/www\.google\.com\/maps\/dir\/\?api=1&amp;destination=11\.614197%2C79\.497246"/);
+  assert.match(html, /Navigate to Book Fair Grounds in Google Maps/);
+  assert.match(html, /Book Fair Grounds/);
+  assert.match(html, /Neyveli Township, Tamil Nadu &lt;script&gt;/);
+  assert.doesNotMatch(html, /cu-chat-location-overlay-meta/);
 });

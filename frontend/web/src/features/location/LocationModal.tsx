@@ -4,6 +4,8 @@ import 'leaflet/dist/leaflet.css';
 import { Icon } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
 import { current, locationApi, validPoint, type Point } from './api.ts';
+import { PlaceSearchBox } from './PlaceSearchBox.tsx';
+import { formatPinLabel, type PlaceResult } from './placeSearch.ts';
 import {
   refreshLiveShare,
   startLiveShare,
@@ -129,6 +131,7 @@ function LocationSheet({
   const [shareState, setShareState] = useState<ActiveShareState>({ tracking: false, busy: false, error: '' });
   const [selfFix, setSelfFix] = useState<SelfFix | null>(null);
   const [pickedPoint, setPickedPoint] = useState<Point | null>(null);
+  const [selectedPlace, setSelectedPlace] = useState<PlaceResult | null>(null);
   const [pickingOnMap, setPickingOnMap] = useState(false);
   const [mode, setMode] = useState<Mode>('current');
   const [duration, setDuration] = useState(15);
@@ -201,6 +204,7 @@ function LocationSheet({
         map.on('moveend', () => {
           if (disposed || !map || !map.dragging.enabled()) return;
           const center = map.getCenter().wrap();
+          setSelectedPlace(null);
           setPickedPoint({ lat: center.lat, lng: center.lng });
           setMode('current');
         });
@@ -208,6 +212,7 @@ function LocationSheet({
           if (disposed || !map || !map.dragging.enabled()) return;
           const p = event.latlng.wrap();
           map.setView([p.lat, p.lng], map.getZoom(), { animate: true });
+          setSelectedPlace(null);
           setPickedPoint({ lat: p.lat, lng: p.lng });
           setMode('current');
         });
@@ -328,14 +333,33 @@ function LocationSheet({
     return () => { cancelled = true; };
   }, [mapReady, selfFix, pickedPoint]);
 
+  function handleSelectPlace(place: PlaceResult) {
+    setSelectedPlace(place);
+    setPickedPoint({ lat: place.lat, lng: place.lng });
+    setPickingOnMap(false);
+    setMode('current');
+    setGeoError('');
+    if (mapRef.current) {
+      mapRef.current.invalidateSize({ animate: false });
+      mapRef.current.setView([place.lat, place.lng], 16, { animate: true });
+    }
+  }
+
+  function resetToCurrentLocation() {
+    setSelectedPlace(null);
+    setPickedPoint(null);
+    setPickingOnMap(false);
+    setMode('current');
+    if (selfFix && mapRef.current) {
+      mapRef.current.setView([selfFix.lat, selfFix.lng], 16, { animate: true });
+    }
+  }
+
   function togglePickOnMap() {
     if (pickingOnMap) {
-      setPickingOnMap(false);
-      if (selfFix && mapRef.current) {
-        setPickedPoint(null);
-        mapRef.current.setView([selfFix.lat, selfFix.lng], 15, { animate: true });
-      }
+      resetToCurrentLocation();
     } else {
+      setSelectedPlace(null);
       setPickingOnMap(true);
       setMode('current');
       if (mapRef.current) {
@@ -369,7 +393,7 @@ function LocationSheet({
     }
     setSubmitting(true);
     try {
-      await api.pin(chosenPoint, '');
+      await api.pin(chosenPoint, selectedPlace ? formatPinLabel(selectedPlace) : '');
       onSent?.();
       onClose();
     } catch (err) {
@@ -384,7 +408,7 @@ function LocationSheet({
   }
 
   const busy = submitting || shareState.busy;
-  const accuracyLabel = pickedPoint
+  const accuracyLabel = pickedPoint && !selectedPlace
     ? 'Selected on map'
     : locating
       ? 'Finding your location…'
@@ -392,7 +416,7 @@ function LocationSheet({
         ? `Accurate to ${selfFix.accuracy} meters`
         : selfFix
           ? 'Current location ready'
-          : 'Tap Set Location on Map to pick a spot';
+          : 'Search above or tap Set Location on Map';
 
   return (
     <div
@@ -405,6 +429,16 @@ function LocationSheet({
       <div className="cu-loc-modal" role="dialog" aria-modal="true" aria-labelledby="cu-loc-title">
         <div className="cu-loc-modal-body">
           <h2 id="cu-loc-title" className="cu-loc-title">Location</h2>
+
+          <PlaceSearchBox
+            near={selfFix}
+            variant="modal"
+            disabled={busy}
+            onSelect={handleSelectPlace}
+            onClear={() => {
+              if (selectedPlace) resetToCurrentLocation();
+            }}
+          />
 
           <div className={pickingOnMap ? 'cu-loc-map-box cu-loc-map-picking' : 'cu-loc-map-box'}>
             <div className="cu-loc-map" ref={mapHostRef} aria-label="Location preview map" />
@@ -441,15 +475,33 @@ function LocationSheet({
           )}
 
           <div className="cu-loc-options">
+            {selectedPlace && (
+              <button
+                type="button"
+                className={mode === 'current' ? 'cu-loc-option cu-loc-option-selected' : 'cu-loc-option'}
+                onClick={() => setMode('current')}
+                aria-pressed={mode === 'current'}
+              >
+                <span className="cu-loc-option-icon cu-loc-option-icon-place" aria-hidden="true">
+                  <Icon name="pin" size={19} />
+                  {mode === 'current' && <span className="cu-loc-option-check"><Icon name="check" size={11} /></span>}
+                </span>
+                <span className="cu-loc-option-text">
+                  <strong>{selectedPlace.name}</strong>
+                  <span>{selectedPlace.address || 'Selected place'}</span>
+                </span>
+              </button>
+            )}
+
             <button
               type="button"
-              className={mode === 'current' ? 'cu-loc-option cu-loc-option-selected' : 'cu-loc-option'}
-              onClick={() => setMode('current')}
-              aria-pressed={mode === 'current'}
+              className={mode === 'current' && !selectedPlace ? 'cu-loc-option cu-loc-option-selected' : 'cu-loc-option'}
+              onClick={resetToCurrentLocation}
+              aria-pressed={mode === 'current' && !selectedPlace}
             >
               <span className="cu-loc-option-icon" aria-hidden="true">
                 <span className="cu-loc-crosshair" />
-                {mode === 'current' && <span className="cu-loc-option-check"><Icon name="check" size={11} /></span>}
+                {mode === 'current' && !selectedPlace && <span className="cu-loc-option-check"><Icon name="check" size={11} /></span>}
               </span>
               <span className="cu-loc-option-text">
                 <strong>Send My Current Location</strong>
