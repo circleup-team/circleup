@@ -256,12 +256,14 @@ Test the login from the server without ever showing the credentials (filter to s
 
 ```bash
 curl -v --ssl-reqd 'smtp://email-smtp.ap-southeast-2.amazonaws.com:587' \
-  --user '<smtp-username>:<smtp-password>' \
+  --user '<smtp-username>' \
   --mail-from 'no-reply@beyondbug.xyz' --mail-rcpt '<you>@example.com' \
   --upload-file /dev/null 2>&1 | grep '^< '
 ```
 
-A `235` reply means the credentials and permissions are good; `530`/`554` means the IAM policy or a sandboxed/unverified identity.
+Leaving the password off `--user` makes curl prompt for it. The prompt is hidden here because the output is piped through `grep`, so just type the password and press Enter.
+
+Read the replies in order: `235 Authentication successful` proves only the **login**. A working send ends with `250 Ok` after the message data. A `554 Access denied ... not authorized to perform ses:SendRawEmail` **after** a `235` means the login worked but the IAM policy is missing the `ses:SendRawEmail` permission (on the identity or its default configuration set). `530` means the credentials or STARTTLS are wrong.
 
 ## Enable online payments (GLOBAL rule)
 
