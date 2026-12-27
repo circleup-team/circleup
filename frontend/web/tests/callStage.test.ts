@@ -6,6 +6,7 @@ import { createServer, type ViteDevServer } from 'vite';
 import {
   gridLayout,
   nextSpeaker,
+  selfLarge,
   selfTile,
   speakerLayout,
   SPEAKER_HOLD_MS,
@@ -58,6 +59,16 @@ test('speaker: one large, the others small beside it and clear of your own previ
     assert.equal(overlap(main, self), false);
   }
   assert.deepEqual(speakerLayout(1, 0, 980, 550), gridLayout(1, 980, 550));
+});
+
+test('you large: you and whoever was large change places, nobody else moves', () => {
+  const two = selfLarge(1, 0, 980, 550);
+  assert.deepEqual(two.self, { left: 0, top: 0, width: 980, height: 550 });
+  assert.deepEqual(two.tiles, [selfTile(980, 550)]);
+  const before = speakerLayout(4, 2, 980, 650).tiles;
+  const after = selfLarge(4, 2, 980, 650);
+  assert.deepEqual(after.self, before[2]);
+  assert.deepEqual(after.tiles, before.map((tile, i) => (i === 2 ? selfTile(980, 650) : tile)));
 });
 
 test('the picture follows whoever talks, not a cough, and goes back to everyone after a while', () => {

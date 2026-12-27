@@ -13,7 +13,7 @@ import {
 import { ConnectionState, Track } from 'livekit-client';
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { displayNameFor, initialsFor } from './callNames.ts';
-import { gridLayout, nextSpeaker, selfTile, speakerLayout, type TileRect } from './callLayout.ts';
+import { gridLayout, nextSpeaker, selfLarge, selfTile, speakerLayout, type TileRect } from './callLayout.ts';
 
 export interface CallStageProps {
   selfId: string;
@@ -29,7 +29,8 @@ const tileKey = ({ participant, source }: TrackReferenceOrPlaceholder) => `${par
 
 /**
  * The people in the call. Video: others in a grid, the speaker (or a shared screen) large, yourself
- * in the corner. Audio: everyone, you too, in a grid of initials.
+ * in the corner; the button on a tile shows that one large until it is pressed again. Audio: everyone, you
+ * too, in a grid of initials.
  */
 export function CallStage({ selfId, names, isVideo, gridOnly, backCamera }: CallStageProps) {
   const tracks = useTracks(
@@ -60,21 +61,49 @@ export function CallStage({ selfId, names, isVideo, gridOnly, backCamera }: Call
 
   const screen = shown.findIndex((track) => track.source === Track.Source.ScreenShare);
   const talking = gridOnly || !isVideo || others.length < 2 ? -1 : shown.findIndex((t) => t.participant.identity === speaker);
-  const main = screen >= 0 ? screen : talking;
   const { width, height } = size;
-  const layout = main >= 0 ? speakerLayout(shown.length, main, width, height) : gridLayout(shown.length, width, height);
-  const hidden = layout.tiles.filter((tile) => tile === null).length;
   const alone = shown.length === 0;
+  // Whoever was picked with the button on their tile comes before a shared screen and the speaker.
+  const [picked, setPicked] = useState<string | null>(null);
+  const [lastGridOnly, setLastGridOnly] = useState(gridOnly);
+  if (gridOnly !== lastGridOnly) {
+    setLastGridOnly(gridOnly);
+    setPicked(null);
+  }
+  const ownLarge = isVideo && !alone && own !== undefined && picked === tileKey(own);
+  const pickedIndex = shown.findIndex((track) => tileKey(track) === picked);
+  const automatic = screen >= 0 ? screen : talking;
+  const main = ownLarge ? Math.max(0, automatic) : pickedIndex >= 0 ? pickedIndex : automatic;
+  const swapped = ownLarge ? selfLarge(shown.length, main, width, height) : null;
+  const layout =
+    swapped ?? (main >= 0 ? speakerLayout(shown.length, main, width, height) : gridLayout(shown.length, width, height));
+  /** The button of a tile, if it would change anything: the only other person is large already. */
+  const enlarge = (track: TrackReferenceOrPlaceholder) => {
+    const key = tileKey(track);
+    if (!isVideo || alone) return undefined;
+    if (shown.length === 1 && track !== own) return ownLarge ? { on: false, toggle: () => setPicked(null) } : undefined;
+    return { on: picked === key, toggle: () => setPicked(picked === key ? null : key) };
+  };
+  const hidden = layout.tiles.filter((tile) => tile === null).length;
 
   return (
     <div className="cu-call-stage" ref={stageRef} data-view={main >= 0 ? 'speaker' : 'grid'}>
-      <div className="cu-call-grid" style={{ overflowY: layout.height > height + 1 ? 'auto' : 'hidden' }}>
+      <div className={`cu-call-grid${ownLarge ? ' cu-call-grid-over' : ''}`} style={{ overflowY: layout.height > height + 1 ? 'auto' : 'hidden' }}>
         <div style={{ height: layout.height }} aria-hidden="true" />
         {shown.map((track, index) => {
           const rect = layout.tiles[index];
           return (
             rect && (
-              <CallTile key={tileKey(track)} track={track} rect={rect} selfId={selfId} names={names} isVideo={isVideo} />
+              <CallTile
+                key={tileKey(track)}
+                className={ownLarge && index === main ? 'cu-call-self' : undefined}
+                track={track}
+                rect={rect}
+                selfId={selfId}
+                names={names}
+                isVideo={isVideo}
+                enlarge={enlarge(track)}
+              />
             )
           );
         })}
@@ -82,14 +111,15 @@ export function CallStage({ selfId, names, isVideo, gridOnly, backCamera }: Call
       {isVideo && own && width > 0 && (
         <CallTile
           key="self"
-          className={alone ? undefined : 'cu-call-self'}
+          className={alone || ownLarge ? undefined : 'cu-call-self'}
           track={own}
-          rect={alone ? { left: 0, top: 0, width, height } : selfTile(width, height)}
+          rect={swapped?.self ?? (alone ? { left: 0, top: 0, width, height } : selfTile(width, height))}
           selfId={selfId}
           names={names}
           isVideo
           alone={alone}
           backCamera={backCamera}
+          enlarge={enlarge(own)}
         />
       )}
       {hidden > 0 && <span className="cu-call-stage-note">{hidden} more in grid view</span>}
@@ -122,14 +152,28 @@ interface CallTileProps {
   className?: string;
   alone?: boolean;
   backCamera?: boolean;
+  enlarge?: { on: boolean; toggle: () => void };
 }
 
-function CallTile({ track, rect, className, ...content }: CallTileProps) {
+function CallTile({ track, rect, className, enlarge, ...content }: CallTileProps) {
   // Inline, so LiveKit's own `.lk-participant-tile { position: relative }` cannot win.
   const style: CSSProperties = { position: 'absolute', ...rect };
   return (
     <ParticipantTile trackRef={track} className={`cu-call-tile${className ? ` ${className}` : ''}`} style={style}>
       <CallTileContent {...content} small={rect.width < 180} />
+      {enlarge && (
+        <button
+          type="button"
+          className="cu-call-enlarge"
+          aria-label={`${enlarge.on ? 'Make smaller' : 'Enlarge'}: ${displayNameFor(track.participant.identity, content.names, content.selfId)}`}
+          title={enlarge.on ? 'Make smaller' : 'Enlarge'}
+          onClick={enlarge.toggle}
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d={enlarge.on ? 'M20 10h-6V4M14 10l7-7M4 14h6v6M10 14l-7 7' : 'M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7'} />
+          </svg>
+        </button>
+      )}
     </ParticipantTile>
   );
 }
@@ -141,7 +185,7 @@ function CallTileContent({
   small,
   alone = false,
   backCamera = false,
-}: Omit<CallTileProps, 'track' | 'rect' | 'className'> & { small: boolean }) {
+}: Omit<CallTileProps, 'track' | 'rect' | 'className' | 'enlarge'> & { small: boolean }) {
   const trackRef = useEnsureTrackRef();
   const { participant } = trackRef;
   const connectionState = useConnectionState();
