@@ -1,3 +1,10 @@
+export { CreateAlbumModal } from './CreateAlbumModal.tsx';
+export type { CreateAlbumModalProps } from './CreateAlbumModal.tsx';
+export {
+  ALBUM_DESCRIPTION_MAX_LENGTH,
+  ALBUM_NAME_MAX_LENGTH,
+  validateAlbumDraft,
+} from './albumValidation.ts';
 export { GroupMediaPage } from './GroupMediaPage.tsx';
 export type { GroupMediaPageProps } from './GroupMediaPage.tsx';
 export { createMediaClient, uploadFileWithProgress } from './mediaClient.ts';

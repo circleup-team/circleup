@@ -18,6 +18,7 @@ import { MemberPhotosContext, memberPhotos } from '../../shared/photos/index.ts'
 import { MemberProfileModal, type ProfileSubject } from '../blocks/index.ts';
 import { GroupMap } from '../location/GroupMap.tsx';
 import { LiveShareBar, LocationModal } from '../location/LocationModal.tsx';
+import { CreateAlbumModal } from '../media/CreateAlbumModal.tsx';
 import { useGroupCall } from '../calls/useGroupCall.ts';
 import { GroupExpensesPanel } from '../expenses/GroupExpensesPanel.tsx';
 import { GroupPaymentsPanel } from '../payments/GroupPaymentsPanel.tsx';
@@ -121,6 +122,7 @@ export function GroupHomePage({
 
   const [editOpen, setEditOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [createAlbumOpen, setCreateAlbumOpen] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false);
   const [confirmTransferTarget, setConfirmTransferTarget] = useState<string | null>(null);
@@ -469,6 +471,7 @@ export function GroupHomePage({
     ...(isFlagOn('FEATURE_POLLS')
       ? [{ id: 'poll', label: 'Poll or checklist', icon: 'poll' as const, onSelect: () => setPollModalOpen(true) }]
       : []),
+    { id: 'album', label: 'Create album', icon: 'archive', onSelect: () => setCreateAlbumOpen(true) },
   ];
 
   const invitesPanel = canManageInvites ? (
@@ -690,6 +693,13 @@ export function GroupHomePage({
       )}
 
       <ChatForms form={form} groupId={group.id} members={effectiveMembers} onChange={setForm} />
+
+      <CreateAlbumModal
+        open={createAlbumOpen}
+        groupId={group.id}
+        onClose={() => setCreateAlbumOpen(false)}
+        onCreated={() => onOpenPhotos()}
+      />
 
       <GroupFormModal
         open={editOpen}

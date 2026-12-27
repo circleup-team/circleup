@@ -1,16 +1,16 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Badge,
   Button,
   Card,
   EmptyState,
-  Input,
   Modal,
   Spinner,
   useToast,
 } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
+import { CreateAlbumModal } from './CreateAlbumModal.tsx';
 import { createMediaClient, uploadFileWithProgress } from './mediaClient.ts';
 import { formatBytes } from './formatBytes.ts';
 import type { AlbumDto, PhotoDto, StorageUsageDto } from './types.ts';
@@ -40,9 +40,6 @@ export function GroupMediaPage({ groupId }: GroupMediaPageProps) {
   const [error, setError] = useState<string | null>(null);
 
   const [createOpen, setCreateOpen] = useState(false);
-  const [albumName, setAlbumName] = useState('');
-  const [albumDesc, setAlbumDesc] = useState('');
-  const [creating, setCreating] = useState(false);
 
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [viewerPhoto, setViewerPhoto] = useState<PhotoDto | null>(null);
@@ -108,32 +105,6 @@ export function GroupMediaPage({ groupId }: GroupMediaPageProps) {
       cancelled = true;
     };
   }, [client, selectedAlbumId, reloadNonce, showToast]);
-
-  async function handleCreateAlbum(event: FormEvent) {
-    event.preventDefault();
-    if (!albumName.trim()) return;
-    setCreating(true);
-    try {
-      const created = await client.createAlbum(groupId, {
-        name: albumName.trim(),
-        description: albumDesc.trim() || null,
-      });
-      setCreateOpen(false);
-      setAlbumName('');
-      setAlbumDesc('');
-      setSelectedAlbumId(created.id);
-      setReloadNonce((n) => n + 1);
-      showToast({ tone: 'success', title: 'Album created', message: created.name });
-    } catch (err) {
-      showToast({
-        tone: 'danger',
-        title: 'Create album failed',
-        message: err instanceof Error ? err.message : 'Could not create album.',
-      });
-    } finally {
-      setCreating(false);
-    }
-  }
 
   async function handleFileUpload(file: File | undefined) {
     if (!file || !selectedAlbumId) return;
@@ -330,24 +301,15 @@ export function GroupMediaPage({ groupId }: GroupMediaPageProps) {
         </Card>
       ) : null}
 
-      <Modal open={createOpen} title="Create Album" onClose={() => setCreateOpen(false)}>
-        <form className="media-form" onSubmit={handleCreateAlbum}>
-          <Input
-            label="Album name"
-            value={albumName}
-            onChange={(e) => setAlbumName(e.target.value)}
-            required
-          />
-          <Input
-            label="Description (optional)"
-            value={albumDesc}
-            onChange={(e) => setAlbumDesc(e.target.value)}
-          />
-          <Button type="submit" disabled={creating}>
-            {creating ? 'Creating...' : 'Create album'}
-          </Button>
-        </form>
-      </Modal>
+      <CreateAlbumModal
+        open={createOpen}
+        groupId={groupId}
+        onClose={() => setCreateOpen(false)}
+        onCreated={(created) => {
+          setSelectedAlbumId(created.id);
+          setReloadNonce((n) => n + 1);
+        }}
+      />
 
       <Modal
         open={Boolean(viewerPhoto)}
