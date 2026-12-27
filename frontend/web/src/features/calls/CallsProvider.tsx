@@ -19,6 +19,8 @@ import {
   buildKeepaliveLeaveRequest,
   CallExitGuard,
   deriveCallStatus,
+  formatBusyMissedCallMessage,
+  isBusyForIncomingCall,
   minimisedEndAction,
   resolveCallBackTarget,
   shouldAutoMinimise,
@@ -338,36 +340,6 @@ export function CallsProvider({
     [client, finishActiveSession],
   );
 
-  const showRing = useCallback((call: IncomingCall) => {
-    if (
-      !ringLog.isNew(call) ||
-      currentCallIdRef.current === call.callId ||
-      activeSessionRef.current?.callId === call.callId ||
-      call.startedBy === userIdRef.current ||
-      !isRingFresh(call)
-    ) {
-      return;
-    }
-    const showing = incomingRef.current;
-    if (showing && showing.callId !== call.callId && isRingFresh(showing)) {
-      return;
-    }
-    if (showing && ringLog.isSame(showing, call)) {
-      return;
-    }
-    incomingRef.current = call;
-    setIncomingCall(call);
-  }, [ringLog]);
-
-  const clearRing = useCallback((callId?: string) => {
-    if (callId && incomingRef.current?.callId !== callId) {
-      return;
-    }
-    incomingRef.current = null;
-    setIncomingCall(null);
-    setIncomingBusy(false);
-  }, []);
-
   const markNotificationRead = useCallback(
     (notificationId: string | null) => {
       if (!notificationId) {
@@ -380,6 +352,80 @@ export function CallsProvider({
     },
     [apiBaseUrl, authorizedFetch],
   );
+
+  // Auto-declines a second incoming call while already in an active call and notifies via toast.
+  const handleBusyIncomingCall = useCallback(
+    (call: IncomingCall) => {
+      markNotificationRead(call.notificationId);
+      // Decline immediately so the caller hears busy without waiting on name lookup.
+      void client.declineCall(call.callId).catch(() => undefined);
+
+      const lookupNames = async (): Promise<{ callerName: string | null; groupName: string | null }> => {
+        if (!call.groupId) {
+          try {
+            const contacts = await groupsClient.listContacts();
+            const match = contacts.find((c) => c.userId === call.startedBy);
+            return { callerName: match?.displayName ?? null, groupName: null };
+          } catch {
+            return { callerName: null, groupName: null };
+          }
+        }
+        const [group, members] = await Promise.all([
+          groupsClient.getGroup(call.groupId).catch(() => null),
+          groupsClient.listGroupMembers(call.groupId).catch(() => []),
+        ]);
+        const names = buildDisplayNames(members);
+        return {
+          callerName: names.has(call.startedBy) ? displayNameFor(call.startedBy, names) : null,
+          groupName: group?.name ?? null,
+        };
+      };
+
+      void lookupNames().then(({ callerName, groupName }) => {
+        showToast({
+          tone: 'info',
+          title: 'Missed call',
+          message: formatBusyMissedCallMessage(callerName, groupName),
+        });
+      });
+    },
+    [client, groupsClient, markNotificationRead, showToast],
+  );
+
+  const showRing = useCallback((call: IncomingCall) => {
+    if (
+      !ringLog.isNew(call) ||
+      currentCallIdRef.current === call.callId ||
+      activeSessionRef.current?.callId === call.callId ||
+      call.startedBy === userIdRef.current ||
+      !isRingFresh(call)
+    ) {
+      return;
+    }
+    if (persistentCalls && isBusyForIncomingCall(activeSessionRef.current?.callId ?? null, call.callId)) {
+      ringLog.handled(call);
+      handleBusyIncomingCall(call);
+      return;
+    }
+    const showing = incomingRef.current;
+    if (showing && showing.callId !== call.callId && isRingFresh(showing)) {
+      return;
+    }
+    if (showing && ringLog.isSame(showing, call)) {
+      return;
+    }
+    incomingRef.current = call;
+    setIncomingCall(call);
+  }, [handleBusyIncomingCall, persistentCalls, ringLog]);
+
+  const clearRing = useCallback((callId?: string) => {
+    if (callId && incomingRef.current?.callId !== callId) {
+      return;
+    }
+    incomingRef.current = null;
+    setIncomingCall(null);
+    setIncomingBusy(false);
+  }, []);
 
   /** A ring stopped unanswered: swap its system notification for a "missed call" one. */
   const reportMissed = useCallback(
@@ -678,8 +724,16 @@ export function CallsProvider({
 
   const openCall = useCallback(
     (callId: string, options?: { autoJoin?: boolean }) => {
-      if (persistentCalls && activeSessionRef.current?.callId === callId) {
+      const active = activeSessionRef.current;
+      if (persistentCalls && active) {
         setViewMode('full');
+        if (active.callId !== callId) {
+          showToast({
+            tone: 'info',
+            title: 'Already in a call',
+            message: 'End your current call before joining another one.',
+          });
+        }
         return;
       }
       if (options?.autoJoin) {
@@ -687,7 +741,7 @@ export function CallsProvider({
       }
       onNavigate(callPath(callId));
     },
-    [onNavigate, persistentCalls],
+    [onNavigate, persistentCalls, showToast],
   );
 
   const joinCall = useCallback(
@@ -1026,18 +1080,26 @@ export function CallsProvider({
 
   const startCall = useCallback(
     async (groupId: string, type: 'AUDIO' | 'VIDEO', memberIds?: readonly string[] | null) => {
+      if (persistentCalls && activeSessionRef.current) {
+        setViewMode('full');
+        return;
+      }
       const call = await client.startCall(groupId, type, memberIds);
       openCall(call.callId, { autoJoin: true });
     },
-    [client, openCall],
+    [client, openCall, persistentCalls],
   );
 
   const startDirectCall = useCallback(
     async (targetUserId: string, type: 'AUDIO' | 'VIDEO', conversationId?: string | null) => {
+      if (persistentCalls && activeSessionRef.current) {
+        setViewMode('full');
+        return;
+      }
       const call = await client.startDirectCall(targetUserId, type, conversationId);
       openCall(call.callId, { autoJoin: true });
     },
-    [client, openCall],
+    [client, openCall, persistentCalls],
   );
 
   const setCurrentCallId = useCallback(

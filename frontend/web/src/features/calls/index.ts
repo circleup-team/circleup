@@ -51,6 +51,8 @@ export { createCallsClient, resolveCallsApiRoot } from './callsClient.ts';
 export type { CallsClient } from './callsClient.ts';
 export { CallsContext, useCalls, useOptionalCalls } from './callsContext.ts';
 export type { CallsContextValue, JoinCallOptions, RingAlertsControls } from './callsContext.ts';
+export { useCallEntry } from './useCallEntry.ts';
+export type { CallEntry } from './useCallEntry.ts';
 export {
   AUDIO_BAR_HEIGHT_PX,
   buildKeepaliveLeaveRequest,
@@ -58,6 +60,8 @@ export {
   clampPipPosition,
   cornerPosition,
   deriveCallStatus,
+  formatBusyMissedCallMessage,
+  isBusyForIncomingCall,
   isInActiveCall,
   minimisedEndAction,
   nearestPipCorner,

@@ -13,6 +13,8 @@ import {
   clampPipPosition,
   cornerPosition,
   deriveCallStatus,
+  formatBusyMissedCallMessage,
+  isBusyForIncomingCall,
   isInActiveCall,
   minimisedEndAction,
   nearestPipCorner,
@@ -398,4 +400,243 @@ test('calls.css defines overlay, audio bar, phone/desktop PiP, safe areas, and r
   // Unused type import guard check kept clean.
   const sample: CallDto | null = null;
   assert.equal(sample, null);
+});
+
+/* ---------- Phase 2: useCallEntry "Return to call" & busy auto-decline ---------- */
+
+test('busy detection and missed-call message formatting handle direct, group, and fallback names', () => {
+  assert.equal(isBusyForIncomingCall(CALL_ID, 'other-call'), true);
+  assert.equal(isBusyForIncomingCall(CALL_ID, CALL_ID), false);
+  assert.equal(isBusyForIncomingCall(null, 'other-call'), false);
+
+  assert.equal(
+    formatBusyMissedCallMessage('Arjun Mehta', 'Weekend Trekkers'),
+    'Missed call from Arjun Mehta - you were in a call',
+  );
+  assert.equal(
+    formatBusyMissedCallMessage(null, 'Weekend Trekkers'),
+    'Missed call from Weekend Trekkers - you were in a call',
+  );
+  assert.equal(
+    formatBusyMissedCallMessage('', ''),
+    'Missed call from someone - you were in a call',
+  );
+});
+
+test('CallButtonView, DirectHeader, DirectProfile, and EventCallPanelView show "Return to call" when inCall', async () => {
+  const { AuthClient, AuthProvider } = await vite.ssrLoadModule('/src/shared/auth/index.ts');
+  const { ToastProvider } = await vite.ssrLoadModule('/src/components/ui/index.ts');
+  const { CallButtonView } = await vite.ssrLoadModule('/src/features/calls/CallButton.tsx');
+  const { DirectHeader } = await vite.ssrLoadModule('/src/features/chat/DirectHeader.tsx');
+  const { DirectProfile } = await vite.ssrLoadModule('/src/features/chat/DirectProfile.tsx');
+  const { EventCallPanelView } = await vite.ssrLoadModule('/src/features/events/EventPanels.tsx');
+
+  const callBtn = renderToStaticMarkup(
+    React.createElement(CallButtonView, {
+      activeCall: null,
+      inCall: true,
+      compact: true,
+      onReturnToCall: noop,
+      onStart: noop,
+      onJoin: noop,
+    }),
+  );
+  assert.match(callBtn, /Return to call/);
+  assert.doesNotMatch(callBtn, /Start video call|Start audio call|Join call/);
+
+  const directHeader = renderToStaticMarkup(
+    React.createElement(DirectHeader, {
+      userId: CALLER_ID,
+      name: 'Arjun Mehta',
+      status: 'online',
+      onCall: noop,
+      callingType: null,
+      canCall: true,
+      inCall: true,
+      onReturnToCall: noop,
+      onBack: noop,
+      onSearch: noop,
+      onOpenProfile: noop,
+    }),
+  );
+  assert.match(directHeader, /Return to call/);
+  assert.doesNotMatch(directHeader, /aria-label="Audio call Arjun Mehta"/);
+  assert.doesNotMatch(directHeader, /aria-label="Video call Arjun Mehta"/);
+
+  const directProfile = renderToStaticMarkup(
+    React.createElement(
+      ToastProvider,
+      null,
+      React.createElement(
+        AuthProvider,
+        { client: new AuthClient({ storage: new MemoryStorage() }), initialSession: SESSION },
+        React.createElement(DirectProfile, {
+          chat: {
+            conversationId: 'conv-1',
+            peerUserId: CALLER_ID,
+            canSend: true,
+          },
+          name: 'Arjun Mehta',
+          status: 'online',
+          onCall: noop,
+          inCall: true,
+          onReturnToCall: noop,
+          onBack: noop,
+          onOpenChat: noop,
+        }),
+      ),
+    ),
+  );
+  assert.match(directProfile, /Return to call/);
+  assert.doesNotMatch(directProfile, /Video Call/);
+
+  const eventPanel = renderToStaticMarkup(
+    React.createElement(EventCallPanelView, {
+      isManager: true,
+      callable: true,
+      activeCall: null,
+      inCall: true,
+      onReturnToCall: noop,
+      onCall: noop,
+      onNotify: noop,
+      onJoin: noop,
+    }),
+  );
+  assert.match(eventPanel, /Return to call/);
+  assert.match(eventPanel, /Notify members/);
+  assert.doesNotMatch(eventPanel, /Call the group \(audio\)|Call the group \(video\)/);
+});
+
+test('all call entry components using useCallEntry show "Return to call" when a persistent call is active', async () => {
+  const { AuthClient, AuthProvider } = await vite.ssrLoadModule('/src/shared/auth/index.ts');
+  const { ToastProvider } = await vite.ssrLoadModule('/src/components/ui/index.ts');
+  const { CallsContext, DirectCallButtons } = await vite.ssrLoadModule('/src/features/calls/index.ts');
+  const { MemberProfileModal } = await vite.ssrLoadModule('/src/features/blocks/index.ts');
+  const { CallCard } = await vite.ssrLoadModule('/src/features/chat/cards/CallCard.tsx');
+  const { ContactsPage } = await vite.ssrLoadModule('/src/features/contacts/ContactsPage.tsx');
+
+  const fakeCallsContext = {
+    client: {},
+    persistentCalls: true,
+    incomingCall: null,
+    incomingGroupName: null,
+    incomingCallerName: null,
+    incomingBusy: false,
+    acceptIncoming: noop,
+    acceptCall: noop,
+    declineIncoming: async () => undefined,
+    declineCall: async () => undefined,
+    dismissIncoming: noop,
+    startCall: async () => undefined,
+    startDirectCall: async () => undefined,
+    joinCall: async () => { throw new Error('unused'); },
+    endCall: async () => undefined,
+    endCallForEveryone: async () => undefined,
+    activeSession: { callId: CALL_ID },
+    callStatus: 'active',
+    viewMode: 'minimised',
+    micOn: true,
+    cameraOn: true,
+    participantCount: 2,
+    reconnecting: false,
+    elapsedMs: 12_000,
+    callBusy: false,
+    lastEnded: null,
+    clearEnded: noop,
+    toggleMic: async () => undefined,
+    toggleCamera: async () => undefined,
+    switchCamera: async () => undefined,
+    minimise: noop,
+    maximise: noop,
+    openCall: noop,
+    setCurrentCallId: noop,
+    subscribe: () => noop,
+    subscribeNotifications: () => noop,
+    connected: true,
+    ringAlerts: {
+      permission: 'granted',
+      soundOn: true,
+      enable: async () => 'granted',
+      setSoundOn: noop,
+      sendTest: async () => true,
+    },
+  };
+
+  const wrap = (node: React.ReactNode) =>
+    renderToStaticMarkup(
+      React.createElement(
+        ToastProvider,
+        null,
+        React.createElement(
+          AuthProvider,
+          { client: new AuthClient({ storage: new MemoryStorage() }), initialSession: SESSION },
+          React.createElement(CallsContext.Provider, { value: fakeCallsContext }, node),
+        ),
+      ),
+    );
+
+  const directBtns = wrap(
+    React.createElement(DirectCallButtons, {
+      targetUserId: CALLER_ID,
+      displayName: 'Arjun Mehta',
+      compact: true,
+    }),
+  );
+  assert.match(directBtns, /Return to call/);
+  assert.doesNotMatch(directBtns, /Audio call Arjun Mehta|Video call Arjun Mehta/);
+
+  const profileModal = wrap(
+    React.createElement(MemberProfileModal, {
+      member: { userId: CALLER_ID, displayName: 'Arjun Mehta', role: 'MEMBER' },
+      initialBlockedByMe: false,
+      onClose: noop,
+    }),
+  );
+  assert.match(profileModal, /Return to call/);
+  assert.doesNotMatch(profileModal, /Audio call Arjun Mehta|Video call Arjun Mehta/);
+
+  const callCard = wrap(
+    React.createElement(CallCard, {
+      message: {
+        messageId: 'm-1',
+        groupId: 'conv-1',
+        senderId: CALLER_ID,
+        type: 'CALL',
+        content: '',
+        createdAt: '2026-12-27T10:00:00Z',
+        call: { video: true, outcome: 'ANSWERED', durationSeconds: 65 },
+      },
+      own: false,
+      read: true,
+      chatEnabled: true,
+    }),
+  );
+  assert.match(callCard, /Return to call/);
+
+  const contacts = wrap(
+    React.createElement(ContactsPage, {
+      onNavigate: noop,
+      initialContacts: [
+        {
+          userId: CALLER_ID,
+          displayName: 'Arjun Mehta',
+          email: 'arjun@example.com',
+          primarySharedGroupId: GROUP_ID,
+          primarySharedGroupName: 'Weekend Trekkers',
+          sharedGroupCount: 1,
+        },
+      ],
+    }),
+  );
+  assert.match(contacts, /Return to call/);
+  assert.doesNotMatch(contacts, /Video call Arjun Mehta/);
+});
+
+test('CallsProvider auto-declines busy incoming calls and guards against starting a second call', () => {
+  const providerSrc = readFileSync(new URL('../src/features/calls/CallsProvider.tsx', import.meta.url), 'utf8');
+  assert.match(providerSrc, /isBusyForIncomingCall\(activeSessionRef\.current\?\.callId \?\? null, call\.callId\)/);
+  assert.match(providerSrc, /handleBusyIncomingCall\(call\)/);
+  assert.match(providerSrc, /client\.declineCall\(call\.callId\)/);
+  assert.match(providerSrc, /formatBusyMissedCallMessage\(callerName, groupName\)/);
+  assert.match(providerSrc, /if \(persistentCalls && activeSessionRef\.current\) \{\s*setViewMode\('full'\);\s*return;/);
 });

@@ -78,6 +78,20 @@ export function isInActiveCall(status: CallSessionStatus): boolean {
   return status === 'ringing-out' || status === 'connecting' || status === 'active';
 }
 
+/** True when another call rings while this tab is already in a different active call. */
+export function isBusyForIncomingCall(activeCallId: string | null, incomingCallId: string): boolean {
+  return Boolean(activeCallId && activeCallId !== incomingCallId);
+}
+
+/** Toast message shown when a second incoming call is auto-declined while busy. */
+export function formatBusyMissedCallMessage(
+  callerName?: string | null,
+  groupName?: string | null,
+): string {
+  const who = callerName?.trim() || groupName?.trim() || 'someone';
+  return `Missed call from ${who} - you were in a call`;
+}
+
 /**
  * Red End button on minimised bar/PiP:
  * - DIRECT (1:1): ends the call for both participants (`POST /end`).
