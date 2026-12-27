@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import { createPhotosService } from '../src/photos/photosService.js';
 import {
   getExtensionForContentType,
+  isThumbnailContentType,
   validateConfirmPhotoBody,
   validateUploadUrlBody,
 } from '../src/photos/photosValidation.js';
@@ -42,12 +43,22 @@ function makeFakeRulesService(overrides = {}) {
 }
 
 describe('photosValidation', () => {
-  it('accepts jpeg, png, and webp MIME types', () => {
+  it('accepts safe photo, video, and file MIME types and rejects dangerous ones', () => {
     assert.equal(getExtensionForContentType('image/jpeg'), 'jpg');
     assert.equal(getExtensionForContentType(' Image/PNG '), 'png');
     assert.equal(getExtensionForContentType('image/webp'), 'webp');
-    assert.equal(getExtensionForContentType('application/pdf'), null);
+    assert.equal(getExtensionForContentType('image/gif'), 'gif');
+    assert.equal(getExtensionForContentType('video/mp4'), 'mp4');
+    assert.equal(getExtensionForContentType('video/webm; codecs=vp9'), 'webm');
+    assert.equal(getExtensionForContentType('application/pdf'), 'pdf');
+    assert.equal(getExtensionForContentType('text/plain'), 'txt');
+    assert.equal(getExtensionForContentType('text/html'), null);
+    assert.equal(getExtensionForContentType('image/svg+xml'), null);
+    assert.equal(getExtensionForContentType('application/x-msdownload'), null);
     assert.equal(getExtensionForContentType('toString'), null);
+    assert.equal(isThumbnailContentType('image/jpeg'), true);
+    assert.equal(isThumbnailContentType('video/mp4'), false);
+    assert.equal(isThumbnailContentType('application/pdf'), false);
   });
 
   it('validates upload-url body fields', () => {
@@ -63,7 +74,7 @@ describe('photosValidation', () => {
     });
 
     assert.throws(
-      () => validateUploadUrlBody({ albumId: 'bad', contentType: 'application/pdf', sizeBytes: 0 }),
+      () => validateUploadUrlBody({ albumId: 'bad', contentType: 'text/html', sizeBytes: 0 }),
       (err) => err.status === 400 && err.fieldErrors.length === 3
     );
 
@@ -229,15 +240,29 @@ describe('photosService.createUploadUrl', () => {
 });
 
 describe('validateConfirmPhotoBody', () => {
-  it('validates albumId, objectKey, and contentType', () => {
+  it('validates albumId, objectKey, and contentType and sanitizes optional fileName', () => {
     const objectKey = `groups/${GROUP_ID}/albums/${ALBUM_ID}/photo.jpg`;
     assert.deepEqual(
       validateConfirmPhotoBody({ albumId: ALBUM_ID, objectKey, contentType: 'IMAGE/JPEG' }),
       { albumId: ALBUM_ID, objectKey, contentType: 'image/jpeg' }
     );
+    assert.deepEqual(
+      validateConfirmPhotoBody({
+        albumId: ALBUM_ID,
+        objectKey: `groups/${GROUP_ID}/albums/${ALBUM_ID}/doc.pdf`,
+        contentType: 'application/pdf',
+        fileName: '..\\folder/report 2026.pdf',
+      }),
+      {
+        albumId: ALBUM_ID,
+        objectKey: `groups/${GROUP_ID}/albums/${ALBUM_ID}/doc.pdf`,
+        contentType: 'application/pdf',
+        fileName: 'report 2026.pdf',
+      }
+    );
 
     assert.throws(
-      () => validateConfirmPhotoBody({ albumId: 'bad', objectKey: '../secret', contentType: 'text/plain' }),
+      () => validateConfirmPhotoBody({ albumId: 'bad', objectKey: '../secret', contentType: 'text/html' }),
       (err) => err.status === 400 && err.fieldErrors.length === 3
     );
   });
@@ -270,6 +295,7 @@ describe('photosService.confirmUpload', () => {
               thumbnail_key: null,
               content_type: params[4],
               size_bytes: params[5],
+              file_name: params[6] ?? null,
               created_at: new Date('2026-12-21T00:00:00.000Z'),
             }],
           };
@@ -503,6 +529,38 @@ describe('photosService.confirmUpload', () => {
     });
 
     assert.equal(saved.objectKey, validKey);
+    assert.equal(saved.thumbnailKey, null);
+  });
+
+  it('skips thumbnail generation for videos and documents and stores fileName', async () => {
+    let thumbCalled = false;
+    const videoKey = `groups/${GROUP_ID}/albums/${ALBUM_ID}/44444444-4444-4444-4444-444444444444.mp4`;
+    const service = createPhotosService({
+      pool: makeTxPool(),
+      rulesService: makeFakeRulesService(),
+      storage: {
+        async statObject() { return { size: 4096 }; },
+        async getObjectBuffer() { throw new Error('should not read video for thumbnail'); },
+        async putObjectBuffer() { throw new Error('should not upload thumbnail'); },
+      },
+      thumbnailGenerator: async () => {
+        thumbCalled = true;
+        return Buffer.from('nope');
+      },
+    });
+
+    const saved = await service.confirmUpload({
+      groupId: GROUP_ID,
+      actor: ACTOR,
+      albumId: ALBUM_ID,
+      objectKey: videoKey,
+      contentType: 'video/mp4',
+      fileName: 'trip.mp4',
+    });
+
+    assert.equal(thumbCalled, false);
+    assert.equal(saved.fileName, 'trip.mp4');
+    assert.equal(saved.contentType, 'video/mp4');
     assert.equal(saved.thumbnailKey, null);
   });
 });
