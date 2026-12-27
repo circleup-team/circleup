@@ -147,3 +147,46 @@ test('filterVideoMessages keeps only MP4 and WebM FILE messages', async () => {
   ]);
   assert.deepEqual(filtered.map((m: { messageId: string }) => m.messageId), ['1', '3']);
 });
+
+test('staged MP4 video renders staged thumbnail preview and Photo / video attach item', async () => {
+  const { ChatView } = await vite.ssrLoadModule('/src/features/chat/GroupChatPanel.tsx');
+  const noop = () => undefined;
+  const videoFile = new File(['video-bytes'], 'holiday.mp4', { type: 'video/mp4' });
+  const html = renderToStaticMarkup(
+    React.createElement(ChatView, {
+      messages: [],
+      namesById: new Map<string, string>(),
+      currentUserId: 'usr-1',
+      status: 'connected',
+      loading: false,
+      loadError: null,
+      loadingOlder: false,
+      hasMore: false,
+      draft: '',
+      rules: { chatEnabled: true, maxMessageLength: 4000, maxMessagesPerMinute: 30, directMessagesEnabled: true },
+      sending: false,
+      sendError: null,
+      onDraftChange: noop,
+      onSend: noop,
+      onLoadOlder: noop,
+      onRetryLoad: noop,
+      stagedAttachments: [
+        {
+          id: 'staged-1',
+          file: videoFile,
+          kind: 'FILE',
+          previewUrl: 'blob:staged-video-preview',
+        },
+      ],
+      attachItems: [
+        { id: 'chat-media', label: 'Photo / video', icon: 'image' },
+        { id: 'file', label: 'File', icon: 'file' },
+      ],
+    }),
+  );
+
+  assert.match(html, /cu-chat-staged-thumb/);
+  assert.match(html, /blob:staged-video-preview/);
+  assert.match(html, /holiday\.mp4/);
+  assert.match(html, /Video · /);
+});
