@@ -1514,27 +1514,6 @@
   border-radius: 8px;
   object-fit: cover;
   flex-shrink: 0;
-  display: block;
-}
-
-.cu-chat-staged-video-wrap {
-  position: relative;
-  width: 44px;
-  height: 44px;
-  border-radius: 8px;
-  overflow: hidden;
-  background: #000;
-  flex-shrink: 0;
-}
-
-.cu-chat-staged-play {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  background: rgba(0, 0, 0, 0.35);
-  color: #fff;
-  pointer-events: none;
 }
 
 .cu-chat-staged-icon {
@@ -2364,7 +2343,6 @@ button.cu-chat-call-again {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  scrollbar-width: thin;
   padding: 0 16px calc(24px + env(safe-area-inset-bottom));
 }
 
@@ -2424,7 +2402,8 @@ button.cu-chat-call-again {
   padding: 6px;
 }
 
-.cu-profile .cu-info-sections button {
+.cu-profile .cu-info-sections {
+  border-radius: 14px;
   background: var(--panel);
 }
 
