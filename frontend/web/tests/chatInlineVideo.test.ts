@@ -144,8 +144,7 @@ test('staged MP4 video renders a thumbnail video preview with format label befor
         },
       ],
       attachItems: [
-        { id: 'chat-photo', label: 'Photo in chat', icon: 'image' },
-        { id: 'chat-video', label: 'Video in chat', icon: 'video' },
+        { id: 'chat-media', label: 'Photo / video', icon: 'image' },
         { id: 'file', label: 'File', icon: 'file' },
       ],
     }),
