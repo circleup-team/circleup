@@ -18,7 +18,6 @@ export interface PhotoDto {
   objectKey: string;
   thumbnailKey: string | null;
   thumbnailUrl?: string | null;
-  fileName?: string | null;
   contentType: string;
   sizeBytes: number;
   createdAt: string;
@@ -36,7 +35,6 @@ export interface UploadUrlResponse {
   albumId: string;
   groupId: string;
   objectKey: string;
-  fileName?: string | null;
   contentType: string;
   uploadUrl: string;
   expiresInSeconds: number;
@@ -47,7 +45,6 @@ export interface DownloadUrlResponse {
   albumId: string;
   groupId: string;
   objectKey: string;
-  fileName?: string | null;
   contentType: string;
   sizeBytes: number;
   downloadUrl: string;

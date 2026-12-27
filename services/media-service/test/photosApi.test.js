@@ -121,24 +121,10 @@ describe('media-service photos REST API', () => {
     const badMime = await fetch(`${baseUrl}/api/v1/groups/${GROUP_ID}/photos/upload-url`, {
       method: 'POST',
       headers: authHeaders,
-      body: JSON.stringify({ albumId: ALBUM_ID, contentType: 'text/html', sizeBytes: 1024 }),
+      body: JSON.stringify({ albumId: ALBUM_ID, contentType: 'application/pdf', sizeBytes: 1024 }),
     });
     assert.equal(badMime.status, 400);
     assert.equal((await badMime.json()).fieldErrors[0].field, 'contentType');
-
-    const pdfRes = await fetch(`${baseUrl}/api/v1/groups/${GROUP_ID}/photos/upload-url`, {
-      method: 'POST',
-      headers: authHeaders,
-      body: JSON.stringify({ albumId: ALBUM_ID, contentType: 'application/pdf', sizeBytes: 1024 }),
-    });
-    assert.equal(pdfRes.status, 201);
-
-    const videoRes = await fetch(`${baseUrl}/api/v1/groups/${GROUP_ID}/photos/upload-url`, {
-      method: 'POST',
-      headers: authHeaders,
-      body: JSON.stringify({ albumId: ALBUM_ID, contentType: 'video/mp4', sizeBytes: 4096 }),
-    });
-    assert.equal(videoRes.status, 201);
   });
 
   it('returns 201 with presigned upload URL for a valid image request', async () => {

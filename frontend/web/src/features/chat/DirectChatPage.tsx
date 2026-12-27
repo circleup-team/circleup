@@ -140,19 +140,10 @@ export function DirectChatPage({
 
   const attachItems = useMemo<MenuItem[]>(() => {
     const items: MenuItem[] = [];
-    const chatPhotosEnabled = isFlagOn('FEATURE_CHAT_PHOTOS');
-    const chatFilesEnabled = isFlagOn('FEATURE_CHAT_FILES');
-    if (chatPhotosEnabled && chatFilesEnabled) {
-      items.push({ id: 'chat-media', label: 'Photo / video', icon: 'image' });
-    } else {
-      if (chatPhotosEnabled) {
-        items.push({ id: 'chat-photo', label: 'Photo in chat', icon: 'image' });
-      }
-      if (chatFilesEnabled) {
-        items.push({ id: 'chat-video', label: 'Video in chat', icon: 'video' });
-      }
+    if (isFlagOn('FEATURE_CHAT_PHOTOS')) {
+      items.push({ id: 'chat-photo', label: 'Photo in chat', icon: 'image' });
     }
-    if (chatFilesEnabled) {
+    if (isFlagOn('FEATURE_CHAT_FILES')) {
       items.push({ id: 'file', label: 'File', icon: 'file' });
     }
     if (isFlagOn('FEATURE_DIRECT_CARDS')) {
@@ -277,7 +268,7 @@ export function DirectChatPage({
     );
   }
 
-  if (view !== 'chat' && view !== 'media' && view !== 'videos' && view !== 'folders') {
+  if (view !== 'chat' && view !== 'media') {
     return (
       <div className="cu-group-page">
         <div className="cu-group-main">

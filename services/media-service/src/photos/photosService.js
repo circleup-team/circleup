@@ -1,10 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { HttpError } from '../middleware/auth.js';
-import {
-  getExtensionForContentType,
-  isThumbnailContentType,
-  UNSUPPORTED_MEDIA_TYPE_MESSAGE,
-} from './photosValidation.js';
+import { getExtensionForContentType } from './photosValidation.js';
 import { buildThumbnailKey, createThumbnailBuffer } from './thumbnail.js';
 
 const URL_EXPIRY_SECONDS = 600;
@@ -18,7 +14,6 @@ function mapPhotoRow(row) {
     uploadedBy: row.uploaded_by,
     objectKey: row.object_key,
     thumbnailKey: row.thumbnail_key ?? null,
-    fileName: row.file_name ?? null,
     contentType: row.content_type,
     sizeBytes: Number(row.size_bytes),
     createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : row.created_at,
@@ -59,7 +54,7 @@ export function createPhotosService({
     async createUploadUrl({ groupId, actor, albumId, contentType, sizeBytes }) {
       const ext = getExtensionForContentType(contentType);
       if (!ext) {
-        throw new HttpError(400, 'Bad Request', UNSUPPORTED_MEDIA_TYPE_MESSAGE);
+        throw new HttpError(400, 'Bad Request', 'Only image/jpeg, image/png, and image/webp are allowed');
       }
 
       // 1. Check media rules (R-MED-1 and R-MED-2).
@@ -128,11 +123,11 @@ export function createPhotosService({
       };
     },
 
-    async confirmUpload({ groupId, actor, albumId, objectKey, contentType, fileName = null }) {
+    async confirmUpload({ groupId, actor, albumId, objectKey, contentType }) {
       // 1. Check MIME type and make sure objectKey belongs to this group and album.
       const ext = getExtensionForContentType(contentType);
       if (!ext) {
-        throw new HttpError(400, 'Bad Request', UNSUPPORTED_MEDIA_TYPE_MESSAGE);
+        throw new HttpError(400, 'Bad Request', 'Only image/jpeg, image/png, and image/webp are allowed');
       }
 
       const expectedPrefix = `groups/${groupId}/albums/${albumId}/`;
@@ -211,10 +206,10 @@ export function createPhotosService({
         }
 
         const insertRes = await client.query(
-          `INSERT INTO media_items (album_id, group_id, uploaded_by, object_key, content_type, size_bytes, file_name)
-           VALUES ($1, $2, $3, $4, $5, $6, $7)
-           RETURNING id, album_id, group_id, uploaded_by, object_key, thumbnail_key, content_type, size_bytes, file_name, created_at`,
-          [albumId, groupId, actor.userId, objectKey, contentType, sizeBytes, fileName]
+          `INSERT INTO media_items (album_id, group_id, uploaded_by, object_key, content_type, size_bytes)
+           VALUES ($1, $2, $3, $4, $5, $6)
+           RETURNING id, album_id, group_id, uploaded_by, object_key, thumbnail_key, content_type, size_bytes, created_at`,
+          [albumId, groupId, actor.userId, objectKey, contentType, sizeBytes]
         );
         row = insertRes.rows[0];
         await client.query('COMMIT');
@@ -228,9 +223,8 @@ export function createPhotosService({
         client.release();
       }
 
-      // 6. Generate and store a 300 px thumbnail in MinIO for raster photos only (fail-soft).
+      // 6. Generate and store a 300 px thumbnail in MinIO (fail-soft so confirm still succeeds).
       if (
-        isThumbnailContentType(contentType) &&
         typeof storage.getObjectBuffer === 'function' &&
         typeof storage.putObjectBuffer === 'function'
       ) {
@@ -269,7 +263,7 @@ export function createPhotosService({
 
       const { rows } = await pool.query(
         `SELECT id, album_id, group_id, uploaded_by, object_key, thumbnail_key,
-                content_type, size_bytes, file_name, created_at
+                content_type, size_bytes, created_at
          FROM media_items
          WHERE album_id = $1
          ORDER BY created_at DESC`,
@@ -298,7 +292,7 @@ export function createPhotosService({
 
     async getDownloadUrl(photoId) {
       const { rows } = await pool.query(
-        `SELECT id, album_id, group_id, object_key, thumbnail_key, content_type, size_bytes, file_name
+        `SELECT id, album_id, group_id, object_key, thumbnail_key, content_type, size_bytes
          FROM media_items
          WHERE id = $1`,
         [photoId]
@@ -328,7 +322,6 @@ export function createPhotosService({
         albumId: row.album_id,
         groupId: row.group_id,
         objectKey: row.object_key,
-        fileName: row.file_name ?? null,
         contentType: row.content_type,
         sizeBytes: Number(row.size_bytes),
         downloadUrl,

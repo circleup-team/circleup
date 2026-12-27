@@ -1,41 +1,29 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   Alert,
   Badge,
   Button,
   Card,
   EmptyState,
-  Icon,
+  Input,
   Modal,
   Spinner,
   useToast,
 } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
-import { SectionHeader } from '../groups/GroupHeader.tsx';
-import { CreateFolderModal } from './CreateFolderModal.tsx';
-import {
-  FOLDER_FILE_ACCEPT,
-  FOLDER_MEDIA_ACCEPT,
-  folderItemBadgeLabel,
-  folderItemDisplayName,
-  folderItemKind,
-  resolveFolderUploadContentType,
-} from './folderItemType.ts';
 import { createMediaClient, uploadFileWithProgress } from './mediaClient.ts';
 import { formatBytes } from './formatBytes.ts';
 import type { AlbumDto, PhotoDto, StorageUsageDto } from './types.ts';
-import '../groups/groupPage.css';
 import './media.css';
 
 export interface GroupMediaPageProps {
   /** The group or personal chat. */
   groupId: string;
-  onBack?: () => void;
 }
 
 const STORAGE_SOFT_CAP_BYTES = 100 * 1024 * 1024; // 100 MB visual meter baseline
 
-export function GroupMediaPage({ groupId, onBack }: GroupMediaPageProps) {
+export function GroupMediaPage({ groupId }: GroupMediaPageProps) {
   const { authorizedFetch, apiBaseUrl, user } = useAuth();
   const { showToast } = useToast();
   const client = useMemo(
@@ -43,8 +31,8 @@ export function GroupMediaPage({ groupId, onBack }: GroupMediaPageProps) {
     [authorizedFetch, apiBaseUrl],
   );
 
-  const [folders, setFolders] = useState<AlbumDto[]>([]);
-  const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
+  const [albums, setAlbums] = useState<AlbumDto[]>([]);
+  const [selectedAlbumId, setSelectedAlbumId] = useState<string | null>(null);
   const [photos, setPhotos] = useState<PhotoDto[]>([]);
   const [storage, setStorage] = useState<StorageUsageDto | null>(null);
   const [loading, setLoading] = useState(true);
@@ -52,6 +40,9 @@ export function GroupMediaPage({ groupId, onBack }: GroupMediaPageProps) {
   const [error, setError] = useState<string | null>(null);
 
   const [createOpen, setCreateOpen] = useState(false);
+  const [albumName, setAlbumName] = useState('');
+  const [albumDesc, setAlbumDesc] = useState('');
+  const [creating, setCreating] = useState(false);
 
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [viewerPhoto, setViewerPhoto] = useState<PhotoDto | null>(null);
@@ -59,28 +50,28 @@ export function GroupMediaPage({ groupId, onBack }: GroupMediaPageProps) {
   const [viewerLoading, setViewerLoading] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(0);
 
-  const selectedFolder = folders.find((f) => f.id === selectedFolderId) ?? null;
+  const selectedAlbum = albums.find((a) => a.id === selectedAlbumId) ?? null;
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const [foldersRes, usageRes] = await Promise.all([
-          client.listFolders(groupId),
+        const [albumsRes, usageRes] = await Promise.all([
+          client.listAlbums(groupId),
           client.getStorageUsage(groupId),
         ]);
         if (cancelled) return;
-        setFolders(foldersRes.items);
+        setAlbums(albumsRes.items);
         setStorage(usageRes);
-        setSelectedFolderId((prev) =>
-          prev && foldersRes.items.some((f) => f.id === prev)
+        setSelectedAlbumId((prev) =>
+          prev && albumsRes.items.some((a) => a.id === prev)
             ? prev
-            : (foldersRes.items[0]?.id ?? null),
+            : (albumsRes.items[0]?.id ?? null),
         );
         setError(null);
       } catch (err) {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'Unable to load the folders.');
+          setError(err instanceof Error ? err.message : 'Unable to load the photos.');
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -92,21 +83,21 @@ export function GroupMediaPage({ groupId, onBack }: GroupMediaPageProps) {
   }, [client, groupId, reloadNonce]);
 
   useEffect(() => {
-    if (!selectedFolderId) {
+    if (!selectedAlbumId) {
       return;
     }
     let cancelled = false;
     (async () => {
       setPhotosLoading(true);
       try {
-        const res = await client.listFolderPhotos(selectedFolderId);
+        const res = await client.listAlbumPhotos(selectedAlbumId);
         if (!cancelled) setPhotos(res.items);
       } catch (err) {
         if (!cancelled) {
           showToast({
             tone: 'danger',
             title: 'Could not load photos',
-            message: err instanceof Error ? err.message : 'Failed to list folder photos.',
+            message: err instanceof Error ? err.message : 'Failed to list album photos.',
           });
         }
       } finally {
@@ -116,34 +107,56 @@ export function GroupMediaPage({ groupId, onBack }: GroupMediaPageProps) {
     return () => {
       cancelled = true;
     };
-  }, [client, selectedFolderId, reloadNonce, showToast]);
+  }, [client, selectedAlbumId, reloadNonce, showToast]);
+
+  async function handleCreateAlbum(event: FormEvent) {
+    event.preventDefault();
+    if (!albumName.trim()) return;
+    setCreating(true);
+    try {
+      const created = await client.createAlbum(groupId, {
+        name: albumName.trim(),
+        description: albumDesc.trim() || null,
+      });
+      setCreateOpen(false);
+      setAlbumName('');
+      setAlbumDesc('');
+      setSelectedAlbumId(created.id);
+      setReloadNonce((n) => n + 1);
+      showToast({ tone: 'success', title: 'Album created', message: created.name });
+    } catch (err) {
+      showToast({
+        tone: 'danger',
+        title: 'Create album failed',
+        message: err instanceof Error ? err.message : 'Could not create album.',
+      });
+    } finally {
+      setCreating(false);
+    }
+  }
 
   async function handleFileUpload(file: File | undefined) {
-    if (!file || !selectedFolderId) return;
+    if (!file || !selectedAlbumId) return;
     setUploadProgress(0);
     try {
-      const contentType = resolveFolderUploadContentType(file);
       const presigned = await client.createUploadUrl(groupId, {
-        albumId: selectedFolderId,
-        contentType,
+        albumId: selectedAlbumId,
+        contentType: file.type || 'image/jpeg',
         sizeBytes: file.size,
       });
-      await uploadFileWithProgress(presigned.uploadUrl, file, setUploadProgress, presigned.contentType);
+      await uploadFileWithProgress(presigned.uploadUrl, file, setUploadProgress);
       await client.confirmUpload(groupId, {
-        albumId: selectedFolderId,
+        albumId: selectedAlbumId,
         objectKey: presigned.objectKey,
         contentType: presigned.contentType,
-        fileName: file.name,
       });
-      const kind = folderItemKind({ contentType: presigned.contentType, fileName: file.name });
-      const label = kind === 'VIDEO' ? 'Video uploaded' : kind === 'PHOTO' ? 'Photo uploaded' : 'File uploaded';
-      showToast({ tone: 'success', title: label, message: file.name });
+      showToast({ tone: 'success', title: 'Photo uploaded', message: file.name });
       setReloadNonce((n) => n + 1);
     } catch (err) {
       showToast({
         tone: 'danger',
         title: 'Upload failed',
-        message: err instanceof Error ? err.message : 'Unable to upload file.',
+        message: err instanceof Error ? err.message : 'Unable to upload photo.',
       });
     } finally {
       setUploadProgress(null);
@@ -170,7 +183,7 @@ export function GroupMediaPage({ groupId, onBack }: GroupMediaPageProps) {
       setViewerPhoto(null);
       setViewerUrl(null);
       setReloadNonce((n) => n + 1);
-      showToast({ tone: 'success', title: 'Item deleted', message: 'Removed from folder.' });
+      showToast({ tone: 'success', title: 'Photo deleted', message: 'Removed from album.' });
     } catch (err) {
       showToast({
         tone: 'danger',
@@ -180,75 +193,44 @@ export function GroupMediaPage({ groupId, onBack }: GroupMediaPageProps) {
     }
   }
 
-  const header = (
-    <SectionHeader
-      title="Folders"
-      groupName=""
-      onBack={onBack ?? (() => window.history.back())}
-    />
-  );
-
   if (loading) {
     return (
-      <div className="cu-group-page">
-        <div className="cu-group-main">
-          {header}
-          <div className="cu-page-scroll">
-            <div className="cu-page-inner">
-              <Card>
-                <Spinner size="md" label="Loading folders..." />
-              </Card>
-            </div>
-          </div>
-        </div>
-      </div>
+      <Card>
+        <Spinner size="md" label="Loading photos..." />
+      </Card>
     );
   }
 
   if (error) {
     return (
-      <div className="cu-group-page">
-        <div className="cu-group-main">
-          {header}
-          <div className="cu-page-scroll">
-            <div className="cu-page-inner">
-              <Card title="Folders unavailable">
-                <Alert tone="danger" title="Could not load folders">
-                  {error}
-                </Alert>
-              </Card>
-            </div>
-          </div>
-        </div>
-      </div>
+      <Card title="Photos unavailable">
+        <Alert tone="danger" title="Could not load photos">
+          {error}
+        </Alert>
+      </Card>
     );
   }
 
-  const visiblePhotos = selectedFolderId ? photos : [];
+  const visiblePhotos = selectedAlbumId ? photos : [];
   const usedBytes = storage?.totalBytes ?? 0;
   const meterPercent = Math.min(100, Math.round((usedBytes / STORAGE_SOFT_CAP_BYTES) * 100));
 
   return (
-    <div className="cu-group-page">
-      <div className="cu-group-main">
-        {header}
-        <div className="cu-page-scroll">
-          <div className="cu-page-inner">
-            <div className="media-page">
+    <div className="media-page">
       <Card
         title="Storage"
         actions={
           <div className="media-header-actions">
             <Button size="sm" onClick={() => setCreateOpen(true)}>
-              New folder
+              New album
             </Button>
           </div>
         }
       >
         <div className="media-storage-row">
           <span>
-            Storage used: <strong>{formatBytes(usedBytes)}</strong> ({storage?.itemCount ?? 0} items
-            across {storage?.albumCount ?? 0} folders)
+            Storage used: <strong>{formatBytes(usedBytes)}</strong> ({storage?.itemCount ?? 0} photos
+            across {storage?.albumCount ?? 0} albums)
           </span>
           <Badge tone="neutral">{meterPercent}% of 100 MB view</Badge>
         </div>
@@ -257,78 +239,54 @@ export function GroupMediaPage({ groupId, onBack }: GroupMediaPageProps) {
         </div>
       </Card>
 
-      <Card title="Folders">
-        {folders.length === 0 ? (
+      <Card title="Albums">
+        {albums.length === 0 ? (
           <EmptyState
-            title="No folders yet"
-            description="Create a folder to store photos, videos, and files."
-            action={<Button onClick={() => setCreateOpen(true)}>Create folder</Button>}
+            title="No albums yet"
+            description="Create an album to start adding photos."
+            action={<Button onClick={() => setCreateOpen(true)}>Create album</Button>}
           />
         ) : (
-          <div className="media-folders-grid">
-            {folders.map((folder) => (
+          <div className="media-albums-grid">
+            {albums.map((album) => (
               <button
-                key={folder.id}
+                key={album.id}
                 type="button"
-                className="media-folder-card"
-                data-selected={folder.id === selectedFolderId}
-                onClick={() => setSelectedFolderId(folder.id)}
+                className="media-album-card"
+                data-selected={album.id === selectedAlbumId}
+                onClick={() => setSelectedAlbumId(album.id)}
               >
-                <span className="media-folder-title">{folder.name}</span>
-                {folder.description ? (
-                  <span className="media-folder-desc">{folder.description}</span>
+                <span className="media-album-title">{album.name}</span>
+                {album.description ? (
+                  <span className="media-album-desc">{album.description}</span>
                 ) : null}
-                <Badge tone="neutral">{folder.itemCount} {folder.itemCount === 1 ? 'item' : 'items'}</Badge>
+                <Badge tone="neutral">{album.itemCount} photos</Badge>
               </button>
             ))}
           </div>
         )}
       </Card>
 
-      {selectedFolder ? (
-        <Card title={selectedFolder.name}>
+      {selectedAlbum ? (
+        <Card title={`Photos — ${selectedAlbum.name}`}>
           <div className="media-upload-bar">
             <div className="media-upload-controls">
-              <label className="media-picker media-picker-media">
-                Photo / video
-                <input
-                  type="file"
-                  accept={FOLDER_MEDIA_ACCEPT}
-                  disabled={uploadProgress !== null}
-                  onChange={(e) => {
-                    const chosen = e.target.files?.[0];
-                    e.target.value = '';
-                    void handleFileUpload(chosen);
-                  }}
-                />
-              </label>
-              <label className="media-picker media-picker-file">
-                File
-                <input
-                  type="file"
-                  accept={FOLDER_FILE_ACCEPT}
-                  disabled={uploadProgress !== null}
-                  onChange={(e) => {
-                    const chosen = e.target.files?.[0];
-                    e.target.value = '';
-                    void handleFileUpload(chosen);
-                  }}
-                />
-              </label>
-              <label className="media-picker media-picker-camera">
-                Take photo
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  capture="environment"
-                  disabled={uploadProgress !== null}
-                  onChange={(e) => {
-                    const chosen = e.target.files?.[0];
-                    e.target.value = '';
-                    void handleFileUpload(chosen);
-                  }}
-                />
-              </label>
+              {(['gallery', 'camera'] as const).map((source) => (
+                <label key={source} className={`media-picker media-picker-${source}`}>
+                  {source === 'camera' ? 'Take photo' : 'Choose photo'}
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    capture={source === 'camera' ? 'environment' : undefined}
+                    disabled={uploadProgress !== null}
+                    onChange={(e) => {
+                      const chosen = e.target.files?.[0];
+                      e.target.value = '';
+                      void handleFileUpload(chosen);
+                    }}
+                  />
+                </label>
+              ))}
               {uploadProgress !== null ? <Badge tone="neutral">Uploading {uploadProgress}%</Badge> : null}
             </div>
             {uploadProgress !== null ? (
@@ -339,137 +297,104 @@ export function GroupMediaPage({ groupId, onBack }: GroupMediaPageProps) {
           </div>
 
           {photosLoading ? (
-            <Spinner size="sm" label="Loading items..." />
+            <Spinner size="sm" label="Loading photos..." />
           ) : visiblePhotos.length === 0 ? (
             <EmptyState
-              title="Folder is empty"
-              description="Upload photos, videos, or files above."
+              title="Album is empty"
+              description="Choose a JPEG, PNG, or WebP photo above to upload."
             />
           ) : (
             <div className="media-photos-grid">
-              {visiblePhotos.map((item) => {
-                const kind = folderItemKind(item);
-                const name = folderItemDisplayName(item);
-                const badge = folderItemBadgeLabel(item);
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className="media-photo-tile"
-                    onClick={() => void handleOpenPhoto(item)}
-                  >
-                    {kind === 'PHOTO' && item.thumbnailUrl ? (
-                      <img
-                        className="media-photo-thumb"
-                        src={item.thumbnailUrl}
-                        alt={name}
-                        loading="lazy"
-                      />
-                    ) : kind === 'PHOTO' ? (
-                      <div className="media-photo-placeholder">
-                        <Icon name="image" size={28} />
-                      </div>
-                    ) : (
-                      <div className="media-item-placeholder">
-                        <Icon name={kind === 'VIDEO' ? 'video' : 'file'} size={30} />
-                        <Badge tone="neutral">{badge}</Badge>
-                      </div>
-                    )}
-                    <span className="media-item-name" title={name}>
-                      {name}
-                    </span>
-                    <Badge tone="neutral">{formatBytes(item.sizeBytes)}</Badge>
-                  </button>
-                );
-              })}
+              {visiblePhotos.map((photo) => (
+                <button
+                  key={photo.id}
+                  type="button"
+                  className="media-photo-tile"
+                  onClick={() => void handleOpenPhoto(photo)}
+                >
+                  {photo.thumbnailUrl ? (
+                    <img
+                      className="media-photo-thumb"
+                      src={photo.thumbnailUrl}
+                      alt={photo.objectKey}
+                      loading="lazy"
+                    />
+                  ) : (
+                    <div className="media-photo-placeholder">No preview</div>
+                  )}
+                  <Badge tone="neutral">{formatBytes(photo.sizeBytes)}</Badge>
+                </button>
+              ))}
             </div>
           )}
         </Card>
       ) : null}
 
-      <CreateFolderModal
-        open={createOpen}
-        groupId={groupId}
-        onClose={() => setCreateOpen(false)}
-        onCreated={(created) => {
-          setSelectedFolderId(created.id);
-          setReloadNonce((n) => n + 1);
-        }}
-      />
+      <Modal open={createOpen} title="Create Album" onClose={() => setCreateOpen(false)}>
+        <form className="media-form" onSubmit={handleCreateAlbum}>
+          <Input
+            label="Album name"
+            value={albumName}
+            onChange={(e) => setAlbumName(e.target.value)}
+            required
+          />
+          <Input
+            label="Description (optional)"
+            value={albumDesc}
+            onChange={(e) => setAlbumDesc(e.target.value)}
+          />
+          <Button type="submit" disabled={creating}>
+            {creating ? 'Creating...' : 'Create album'}
+          </Button>
+        </form>
+      </Modal>
 
       <Modal
         open={Boolean(viewerPhoto)}
-        title={viewerPhoto ? folderItemDisplayName(viewerPhoto) : 'Item Viewer'}
+        title="Photo Viewer"
         size="lg"
         onClose={() => {
           setViewerPhoto(null);
           setViewerUrl(null);
         }}
       >
-        {viewerPhoto ? (() => {
-          const kind = folderItemKind(viewerPhoto);
-          const name = folderItemDisplayName(viewerPhoto);
-          const badge = folderItemBadgeLabel(viewerPhoto);
-          return (
-            <div>
-              {viewerLoading && !viewerUrl ? (
-                <Spinner size="md" label="Loading item..." />
-              ) : viewerUrl ? (
-                kind === 'VIDEO' ? (
-                  <video
-                    className="media-viewer-video"
-                    src={viewerUrl}
-                    controls
-                    playsInline
-                    autoPlay
-                    preload="metadata"
-                    aria-label={name}
-                  />
-                ) : kind === 'PHOTO' ? (
-                  <img className="media-viewer-img" src={viewerUrl} alt={name} />
-                ) : (
-                  <div className="media-viewer-file">
-                    <Icon name="file" size={44} />
-                    <strong>{name}</strong>
-                    <Badge tone="neutral">{badge}</Badge>
-                  </div>
-                )
-              ) : (
-                <Alert tone="warning" title="Preview unavailable">
-                  Could not generate a download URL for this item.
-                </Alert>
-              )}
-              <div className="media-viewer-meta">
-                <span>
-                  {viewerPhoto.contentType} • {formatBytes(viewerPhoto.sizeBytes)}
-                </span>
-                <div className="media-header-actions">
-                  {viewerUrl ? (
-                    <a href={viewerUrl} target="_blank" rel="noreferrer" download={name}>
-                      <Button variant="secondary" size="sm">
-                        Download
-                      </Button>
-                    </a>
-                  ) : null}
-                  {user && (user.id === viewerPhoto.uploadedBy || user.role === 'ADMIN') ? (
-                    <Button
-                      variant="danger"
-                      size="sm"
-                      onClick={() => void handleDeletePhoto(viewerPhoto)}
-                    >
-                      Delete
+        {viewerPhoto ? (
+          <div>
+            {viewerLoading && !viewerUrl ? (
+              <Spinner size="md" label="Loading photo..." />
+            ) : viewerUrl ? (
+              <img className="media-viewer-img" src={viewerUrl} alt={viewerPhoto.objectKey} />
+            ) : (
+              <Alert tone="warning" title="Preview unavailable">
+                Could not generate a download URL for this photo.
+              </Alert>
+            )}
+            <div className="media-viewer-meta">
+              <span>
+                {viewerPhoto.contentType} • {formatBytes(viewerPhoto.sizeBytes)}
+              </span>
+              <div className="media-header-actions">
+                {viewerUrl ? (
+                  <a href={viewerUrl} target="_blank" rel="noreferrer">
+                    <Button variant="secondary" size="sm">
+                      Download
                     </Button>
-                  ) : null}
-                </div>
+                  </a>
+                ) : null}
+                {user && (user.id === viewerPhoto.uploadedBy || user.role === 'ADMIN') ? (
+                  <Button
+                    variant="danger"
+                    size="sm"
+                    onClick={() => void handleDeletePhoto(viewerPhoto)}
+                  >
+                    Delete photo
+                  </Button>
+                ) : null}
               </div>
             </div>
-          );
-        })() : null}
-      </Modal>
-            </div>
           </div>
-        </div>
-      </div>
+        ) : null}
+      </Modal>
     </div>
   );
 }
