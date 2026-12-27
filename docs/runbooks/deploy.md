@@ -172,6 +172,14 @@ Limits of rolling back, so nobody is surprised:
 Only needed on a server whose Postgres volume was created before chat-service was added.
 The password is generated on the server and never printed.
 
+**After wiping the Postgres volume:** a fresh volume runs `deploy/generated/init.sql`, but an `init.sql` older than `main` has no chat objects, so the stack comes up without `chat_user`/`chat_db` even on a clean database. Check the file you will actually load:
+
+```bash
+grep -c 'CREATE USER chat_user' deploy/generated/init.sql
+```
+
+`0` means it is stale. Regenerate it with `deploy/gen-env.sh`, or create the two objects by hand with the password already in `.env` (next). If `CHAT_DB_PASSWORD` is not set yet:
+
 ```bash
 grep -c '^CHAT_DB_PASSWORD=' .env
 ```
@@ -229,6 +237,68 @@ $C up -d --force-recreate auth-service
 ```
 
 `FRONTEND_URL` is where the link in the e-mail leads. Mailpit is for laptops only and never starts here. If many people share one network address (a class on the same Wi-Fi), raise `PASSWORD_RESET_MAX_PER_IP` (default 3 requests in 15 minutes). To turn the feature off, set `FEATURE_PASSWORD_RESET=false` in `config/feature-flags.env`, rebuild the web and recreate auth-service.
+
+### Amazon SES as the mail server
+
+SES is the `SMTP_*` values above. Host `email-smtp.ap-southeast-2.amazonaws.com`, port `587`, STARTTLS. `SMTP_USERNAME`/`SMTP_PASSWORD` are the **SMTP credentials of an IAM user** (SES console -> SMTP settings -> Create SMTP credentials), not an AWS access key.
+
+That IAM user needs `ses:SendRawEmail` allowed on **both** the domain identity **and** the identity's default configuration set, or SES rejects the send. Minimal policy:
+
+```json
+{ "Effect": "Allow", "Action": "ses:SendRawEmail",
+  "Resource": [
+    "arn:aws:ses:ap-southeast-2:<account-id>:identity/beyondbug.xyz",
+    "arn:aws:ses:ap-southeast-2:<account-id>:configuration-set/<default-config-set>"
+  ] }
+```
+
+Test the login from the server without ever showing the credentials (filter to server replies only; the `>` lines that carry the base64 auth are dropped):
+
+```bash
+curl -v --ssl-reqd 'smtp://email-smtp.ap-southeast-2.amazonaws.com:587' \
+  --user '<smtp-username>' \
+  --mail-from 'no-reply@beyondbug.xyz' --mail-rcpt '<you>@example.com' \
+  --upload-file /dev/null 2>&1 | grep '^< '
+```
+
+Leaving the password off `--user` makes curl prompt for it. The prompt is hidden here because the output is piped through `grep`, so just type the password and press Enter.
+
+Read the replies in order: `235 Authentication successful` proves only the **login**. A working send ends with `250 Ok` after the message data. A `554 Access denied ... not authorized to perform ses:SendRawEmail` **after** a `235` means the login worked but the IAM policy is missing the `ses:SendRawEmail` permission (on the identity or its default configuration set). `530` means the credentials or STARTTLS are wrong.
+
+## Enable online payments (GLOBAL rule)
+
+Payments stay off until a `GLOBAL` rule in `payment_db.rules` has `payments_enabled = true`. The V2 migration seeds that row **disabled**, so enabling it is an upsert. `max_amount_cents` is the per-payment ceiling in paise (`500000` = ₹5,000):
+
+```bash
+$C exec -T postgres psql -U circleup -d payment_db -v ON_ERROR_STOP=1 -c \
+"INSERT INTO rules (scope_type, scope_id, payments_enabled, max_amount_cents)
+ VALUES ('GLOBAL','GLOBAL', true, 500000)
+ ON CONFLICT (scope_type, scope_id) DO UPDATE
+   SET payments_enabled = true, max_amount_cents = 500000;"
+```
+
+Check it:
+
+```bash
+$C exec -T postgres psql -U circleup -d payment_db -v ON_ERROR_STOP=1 -c \
+"SELECT scope_type, scope_id, payments_enabled, max_amount_cents FROM rules WHERE scope_type='GLOBAL';"
+```
+
+Expect one `GLOBAL | GLOBAL | t | 500000` row. To pause payments again, run the upsert with `payments_enabled = false`.
+
+## Razorpay (test mode)
+
+Three values in `.env` (then `$C up -d --force-recreate payment-service`):
+
+```bash
+RAZORPAY_KEY_ID=<rzp_test_... key id>
+RAZORPAY_KEY_SECRET=<test key secret from the dashboard>
+RAZORPAY_WEBHOOK_SECRET=<a secret we invent, see below>
+```
+
+- **IP whitelist:** in the Razorpay dashboard the API key's IP allow-list must include the server's Elastic IP `3.104.172.73`, or signed calls are refused.
+- **Webhook:** add `https://app.beyondbug.xyz/api/v1/payments/webhook` and subscribe to exactly `order.paid` and `payment.captured` (the service ignores any other event).
+- **Webhook secret:** `RAZORPAY_WEBHOOK_SECRET` is a value **we choose**, not the key secret. It must differ from `RAZORPAY_KEY_SECRET`, and the same string must be set both in the Razorpay webhook config and in `.env`; the service verifies the signature with it and rejects a mismatch.
 
 ## Grafana (public, two locks)
 
