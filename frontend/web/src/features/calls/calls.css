@@ -347,7 +347,55 @@
   transition: left 200ms ease, top 200ms ease, width 200ms ease, height 200ms ease;
 }
 
-/* Your own preview, over the others. */
+/* LiveKit's own button only records the choice; the stage has one that changes the layout. */
+.cu-call-tile .lk-focus-toggle-button {
+  display: none;
+}
+
+.cu-call-enlarge {
+  position: absolute;
+  z-index: 2;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.5);
+  color: #fff;
+  cursor: pointer;
+}
+
+.cu-call-enlarge:hover {
+  background: rgba(0, 0, 0, 0.7);
+}
+
+@media (hover: hover) {
+  .cu-call-enlarge {
+    opacity: 0;
+    transition: opacity 150ms ease;
+  }
+
+  .cu-call-tile:hover .cu-call-enlarge,
+  .cu-call-enlarge:focus-visible {
+    opacity: 1;
+  }
+}
+
+/* You are shown large: the others lie over your picture, and it stays clickable between them. */
+.cu-call-grid-over {
+  z-index: 1;
+  pointer-events: none;
+}
+
+.cu-call-grid-over .cu-call-tile {
+  pointer-events: auto;
+}
+
+/* The preview in the corner, over the others. */
 .cu-call-self {
   z-index: 3;
   box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.22), 0 8px 24px rgba(0, 0, 0, 0.45);

@@ -1,5 +1,7 @@
 import { useId, useRef, useState, type FormEvent } from 'react';
 import {
+  birthDateProblem,
+  latestBirthDate,
   AuthApiError,
   DEFAULT_COUNTRY,
   fullPhoneNumber,
@@ -15,7 +17,6 @@ import { AuthLayout } from './AuthLayout.tsx';
 import { useFormFeedback } from './useFormFeedback.ts';
 
 const SUGGESTED_REGIONS = ['in-south', 'in-north', 'in-west', 'in-east', 'us-east', 'eu-west'];
-const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 type CompleteField = 'phone' | 'dateOfBirth' | 'region';
 
@@ -45,14 +46,9 @@ export function GoogleCompleteProfile({ info, onSession, onCancel }: GoogleCompl
   const form = useFormFeedback(attempt, null);
 
   function findProblems(iso = country): Partial<Record<CompleteField, string>> {
-    let birth: string | undefined;
-    if (!dateOfBirth) birth = 'Date of birth is required.';
-    else if (!DATE_PATTERN.test(dateOfBirth) || dateOfBirth >= todayIso) {
-      birth = 'Date of birth must be a valid date in the past.';
-    }
     return {
       phone: phoneProblem(iso, phone) || undefined,
-      dateOfBirth: birth,
+      dateOfBirth: birthDateProblem(dateOfBirth, todayIso) || undefined,
       region: region.trim() ? undefined : 'Region is required.',
     };
   }
@@ -137,7 +133,7 @@ export function GoogleCompleteProfile({ info, onSession, onCancel }: GoogleCompl
           label="Date of birth"
           type="date"
           autoComplete="bday"
-          max={todayIso}
+          max={latestBirthDate(todayIso)}
           value={dateOfBirth}
         />
         <AuthField

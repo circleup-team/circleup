@@ -54,11 +54,28 @@ export function emailProblem(email: string): string {
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
+/** The usual R-AUTH-1 minimum age. Auth Service checks the rule of the region, which may ask for more. */
+const MIN_AGE = 13;
+
+/** The last date of birth that is old enough for an account, for the calendar. */
+export function latestBirthDate(todayIso: string = new Date().toISOString().slice(0, 10)): string {
+  const date = `${Number(todayIso.slice(0, 4)) - MIN_AGE}${todayIso.slice(4)}`;
+  // There is no 29 February thirteen years earlier.
+  return date.endsWith('-02-29') ? date.replace('-29', '-28') : date;
+}
+
+/** Empty when somebody born on this date may have an account. */
+export function birthDateProblem(dateOfBirth: string, todayIso?: string): string {
+  if (!dateOfBirth) return 'Date of birth is required.';
+  if (!DATE_PATTERN.test(dateOfBirth)) return 'Enter a valid date of birth.';
+  return dateOfBirth > latestBirthDate(todayIso) ? `You must be at least ${MIN_AGE} years old to create an account.` : '';
+}
+
 /**
  * Client-side validation mirroring Auth Service {@code RegisterRequest} Jakarta constraints:
  * - required name (<= 120), valid email (<= 255), phone (<= 32)
  * - password 8..128 chars with >= 1 digit
- * - past dateOfBirth (YYYY-MM-DD); server enforces scoped R-AUTH-1 min/max age rules
+ * - dateOfBirth (YYYY-MM-DD) at least 13 years ago; server enforces scoped R-AUTH-1 min/max age rules
  * - required region (<= 64), optional orgId (<= 128)
  */
 export function validateRegisterInput(
@@ -93,11 +110,8 @@ export function validateRegisterInput(
   const password = newPasswordProblem(input.password);
   if (password) fieldErrors.password = password;
 
-  if (!input.dateOfBirth) {
-    fieldErrors.dateOfBirth = 'Date of birth is required.';
-  } else if (!DATE_PATTERN.test(input.dateOfBirth) || input.dateOfBirth >= todayIso) {
-    fieldErrors.dateOfBirth = 'Date of birth must be a valid date in the past.';
-  }
+  const birth = birthDateProblem(input.dateOfBirth, todayIso);
+  if (birth) fieldErrors.dateOfBirth = birth;
 
   const region = input.region.trim();
   if (!region) {

@@ -29,3 +29,8 @@ test('UI, notifications, sidebar, chat, and expenses stylesheets wire purposeful
   assert.match(read('../src/features/chat/chat.css'), /cu-pop-spring/);
   assert.match(read('../src/features/expenses/expenses.css'), /cu-pop-spring/);
 });
+
+test('a message keeps no transform after it has arrived, or a photo or video opened in it stays under the others', () => {
+  const [rule] = read('../src/features/chat/chat.css').match(/^\.cu-chat-msg \{[^}]*\}/m) ?? [''];
+  assert.match(rule, /animation: cu-lift-in .* backwards;/);
+});

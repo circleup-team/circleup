@@ -2,23 +2,27 @@ import express, { Router } from 'express';
 import { validateUuid } from '../albums/albumsValidation.js';
 import { HttpError, requireUser } from '../middleware/auth.js';
 import { noGroupAccessCheck } from '../security/groupAccess.js';
-import { MAX_CHAT_UPLOAD_MB } from './chatAttachmentsService.js';
+import { MAX_CHAT_UPLOAD_MB, MAX_VIDEO_PREVIEW_MB } from './chatAttachmentsService.js';
 
-const readRawBody = express.raw({ type: '*/*', limit: `${MAX_CHAT_UPLOAD_MB}mb` });
-
-function parseRawAttachment(req, res, next) {
-  readRawBody(req, res, (err) => {
-    if (err?.type === 'entity.too.large') {
-      next(new HttpError(413, 'Payload Too Large', `A chat attachment can be at most ${MAX_CHAT_UPLOAD_MB} MB`));
-    } else if (err) {
-      next(err);
-    } else if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
-      next(new HttpError(400, 'Bad Request', 'Uploaded file is empty'));
-    } else {
-      next();
-    }
-  });
+function rawBody(limitMb, what) {
+  const read = express.raw({ type: '*/*', limit: `${limitMb}mb` });
+  return (req, res, next) => {
+    read(req, res, (err) => {
+      if (err?.type === 'entity.too.large') {
+        next(new HttpError(413, 'Payload Too Large', `${what} can be at most ${limitMb} MB`));
+      } else if (err) {
+        next(err);
+      } else if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+        next(new HttpError(400, 'Bad Request', 'Uploaded file is empty'));
+      } else {
+        next();
+      }
+    });
+  };
 }
+
+const parseRawAttachment = rawBody(MAX_CHAT_UPLOAD_MB, 'A chat attachment');
+const parseRawPreview = rawBody(MAX_VIDEO_PREVIEW_MB, 'A preview picture');
 
 function contentDispositionAttachment(fileName) {
   const safeAscii = String(fileName || 'file').replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
@@ -71,6 +75,14 @@ export function createChatAttachmentsRouter(chatAttachmentsService, groupAccess 
     res.set('Cache-Control', 'private, max-age=86400');
     res.set('X-Content-Type-Options', 'nosniff');
     res.type(contentType).send(buffer);
+  });
+
+  router.put('/api/v1/chat-attachments/:attachmentId/thumbnail', requireUser, parseRawPreview, async (req, res) => {
+    const attachmentId = validateUuid(req.params.attachmentId, 'attachmentId');
+    const row = await chatAttachmentsService.getAttachmentMeta(attachmentId);
+    await groupAccess.requireMember(row.group_id, req.currentUser);
+    await chatAttachmentsService.saveVideoPreview(row, req.currentUser, req.body);
+    res.status(204).end();
   });
 
   router.delete('/api/v1/chat-attachments/:attachmentId', requireUser, async (req, res) => {

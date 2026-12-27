@@ -80,6 +80,13 @@ export function speakerLayout(count: number, main: number, width: number, height
   return { tiles, height };
 }
 
+/** You large, and whoever had that place (`main`) in your corner; the others stay where they are. */
+export function selfLarge(count: number, main: number, width: number, height: number): StageLayout & { self: TileRect } {
+  const layout = speakerLayout(count, main, width, height);
+  const tiles = layout.tiles.map((tile, index) => (index === main ? selfTile(width, height) : tile));
+  return { tiles, height, self: layout.tiles[main] ?? { left: 0, top: 0, width, height } };
+}
+
 /** How long someone has to talk before they are shown large, so a cough does not move the picture. */
 export const SPEAKER_SWITCH_MS = 600;
 /** How long after the last word everyone is shown the same size again. */
