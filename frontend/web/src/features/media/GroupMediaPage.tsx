@@ -8,7 +8,6 @@ import {
   Icon,
   Modal,
   Spinner,
-  useToast,
 } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
 import { SectionHeader } from '../groups/GroupHeader.tsx';
@@ -37,7 +36,6 @@ const STORAGE_SOFT_CAP_BYTES = 100 * 1024 * 1024; // 100 MB visual meter baselin
 
 export function GroupMediaPage({ groupId, onBack }: GroupMediaPageProps) {
   const { authorizedFetch, apiBaseUrl, user } = useAuth();
-  const { showToast } = useToast();
   const client = useMemo(
     () => createMediaClient(authorizedFetch, apiBaseUrl),
     [authorizedFetch, apiBaseUrl],
@@ -50,6 +48,7 @@ export function GroupMediaPage({ groupId, onBack }: GroupMediaPageProps) {
   const [loading, setLoading] = useState(true);
   const [photosLoading, setPhotosLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const [createOpen, setCreateOpen] = useState(false);
 
@@ -100,14 +99,13 @@ export function GroupMediaPage({ groupId, onBack }: GroupMediaPageProps) {
       setPhotosLoading(true);
       try {
         const res = await client.listFolderPhotos(selectedFolderId);
-        if (!cancelled) setPhotos(res.items);
+        if (!cancelled) {
+          setPhotos(res.items);
+          setActionError(null);
+        }
       } catch (err) {
         if (!cancelled) {
-          showToast({
-            tone: 'danger',
-            title: 'Could not load photos',
-            message: err instanceof Error ? err.message : 'Failed to list folder photos.',
-          });
+          setActionError(err instanceof Error ? err.message : 'Failed to list folder photos.');
         }
       } finally {
         if (!cancelled) setPhotosLoading(false);
@@ -116,10 +114,11 @@ export function GroupMediaPage({ groupId, onBack }: GroupMediaPageProps) {
     return () => {
       cancelled = true;
     };
-  }, [client, selectedFolderId, reloadNonce, showToast]);
+  }, [client, selectedFolderId, reloadNonce]);
 
   async function handleFileUpload(file: File | undefined) {
     if (!file || !selectedFolderId) return;
+    setActionError(null);
     setUploadProgress(0);
     try {
       const contentType = resolveFolderUploadContentType(file);
@@ -135,16 +134,9 @@ export function GroupMediaPage({ groupId, onBack }: GroupMediaPageProps) {
         contentType: presigned.contentType,
         fileName: file.name,
       });
-      const kind = folderItemKind({ contentType: presigned.contentType, fileName: file.name });
-      const label = kind === 'VIDEO' ? 'Video uploaded' : kind === 'PHOTO' ? 'Photo uploaded' : 'File uploaded';
-      showToast({ tone: 'success', title: label, message: file.name });
       setReloadNonce((n) => n + 1);
     } catch (err) {
-      showToast({
-        tone: 'danger',
-        title: 'Upload failed',
-        message: err instanceof Error ? err.message : 'Unable to upload file.',
-      });
+      setActionError(err instanceof Error ? err.message : 'Unable to upload file.');
     } finally {
       setUploadProgress(null);
     }
@@ -165,18 +157,14 @@ export function GroupMediaPage({ groupId, onBack }: GroupMediaPageProps) {
   }
 
   async function handleDeletePhoto(photo: PhotoDto) {
+    setActionError(null);
     try {
       await client.deletePhoto(photo.id);
       setViewerPhoto(null);
       setViewerUrl(null);
       setReloadNonce((n) => n + 1);
-      showToast({ tone: 'success', title: 'Item deleted', message: 'Removed from folder.' });
     } catch (err) {
-      showToast({
-        tone: 'danger',
-        title: 'Delete failed',
-        message: err instanceof Error ? err.message : 'Could not delete photo.',
-      });
+      setActionError(err instanceof Error ? err.message : 'Could not delete photo.');
     }
   }
 
@@ -235,6 +223,11 @@ export function GroupMediaPage({ groupId, onBack }: GroupMediaPageProps) {
         <div className="cu-page-scroll">
           <div className="cu-page-inner">
             <div className="media-page">
+      {actionError && (
+        <Alert tone="danger" title="Folder action failed" onDismiss={() => setActionError(null)}>
+          {actionError}
+        </Alert>
+      )}
       <Card
         title="Storage"
         actions={

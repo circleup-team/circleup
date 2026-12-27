@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { Alert, Button, Input, Modal, useToast } from '../../components/ui/index.ts';
+import { Alert, Button, Input, Modal } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
 import {
   FOLDER_DESCRIPTION_MAX_LENGTH,
@@ -19,7 +19,6 @@ export interface CreateFolderModalProps {
 
 export function CreateFolderModal({ open, groupId, onClose, onCreated }: CreateFolderModalProps) {
   const { authorizedFetch, apiBaseUrl } = useAuth();
-  const { showToast } = useToast();
   const client = useMemo(
     () => createMediaClient(authorizedFetch, apiBaseUrl),
     [authorizedFetch, apiBaseUrl],
@@ -58,7 +57,6 @@ export function CreateFolderModal({ open, groupId, onClose, onCreated }: CreateF
       const created = await client.createFolder(groupId, result.payload);
       reset();
       onClose();
-      showToast({ tone: 'success', title: 'Folder created', message: created.name });
       onCreated?.(created);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not create folder.');
