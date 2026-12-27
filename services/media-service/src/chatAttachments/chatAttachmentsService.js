@@ -5,6 +5,7 @@ import { HttpError } from '../middleware/auth.js';
 
 export const MAX_CHAT_UPLOAD_MB = 25;
 export const MAX_VOICE_UPLOAD_MB = 10;
+export const MAX_VIDEO_PREVIEW_MB = 2;
 export const CHAT_THUMB_WIDTH_PX = 480;
 const MAX_INPUT_PIXELS = 50_000_000;
 const BYTES_PER_MB = 1024 * 1024;
@@ -176,6 +177,9 @@ export function validateChatFile(rawName, rawContentType) {
   return { fileName, contentType: safeContentType, ext: safeExt };
 }
 
+const isVideo = (row) =>
+  row.kind === 'FILE' && (/^video\/(mp4|webm)$/.test(row.content_type) || /\.(mp4|webm)$/i.test(row.file_name));
+
 export function createChatAttachmentsService({
   pool,
   rulesService,
@@ -310,12 +314,32 @@ export function createChatAttachmentsService({
       return rows[0];
     },
 
+    /** The picture shown for a video before it is played; the sender's browser takes it from the video. */
+    async saveVideoPreview(row, actor, buffer) {
+      if (!filesEnabled) throw new HttpError(404, 'Not Found', 'Chat files are turned off');
+      if (row.uploaded_by !== actor.userId) {
+        throw new HttpError(403, 'Forbidden', 'Only the uploader can add a preview picture');
+      }
+      if (!isVideo(row)) throw new HttpError(400, 'Bad Request', 'Only a video can have a preview picture');
+      if (row.thumbnail_key) throw new HttpError(409, 'Conflict', 'The video already has a preview picture');
+      const { contentType, thumbnail } = await inspectAndThumbnailImage(buffer);
+      if (contentType !== 'image/jpeg') {
+        throw new HttpError(400, 'Bad Request', 'The preview picture must be a JPEG image');
+      }
+      const key = attachmentThumbnailKey(row.group_id, row.id, 'jpg');
+      await withStorage(() => storage.putObjectBuffer(key, thumbnail, 'image/jpeg'));
+      await pool.query('UPDATE chat_attachments SET thumbnail_key = $2 WHERE id = $1', [row.id, key]);
+    },
+
     async readAttachmentBytes(row, { thumbnail = false } = {}) {
+      if (thumbnail && row.kind === 'FILE' && !row.thumbnail_key) {
+        throw new HttpError(404, 'Not Found', 'This file has no preview picture');
+      }
       const key = thumbnail && row.thumbnail_key ? row.thumbnail_key : row.object_key;
       const buffer = await withStorage(() => storage.getObjectBuffer(key));
       return {
         buffer,
-        contentType: thumbnail && row.thumbnail_key && row.content_type === 'image/gif' ? 'image/jpeg' : row.content_type,
+        contentType: thumbnail && row.thumbnail_key && (row.content_type === 'image/gif' || row.kind === 'FILE') ? 'image/jpeg' : row.content_type,
         fileName: row.file_name,
         kind: row.kind,
       };

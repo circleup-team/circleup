@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { Button, Icon, Modal } from '../../components/ui/index.ts';
+import { createPortal } from 'react-dom';
+import { Button, Icon, Modal, type ModalProps } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
 import { formatFileSize } from './chatLogic.ts';
 import { resolveMediaUrl } from './mediaUrl.ts';
 import type { ChatAttachmentDto } from './types.ts';
 import {
+  captureVideoFrame,
   normalizeVideoBlob,
   videoFormatLabel,
   videoMimeType,
@@ -54,6 +56,62 @@ function useAuthedObjectUrl(path: string | null | undefined, videoMime: InlineVi
   return state;
 }
 
+/** Videos sent without a preview picture get one from the video itself, unless it is a big download. */
+const MAX_POSTER_DOWNLOAD_BYTES = 10 * 1024 * 1024;
+
+/** The preview picture of a video, loaded once the message comes into view. */
+function useVideoPoster(attachment: ChatAttachmentDto | null, mime: InlineVideoMimeType | null) {
+  const { authorizedFetch, apiBaseUrl } = useAuth();
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [seen, setSeen] = useState(false);
+  const [poster, setPoster] = useState<string | null>(null);
+  const url = attachment?.url;
+  const small = attachment !== null && attachment.sizeBytes <= MAX_POSTER_DOWNLOAD_BYTES;
+
+  useEffect(() => {
+    if (!ref.current || !url) return undefined;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) setSeen(true);
+      },
+      { rootMargin: '200px' },
+    );
+    observer.observe(ref.current);
+    return () => observer.disconnect();
+  }, [url]);
+
+  useEffect(() => {
+    if (!seen || !url || !mime) return undefined;
+    let cancelled = false;
+    let objectUrl: string | null = null;
+    const load = async (path: string) => {
+      const response = await authorizedFetch(resolveMediaUrl(apiBaseUrl, path));
+      return response.ok ? response.blob() : null;
+    };
+    void (async () => {
+      let picture = await load(`${url}/thumbnail`);
+      if (!picture && small && !cancelled) {
+        const video = await load(url);
+        if (video && !cancelled) picture = await captureVideoFrame(normalizeVideoBlob(video, mime));
+      }
+      if (!picture || cancelled) return;
+      objectUrl = URL.createObjectURL(picture);
+      setPoster(objectUrl);
+    })().catch(() => undefined); // Without a picture the video can still be played.
+    return () => {
+      cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [authorizedFetch, apiBaseUrl, seen, url, mime, small]);
+
+  return { ref, poster };
+}
+
+/** A photo or video over the whole page: inside the chat, its header and message box would cover it. */
+function ViewerModal(props: ModalProps) {
+  return props.open && typeof document !== 'undefined' ? createPortal(<Modal {...props} />, document.body) : null;
+}
+
 export function ChatAttachmentView({ attachment }: { attachment: ChatAttachmentDto }) {
   const { authorizedFetch, apiBaseUrl } = useAuth();
   const [viewerOpen, setViewerOpen] = useState(false);
@@ -71,6 +129,7 @@ export function ChatAttachmentView({ attachment }: { attachment: ChatAttachmentD
     playableVideoMime && videoActivated ? attachment.url : null,
     playableVideoMime,
   );
+  const { ref: frameRef, poster } = useVideoPoster(playableVideoMime ? attachment : null, playableVideoMime);
   const modalVideo = useAuthedObjectUrl(
     playableVideoMime && viewerOpen ? attachment.url : null,
     playableVideoMime,
@@ -123,7 +182,7 @@ export function ChatAttachmentView({ attachment }: { attachment: ChatAttachmentD
             </button>
           )}
         </div>
-        <Modal
+        <ViewerModal
           open={viewerOpen}
           onClose={() => setViewerOpen(false)}
           title={attachment.fileName || 'Photo'}
@@ -140,7 +199,7 @@ export function ChatAttachmentView({ attachment }: { attachment: ChatAttachmentD
             {!full.loading && full.error && <p className="cu-chat-hint">Could not load photo.</p>}
             {!full.loading && full.url && <img src={full.url} alt={attachment.fileName || 'Chat photo'} />}
           </div>
-        </Modal>
+        </ViewerModal>
       </>
     );
   }
@@ -153,47 +212,21 @@ export function ChatAttachmentView({ attachment }: { attachment: ChatAttachmentD
     return (
       <>
         <div className="cu-chat-video">
-          {!videoActivated ? (
-            <div className="cu-chat-video-card">
+          <div className="cu-chat-video-frame" ref={frameRef}>
+            {!videoActivated ? (
               <button
                 type="button"
                 className="cu-chat-video-play"
                 aria-label={`Play video ${attachment.fileName}`}
                 onClick={() => setVideoActivated(true)}
               >
+                {poster && <img src={poster} alt="" />}
                 <span className="cu-chat-video-play-icon" aria-hidden="true">
-                  <Icon name="play" size={18} />
-                </span>
-                <span className="cu-chat-file-meta">
-                  <strong title={attachment.fileName}>{attachment.fileName}</strong>
-                  <span>{metaText}</span>
+                  <Icon name="play" size={24} />
                 </span>
               </button>
-              <span className="cu-chat-video-actions">
-                <button
-                  type="button"
-                  className="cu-chat-video-action"
-                  aria-label={`Open video ${attachment.fileName}`}
-                  title="Open larger view"
-                  onClick={openVideoModal}
-                >
-                  <Icon name="expand" size={16} />
-                </button>
-                <button
-                  type="button"
-                  className="cu-chat-video-action"
-                  aria-label={`Download ${attachment.fileName}`}
-                  title="Download"
-                  disabled={downloading}
-                  onClick={() => void downloadFile()}
-                >
-                  <Icon name="download" size={16} />
-                </button>
-              </span>
-            </div>
-          ) : (
-            <>
-              <div className="cu-chat-video-frame">
+            ) : (
+              <>
                 {inlineVideo.loading && <div className="cu-chat-photo-placeholder">Loading video…</div>}
                 {!inlineVideo.loading && inlineVideo.error && (
                   <div className="cu-chat-photo-placeholder">Video unavailable</div>
@@ -202,6 +235,7 @@ export function ChatAttachmentView({ attachment }: { attachment: ChatAttachmentD
                   <video
                     ref={inlineVideoRef}
                     src={inlineVideo.url}
+                    poster={poster ?? undefined}
                     controls
                     playsInline
                     autoPlay
@@ -209,38 +243,38 @@ export function ChatAttachmentView({ attachment }: { attachment: ChatAttachmentD
                     aria-label={attachment.fileName || 'Chat video'}
                   />
                 )}
-              </div>
-              <div className="cu-chat-video-bar">
-                <span className="cu-chat-file-meta">
-                  <strong title={attachment.fileName}>{attachment.fileName}</strong>
-                  <span>{metaText}</span>
-                </span>
-                <span className="cu-chat-video-actions">
-                  <button
-                    type="button"
-                    className="cu-chat-video-action"
-                    aria-label={`Open video ${attachment.fileName}`}
-                    title="Open larger view"
-                    onClick={openVideoModal}
-                  >
-                    <Icon name="expand" size={16} />
-                  </button>
-                  <button
-                    type="button"
-                    className="cu-chat-video-action"
-                    aria-label={`Download ${attachment.fileName}`}
-                    title="Download"
-                    disabled={downloading}
-                    onClick={() => void downloadFile()}
-                  >
-                    <Icon name="download" size={16} />
-                  </button>
-                </span>
-              </div>
-            </>
-          )}
+              </>
+            )}
+          </div>
+          <div className="cu-chat-video-bar">
+            <span className="cu-chat-file-meta">
+              <strong title={attachment.fileName}>{attachment.fileName}</strong>
+              <span>{metaText}</span>
+            </span>
+            <span className="cu-chat-video-actions">
+              <button
+                type="button"
+                className="cu-chat-video-action"
+                aria-label={`Open video ${attachment.fileName}`}
+                title="Open larger view"
+                onClick={openVideoModal}
+              >
+                <Icon name="expand" size={16} />
+              </button>
+              <button
+                type="button"
+                className="cu-chat-video-action"
+                aria-label={`Download ${attachment.fileName}`}
+                title="Download"
+                disabled={downloading}
+                onClick={() => void downloadFile()}
+              >
+                <Icon name="download" size={16} />
+              </button>
+            </span>
+          </div>
         </div>
-        <Modal
+        <ViewerModal
           open={viewerOpen}
           onClose={() => setViewerOpen(false)}
           title={attachment.fileName || 'Video'}
@@ -266,7 +300,7 @@ export function ChatAttachmentView({ attachment }: { attachment: ChatAttachmentD
               />
             )}
           </div>
-        </Modal>
+        </ViewerModal>
       </>
     );
   }

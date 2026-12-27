@@ -12,6 +12,8 @@ export {
   newPasswordProblem,
   presentAuthError,
   validateLoginInput,
+  birthDateProblem,
+  latestBirthDate,
   validateRegisterInput,
 } from './errorMapping.ts';
 export type {

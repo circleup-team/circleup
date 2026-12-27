@@ -55,6 +55,8 @@ export interface ChatClient {
   ): Promise<ChatMessageDto>;
   /** Uploads a photo, file or recording for a chat to Media Service. */
   uploadAttachment(groupId: string, file: File, kind: ChatAttachmentKind): Promise<ChatAttachmentDto>;
+  /** Adds the picture shown for a video before it is played. */
+  uploadVideoPreview(attachmentId: string, picture: Blob): Promise<void>;
   /** Sends your edit for one of your own text messages. */
   editMessage(groupId: string, messageId: string, body: string): Promise<ChatMessageDto>;
   /** Pins a message in a group (owner/admin only); pinning again starts the time anew. */
@@ -140,6 +142,15 @@ export function createChatClient(authorizedFetch: AuthorizedFetch, apiBaseUrl: s
         body: file,
       });
       return parseJsonOrThrow<ChatAttachmentDto>(response, 'Unable to upload the attachment.');
+    },
+
+    async uploadVideoPreview(attachmentId, picture) {
+      const response = await authorizedFetch(`${root}/chat-attachments/${encodeURIComponent(attachmentId)}/thumbnail`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'image/jpeg' },
+        body: picture,
+      });
+      if (!response.ok) throw new Error('Unable to upload the preview picture.');
     },
 
     async editMessage(groupId, messageId, body) {

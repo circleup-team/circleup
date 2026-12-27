@@ -9,6 +9,8 @@ import {
 import {
   presentAuthError,
   validateLoginInput,
+  birthDateProblem,
+  latestBirthDate,
   validateRegisterInput,
 } from '../src/shared/auth/errorMapping.ts';
 import {
@@ -77,6 +79,15 @@ function sampleAuthResponse(overrides: Partial<AuthResponse> = {}, expSeconds = 
     ...overrides,
   };
 }
+
+test('a date of birth must be at least 13 years ago, to the day', () => {
+  assert.equal(latestBirthDate('2026-12-27'), '2013-12-27');
+  assert.equal(latestBirthDate('2028-02-29'), '2015-02-28');
+  assert.equal(birthDateProblem('2013-12-27', '2026-12-27'), '');
+  assert.match(birthDateProblem('2013-12-28', '2026-12-27'), /at least 13 years old/);
+  assert.match(birthDateProblem('2026-12-27', '2026-12-27'), /at least 13 years old/);
+  assert.match(birthDateProblem('', '2026-12-27'), /required/);
+});
 
 test('client-side registration and login validators match Auth Service DTO rules', () => {
   const badReg = validateRegisterInput(

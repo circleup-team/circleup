@@ -13,6 +13,7 @@ import {
   phoneProblem,
   presentAuthError,
   useAuth,
+  latestBirthDate,
   validateRegisterInput,
   type AuthSession,
   type GoogleProfileRequired,
@@ -197,7 +198,7 @@ export function RegisterPage({ onSuccess, onNavigateLogin }: RegisterPageProps) 
           label="Date of birth"
           type="date"
           autoComplete="bday"
-          max={todayIso}
+          max={latestBirthDate(todayIso)}
           value={dateOfBirth}
         />
         <PasswordField

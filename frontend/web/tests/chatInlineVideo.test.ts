@@ -72,9 +72,9 @@ test('videoMimeType recognizes supported MP4 and WebM FILE attachments only', as
   assert.equal(normalizeVideoBlob(alreadyTyped, 'video/webm'), alreadyTyped);
 });
 
-test('MP4 and WebM chat attachments render click-to-play video card with expand and download controls', async () => {
+test('MP4 and WebM chat attachments show a preview to play, with expand and download controls', async () => {
   const mp4Html = await renderAttachment(baseAttachment);
-  assert.match(mp4Html, /cu-chat-video-card/);
+  assert.match(mp4Html, /cu-chat-video-frame/);
   assert.match(mp4Html, /aria-label="Play video trip\.mp4"/);
   assert.match(mp4Html, /aria-label="Open video trip\.mp4"/);
   assert.match(mp4Html, /aria-label="Download trip\.mp4"/);
@@ -88,7 +88,7 @@ test('MP4 and WebM chat attachments render click-to-play video card with expand 
     contentType: 'application/octet-stream',
     sizeBytes: 512_000,
   });
-  assert.match(webmHtml, /cu-chat-video-card/);
+  assert.match(webmHtml, /cu-chat-video-frame/);
   assert.match(webmHtml, /500 KB · WEBM/);
 });
 
@@ -101,7 +101,7 @@ test('non-video files and images retain existing rendering', async () => {
     sizeBytes: 120_000,
   });
   assert.match(pdfHtml, /cu-chat-file-btn/);
-  assert.doesNotMatch(pdfHtml, /cu-chat-video-card/);
+  assert.doesNotMatch(pdfHtml, /cu-chat-video-frame/);
 
   const photoHtml = await renderAttachment({
     ...baseAttachment,
@@ -112,5 +112,5 @@ test('non-video files and images retain existing rendering', async () => {
     thumbnailUrl: '/api/v1/chat-attachments/att-4/thumbnail',
   });
   assert.match(photoHtml, /cu-chat-photo/);
-  assert.doesNotMatch(photoHtml, /cu-chat-video-card/);
+  assert.doesNotMatch(photoHtml, /cu-chat-video-frame/);
 });

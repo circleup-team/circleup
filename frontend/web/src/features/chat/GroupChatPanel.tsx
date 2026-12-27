@@ -33,6 +33,7 @@ import type { PaymentRuleState } from '../payments/onlinePayments.ts';
 import { createPaymentsClient } from '../payments/paymentsClient.ts';
 import { MessageContent, SystemMessage, type CardHost } from './cards/index.ts';
 import { createChatClient } from './chatClient.ts';
+import { captureVideoFrame, videoMimeType } from './videoAttachment.ts';
 import { toMessageRows } from './chatDisplay.ts';
 import {
   advanceRead,
@@ -641,7 +642,7 @@ export function ChatView({
                   <div className="cu-chat-staged-text">
                     <strong>{file.name}</strong>
                     <span>
-                      {kind === 'IMAGE' ? 'Photo' : 'File'} · {formatFileSize(file.size)}
+                      {kind === 'IMAGE' ? 'Photo' : videoMimeType({ kind, contentType: file.type, fileName: file.name }) ? 'Video' : 'File'} · {formatFileSize(file.size)}
                     </span>
                   </div>
                   <button
@@ -882,6 +883,8 @@ export function GroupChatPanel({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const previewUrlsRef = useRef(new Set<string>());
+  /** The preview picture of each staged video, by its ID above the composer. */
+  const videoFramesRef = useRef(new Map<string, Promise<Blob | null>>());
 
   useEffect(() => {
     const urls = previewUrlsRef.current;
@@ -893,6 +896,7 @@ export function GroupChatPanel({
       URL.revokeObjectURL(previewUrl);
       previewUrlsRef.current.delete(previewUrl);
     }
+    videoFramesRef.current.delete(id);
     setStaged((previous) => previous.filter((item) => item.id !== id));
   }
 
@@ -912,6 +916,17 @@ export function GroupChatPanel({
       return { id: crypto.randomUUID(), file, kind, previewUrl };
     });
     if (added.length > 0) setStaged((previous) => [...previous, ...added]);
+    for (const { id, file, kind } of added) {
+      if (!videoMimeType({ kind, contentType: file.type, fileName: file.name })) continue;
+      const frame = captureVideoFrame(file);
+      videoFramesRef.current.set(id, frame);
+      void frame.then((picture) => {
+        if (!picture || !videoFramesRef.current.has(id)) return;
+        const previewUrl = URL.createObjectURL(picture);
+        previewUrlsRef.current.add(previewUrl);
+        setStaged((previous) => previous.map((item) => (item.id === id ? { ...item, previewUrl } : item)));
+      });
+    }
   }
 
   const [reads, setReads] = useState<ReadPositions>(NO_READS);
@@ -1391,6 +1406,9 @@ export function GroupChatPanel({
       try {
         for (const item of staged) {
           const uploaded = await client.uploadAttachment(groupId, item.file, item.kind);
+          const picture = await videoFramesRef.current.get(item.id);
+          // Before the message, so nobody sees the video without it. A video also goes without a preview.
+          if (picture) await client.uploadVideoPreview(uploaded.attachmentId, picture).catch(() => undefined);
           const sent = await client.sendMessage(groupId, caption, crypto.randomUUID(), replyToId, {
             attachmentId: uploaded.attachmentId,
             kind: uploaded.kind,
