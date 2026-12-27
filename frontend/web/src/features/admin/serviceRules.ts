@@ -395,9 +395,9 @@ export const MEDIA_RULES_CONFIG: ServiceRulesConfig<MediaRuleKey> = {
       kind: 'boolean', trueLabel: 'Enabled', falseLabel: 'Disabled', help: 'Allow this feature for users in this scope.' },
     { key: 'maxFileSizeMb', code: 'R-MED-2', label: 'Max file size (MB)',
       kind: 'integer', min: 1, help: 'Minimum allowed limit is 1.' },
-    { key: 'maxAlbumsPerGroup', code: 'R-MED-3', label: 'Max folders per group',
+    { key: 'maxAlbumsPerGroup', code: 'R-MED-3', label: 'Max albums per group',
       kind: 'integer', min: 1, help: 'Minimum allowed limit is 1.' },
-    { key: 'maxItemsPerAlbum', code: 'R-MED-4', label: 'Max items per folder',
+    { key: 'maxItemsPerAlbum', code: 'R-MED-4', label: 'Max photos per album',
       kind: 'integer', min: 1, help: 'Minimum allowed limit is 1.' },
   ],
   defaults: {

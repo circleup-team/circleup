@@ -277,7 +277,7 @@ export function DirectChatPage({
     );
   }
 
-  if (view !== 'chat' && view !== 'media' && view !== 'videos' && view !== 'folders') {
+  if (view !== 'chat' && view !== 'media') {
     return (
       <div className="cu-group-page">
         <div className="cu-group-main">

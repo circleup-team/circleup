@@ -18,7 +18,6 @@ import { MemberPhotosContext, memberPhotos } from '../../shared/photos/index.ts'
 import { MemberProfileModal, type ProfileSubject } from '../blocks/index.ts';
 import { GroupMap } from '../location/GroupMap.tsx';
 import { LiveShareBar, LocationModal } from '../location/LocationModal.tsx';
-import { CreateFolderModal } from '../media/CreateFolderModal.tsx';
 import { useGroupCall } from '../calls/useGroupCall.ts';
 import { GroupExpensesPanel } from '../expenses/GroupExpensesPanel.tsx';
 import { GroupPaymentsPanel } from '../payments/GroupPaymentsPanel.tsx';
@@ -52,12 +51,8 @@ export interface GroupHomePageProps {
   /** What of the group is open; the route says it. */
   tab?: GroupTabId;
   onTabChange?: (tab: GroupTabId) => void;
-  /** Opens the group's shared chat photos. */
+  /** Opens the group's photo albums. */
   onOpenPhotos: () => void;
-  /** Opens the group's shared chat videos. */
-  onOpenVideos: () => void;
-  /** Opens the group's photo folders. */
-  onOpenFolders: () => void;
 }
 
 const SECTION_TITLES: Record<Exclude<GroupTabId, 'overview' | 'chat' | 'info'>, string> = {
@@ -91,8 +86,6 @@ export function GroupHomePage({
   tab: activeTab = 'overview',
   onTabChange,
   onOpenPhotos,
-  onOpenVideos,
-  onOpenFolders,
 }: GroupHomePageProps) {
   const { authorizedFetch, apiBaseUrl, user } = useAuth();
   const { showToast } = useToast();
@@ -128,7 +121,6 @@ export function GroupHomePage({
 
   const [editOpen, setEditOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
-  const [createFolderOpen, setCreateFolderOpen] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false);
   const [confirmTransferTarget, setConfirmTransferTarget] = useState<string | null>(null);
@@ -484,7 +476,6 @@ export function GroupHomePage({
     ...(isFlagOn('FEATURE_POLLS')
       ? [{ id: 'poll', label: 'Poll or checklist', icon: 'poll' as const, onSelect: () => setPollModalOpen(true) }]
       : []),
-    { id: 'folder', label: 'Create folder', icon: 'archive', onSelect: () => setCreateFolderOpen(true) },
   ];
 
   const invitesPanel = canManageInvites ? (
@@ -676,14 +667,13 @@ export function GroupHomePage({
           presence={presence}
           pendingInvites={invites.filter((inv) => inv.status === 'PENDING').length}
           onClose={() => backTo('chat')}
+          onOpenChat={() => openTab('chat')}
           onSearch={() => {
             openTab('chat');
             setSearchOpen(true);
           }}
           onOpenSection={(tab) => openTab(tab)}
           onOpenPhotos={onOpenPhotos}
-          onOpenVideos={onOpenVideos}
-          onOpenFolders={onOpenFolders}
           onEdit={() => setEditOpen(true)}
           onInvite={() => setInviteOpen(true)}
           onLeave={() => setConfirmLeaveOpen(true)}
@@ -702,17 +692,11 @@ export function GroupHomePage({
           onSelectMember={setSelectedMember}
           onMakeOwner={setConfirmTransferTarget}
           onRemoveMember={setConfirmRemoveTarget}
+          showShared={isFlagOn('FEATURE_SHARED_MEDIA')}
         />
       )}
 
       <ChatForms form={form} groupId={group.id} members={effectiveMembers} onChange={setForm} />
-
-      <CreateFolderModal
-        open={createFolderOpen}
-        groupId={group.id}
-        onClose={() => setCreateFolderOpen(false)}
-        onCreated={() => onOpenFolders()}
-      />
 
       <GroupFormModal
         open={editOpen}
