@@ -5,9 +5,10 @@ import { GroupAvatar, PHOTO_TYPES, UserAvatar } from '../../shared/photos/index.
 import { ProfileSections } from '../blocks/ProfileSections.tsx';
 import { membersLabel, presenceLabel, type GroupPresence } from '../chat/presence.ts';
 import { listMembers } from './groupMembers.ts';
+import { defaultGroupPermissions, summarizeGroupPermissions } from './groupPermissions.ts';
 import { groupSettingsMenu, type GroupSettingsChange } from './groupSettings.ts';
 import type { GroupTabId } from './groupTabs.ts';
-import type { GroupDto, GroupMemberDto, GroupSettingsDto } from './types.ts';
+import type { GroupDto, GroupMemberDto, GroupPermissionsDto, GroupSettingsDto } from './types.ts';
 
 export interface GroupInfoPanelProps {
   group: GroupDto;
@@ -40,6 +41,8 @@ export interface GroupInfoPanelProps {
   onSelectMember: (member: GroupMemberDto) => void;
   onMakeOwner: (userId: string) => void;
   onRemoveMember: (userId: string) => void;
+  permissions?: GroupPermissionsDto;
+  onOpenPermissions?: () => void;
   settings?: GroupSettingsDto;
   /** Offers Mute and Archive. */
   onChangeSettings?: (change: GroupSettingsChange) => void;
@@ -76,6 +79,8 @@ export function GroupInfoPanel({
   onSelectMember,
   onMakeOwner,
   onRemoveMember,
+  permissions,
+  onOpenPermissions,
   settings,
   onChangeSettings,
 }: GroupInfoPanelProps) {
@@ -98,11 +103,16 @@ export function GroupInfoPanel({
   }
 
   const [mute, archive] = onChangeSettings ? groupSettingsMenu(settings, onChangeSettings) : [];
+  const canOpenPermissions = isOwner && Boolean(onOpenPermissions);
+  const effectivePermissions = permissions ?? defaultGroupPermissions(group.id);
 
   const menu: MenuItem[] = [
     { id: 'search', label: 'Search', icon: 'search', onSelect: onSearch },
     ...(mute ? [mute] : []),
     ...(archive ? [archive] : []),
+    ...(canOpenPermissions
+      ? [{ id: 'permissions', label: 'Group permissions', icon: 'lock' as const, onSelect: onOpenPermissions! }]
+      : []),
     ...(canManage
       ? [
           {
@@ -238,6 +248,15 @@ export function GroupInfoPanel({
               <small>Created{owner && ` · Owner: ${memberName(owner)}`}</small>
             </span>
           </div>
+          {canOpenPermissions && (
+            <button type="button" className="cu-info-row cu-info-row-btn" onClick={onOpenPermissions}>
+              <Icon name="lock" />
+              <span className="cu-info-text">
+                <span>Group permissions</span>
+                <small>{summarizeGroupPermissions(effectivePermissions)}</small>
+              </span>
+            </button>
+          )}
           <ProfileSections
             label="Parts of this group"
             onOpen={(section) =>

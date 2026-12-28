@@ -15,6 +15,11 @@ import com.circleup.group.group.GroupRepository;
 import com.circleup.group.group.GroupRole;
 import com.circleup.group.notifications.NotificationResponse;
 import com.circleup.group.notifications.NotificationService;
+import com.circleup.group.permissions.GroupAccessMode;
+import com.circleup.group.permissions.GroupPermissionsDto;
+import com.circleup.group.permissions.GroupPermissionsService;
+import com.circleup.proto.group.GetGroupPermissionsRequest;
+import com.circleup.proto.group.GetGroupPermissionsResponse;
 import com.circleup.proto.group.GetGroupRequest;
 import com.circleup.proto.group.GetGroupResponse;
 import com.circleup.proto.group.GetMemberIdsRequest;
@@ -52,6 +57,7 @@ class GroupGrpcServiceTest {
     private GroupMemberCache groupMemberCache;
     private NotificationService notificationService;
     private UserBlockRepository userBlockRepository;
+    private GroupPermissionsService groupPermissionsService;
     private Server server;
     private ManagedChannel channel;
     private GroupServiceGrpc.GroupServiceBlockingStub stub;
@@ -63,6 +69,7 @@ class GroupGrpcServiceTest {
         groupMemberCache = mock(GroupMemberCache.class);
         notificationService = mock(NotificationService.class);
         userBlockRepository = mock(UserBlockRepository.class);
+        groupPermissionsService = mock(GroupPermissionsService.class);
 
         GroupGrpcService service = new GroupGrpcService(
                 groupRepository,
@@ -73,6 +80,7 @@ class GroupGrpcServiceTest {
                 true,
                 true
         );
+        service.setGroupPermissionsService(groupPermissionsService);
         String serverName = InProcessServerBuilder.generateName();
         server = InProcessServerBuilder.forName(serverName)
                 .directExecutor()
@@ -375,6 +383,55 @@ class GroupGrpcServiceTest {
         assertThatThrownBy(() -> stub.isBlocked(IsBlockedRequest.newBuilder()
                 .setUserA("bad")
                 .setUserB(userB.toString())
+                .build()))
+                .isInstanceOf(StatusRuntimeException.class)
+                .extracting(ex -> ((StatusRuntimeException) ex).getStatus().getCode())
+                .isEqualTo(Status.Code.INVALID_ARGUMENT);
+    }
+
+    @Test
+    void getGroupPermissionsReturnsConfiguredRulesAndMapsErrors() {
+        UUID groupId = UUID.randomUUID();
+        UUID missingGroupId = UUID.randomUUID();
+
+        when(groupPermissionsService.getPermissionsInternal(groupId)).thenReturn(new GroupPermissionsDto(
+                groupId,
+                GroupAccessMode.EVERYONE,
+                GroupAccessMode.OWNER_ONLY,
+                GroupAccessMode.EVERYONE,
+                true,
+                true,
+                false,
+                false,
+                true,
+                15
+        ));
+        when(groupPermissionsService.getPermissionsInternal(missingGroupId))
+                .thenThrow(Status.NOT_FOUND.withDescription("Group not found").asRuntimeException());
+
+        GetGroupPermissionsResponse response = stub.getGroupPermissions(GetGroupPermissionsRequest.newBuilder()
+                .setGroupId(groupId.toString())
+                .build());
+        assertThat(response.getGroupId()).isEqualTo(groupId.toString());
+        assertThat(response.getSendMessagesMode()).isEqualTo("EVERYONE");
+        assertThat(response.getEditInfoMode()).isEqualTo("OWNER_ONLY");
+        assertThat(response.getInviteMembersMode()).isEqualTo("EVERYONE");
+        assertThat(response.getApproveNewMembers()).isTrue();
+        assertThat(response.getAllowMemberMedia()).isTrue();
+        assertThat(response.getAllowMemberFiles()).isFalse();
+        assertThat(response.getAllowMemberVoice()).isFalse();
+        assertThat(response.getAllowMemberPolls()).isTrue();
+        assertThat(response.getSlowModeSeconds()).isEqualTo(15);
+
+        assertThatThrownBy(() -> stub.getGroupPermissions(GetGroupPermissionsRequest.newBuilder()
+                .setGroupId(missingGroupId.toString())
+                .build()))
+                .isInstanceOf(StatusRuntimeException.class)
+                .extracting(ex -> ((StatusRuntimeException) ex).getStatus().getCode())
+                .isEqualTo(Status.Code.NOT_FOUND);
+
+        assertThatThrownBy(() -> stub.getGroupPermissions(GetGroupPermissionsRequest.newBuilder()
+                .setGroupId("not-a-uuid")
                 .build()))
                 .isInstanceOf(StatusRuntimeException.class)
                 .extracting(ex -> ((StatusRuntimeException) ex).getStatus().getCode())

@@ -6,12 +6,14 @@ import {
   type CreateInviteRequest,
   type GroupDto,
   type GroupMemberDto,
+  type GroupPermissionsDto,
   type GroupSettingsDto,
   type InviteDto,
   type InvitePreviewDto,
   type InviteStatus,
   type ListGroupsParams,
   type PagedResponseDto,
+  type UpdateGroupPermissionsRequest,
   type UpdateGroupRequest,
 } from './types.ts';
 
@@ -63,6 +65,11 @@ export interface GroupsClient {
   removeMember(groupId: string, userId: string): Promise<void>;
   transferOwnership(groupId: string, newOwnerId: string): Promise<GroupDto>;
   leaveGroup(groupId: string): Promise<void>;
+  getGroupPermissions(groupId: string): Promise<GroupPermissionsDto>;
+  updateGroupPermissions(
+    groupId: string,
+    request: UpdateGroupPermissionsRequest,
+  ): Promise<GroupPermissionsDto>;
   /** Only the groups you muted or archived. */
   listGroupSettings(): Promise<GroupSettingsDto[]>;
   updateGroupSettings(
@@ -194,6 +201,24 @@ export function createGroupsClient(
         { method: 'POST' },
       );
       return parseJsonOrThrow<void>(response, 'Unable to leave group.');
+    },
+
+    async getGroupPermissions(groupId) {
+      const response = await authorizedFetch(
+        `${root}/api/groups/${encodeURIComponent(groupId)}/permissions`,
+      );
+      return parseJsonOrThrow<GroupPermissionsDto>(response, 'Unable to load group permissions.');
+    },
+
+    async updateGroupPermissions(groupId, request) {
+      const response = await authorizedFetch(
+        `${root}/api/groups/${encodeURIComponent(groupId)}/permissions`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify(request),
+        },
+      );
+      return parseJsonOrThrow<GroupPermissionsDto>(response, 'Unable to update group permissions.');
     },
 
     async listGroupSettings() {

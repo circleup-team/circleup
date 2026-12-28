@@ -14,6 +14,13 @@ import com.circleup.group.group.GroupRole;
 import com.circleup.group.group.GroupService;
 import com.circleup.group.group.UpdateGroupRequest;
 import com.circleup.group.grpc.GroupGrpcService;
+import com.circleup.group.permissions.GroupAccessMode;
+import com.circleup.group.permissions.GroupPermissionsCache;
+import com.circleup.group.permissions.GroupPermissionsDto;
+import com.circleup.group.permissions.GroupPermissionsService;
+import com.circleup.group.permissions.UpdateGroupPermissionsRequest;
+import com.circleup.proto.group.GetGroupPermissionsRequest;
+import com.circleup.proto.group.GetGroupPermissionsResponse;
 import com.circleup.proto.group.IsBlockedRequest;
 import com.circleup.proto.group.IsBlockedResponse;
 import com.circleup.proto.group.SharesGroupRequest;
@@ -82,6 +89,9 @@ class GroupServiceIntegrationTest {
 
     @Autowired
     private GroupGrpcService groupGrpcService;
+
+    @Autowired
+    private GroupPermissionsService groupPermissionsService;
 
     @Autowired
     private UserBlockService userBlockService;
@@ -220,6 +230,82 @@ class GroupServiceIntegrationTest {
         userBlockService.unblockUser(blocker, blocked);
         assertThat(userBlockService.isBlockedBy(blocker, blocked)).isFalse();
         assertThat(callIsBlocked(blocker, blocked).getBlocked()).isFalse();
+    }
+
+    @Test
+    void groupPermissionsPersistCacheAndSyncThroughGrpcInPostgres() {
+        UUID ownerId = UUID.randomUUID();
+        UUID memberId = UUID.randomUUID();
+        GroupResponse created = groupService.createGroup(
+                new CreateGroupRequest("Permissions Group", "Owner rules", Map.of()),
+                ownerId
+        );
+        groupMemberRepository.save(new GroupMemberEntity(created.id(), memberId, GroupRole.MEMBER));
+
+        GroupPermissionsDto defaults = groupPermissionsService.getPermissions(created.id(), memberId);
+        assertThat(defaults.sendMessagesMode()).isEqualTo(GroupAccessMode.OWNER_ONLY);
+        assertThat(defaults.editInfoMode()).isEqualTo(GroupAccessMode.OWNER_ONLY);
+        assertThat(defaults.inviteMembersMode()).isEqualTo(GroupAccessMode.OWNER_ONLY);
+        assertThat(redisTemplate.opsForValue().get(GroupPermissionsCache.cacheKey(created.id()))).isNotBlank();
+
+        assertThatThrownBy(() -> groupPermissionsService.updatePermissions(
+                created.id(),
+                new UpdateGroupPermissionsRequest(GroupAccessMode.EVERYONE, null, null, null, null, null, null, null, null),
+                memberId
+        )).isInstanceOf(StatusRuntimeException.class)
+                .satisfies(ex -> assertThat(((StatusRuntimeException) ex).getStatus().getCode())
+                        .isEqualTo(Status.Code.PERMISSION_DENIED));
+
+        GroupPermissionsDto updated = groupPermissionsService.updatePermissions(
+                created.id(),
+                new UpdateGroupPermissionsRequest(
+                        GroupAccessMode.EVERYONE,
+                        GroupAccessMode.OWNER_ONLY,
+                        GroupAccessMode.EVERYONE,
+                        true,
+                        false,
+                        true,
+                        false,
+                        true,
+                        30
+                ),
+                ownerId
+        );
+        assertThat(updated.sendMessagesMode()).isEqualTo(GroupAccessMode.EVERYONE);
+        assertThat(updated.slowModeSeconds()).isEqualTo(30);
+
+        GetGroupPermissionsResponse grpc = callGetGroupPermissions(created.id());
+        assertThat(grpc.getSendMessagesMode()).isEqualTo("EVERYONE");
+        assertThat(grpc.getInviteMembersMode()).isEqualTo("EVERYONE");
+        assertThat(grpc.getApproveNewMembers()).isTrue();
+        assertThat(grpc.getAllowMemberMedia()).isFalse();
+        assertThat(grpc.getAllowMemberVoice()).isFalse();
+        assertThat(grpc.getSlowModeSeconds()).isEqualTo(30);
+    }
+
+    private GetGroupPermissionsResponse callGetGroupPermissions(UUID groupId) {
+        AtomicReference<GetGroupPermissionsResponse> responseRef = new AtomicReference<>();
+        AtomicReference<Throwable> errorRef = new AtomicReference<>();
+        groupGrpcService.getGroupPermissions(
+                GetGroupPermissionsRequest.newBuilder().setGroupId(groupId.toString()).build(),
+                new StreamObserver<>() {
+                    @Override
+                    public void onNext(GetGroupPermissionsResponse value) {
+                        responseRef.set(value);
+                    }
+
+                    @Override
+                    public void onError(Throwable t) {
+                        errorRef.set(t);
+                    }
+
+                    @Override
+                    public void onCompleted() {
+                    }
+                }
+        );
+        assertThat(errorRef.get()).isNull();
+        return responseRef.get();
     }
 
     private IsBlockedResponse callIsBlocked(UUID userA, UUID userB) {

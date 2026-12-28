@@ -7,6 +7,10 @@ import com.circleup.group.group.GroupMemberRepository;
 import com.circleup.group.group.GroupRepository;
 import com.circleup.group.notifications.NotificationResponse;
 import com.circleup.group.notifications.NotificationService;
+import com.circleup.group.permissions.GroupPermissionsDto;
+import com.circleup.group.permissions.GroupPermissionsService;
+import com.circleup.proto.group.GetGroupPermissionsRequest;
+import com.circleup.proto.group.GetGroupPermissionsResponse;
 import com.circleup.proto.group.GetGroupRequest;
 import com.circleup.proto.group.GetGroupResponse;
 import com.circleup.proto.group.GetMemberIdsRequest;
@@ -52,6 +56,7 @@ public class GroupGrpcService extends GroupServiceGrpc.GroupServiceImplBase {
     private final UserBlockRepository userBlockRepository;
     private final boolean sharesGroupEnabled;
     private final boolean blocksEnabled;
+    private GroupPermissionsService groupPermissionsService;
 
     @Autowired
     public GroupGrpcService(
@@ -73,6 +78,11 @@ public class GroupGrpcService extends GroupServiceGrpc.GroupServiceImplBase {
         this.userBlockRepository = userBlockRepository;
         this.sharesGroupEnabled = sharesGroupEnabled;
         this.blocksEnabled = blocksEnabled;
+    }
+
+    @Autowired(required = false)
+    public void setGroupPermissionsService(GroupPermissionsService groupPermissionsService) {
+        this.groupPermissionsService = groupPermissionsService;
     }
 
     public GroupGrpcService(
@@ -257,6 +267,40 @@ public class GroupGrpcService extends GroupServiceGrpc.GroupServiceImplBase {
             return NotifyResponse.newBuilder()
                     .setSuccess(true)
                     .setNotifiedCount(created.size())
+                    .build();
+        });
+    }
+
+    @Override
+    public void getGroupPermissions(
+            GetGroupPermissionsRequest request,
+            StreamObserver<GetGroupPermissionsResponse> responseObserver
+    ) {
+        executeUnary(responseObserver, "Unexpected failure executing GetGroupPermissions over gRPC", () -> {
+            GetGroupPermissionsRequest safeRequest = requireRequest(request);
+            UUID groupId = parseUuid(safeRequest.getGroupId(), "group_id");
+            GroupPermissionsDto permissions;
+            if (groupPermissionsService != null) {
+                permissions = groupPermissionsService.getPermissionsInternal(groupId);
+            } else {
+                if (!groupRepository.existsById(groupId)) {
+                    throw Status.NOT_FOUND
+                            .withDescription("Group not found: " + groupId)
+                            .asRuntimeException();
+                }
+                permissions = GroupPermissionsDto.defaultsFor(groupId);
+            }
+            return GetGroupPermissionsResponse.newBuilder()
+                    .setGroupId(permissions.groupId().toString())
+                    .setSendMessagesMode(permissions.sendMessagesMode().name())
+                    .setEditInfoMode(permissions.editInfoMode().name())
+                    .setInviteMembersMode(permissions.inviteMembersMode().name())
+                    .setApproveNewMembers(permissions.approveNewMembers())
+                    .setAllowMemberMedia(permissions.allowMemberMedia())
+                    .setAllowMemberFiles(permissions.allowMemberFiles())
+                    .setAllowMemberVoice(permissions.allowMemberVoice())
+                    .setAllowMemberPolls(permissions.allowMemberPolls())
+                    .setSlowModeSeconds(permissions.slowModeSeconds())
                     .build();
         });
     }

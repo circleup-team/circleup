@@ -2,6 +2,8 @@ package com.circleup.group.group;
 
 import com.circleup.group.cleanup.GroupCleanupClient;
 import com.circleup.group.grpc.GroupMemberCache;
+import com.circleup.group.permissions.GroupPermissionsDto;
+import com.circleup.group.permissions.GroupPermissionsService;
 import io.grpc.Status;
 import java.net.URI;
 import java.time.Clock;
@@ -40,6 +42,7 @@ public class GroupService {
     private final GroupCleanupClient groupCleanupClient;
     private final UserProfileLookup userProfileLookup;
     private final Clock clock;
+    private GroupPermissionsService groupPermissionsService;
 
     @Autowired
     public GroupService(
@@ -143,6 +146,11 @@ public class GroupService {
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
     }
 
+    @Autowired(required = false)
+    public void setGroupPermissionsService(GroupPermissionsService groupPermissionsService) {
+        this.groupPermissionsService = groupPermissionsService;
+    }
+
     /**
      * Creates a new group and registers the creator as {@link GroupRole#OWNER} in
      * {@code group_members} within a single transaction.
@@ -163,7 +171,10 @@ public class GroupService {
         ownerMembership.setJoinedAt(now);
         groupMemberRepository.save(ownerMembership);
 
-        return GroupResponse.from(savedGroup, 1L);
+        GroupPermissionsDto permissions = groupPermissionsService != null
+                ? groupPermissionsService.initializeDefaults(savedGroup.getId(), actorId)
+                : null;
+        return GroupResponse.from(savedGroup, 1L, permissions);
     }
 
     /**
@@ -209,8 +220,15 @@ public class GroupService {
                         GroupMemberRepository.GroupMemberCount::getGroupId,
                         GroupMemberRepository.GroupMemberCount::getMemberCount
                 ));
+        Map<UUID, GroupPermissionsDto> permissionsByGroupId = groupPermissionsService != null
+                ? groupPermissionsService.getPermissionsForGroups(groupIds)
+                : Map.of();
 
-        return page.map(group -> GroupResponse.from(group, countsByGroupId.getOrDefault(group.getId(), 0L)));
+        return page.map(group -> GroupResponse.from(
+                group,
+                countsByGroupId.getOrDefault(group.getId(), 0L),
+                permissionsByGroupId.get(group.getId())
+        ));
     }
 
     private static String toLikePattern(String search) {
@@ -229,7 +247,7 @@ public class GroupService {
         Objects.requireNonNull(groupId, "groupId must not be null");
         GroupEntity group = findGroupOrThrow(groupId);
         long memberCount = groupMemberRepository.countByGroupId(groupId);
-        return GroupResponse.from(group, memberCount);
+        return toGroupResponse(group, memberCount);
     }
 
     /**
@@ -362,7 +380,7 @@ public class GroupService {
 
         GroupEntity saved = groupRepository.save(group);
         long memberCount = groupMemberRepository.countByGroupId(groupId);
-        return GroupResponse.from(saved, memberCount);
+        return toGroupResponse(saved, memberCount);
     }
 
     /**
@@ -384,7 +402,7 @@ public class GroupService {
 
         GroupEntity saved = groupRepository.save(group);
         long memberCount = groupMemberRepository.countByGroupId(groupId);
-        return GroupResponse.from(saved, memberCount);
+        return toGroupResponse(saved, memberCount);
     }
 
     private static String normalizeGroupAvatarUrl(UUID groupId, String rawAvatarUrl) {
@@ -515,7 +533,7 @@ public class GroupService {
         GroupEntity savedGroup = groupRepository.save(group);
 
         long memberCount = groupMemberRepository.countByGroupId(groupId);
-        return GroupResponse.from(savedGroup, memberCount);
+        return toGroupResponse(savedGroup, memberCount);
     }
 
     /**
@@ -550,6 +568,13 @@ public class GroupService {
             groupMemberCache.removeMember(groupId, actorId);
         }
         groupCleanupClient.stopUserShares(groupId, actorId);
+    }
+
+    private GroupResponse toGroupResponse(GroupEntity group, long memberCount) {
+        GroupPermissionsDto permissions = groupPermissionsService != null
+                ? groupPermissionsService.getPermissionsInternal(group.getId())
+                : null;
+        return GroupResponse.from(group, memberCount, permissions);
     }
 
     private GroupEntity findGroupOrThrow(UUID groupId) {
