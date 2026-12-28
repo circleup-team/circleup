@@ -36,7 +36,9 @@ public record ChatEvent(
         String emoji,
         PollDto poll,
         List<UUID> selectedOptionIds,
-        MessageType cardType
+        MessageType cardType,
+        String activity,
+        Boolean active
 ) {
 
     public static final String MESSAGE = "MESSAGE";
@@ -59,9 +61,24 @@ public record ChatEvent(
             UUID messageId,
             String emoji,
             PollDto poll,
+            List<UUID> selectedOptionIds,
+            MessageType cardType
+    ) {
+        this(type, groupId, message, userId, lastReadAt, messageId, emoji, poll, selectedOptionIds, cardType, null, null);
+    }
+
+    public ChatEvent(
+            String type,
+            UUID groupId,
+            MessageDto message,
+            UUID userId,
+            Instant lastReadAt,
+            UUID messageId,
+            String emoji,
+            PollDto poll,
             List<UUID> selectedOptionIds
     ) {
-        this(type, groupId, message, userId, lastReadAt, messageId, emoji, poll, selectedOptionIds, null);
+        this(type, groupId, message, userId, lastReadAt, messageId, emoji, poll, selectedOptionIds, null, null, null);
     }
 
     public ChatEvent(
@@ -104,7 +121,16 @@ public record ChatEvent(
     }
 
     public static ChatEvent typing(UUID groupId, UUID userId) {
-        return new ChatEvent(TYPING, groupId, null, userId, null, null, null, null, null);
+        return typing(groupId, userId, null, null);
+    }
+
+    public static ChatEvent typing(UUID groupId, UUID userId, String activity, Boolean active) {
+        String normalizedActivity = "recording".equalsIgnoreCase(activity) ? "recording" : null;
+        Boolean normalizedActive = Boolean.FALSE.equals(active) ? Boolean.FALSE : null;
+        return new ChatEvent(
+                TYPING, groupId, null, userId, null, null, null, null, null, null,
+                normalizedActivity, normalizedActive
+        );
     }
 
     public static ChatEvent reaction(UUID groupId, UUID messageId, UUID userId, String emoji) {

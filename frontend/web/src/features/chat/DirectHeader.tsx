@@ -8,6 +8,8 @@ export interface DirectHeaderProps {
   userId: string;
   name: string;
   status: string;
+  /** Highlights the status line when the peer is actively typing or recording. */
+  typing?: boolean;
   online?: boolean;
   /** Without it calls are not offered. */
   onCall?: (type: CallType) => void;
@@ -24,6 +26,7 @@ export function DirectHeader({
   userId,
   name,
   status,
+  typing = false,
   online,
   onCall,
   callingType,
@@ -66,7 +69,9 @@ export function DirectHeader({
         <UserAvatar id={userId} name={name} size={40} online={online} />
         <span>
           <h1 className="cu-page-title">{name}</h1>
-          <span className="cu-group-status">{status}</span>
+          <span className={typing ? 'cu-group-status cu-group-status-typing' : 'cu-group-status'}>
+            {status}
+          </span>
         </span>
       </button>
       {onCall && (

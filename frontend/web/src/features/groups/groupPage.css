@@ -47,6 +47,11 @@
   white-space: nowrap;
 }
 
+.cu-group-status-typing {
+  color: var(--accent-text);
+  font-weight: 500;
+}
+
 .cu-group-header {
   position: relative;
 }

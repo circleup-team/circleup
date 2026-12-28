@@ -438,6 +438,15 @@
   gap: 5px;
 }
 
+.cu-chat-typing-recording {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent-text);
+  font-size: 0.84rem;
+  font-weight: 500;
+}
+
 .cu-chat-typing-dots i {
   width: 8px;
   height: 8px;

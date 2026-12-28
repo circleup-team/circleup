@@ -117,4 +117,43 @@ test('someone typing shows as a bubble with their name and dots at the end of th
   const html = render([{ userId: RAVI, name: 'Ravi Kumar' }]);
   assert.ok(html.indexOf('cu-chat-typing-bubble') > html.indexOf('Bring sunscreen'));
   assert.match(html, /cu-chat-typing-name[^>]*>Ravi Kumar</);
+
+  const recordingHtml = render([{ userId: RAVI, name: 'Ravi Kumar', activity: 'recording' }]);
+  assert.match(recordingHtml, /cu-chat-typing-recording/);
+  assert.match(recordingHtml, /recording audio/);
+  assert.doesNotMatch(recordingHtml, /cu-chat-typing-dots/);
+});
+
+test('group and direct headers highlight status when someone is typing or recording', async () => {
+  const { GroupHeader } = await vite.ssrLoadModule('/src/features/groups/GroupHeader.tsx');
+  const { DirectHeader } = await vite.ssrLoadModule('/src/features/chat/DirectHeader.tsx');
+  const groupTypingHtml = renderToStaticMarkup(
+    React.createElement(GroupHeader, {
+      id: GROUP,
+      name: 'Hikers',
+      status: 'Ravi is typing…',
+      typing: true,
+      infoOpen: false,
+      onBack: noop,
+      onToggleInfo: noop,
+      onSearch: noop,
+      call: null,
+    }),
+  );
+  assert.match(groupTypingHtml, /class="cu-group-status cu-group-status-typing"/);
+
+  const directIdleHtml = renderToStaticMarkup(
+    React.createElement(DirectHeader, {
+      userId: RAVI,
+      name: 'Ravi Kumar',
+      status: 'online',
+      typing: false,
+      callingType: null,
+      canCall: true,
+      onBack: noop,
+      onSearch: noop,
+      onOpenProfile: noop,
+    }),
+  );
+  assert.doesNotMatch(directIdleHtml, /cu-group-status-typing/);
 });

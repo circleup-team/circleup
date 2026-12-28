@@ -6,7 +6,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicLong;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -22,8 +21,10 @@ import tools.jackson.databind.ObjectMapper;
 @Component
 public class ChatSessionRegistry {
 
-    /** A connection may follow this many groups at once. */
+    /** A connection may follow this many open chats at once. */
     public static final int MAX_GROUPS_PER_CONNECTION = 20;
+    /** A connection may watch this many chats for sidebar typing and preview events. */
+    public static final int MAX_WATCHED_GROUPS_PER_CONNECTION = 50;
 
     private static final Logger log = LoggerFactory.getLogger(ChatSessionRegistry.class);
     /** A client that does not read for this long, or falls this far behind, is disconnected. */
@@ -33,6 +34,7 @@ public class ChatSessionRegistry {
     private final ObjectMapper json;
     private final Map<String, Connection> connections = new ConcurrentHashMap<>();
     private final Map<UUID, Set<Connection>> byGroup = new ConcurrentHashMap<>();
+    private final Map<UUID, Set<Connection>> watchedByGroup = new ConcurrentHashMap<>();
 
     public ChatSessionRegistry(ObjectMapper json) {
         this.json = json;
@@ -59,8 +61,11 @@ public class ChatSessionRegistry {
             return Set.of();
         }
         Set<UUID> groups = Set.copyOf(connection.groups);
-        groups.forEach(groupId -> removeFromGroup(groupId, connection));
+        groups.forEach(groupId -> removeFromGroup(byGroup, groupId, connection));
         connection.groups.clear();
+        Set<UUID> watched = Set.copyOf(connection.watchedGroups);
+        watched.forEach(groupId -> removeFromGroup(watchedByGroup, groupId, connection));
+        connection.watchedGroups.clear();
         return groups;
     }
 
@@ -78,26 +83,65 @@ public class ChatSessionRegistry {
 
     public void unsubscribe(Connection connection, UUID groupId) {
         connection.groups.remove(groupId);
-        removeFromGroup(groupId, connection);
+        removeFromGroup(byGroup, groupId, connection);
     }
 
     /**
-     * Sends the event to every connection on this instance that follows its group. The member who is
-     * typing does not hear about it.
+     * Watches a chat for sidebar live typing/preview events without opening it or affecting
+     * notification presence.
+     */
+    public boolean watch(Connection connection, UUID groupId) {
+        if (!connection.watchedGroups.contains(groupId)
+                && connection.watchedGroups.size() >= MAX_WATCHED_GROUPS_PER_CONNECTION) {
+            return false;
+        }
+        connection.watchedGroups.add(groupId);
+        watchedByGroup.computeIfAbsent(groupId, ignored -> ConcurrentHashMap.newKeySet()).add(connection);
+        return true;
+    }
+
+    public void unwatch(Connection connection, UUID groupId) {
+        connection.watchedGroups.remove(groupId);
+        removeFromGroup(watchedByGroup, groupId, connection);
+    }
+
+    /**
+     * Sends the event to every connection on this instance that follows its group, plus watchers
+     * for lightweight sidebar events ({@code TYPING}, {@code MESSAGE}, {@code DELETED}). The member
+     * who is typing does not hear their own typing event.
      */
     public void deliver(ChatEvent event) {
         Set<Connection> followers = byGroup.get(event.groupId());
-        if (followers == null || followers.isEmpty()) {
+        Set<Connection> watchers = isSidebarEvent(event) ? watchedByGroup.get(event.groupId()) : null;
+        if ((followers == null || followers.isEmpty()) && (watchers == null || watchers.isEmpty())) {
             return;
         }
         String payload = json.writeValueAsString(event);
         boolean typing = ChatEvent.TYPING.equals(event.type());
-        for (Connection connection : List.copyOf(followers)) {
+        Set<Connection> followerSnapshot = followers == null ? Set.of() : Set.copyOf(followers);
+        for (Connection connection : followerSnapshot) {
             if (typing && connection.userId.equals(event.userId())) {
                 continue;
             }
             sendText(connection, payload);
         }
+        if (watchers != null) {
+            for (Connection connection : List.copyOf(watchers)) {
+                if (followerSnapshot.contains(connection)) {
+                    continue;
+                }
+                if (typing && connection.userId.equals(event.userId())) {
+                    continue;
+                }
+                sendText(connection, payload);
+            }
+        }
+    }
+
+    private static boolean isSidebarEvent(ChatEvent event) {
+        return ChatEvent.TYPING.equals(event.type())
+                || ChatEvent.MESSAGE.equals(event.type())
+                || ChatEvent.DELETED.equals(event.type());
     }
 
     /** Sends one frame, as JSON, to one connection. */
@@ -131,8 +175,8 @@ public class ChatSessionRegistry {
         }
     }
 
-    private void removeFromGroup(UUID groupId, Connection connection) {
-        byGroup.computeIfPresent(groupId, (ignored, set) -> {
+    private void removeFromGroup(Map<UUID, Set<Connection>> registry, UUID groupId, Connection connection) {
+        registry.computeIfPresent(groupId, (ignored, set) -> {
             set.remove(connection);
             return set.isEmpty() ? null : set;
         });
@@ -149,7 +193,10 @@ public class ChatSessionRegistry {
         private final UUID userId;
         private final String connectionId;
         private final Set<UUID> groups = ConcurrentHashMap.newKeySet();
-        private final AtomicLong lastTypingAt = new AtomicLong();
+        private final Set<UUID> watchedGroups = ConcurrentHashMap.newKeySet();
+        private final Object typingLock = new Object();
+        private long lastTypingAt = 0L;
+        private String lastTypingActivity = null;
 
         Connection(WebSocketSession session, UUID userId, String connectionId) {
             this.session = session;
@@ -170,14 +217,39 @@ public class ChatSessionRegistry {
             return Set.copyOf(groups);
         }
 
+        public Set<UUID> watchedGroups() {
+            return Set.copyOf(watchedGroups);
+        }
+
         public boolean follows(UUID groupId) {
             return groups.contains(groupId);
         }
 
-        /** @return false if this connection already said it was typing within {@code gapMillis} */
+        /** @return false if this connection already said the same activity within {@code gapMillis} */
         boolean mayType(long nowMillis, long gapMillis) {
-            long last = lastTypingAt.get();
-            return nowMillis - last >= gapMillis && lastTypingAt.compareAndSet(last, nowMillis);
+            return mayType(nowMillis, gapMillis, "typing", true);
+        }
+
+        /**
+         * Allows stop frames ({@code active == false}) and activity transitions immediately, while
+         * throttling repeated active keepalives within {@code gapMillis}.
+         */
+        boolean mayType(long nowMillis, long gapMillis, String activity, boolean active) {
+            String normalized = "recording".equalsIgnoreCase(activity) ? "recording" : "typing";
+            synchronized (typingLock) {
+                if (!active) {
+                    boolean wasActive = lastTypingActivity != null || lastTypingAt > 0L;
+                    lastTypingAt = 0L;
+                    lastTypingActivity = null;
+                    return wasActive;
+                }
+                if (!normalized.equals(lastTypingActivity) || nowMillis - lastTypingAt >= gapMillis) {
+                    lastTypingAt = nowMillis;
+                    lastTypingActivity = normalized;
+                    return true;
+                }
+                return false;
+            }
         }
 
         public boolean isOpen() {

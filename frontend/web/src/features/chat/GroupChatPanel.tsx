@@ -61,12 +61,14 @@ import {
   senderLabel,
   typingNames,
   type ReadPositions,
+  type TypingParticipant,
 } from './chatLogic.ts';
 import { ChatSearch } from './ChatSearch.tsx';
-import { ChatSocket } from './chatSocket.ts';
+import { ChatSocket, TYPING_INTERVAL_MS } from './chatSocket.ts';
 import { CreatePollModal } from './CreatePollModal.tsx';
 import { EmojiPicker } from './EmojiPicker.tsx';
 import { ForwardMessageModal } from './ForwardMessageModal.tsx';
+import { emitGroupListEvent } from '../groups/groupListEvents.ts';
 import { PinDurationModal, PinnedListModal } from './PinModals.tsx';
 import {
   ChatApiError,
@@ -74,6 +76,7 @@ import {
   type ChatMessageDto,
   type ChatMessageType,
   type ChatSocketStatus,
+  type ChatTypingActivity,
   type CreatePollRequest,
   type EffectiveChatRulesDto,
   type PinDuration,
@@ -182,6 +185,7 @@ export interface ChatViewProps {
 export interface ChatTyper {
   userId: string;
   name: string;
+  activity?: ChatTypingActivity;
 }
 
 const NO_READS: ReadPositions = new Map();
@@ -546,23 +550,33 @@ export function ChatView({
         </ol>
 
         {/* The header says the same in words, for screen readers too. */}
-        {typing.length > 0 && (
-          <div className="cu-chat-typing" aria-hidden="true">
-            {conversationKind !== 'DIRECT' && <UserAvatar id={typing[0].userId} name={typing[0].name} size={34} />}
-            <span className="cu-chat-typing-bubble">
-              {conversationKind !== 'DIRECT' && (
-                <span className={`cu-chat-typing-name cu-name-${colourIndex(typing[0].userId)}`}>
-                  {typingNames(typing.map(({ name }) => name))}
-                </span>
-              )}
-              <span className="cu-chat-typing-dots">
-                <i />
-                <i />
-                <i />
+        {typing.length > 0 && (() => {
+          const allRecording = typing.every((item) => item.activity === 'recording');
+          return (
+            <div className="cu-chat-typing" aria-hidden="true">
+              {conversationKind !== 'DIRECT' && <UserAvatar id={typing[0].userId} name={typing[0].name} size={34} />}
+              <span className="cu-chat-typing-bubble">
+                {conversationKind !== 'DIRECT' && (
+                  <span className={`cu-chat-typing-name cu-name-${colourIndex(typing[0].userId)}`}>
+                    {typingNames(typing)}
+                  </span>
+                )}
+                {allRecording ? (
+                  <span className="cu-chat-typing-recording">
+                    <Icon name="mic" size={14} />
+                    <span>recording audio…</span>
+                  </span>
+                ) : (
+                  <span className="cu-chat-typing-dots">
+                    <i />
+                    <i />
+                    <i />
+                  </span>
+                )}
               </span>
-            </span>
-          </div>
-        )}
+            </div>
+          );
+        })()}
       </div>
 
       {scrolledUp && (
@@ -794,8 +808,8 @@ export interface GroupChatPanelProps {
   onUnreadChange?: (count: number) => void;
   /** Called with the newest message whenever it changes, for the group list. */
   onLastMessage?: (message: ChatMessageDto) => void;
-  /** Called with the names of the members who are writing now. */
-  onTypingChange?: (names: string[]) => void;
+  /** Called with the members who are writing or recording now. */
+  onTypingChange?: (typers: readonly TypingParticipant[]) => void;
   attachItems?: readonly MenuItem[];
   searchOpen?: boolean;
   onCloseSearch?: () => void;
@@ -958,7 +972,12 @@ export function GroupChatPanel({
   }
 
   const [reads, setReads] = useState<ReadPositions>(NO_READS);
-  const [typingIds, setTypingIds] = useState<readonly string[]>([]);
+  const [typingMembers, setTypingMembers] = useState<readonly { userId: string; activity: ChatTypingActivity }[]>([]);
+  const draftRef = useRef(draft);
+
+  useEffect(() => {
+    draftRef.current = draft;
+  }, [draft]);
 
   const logRef = useRef<HTMLDivElement | null>(null);
   const stickToBottomRef = useRef(true);
@@ -1080,8 +1099,21 @@ export function GroupChatPanel({
   };
 
   useEffect(() => {
-    onTypingChangeRef.current?.(typingIds.map((id) => namesById.get(id) ?? 'Someone'));
-  }, [typingIds, namesById]);
+    const typers: TypingParticipant[] = typingMembers.map(({ userId, activity }) => ({
+      name: namesById.get(userId) ?? 'Someone',
+      activity,
+    }));
+    onTypingChangeRef.current?.(typers);
+    emitGroupListEvent({ type: 'typing', groupId, typers });
+  }, [typingMembers, namesById, groupId]);
+
+  useEffect(
+    () => () => {
+      onTypingChangeRef.current?.([]);
+      emitGroupListEvent({ type: 'typing', groupId, typers: [] });
+    },
+    [groupId],
+  );
 
   const markRead = useCallback(
     (list: readonly ChatMessageDto[]) => {
@@ -1190,7 +1222,9 @@ export function GroupChatPanel({
     const stopTyping = (userId: string) => {
       clearTimeout(typingTimers.get(userId));
       typingTimers.delete(userId);
-      setTypingIds((ids) => (ids.includes(userId) ? ids.filter((id) => id !== userId) : ids));
+      setTypingMembers((members) =>
+        members.some((item) => item.userId === userId) ? members.filter((item) => item.userId !== userId) : members,
+      );
     };
     const socket = new ChatSocket({
       groupId,
@@ -1223,10 +1257,21 @@ export function GroupChatPanel({
         }
       },
       onRead: ({ userId, lastReadAt }) => setReads((previous) => advanceRead(previous, userId, lastReadAt)),
-      onTyping: ({ userId }) => {
+      onTyping: ({ userId, activity, active }) => {
+        if (active === false) {
+          stopTyping(userId);
+          return;
+        }
+        const resolvedActivity: ChatTypingActivity = activity ?? 'typing';
         clearTimeout(typingTimers.get(userId));
         typingTimers.set(userId, setTimeout(() => stopTyping(userId), TYPING_SHOWN_MS));
-        setTypingIds((ids) => (ids.includes(userId) ? ids : [...ids, userId]));
+        setTypingMembers((members) => {
+          const existing = members.find((item) => item.userId === userId);
+          if (existing && existing.activity === resolvedActivity) return members;
+          return existing
+            ? members.map((item) => (item.userId === userId ? { userId, activity: resolvedActivity } : item))
+            : [...members, { userId, activity: resolvedActivity }];
+        });
       },
       onReaction: (event) => setMessages((previous) => applyReaction(previous, event)),
       onPollUpdated: (event) => setMessages((previous) => applyPollUpdate(previous, event, currentUserIdRef.current)),
@@ -1244,7 +1289,7 @@ export function GroupChatPanel({
       socketRef.current = null;
       socket.stop();
       typingTimers.forEach((timer) => clearTimeout(timer));
-      setTypingIds([]);
+      setTypingMembers([]);
     };
   }, [groupId, getSocketUrl, refreshCards]);
 
@@ -1271,7 +1316,7 @@ export function GroupChatPanel({
   useLayoutEffect(() => {
     const log = logRef.current;
     if (log && stickToBottomRef.current) log.scrollTop = log.scrollHeight;
-  }, [typingIds]);
+  }, [typingMembers]);
 
   useEffect(() => {
     const onVisible = () => {
@@ -1448,6 +1493,7 @@ export function GroupChatPanel({
           setMessages((previous) => mergeMessages(previous, [sent]));
           setDraft('');
           setReplyingTo(null);
+          socketRef.current?.stopTyping();
           unstage(item);
           caption = '';
           replyToId = undefined;
@@ -1479,6 +1525,7 @@ export function GroupChatPanel({
       setMessages((previous) => mergeMessages(previous, [sent]));
       setDraft('');
       setReplyingTo(null);
+      socketRef.current?.stopTyping();
     } catch (err) {
       setSendError(err instanceof Error ? err.message : 'Unable to send the message.');
       // Refused: chat may have just been turned off, so show it as read only right away.
@@ -1605,6 +1652,20 @@ export function GroupChatPanel({
     rules.chatEnabled && (conversationKind !== 'DIRECT' || rules.directMessagesEnabled !== false);
   const canWrite = rulesWritable && !readOnlyReason;
   const voice = useVoiceRecorder({ enabled: canWrite, send: sendVoice, onError: setSendError });
+
+  useEffect(() => {
+    if (!canWrite || !isFlagOn('FEATURE_TYPING_INDICATOR')) return undefined;
+    if (voice.phase !== 'starting' && voice.phase !== 'recording') return undefined;
+    socketRef.current?.typing(Date.now(), 'recording');
+    const timer = window.setInterval(() => {
+      socketRef.current?.typing(Date.now(), 'recording');
+    }, TYPING_INTERVAL_MS);
+    return () => {
+      window.clearInterval(timer);
+      if (draftRef.current.trim()) socketRef.current?.typing(Date.now(), 'typing');
+      else socketRef.current?.stopTyping();
+    };
+  }, [voice.phase, canWrite]);
 
   const offered = (id: string) => Boolean(attachItems?.some((item) => item.id === id && !item.soon));
   const takesMedia = offered('chat-media');
@@ -1745,7 +1806,11 @@ export function GroupChatPanel({
         }}
         typing={
           isFlagOn('FEATURE_TYPING_INDICATOR')
-            ? typingIds.map((userId) => ({ userId, name: namesById.get(userId) ?? 'Someone' }))
+            ? typingMembers.map(({ userId, activity }) => ({
+                userId,
+                name: namesById.get(userId) ?? 'Someone',
+                activity,
+              }))
             : undefined
         }
         onForward={isFlagOn('FEATURE_FORWARD_MESSAGE') ? setForwardTarget : undefined}
@@ -1783,7 +1848,10 @@ export function GroupChatPanel({
         onLoadOlder={() => void loadOlder()}
         onDraftChange={(text) => {
           setDraft(text);
-          if (canWrite && text.trim() && isFlagOn('FEATURE_TYPING_INDICATOR')) socketRef.current?.typing();
+          if (canWrite && isFlagOn('FEATURE_TYPING_INDICATOR')) {
+            if (text.trim()) socketRef.current?.typing(Date.now(), 'typing');
+            else if (voice.phase === 'idle') socketRef.current?.stopTyping();
+          }
         }}
         onSend={() => void send()}
         onDelete={setConfirmDelete}
