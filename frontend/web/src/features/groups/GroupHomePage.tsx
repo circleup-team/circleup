@@ -40,6 +40,7 @@ import { directChatPath } from '../chat/directChatNavigation.ts';
 import { GroupFormModal } from './GroupFormModal.tsx';
 import { GroupHeader, SectionHeader } from './GroupHeader.tsx';
 import { GroupInfoPanel } from './GroupInfoPanel.tsx';
+import { GroupPermissionsModal } from './GroupPermissionsModal.tsx';
 import { emitGroupListEvent } from './groupListEvents.ts';
 import { createGroupsClient } from './groupsClient.ts';
 import { groupTabPath, type GroupTabId } from './groupTabs.ts';
@@ -135,6 +136,7 @@ export function GroupHomePage({
   const [photoBusy, setPhotoBusy] = useState(false);
 
   const [editOpen, setEditOpen] = useState(false);
+  const [permissionsOpen, setPermissionsOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [createFolderOpen, setCreateFolderOpen] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
@@ -763,6 +765,8 @@ export function GroupHomePage({
           onSelectMember={setSelectedMember}
           onMakeOwner={setConfirmTransferTarget}
           onRemoveMember={setConfirmRemoveTarget}
+          permissions={group.permissions}
+          onOpenPermissions={isOwner ? () => setPermissionsOpen(true) : undefined}
         />
       )}
 
@@ -786,6 +790,19 @@ export function GroupHomePage({
           emitGroupListEvent({ type: 'groups-changed' });
         }}
       />
+
+      {isOwner && (
+        <GroupPermissionsModal
+          open={permissionsOpen}
+          onClose={() => setPermissionsOpen(false)}
+          client={client}
+          groupId={group.id}
+          initialPermissions={group.permissions}
+          onSaved={(updatedPermissions) => {
+            setGroup((prev) => (prev ? { ...prev, permissions: updatedPermissions } : prev));
+          }}
+        />
+      )}
 
       <InviteSheetModal
         open={inviteOpen}

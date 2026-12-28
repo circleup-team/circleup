@@ -1,5 +1,7 @@
 export { GroupFormModal } from './GroupFormModal.tsx';
 export type { GroupFormModalProps } from './GroupFormModal.tsx';
+export { GroupPermissionsModal } from './GroupPermissionsModal.tsx';
+export type { GroupPermissionsModalProps } from './GroupPermissionsModal.tsx';
 export { GroupHomePage } from './GroupHomePage.tsx';
 export type { GroupHomePageProps } from './GroupHomePage.tsx';
 export { GroupSidebar } from './GroupSidebar.tsx';
@@ -23,8 +25,10 @@ export {
   GroupsApiError,
   type CreateGroupRequest,
   type CreateInviteRequest,
+  type GroupAccessMode,
   type GroupDto,
   type GroupMemberDto,
+  type GroupPermissionsDto,
   type GroupRole,
   type InviteChannel,
   type InviteDto,
@@ -32,5 +36,7 @@ export {
   type InviteStatus,
   type ListGroupsParams,
   type PagedResponseDto,
+  type SlowModeSeconds,
+  type UpdateGroupPermissionsRequest,
   type UpdateGroupRequest,
 } from './types.ts';

@@ -17,6 +17,7 @@ service GroupService {
   rpc NotifyUsers(NotifyUsersRequest) returns (NotifyResponse);
   rpc NotifyGroup(NotifyGroupRequest) returns (NotifyResponse);
   rpc GetRules(GetRulesRequest) returns (GetRulesResponse);
+  rpc GetGroupPermissions(GetGroupPermissionsRequest) returns (GetGroupPermissionsResponse);
 }
 
 message IsMemberRequest {
@@ -106,4 +107,21 @@ message GetRulesResponse {
   int32 max_age = 4;
   int32 max_image_mb = 5;
   int32 max_call_users = 6;
+}
+
+message GetGroupPermissionsRequest {
+  string group_id = 1;
+}
+
+message GetGroupPermissionsResponse {
+  string group_id = 1;
+  string send_messages_mode = 2;
+  string edit_info_mode = 3;
+  string invite_members_mode = 4;
+  bool approve_new_members = 5;
+  bool allow_member_media = 6;
+  bool allow_member_files = 7;
+  bool allow_member_voice = 8;
+  bool allow_member_polls = 9;
+  int32 slow_mode_seconds = 10;
 }

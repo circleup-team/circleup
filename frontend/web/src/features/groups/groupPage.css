@@ -333,6 +333,23 @@
   color: var(--text-h);
 }
 
+.cu-info-row-btn {
+  width: 100%;
+  border: 0;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.cu-info-row-btn:hover {
+  background: color-mix(in srgb, var(--settings-row-bg) 90%, var(--text-h));
+}
+
+.cu-info-row-btn:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
 .cu-info-text {
   min-width: 0;
   color: var(--text-h);

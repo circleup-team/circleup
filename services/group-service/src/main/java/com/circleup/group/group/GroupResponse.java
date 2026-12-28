@@ -1,5 +1,6 @@
 package com.circleup.group.group;
 
+import com.circleup.group.permissions.GroupPermissionsDto;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.time.Instant;
 import java.util.Map;
@@ -17,7 +18,8 @@ public record GroupResponse(
         long memberCount,
         Instant createdAt,
         Instant updatedAt,
-        @JsonInclude(JsonInclude.Include.NON_NULL) String avatarUrl
+        @JsonInclude(JsonInclude.Include.NON_NULL) String avatarUrl,
+        @JsonInclude(JsonInclude.Include.NON_NULL) GroupPermissionsDto permissions
 ) {
 
     public GroupResponse(
@@ -30,10 +32,32 @@ public record GroupResponse(
             Instant createdAt,
             Instant updatedAt
     ) {
-        this(id, name, ownerId, description, metadata, memberCount, createdAt, updatedAt, null);
+        this(id, name, ownerId, description, metadata, memberCount, createdAt, updatedAt, null, null);
+    }
+
+    public GroupResponse(
+            UUID id,
+            String name,
+            UUID ownerId,
+            String description,
+            Map<String, Object> metadata,
+            long memberCount,
+            Instant createdAt,
+            Instant updatedAt,
+            String avatarUrl
+    ) {
+        this(id, name, ownerId, description, metadata, memberCount, createdAt, updatedAt, avatarUrl, null);
     }
 
     public static GroupResponse from(GroupEntity entity, long memberCount) {
+        return from(entity, memberCount, null);
+    }
+
+    public static GroupResponse from(
+            GroupEntity entity,
+            long memberCount,
+            GroupPermissionsDto permissions
+    ) {
         return new GroupResponse(
                 entity.getId(),
                 entity.getName(),
@@ -43,7 +67,8 @@ public record GroupResponse(
                 memberCount,
                 entity.getCreatedAt(),
                 entity.getUpdatedAt(),
-                entity.getAvatarUrl()
+                entity.getAvatarUrl(),
+                permissions
         );
     }
 }

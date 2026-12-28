@@ -1,8 +1,25 @@
 import type { ApiErrorPayload } from '../../shared/auth/index.ts';
 
 export type GroupRole = 'OWNER' | 'ADMIN' | 'MEMBER';
+export type GroupAccessMode = 'EVERYONE' | 'OWNER_ONLY';
+export type SlowModeSeconds = 0 | 5 | 15 | 30 | 60 | 300;
 export type InviteChannel = 'LINK' | 'EMAIL' | 'PHONE';
 export type InviteStatus = 'PENDING' | 'ACCEPTED' | 'DECLINED' | 'REVOKED' | 'EXPIRED';
+
+export interface GroupPermissionsDto {
+  groupId: string;
+  sendMessagesMode: GroupAccessMode;
+  editInfoMode: GroupAccessMode;
+  inviteMembersMode: GroupAccessMode;
+  approveNewMembers: boolean;
+  allowMemberMedia: boolean;
+  allowMemberFiles: boolean;
+  allowMemberVoice: boolean;
+  allowMemberPolls: boolean;
+  slowModeSeconds: SlowModeSeconds;
+}
+
+export type UpdateGroupPermissionsRequest = Partial<Omit<GroupPermissionsDto, 'groupId'>>;
 
 export interface GroupDto {
   id: string;
@@ -14,6 +31,7 @@ export interface GroupDto {
   createdAt: string;
   updatedAt: string;
   avatarUrl?: string | null;
+  permissions?: GroupPermissionsDto;
 }
 
 /** How you keep a group in your own list; the other members do not see it. */
