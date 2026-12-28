@@ -539,6 +539,56 @@
   color: var(--accent-text);
 }
 
+.cu-info-role-muted {
+  background: color-mix(in srgb, var(--danger-text, #ef4444) 14%, transparent);
+  color: var(--danger-text, #fca5a5);
+}
+
+.cu-info-mod-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cu-info-mod-row .cu-info-member-btn {
+  flex: 1;
+  min-width: 0;
+  cursor: default;
+}
+
+.cu-info-mod-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: 12px;
+}
+
+.cu-info-mod-btn {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-h);
+  font-size: 0.78rem;
+  font-weight: 500;
+  padding: 5px 10px;
+  cursor: pointer;
+}
+
+.cu-info-mod-btn:hover {
+  border-color: var(--accent);
+}
+
+.cu-info-mod-approve {
+  border-color: color-mix(in srgb, var(--success-text) 55%, transparent);
+  color: var(--success-text);
+}
+
+.cu-info-mod-danger {
+  border-color: color-mix(in srgb, var(--danger-text, #ef4444) 55%, transparent);
+  color: var(--danger-text, #fca5a5);
+}
+
 .cu-member-seen {
   display: block;
   overflow: hidden;

@@ -3,6 +3,7 @@ import type {
   ChatCardsChangedFrame,
   ChatEventFrame,
   ChatPollUpdatedFrame,
+  ChatQueueUpdatedFrame,
   ChatReactionFrame,
   ChatReadFrame,
   ChatSocketStatus,
@@ -46,6 +47,8 @@ export interface ChatSocketOptions {
   onPollUpdated?: (event: ChatPollUpdatedFrame) => void;
   /** Cards of one type have new data in the service that owns them. */
   onCardsChanged?: (event: ChatCardsChangedFrame) => void;
+  /** The sender's slow-mode queued message stack changed or released an item. */
+  onQueueUpdated?: (event: ChatQueueUpdatedFrame) => void;
   onStatus?: (status: ChatSocketStatus) => void;
   /** An ERROR frame, e.g. "You are not a member of this group". */
   onServerError?: (message: string) => void;
@@ -234,6 +237,8 @@ export class ChatSocket {
         this.options.onPollUpdated?.(frame);
       } else if (frame.type === 'CARDS_CHANGED' && frame.groupId === activeGroupId) {
         this.options.onCardsChanged?.(frame);
+      } else if (frame.type === 'QUEUE_UPDATED' && frame.groupId === activeGroupId) {
+        this.options.onQueueUpdated?.(frame);
       } else if (frame.type === 'ERROR') {
         this.options.onServerError?.(frame.message);
       }

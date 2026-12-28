@@ -4,7 +4,9 @@ import {
   type ContactDto,
   type CreateGroupRequest,
   type CreateInviteRequest,
+  type GroupBanDto,
   type GroupDto,
+  type GroupJoinRequestDto,
   type GroupMemberDto,
   type GroupPermissionsDto,
   type GroupSettingsDto,
@@ -12,6 +14,7 @@ import {
   type InvitePreviewDto,
   type InviteStatus,
   type ListGroupsParams,
+  type MuteMemberRequest,
   type PagedResponseDto,
   type UpdateGroupPermissionsRequest,
   type UpdateGroupRequest,
@@ -70,6 +73,14 @@ export interface GroupsClient {
     groupId: string,
     request: UpdateGroupPermissionsRequest,
   ): Promise<GroupPermissionsDto>;
+  listBans(groupId: string): Promise<GroupBanDto[]>;
+  banMember(groupId: string, userId: string, reason?: string): Promise<GroupBanDto>;
+  unbanMember(groupId: string, userId: string): Promise<void>;
+  listJoinRequests(groupId: string): Promise<GroupJoinRequestDto[]>;
+  approveJoinRequest(groupId: string, requestId: string): Promise<GroupJoinRequestDto>;
+  rejectJoinRequest(groupId: string, requestId: string): Promise<GroupJoinRequestDto>;
+  muteMember(groupId: string, userId: string, request: MuteMemberRequest): Promise<GroupMemberDto>;
+  unmuteMember(groupId: string, userId: string): Promise<void>;
   /** Only the groups you muted or archived. */
   listGroupSettings(): Promise<GroupSettingsDto[]>;
   updateGroupSettings(
@@ -219,6 +230,70 @@ export function createGroupsClient(
         },
       );
       return parseJsonOrThrow<GroupPermissionsDto>(response, 'Unable to update group permissions.');
+    },
+
+    async listBans(groupId) {
+      const response = await authorizedFetch(`${root}/api/groups/${encodeURIComponent(groupId)}/bans`);
+      return parseJsonOrThrow<GroupBanDto[]>(response, 'Unable to load banned members.');
+    },
+
+    async banMember(groupId, userId, reason) {
+      const response = await authorizedFetch(
+        `${root}/api/groups/${encodeURIComponent(groupId)}/bans/${encodeURIComponent(userId)}`,
+        {
+          method: 'POST',
+          body: JSON.stringify(reason?.trim() ? { reason: reason.trim() } : {}),
+        },
+      );
+      return parseJsonOrThrow<GroupBanDto>(response, 'Unable to ban member.');
+    },
+
+    async unbanMember(groupId, userId) {
+      const response = await authorizedFetch(
+        `${root}/api/groups/${encodeURIComponent(groupId)}/bans/${encodeURIComponent(userId)}`,
+        { method: 'DELETE' },
+      );
+      return parseJsonOrThrow<void>(response, 'Unable to unban member.');
+    },
+
+    async listJoinRequests(groupId) {
+      const response = await authorizedFetch(`${root}/api/groups/${encodeURIComponent(groupId)}/join-requests`);
+      return parseJsonOrThrow<GroupJoinRequestDto[]>(response, 'Unable to load join requests.');
+    },
+
+    async approveJoinRequest(groupId, requestId) {
+      const response = await authorizedFetch(
+        `${root}/api/groups/${encodeURIComponent(groupId)}/join-requests/${encodeURIComponent(requestId)}/approve`,
+        { method: 'POST' },
+      );
+      return parseJsonOrThrow<GroupJoinRequestDto>(response, 'Unable to approve join request.');
+    },
+
+    async rejectJoinRequest(groupId, requestId) {
+      const response = await authorizedFetch(
+        `${root}/api/groups/${encodeURIComponent(groupId)}/join-requests/${encodeURIComponent(requestId)}/reject`,
+        { method: 'POST' },
+      );
+      return parseJsonOrThrow<GroupJoinRequestDto>(response, 'Unable to reject join request.');
+    },
+
+    async muteMember(groupId, userId, request) {
+      const response = await authorizedFetch(
+        `${root}/api/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(userId)}/mute`,
+        {
+          method: 'POST',
+          body: JSON.stringify(request),
+        },
+      );
+      return parseJsonOrThrow<GroupMemberDto>(response, 'Unable to mute member.');
+    },
+
+    async unmuteMember(groupId, userId) {
+      const response = await authorizedFetch(
+        `${root}/api/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(userId)}/mute`,
+        { method: 'DELETE' },
+      );
+      return parseJsonOrThrow<void>(response, 'Unable to unmute member.');
     },
 
     async listGroupSettings() {

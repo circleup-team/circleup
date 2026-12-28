@@ -51,6 +51,7 @@ public record ChatEvent(
     public static final String REACTION = "REACTION";
     public static final String POLL_UPDATED = "POLL_UPDATED";
     public static final String CARDS_CHANGED = "CARDS_CHANGED";
+    public static final String QUEUE_UPDATED = "QUEUE_UPDATED";
 
     public ChatEvent(
             String type,
@@ -149,5 +150,9 @@ public record ChatEvent(
             List<UUID> selectedOptionIds
     ) {
         return new ChatEvent(POLL_UPDATED, groupId, null, userId, null, messageId, null, poll, selectedOptionIds);
+    }
+
+    public static ChatEvent queueUpdated(UUID groupId, UUID userId) {
+        return new ChatEvent(QUEUE_UPDATED, groupId, null, userId, null, null, null, null, null, null, null, null);
     }
 }

@@ -4,6 +4,8 @@ import com.circleup.chat.exception.ChatException;
 import com.circleup.chat.exception.ChatException.Reason;
 import com.circleup.chat.live.ChatEvent;
 import com.circleup.chat.live.ChatEventPublisher;
+import com.circleup.chat.membership.ChatAccess;
+import com.circleup.chat.membership.ChatContentKind;
 import com.circleup.chat.membership.MembershipGuard;
 import com.circleup.chat.messages.MessageRepository.ReactionRow;
 import com.circleup.chat.notify.OfflineMemberNotifier;
@@ -12,6 +14,7 @@ import com.circleup.chat.polls.PollStore;
 import com.circleup.chat.reads.ChatReadStore;
 import com.circleup.chat.rules.ChatRuleService;
 import com.circleup.chat.rules.EffectiveChatRules;
+import com.circleup.chat.slowmode.SlowModeTracker;
 import com.circleup.common.security.CurrentUser;
 import java.time.Clock;
 import java.time.Instant;
@@ -69,6 +72,7 @@ public class MessageService {
     private final OfflineMemberNotifier notifier;
     private final Clock clock;
     private final PollStore pollStore;
+    private SlowModeTracker slowModeTracker;
     // Not constructor arguments, so that code built without Spring gets every feature.
     @Value("${FEATURE_MESSAGE_REPLIES:true}")
     private boolean replies = true;
@@ -129,6 +133,11 @@ public class MessageService {
         this.pollStore = pollStore;
     }
 
+    @Autowired(required = false)
+    public void setSlowModeTracker(SlowModeTracker slowModeTracker) {
+        this.slowModeTracker = slowModeTracker;
+    }
+
     /**
      * Stores a message from {@code sender} in the group, publishes it to the members who have the
      * chat open and notifies the others. The sender's read position moves to it.
@@ -155,7 +164,8 @@ public class MessageService {
         if (body.isEmpty()) {
             throw new ChatException(Reason.BAD_REQUEST, "Message must not be empty");
         }
-        membership.requireMember(groupId, sender.userId());
+        ChatAccess access = membership.requireChatAccess(groupId, sender.userId());
+        membership.requireCanSendInGroup(access);
 
         EffectiveChatRules rules = ruleService.getEffectiveRules(sender.orgId(), sender.region());
         if (!rules.chatEnabled()) {
@@ -174,6 +184,7 @@ public class MessageService {
             }
         }
         MessageEntity answered = replyToId == null ? null : findAnswered(groupId, replyToId);
+        requireSlowModeReady(access, groupId, sender.userId());
         if (!rateLimiter.tryAcquire(groupId, sender.userId(), rules.maxMessagesPerMinute())) {
             throw new ChatException(Reason.TOO_MANY_REQUESTS,
                     "You can send " + rules.maxMessagesPerMinute() + " messages a minute; wait a moment");
@@ -195,6 +206,7 @@ public class MessageService {
             throw ex;
         }
         markOwnMessageRead(stored);
+        markSlowModeSent(access, groupId, sender.userId(), stored.createdAt());
         events.publish(ChatEvent.message(stored));
         notifier.messageSent(stored);
         return new SendResult(stored, true);
@@ -212,51 +224,14 @@ public class MessageService {
             UUID replyToId,
             AttachmentRequest attachment
     ) {
-        if (attachment == null || attachment.attachmentId() == null) {
-            throw new ChatException(Reason.BAD_REQUEST, "attachmentId is required");
-        }
-        String rawKind = attachment.kind() == null ? "" : attachment.kind().strip().toUpperCase(Locale.ROOT);
-        MessageType type;
-        if ("IMAGE".equals(rawKind) || "PHOTO".equals(rawKind)) {
-            if (!photosOn) {
-                throw new ChatException(Reason.NOT_FOUND, "Chat photos are turned off");
-            }
-            type = MessageType.PHOTO;
-        } else if ("FILE".equals(rawKind)) {
-            if (!filesOn) {
-                throw new ChatException(Reason.NOT_FOUND, "Chat files are turned off");
-            }
-            type = MessageType.FILE;
-        } else if ("VOICE".equals(rawKind)) {
-            if (!voiceOn) {
-                throw new ChatException(Reason.NOT_FOUND, "Voice messages are turned off");
-            }
-            type = MessageType.VOICE;
-        } else {
-            throw new ChatException(Reason.BAD_REQUEST, "attachment.kind must be IMAGE, PHOTO, FILE, or VOICE");
-        }
-        Integer durationMs = type == MessageType.VOICE ? attachment.durationMs() : null;
-        if (type == MessageType.VOICE && (durationMs == null || durationMs < 1 || durationMs > MAX_VOICE_MS)) {
-            throw new ChatException(Reason.BAD_REQUEST, "A voice message can be at most 5 minutes long");
-        }
-
-        String fileName = attachment.fileName() == null ? "" : attachment.fileName().strip();
-        if (fileName.isEmpty() || fileName.length() > 255) {
-            throw new ChatException(Reason.BAD_REQUEST, "attachment.fileName must be 1 to 255 characters");
-        }
-        String contentType = attachment.contentType() == null ? "" : attachment.contentType().strip();
-        if (contentType.isEmpty() || contentType.length() > 128) {
-            throw new ChatException(Reason.BAD_REQUEST, "attachment.contentType is required");
-        }
-        long sizeBytes = attachment.sizeBytes() == null ? 0L : attachment.sizeBytes();
-        if (sizeBytes <= 0L) {
-            throw new ChatException(Reason.BAD_REQUEST, "attachment.sizeBytes must be positive");
-        }
+        ValidatedAttachment spec = validateAttachment(attachment);
 
         String caption = rawCaption == null ? "" : rawCaption.strip();
         String storedBody = caption.isEmpty() ? null : caption;
 
-        membership.requireMember(groupId, sender.userId());
+        ChatAccess access = membership.requireChatAccess(groupId, sender.userId());
+        membership.requireCanSendInGroup(access);
+        membership.requireContentAllowed(access, spec.contentKind());
         EffectiveChatRules rules = ruleService.getEffectiveRules(sender.orgId(), sender.region());
         if (!rules.chatEnabled()) {
             throw new ChatException(Reason.FORBIDDEN, "Chat is turned off");
@@ -273,11 +248,12 @@ public class MessageService {
                 return new SendResult(toDtos(List.of(stored.get()), sender.userId()).getFirst(), false);
             }
         }
-        Optional<SendResult> existingRef = findCard(sender.userId(), groupId, type, attachment.attachmentId());
+        Optional<SendResult> existingRef = findCard(sender.userId(), groupId, spec.type(), attachment.attachmentId());
         if (existingRef.isPresent()) {
             return existingRef.get();
         }
         MessageEntity answered = replyToId == null ? null : findAnswered(groupId, replyToId);
+        requireSlowModeReady(access, groupId, sender.userId());
         if (!rateLimiter.tryAcquire(groupId, sender.userId(), rules.maxMessagesPerMinute())) {
             throw new ChatException(Reason.TOO_MANY_REQUESTS,
                     "You can send " + rules.maxMessagesPerMinute() + " messages a minute; wait a moment");
@@ -286,15 +262,15 @@ public class MessageService {
         MessageEntity message = MessageEntity.attachment(
                 groupId,
                 sender.userId(),
-                type,
+                spec.type(),
                 storedBody,
                 clientMessageId,
                 replyToId,
                 attachment.attachmentId(),
-                fileName,
-                contentType,
-                sizeBytes,
-                durationMs,
+                spec.fileName(),
+                spec.contentType(),
+                spec.sizeBytes(),
+                spec.durationMs(),
                 now()
         );
         MessageDto stored;
@@ -308,28 +284,24 @@ public class MessageService {
                     return new SendResult(toDtos(List.of(first.get()), sender.userId()).getFirst(), false);
                 }
             }
-            return findCard(sender.userId(), groupId, type, attachment.attachmentId()).orElseThrow(() -> ex);
+            return findCard(sender.userId(), groupId, spec.type(), attachment.attachmentId()).orElseThrow(() -> ex);
         }
         markOwnMessageRead(stored);
+        markSlowModeSent(access, groupId, sender.userId(), stored.createdAt());
         events.publish(ChatEvent.message(stored));
         notifier.messageSent(stored);
         return new SendResult(stored, true);
     }
 
     /**
-     * Deletes one of the user's own messages: its text is cleared and members with the chat open
-     * see it go. Deleting a message again returns it unchanged.
-     *
-     * @return the deleted message, without its text
-     * @throws ChatException FORBIDDEN for a non-member or someone else's (or a SYSTEM) message,
-     *                       NOT_FOUND if the group has no such message, UNAVAILABLE when Group
-     *                       Service cannot answer
+     * Deletes one of the user's own messages (or any non-SYSTEM message when called by the group owner).
      */
     public MessageDto delete(UUID userId, UUID groupId, UUID messageId) {
-        membership.requireMember(groupId, userId);
+        ChatAccess access = membership.requireChatAccess(groupId, userId);
         MessageEntity message = messageRepository.findByIdAndGroupId(messageId, groupId)
                 .orElseThrow(() -> new ChatException(Reason.NOT_FOUND, "There is no such message in this group"));
-        if (!userId.equals(message.getSenderId())) {
+        boolean isSender = userId.equals(message.getSenderId());
+        if (!isSender && (!access.owner() || message.getType() == MessageType.SYSTEM)) {
             throw new ChatException(Reason.FORBIDDEN, "You can only delete your own messages");
         }
         if (message.isDeleted()) {
@@ -352,7 +324,8 @@ public class MessageService {
         if (body.isEmpty()) {
             throw new ChatException(Reason.BAD_REQUEST, "Message must not be empty");
         }
-        membership.requireMember(groupId, sender.userId());
+        ChatAccess access = membership.requireChatAccess(groupId, sender.userId());
+        membership.requireCanSendInGroup(access);
         EffectiveChatRules rules = ruleService.getEffectiveRules(sender.orgId(), sender.region());
         if (!rules.chatEnabled()) {
             throw new ChatException(Reason.FORBIDDEN, "Chat is turned off");
@@ -477,7 +450,8 @@ public class MessageService {
             throw new ChatException(Reason.BAD_REQUEST, "targetGroupId is required");
         }
         membership.requireMember(groupId, sender.userId());
-        membership.requireMember(targetGroupId, sender.userId());
+        ChatAccess targetAccess = membership.requireChatAccess(targetGroupId, sender.userId());
+        membership.requireCanSendInGroup(targetAccess);
         EffectiveChatRules rules = ruleService.getEffectiveRules(sender.orgId(), sender.region());
         if (!rules.chatEnabled()) {
             throw new ChatException(Reason.FORBIDDEN, "Chat is turned off");
@@ -492,6 +466,7 @@ public class MessageService {
             throw new ChatException(Reason.BAD_REQUEST,
                     "Message must be at most " + rules.maxMessageLength() + " characters");
         }
+        requireSlowModeReady(targetAccess, targetGroupId, sender.userId());
         if (!rateLimiter.tryAcquire(targetGroupId, sender.userId(), rules.maxMessagesPerMinute())) {
             throw new ChatException(Reason.TOO_MANY_REQUESTS,
                     "You can send " + rules.maxMessagesPerMinute() + " messages a minute; wait a moment");
@@ -500,6 +475,7 @@ public class MessageService {
                 targetGroupId, sender.userId(), source.getBody(), groupId, messageId, now());
         MessageDto stored = MessageDto.from(messageRepository.saveAndFlush(copy));
         markOwnMessageRead(stored);
+        markSlowModeSent(targetAccess, targetGroupId, sender.userId(), stored.createdAt());
         events.publish(ChatEvent.message(stored));
         notifier.messageSent(stored);
         return stored;
@@ -793,6 +769,145 @@ public class MessageService {
         } catch (RuntimeException ex) {
             log.warn("Could not move the read position of the sender of message {}", message.messageId(), ex);
         }
+    }
+
+    /** Releases a previously queued slow-mode message once its cooldown expires. */
+    public MessageDto releaseQueuedMessage(
+            UUID groupId,
+            UUID senderId,
+            String rawBody,
+            UUID replyToId,
+            AttachmentRequest attachment,
+            int maxMessagesPerMinute
+    ) {
+        MessageEntity answered = replyToId == null ? null : findAnswered(groupId, replyToId);
+        if (!rateLimiter.tryAcquire(groupId, senderId, maxMessagesPerMinute)) {
+            throw new ChatException(Reason.TOO_MANY_REQUESTS,
+                    "You can send " + maxMessagesPerMinute + " messages a minute; wait a moment");
+        }
+        Instant timestamp = now();
+        MessageEntity entity;
+        if (attachment != null) {
+            ValidatedAttachment spec = validateAttachment(attachment);
+            String caption = rawBody == null ? "" : rawBody.strip();
+            String storedCaption = caption.isEmpty() ? null : caption;
+            entity = MessageEntity.attachment(
+                    groupId,
+                    senderId,
+                    spec.type(),
+                    storedCaption,
+                    null,
+                    replyToId,
+                    attachment.attachmentId(),
+                    spec.fileName(),
+                    spec.contentType(),
+                    spec.sizeBytes(),
+                    spec.durationMs(),
+                    timestamp
+            );
+        } else {
+            String body = rawBody == null ? "" : rawBody.strip();
+            if (body.isEmpty()) {
+                throw new ChatException(Reason.BAD_REQUEST, "Message must not be empty");
+            }
+            entity = MessageEntity.reply(groupId, senderId, body, null, replyToId, timestamp);
+        }
+        MessageDto stored = MessageDto.from(
+                messageRepository.saveAndFlush(entity),
+                answered == null ? null : QuotedMessage.from(answered),
+                null,
+                null
+        );
+        markOwnMessageRead(stored);
+        events.publish(ChatEvent.message(stored));
+        notifier.messageSent(stored);
+        return stored;
+    }
+
+    public void validateReplyTarget(UUID groupId, UUID replyToId) {
+        if (replyToId != null) {
+            findAnswered(groupId, replyToId);
+        }
+    }
+
+    public ValidatedAttachment validateAttachment(AttachmentRequest attachment) {
+        if (attachment == null || attachment.attachmentId() == null) {
+            throw new ChatException(Reason.BAD_REQUEST, "attachmentId is required");
+        }
+        String rawKind = attachment.kind() == null ? "" : attachment.kind().strip().toUpperCase(Locale.ROOT);
+        MessageType type;
+        if ("IMAGE".equals(rawKind) || "PHOTO".equals(rawKind)) {
+            if (!photosOn) {
+                throw new ChatException(Reason.NOT_FOUND, "Chat photos are turned off");
+            }
+            type = MessageType.PHOTO;
+        } else if ("FILE".equals(rawKind)) {
+            if (!filesOn) {
+                throw new ChatException(Reason.NOT_FOUND, "Chat files are turned off");
+            }
+            type = MessageType.FILE;
+        } else if ("VOICE".equals(rawKind)) {
+            if (!voiceOn) {
+                throw new ChatException(Reason.NOT_FOUND, "Voice messages are turned off");
+            }
+            type = MessageType.VOICE;
+        } else {
+            throw new ChatException(Reason.BAD_REQUEST, "attachment.kind must be IMAGE, PHOTO, FILE, or VOICE");
+        }
+        Integer durationMs = type == MessageType.VOICE ? attachment.durationMs() : null;
+        if (type == MessageType.VOICE && (durationMs == null || durationMs < 1 || durationMs > MAX_VOICE_MS)) {
+            throw new ChatException(Reason.BAD_REQUEST, "A voice message can be at most 5 minutes long");
+        }
+        String fileName = attachment.fileName() == null ? "" : attachment.fileName().strip();
+        if (fileName.isEmpty() || fileName.length() > 255) {
+            throw new ChatException(Reason.BAD_REQUEST, "attachment.fileName must be 1 to 255 characters");
+        }
+        String contentType = attachment.contentType() == null ? "" : attachment.contentType().strip();
+        if (contentType.isEmpty() || contentType.length() > 128) {
+            throw new ChatException(Reason.BAD_REQUEST, "attachment.contentType is required");
+        }
+        long sizeBytes = attachment.sizeBytes() == null ? 0L : attachment.sizeBytes();
+        if (sizeBytes <= 0L) {
+            throw new ChatException(Reason.BAD_REQUEST, "attachment.sizeBytes must be positive");
+        }
+        ChatContentKind contentKind;
+        if (type == MessageType.PHOTO
+                || (type == MessageType.FILE && contentType.toLowerCase(Locale.ROOT).startsWith("video/"))) {
+            contentKind = ChatContentKind.MEDIA;
+        } else if (type == MessageType.VOICE) {
+            contentKind = ChatContentKind.VOICE;
+        } else {
+            contentKind = ChatContentKind.FILE;
+        }
+        return new ValidatedAttachment(type, contentKind, fileName, contentType, sizeBytes, durationMs);
+    }
+
+    public record ValidatedAttachment(
+            MessageType type,
+            ChatContentKind contentKind,
+            String fileName,
+            String contentType,
+            long sizeBytes,
+            Integer durationMs
+    ) {
+    }
+
+    private void requireSlowModeReady(ChatAccess access, UUID groupId, UUID userId) {
+        if (access.directConversation() || access.owner() || access.slowModeSeconds() <= 0 || slowModeTracker == null) {
+            return;
+        }
+        long waitSeconds = slowModeTracker.remainingSeconds(groupId, userId, access.slowModeSeconds());
+        if (waitSeconds > 0L) {
+            throw new ChatException(Reason.TOO_MANY_REQUESTS,
+                    "Slow mode is active: wait " + waitSeconds + "s before sending another message");
+        }
+    }
+
+    private void markSlowModeSent(ChatAccess access, UUID groupId, UUID userId, Instant sentAt) {
+        if (access.directConversation() || access.owner() || access.slowModeSeconds() <= 0 || slowModeTracker == null) {
+            return;
+        }
+        slowModeTracker.markSent(groupId, userId, sentAt, access.slowModeSeconds());
     }
 
     /** Microseconds, as PostgreSQL stores them, so the history cursor compares what was stored. */

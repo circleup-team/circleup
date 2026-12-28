@@ -78,7 +78,8 @@ public class ReactionService {
         if (!enabled) {
             throw new ChatException(Reason.NOT_FOUND, "Reactions are switched off");
         }
-        membership.requireMember(groupId, user.userId());
+        var access = membership.requireChatAccess(groupId, user.userId());
+        membership.requireNotMutedOrFrozen(access);
         var effectiveRules = rules.getEffectiveRules(user.orgId(), user.region());
         if (!effectiveRules.chatEnabled()) {
             throw new ChatException(Reason.FORBIDDEN, "Chat is turned off");

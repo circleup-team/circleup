@@ -75,6 +75,7 @@ class MessageActionsServiceTest {
         when(groups.isMember(GROUP, SENDER_ID)).thenReturn(true);
         when(groups.isMember(GROUP, OTHER_ID)).thenReturn(true);
         when(groups.memberRole(GROUP, ADMIN_ID)).thenReturn(Optional.of("ADMIN"));
+        when(groups.memberRole(GROUP, OTHER_ID)).thenReturn(Optional.of("OWNER"));
         when(groups.memberRole(GROUP, SENDER_ID)).thenReturn(Optional.of("MEMBER"));
         when(rules.getEffectiveRules("org-1", "IN-KL")).thenReturn(DEFAULTS);
         when(rateLimiter.tryAcquire(any(), any(), anyInt())).thenReturn(true);
@@ -121,25 +122,26 @@ class MessageActionsServiceTest {
     }
 
     @Test
-    void pinUnpinRequireAdminOrOwnerAndBroadcastEvents() {
+    void pinUnpinRequireOwnerAndBroadcastEvents() {
         UUID msgId = UUID.randomUUID();
         MessageEntity entity = textEntity(msgId, GROUP, SENDER_ID, "Meet at gate 2");
         when(repository.findByIdAndGroupId(msgId, GROUP)).thenReturn(Optional.of(entity));
 
         assertReason(() -> service.pin(SENDER, GROUP, msgId, PinDuration.WEEK), Reason.FORBIDDEN);
+        assertReason(() -> service.pin(ADMIN, GROUP, msgId, PinDuration.WEEK), Reason.FORBIDDEN);
 
-        MessageDto pinned = service.pin(ADMIN, GROUP, msgId, PinDuration.WEEK);
+        MessageDto pinned = service.pin(OTHER, GROUP, msgId, PinDuration.WEEK);
         assertThat(pinned.pinnedUntil()).isEqualTo(ACTION_NOW.plus(Duration.ofDays(7)));
         assertThat(pinned.pinnedAt()).isEqualTo(ACTION_NOW);
         assertThat(PinDuration.of(null).endsAt(ACTION_NOW)).isNull();
         assertThat(PinDuration.of("24h").endsAt(ACTION_NOW)).isEqualTo(ACTION_NOW.plus(Duration.ofDays(1)));
         assertReason(() -> PinDuration.of("1y"), Reason.BAD_REQUEST);
-        assertThat(pinned.pinnedBy()).isEqualTo(ADMIN_ID);
+        assertThat(pinned.pinnedBy()).isEqualTo(OTHER_ID);
 
         when(repository.findPinned(GROUP, ACTION_NOW)).thenReturn(List.of(entity));
         assertThat(service.pinned(SENDER_ID, GROUP)).hasSize(1);
 
-        MessageDto unpinned = service.unpin(ADMIN, GROUP, msgId);
+        MessageDto unpinned = service.unpin(OTHER, GROUP, msgId);
         assertThat(unpinned.pinnedAt()).isNull();
         assertThat(unpinned.pinnedBy()).isNull();
         assertThat(unpinned.pinnedUntil()).isNull();

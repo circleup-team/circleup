@@ -1,6 +1,7 @@
 import type { ApiErrorPayload } from '../../shared/auth/index.ts';
 import {
   ChatApiError,
+  type ChatAccessDto,
   type ChatAttachmentDto,
   type ChatAttachmentKind,
   type ChatHistoryDto,
@@ -15,6 +16,7 @@ import {
   type PollDto,
   type PinDuration,
   type SharedKind,
+  type SlowModeQueueDto,
 } from './types.ts';
 
 export type AuthorizedFetch = (pathOrUrl: string, init?: RequestInit) => Promise<Response>;
@@ -96,6 +98,15 @@ export interface ChatClient {
   /** Turns the user's own notifications of a direct chat off or on. */
   setDirectChatMuted(conversationId: string, muted: boolean): Promise<DirectChatDto>;
   getEffectiveRules(): Promise<EffectiveChatRulesDto>;
+  getChatAccess(groupId: string): Promise<ChatAccessDto>;
+  listQueuedMessages(groupId: string): Promise<SlowModeQueueDto[]>;
+  enqueueMessage(
+    groupId: string,
+    body?: string | null,
+    replyToId?: string,
+    attachment?: Pick<ChatAttachmentDto, 'attachmentId' | 'kind' | 'fileName' | 'contentType' | 'sizeBytes' | 'durationMs'>,
+  ): Promise<SlowModeQueueDto>;
+  cancelQueuedMessage(groupId: string, queueId: string): Promise<SlowModeQueueDto[]>;
 }
 
 export function createChatClient(authorizedFetch: AuthorizedFetch, apiBaseUrl: string): ChatClient {
@@ -307,6 +318,43 @@ export function createChatClient(authorizedFetch: AuthorizedFetch, apiBaseUrl: s
         await authorizedFetch(`${root}/chat/rules/effective`),
         'Unable to load chat rules.',
       );
+    },
+
+    async getChatAccess(groupId) {
+      return parseJsonOrThrow<ChatAccessDto>(
+        await authorizedFetch(`${root}/groups/${encodeURIComponent(groupId)}/access`),
+        'Unable to load chat access.',
+      );
+    },
+
+    async listQueuedMessages(groupId) {
+      return parseJsonOrThrow<SlowModeQueueDto[]>(
+        await authorizedFetch(`${root}/groups/${encodeURIComponent(groupId)}/queued-messages`),
+        'Unable to load queued messages.',
+      );
+    },
+
+    async enqueueMessage(groupId, body, replyToId, attachment) {
+      const response = await authorizedFetch(
+        `${root}/groups/${encodeURIComponent(groupId)}/queued-messages`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            body: body || null,
+            ...(replyToId && { replyToId }),
+            ...(attachment && { attachment }),
+          }),
+        },
+      );
+      return parseJsonOrThrow<SlowModeQueueDto>(response, 'Unable to queue the message.');
+    },
+
+    async cancelQueuedMessage(groupId, queueId) {
+      const response = await authorizedFetch(
+        `${root}/groups/${encodeURIComponent(groupId)}/queued-messages/${encodeURIComponent(queueId)}`,
+        { method: 'DELETE' },
+      );
+      return parseJsonOrThrow<SlowModeQueueDto[]>(response, 'Unable to cancel the queued message.');
     },
   };
 }

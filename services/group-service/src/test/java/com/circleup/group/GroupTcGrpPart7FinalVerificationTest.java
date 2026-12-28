@@ -346,7 +346,7 @@ class GroupTcGrpPart7FinalVerificationTest {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404));
 
-        // Transfer ownership to newOwnerId -> originalOwner becomes ADMIN, newOwner becomes OWNER
+        // Transfer ownership to newOwnerId -> originalOwner becomes MEMBER, newOwner becomes OWNER
         mockMvc.perform(post("/api/groups/{groupId}/transfer", groupId)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -357,7 +357,7 @@ class GroupTcGrpPart7FinalVerificationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.ownerId").value(newOwnerId.toString()));
 
-        assertThat(originalOwnerMembership.getRole()).isEqualTo(GroupRole.ADMIN);
+        assertThat(originalOwnerMembership.getRole()).isEqualTo(GroupRole.MEMBER);
         assertThat(newOwnerMembership.getRole()).isEqualTo(GroupRole.OWNER);
         assertThat(group.getOwnerId()).isEqualTo(newOwnerId);
 

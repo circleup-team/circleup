@@ -35,6 +35,15 @@ public class GroupMemberEntity {
     @Column(name = "joined_at", nullable = false, updatable = false)
     private Instant joinedAt;
 
+    @Column(name = "chat_muted_forever", nullable = false)
+    private boolean chatMutedForever = false;
+
+    @Column(name = "chat_muted_until")
+    private Instant chatMutedUntil;
+
+    @Column(name = "chat_muted_by")
+    private UUID chatMutedBy;
+
     protected GroupMemberEntity() {
     }
 
@@ -76,5 +85,33 @@ public class GroupMemberEntity {
 
     public void setJoinedAt(Instant joinedAt) {
         this.joinedAt = joinedAt;
+    }
+
+    public boolean isChatMutedForever() {
+        return chatMutedForever;
+    }
+
+    public void setChatMutedForever(boolean chatMutedForever) {
+        this.chatMutedForever = chatMutedForever;
+    }
+
+    public Instant getChatMutedUntil() {
+        return chatMutedUntil;
+    }
+
+    public void setChatMutedUntil(Instant chatMutedUntil) {
+        this.chatMutedUntil = chatMutedUntil;
+    }
+
+    public UUID getChatMutedBy() {
+        return chatMutedBy;
+    }
+
+    public void setChatMutedBy(UUID chatMutedBy) {
+        this.chatMutedBy = chatMutedBy;
+    }
+
+    public boolean isChatMutedAt(Instant now) {
+        return chatMutedForever || (chatMutedUntil != null && chatMutedUntil.isAfter(now));
     }
 }

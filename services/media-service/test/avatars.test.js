@@ -41,6 +41,7 @@ function fakes() {
       [`${GROUP_ID}:${ADMIN_ID}`, 'ADMIN'],
       [`${GROUP_ID}:${MEMBER_ID}`, 'MEMBER'],
     ]),
+    editInfoMode: 'OWNER_ONLY',
     rules: { mediaEnabled: true, maxFileSizeMb: 1 },
     pool: { query, connect: async () => ({ query, release() {} }) },
     storage: {
@@ -74,7 +75,10 @@ describe('profile photos', () => {
       deleteGroupAvatar: (...args) => service('deleteGroupAvatar', ...args),
     };
     const groupAccess = createAlbumAccess(
-      { memberRole: async (groupId, userId) => state.roles.get(`${groupId}:${userId}`) ?? null },
+      {
+        memberRole: async (groupId, userId) => state.roles.get(`${groupId}:${userId}`) ?? null,
+        groupPermissions: async () => ({ editInfoMode: state.editInfoMode }),
+      },
       { directParticipants: async () => ({ userIds: [OTHER_ID], canWrite: true }) }
     );
     server = http.createServer(createApp({ rulesService: {}, avatarsService, groupAccess }));
@@ -153,7 +157,7 @@ describe('profile photos', () => {
     assert.equal(res.status, 404);
   });
 
-  it('allows only group owners and admins to set, replace, or remove a group photo', async () => {
+  it('enforces editInfoMode for group profile photos (OWNER_ONLY vs EVERYONE)', async () => {
     const png = await picture().png().toBuffer();
 
     const uploadGroup = (userId, body = png) =>
@@ -163,8 +167,9 @@ describe('profile photos', () => {
         body,
       });
 
-    // Regular member and outsider cannot set a group profile photo.
+    // Under OWNER_ONLY (default), non-owners (members, legacy admins, outsiders) cannot set a photo.
     assert.equal((await uploadGroup(MEMBER_ID)).status, 403);
+    assert.equal((await uploadGroup(ADMIN_ID)).status, 403);
     assert.equal((await uploadGroup(OTHER_ID)).status, 403);
     assert.equal(state.objects.size, 0);
 
@@ -180,27 +185,33 @@ describe('profile photos', () => {
     const seenByOutsider = await fetch(baseUrl + firstPath, { headers: as(OTHER_ID) });
     assert.equal(seenByOutsider.status, 403);
 
-    // Regular member cannot delete the group photo set by the owner/admin.
+    // Under OWNER_ONLY, regular member and legacy admin cannot delete the group photo.
     const deletedByMember = await fetch(`${baseUrl}/api/v1/avatars/groups/${GROUP_ID}`, {
       method: 'DELETE',
       headers: as(MEMBER_ID),
     });
     assert.equal(deletedByMember.status, 403);
+    assert.equal((await fetch(`${baseUrl}/api/v1/avatars/groups/${GROUP_ID}`, {
+      method: 'DELETE',
+      headers: as(ADMIN_ID),
+    })).status, 403);
     assert.equal((await fetch(baseUrl + firstPath, { headers: as(MEMBER_ID) })).status, 200);
 
-    // Group admin can replace the group photo and remove it cleanly.
-    const savedByAdmin = await uploadGroup(ADMIN_ID);
-    assert.equal(savedByAdmin.status, 200);
-    const { path: secondPath } = await savedByAdmin.json();
+    // When editInfoMode = EVERYONE (#2), group members can replace and delete it, while outsiders stay 403.
+    state.editInfoMode = 'EVERYONE';
+    const savedByMember = await uploadGroup(MEMBER_ID);
+    assert.equal(savedByMember.status, 200);
+    const { path: secondPath } = await savedByMember.json();
     assert.equal(state.objects.size, 1);
     assert.equal((await fetch(baseUrl + firstPath, { headers: as(MEMBER_ID) })).status, 404);
     assert.equal((await fetch(baseUrl + secondPath, { headers: as(MEMBER_ID) })).status, 200);
+    assert.equal((await uploadGroup(OTHER_ID)).status, 403);
 
-    const deletedByAdmin = await fetch(`${baseUrl}/api/v1/avatars/groups/${GROUP_ID}`, {
+    const deletedWhenOpen = await fetch(`${baseUrl}/api/v1/avatars/groups/${GROUP_ID}`, {
       method: 'DELETE',
-      headers: as(ADMIN_ID),
+      headers: as(MEMBER_ID),
     });
-    assert.equal(deletedByAdmin.status, 204);
+    assert.equal(deletedWhenOpen.status, 204);
     assert.equal(state.objects.size, 0);
     assert.equal((await fetch(baseUrl + secondPath, { headers: as(MEMBER_ID) })).status, 404);
   });

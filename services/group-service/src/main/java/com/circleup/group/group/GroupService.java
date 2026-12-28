@@ -2,6 +2,7 @@ package com.circleup.group.group;
 
 import com.circleup.group.cleanup.GroupCleanupClient;
 import com.circleup.group.grpc.GroupMemberCache;
+import com.circleup.group.permissions.GroupAccessMode;
 import com.circleup.group.permissions.GroupPermissionsDto;
 import com.circleup.group.permissions.GroupPermissionsService;
 import io.grpc.Status;
@@ -351,7 +352,7 @@ public class GroupService {
     }
 
     /**
-     * Updates editable group fields after verifying that {@code actorId} owns the group.
+     * Updates editable group fields after verifying permissions under {@code editInfoMode} (#2).
      */
     @Transactional
     public GroupResponse updateGroup(UUID groupId, UpdateGroupRequest request, UUID actorId) {
@@ -365,7 +366,7 @@ public class GroupService {
 
         GroupEntity group = findGroupOrThrow(groupId);
         requireNotFrozen(group);
-        requireOwner(group, actorId, "update");
+        requireCanEditGroupInfo(group, actorId, "update this group");
 
         if (request.name() != null) {
             group.setName(requireNonBlankName(request.name()));
@@ -384,8 +385,8 @@ public class GroupService {
     }
 
     /**
-     * Sets or clears a group's profile photo URL after verifying that {@code actorId} is the
-     * group owner or a group admin.
+     * Sets or clears a group's profile photo URL after verifying permissions under
+     * {@code editInfoMode} (#2).
      */
     @Transactional
     public GroupResponse updateGroupAvatar(UUID groupId, UpdateGroupAvatarRequest request, UUID actorId) {
@@ -394,7 +395,7 @@ public class GroupService {
 
         GroupEntity group = findGroupOrThrow(groupId);
         requireNotFrozen(group);
-        requireOwnerOrAdmin(group, actorId, "change the group profile photo");
+        requireCanEditGroupInfo(group, actorId, "change the group profile photo");
 
         String normalizedAvatarUrl = request == null ? null : normalizeGroupAvatarUrl(groupId, request.avatarUrl());
         group.setAvatarUrl(normalizedAvatarUrl);
@@ -458,8 +459,8 @@ public class GroupService {
     }
 
     /**
-     * Removes a non-owner member from the group after verifying the actor is the owner or an admin
-     * (FR-GRP-07), and updates the Redis membership cache.
+     * Removes a non-owner member from the group after verifying the actor is the group owner
+     * and updates the Redis membership cache.
      */
     @Transactional
     public void removeMember(UUID groupId, UUID targetUserId, UUID actorId) {
@@ -469,7 +470,7 @@ public class GroupService {
 
         GroupEntity group = findGroupOrThrow(groupId);
         requireNotFrozen(group);
-        requireOwnerOrAdmin(group, actorId, "remove members from this group");
+        requireOwner(group, actorId, "remove members from");
 
         if (group.getOwnerId().equals(targetUserId)) {
             throw Status.FAILED_PRECONDITION
@@ -521,7 +522,7 @@ public class GroupService {
                         .asRuntimeException());
 
         groupMemberRepository.findByGroupIdAndUserId(groupId, actorId).ifPresent(currentOwnerMembership -> {
-            currentOwnerMembership.setRole(GroupRole.ADMIN);
+            currentOwnerMembership.setRole(GroupRole.MEMBER);
             groupMemberRepository.save(currentOwnerMembership);
         });
 
@@ -592,18 +593,21 @@ public class GroupService {
         }
     }
 
-    private void requireOwnerOrAdmin(GroupEntity group, UUID actorId, String action) {
+    private void requireCanEditGroupInfo(GroupEntity group, UUID actorId, String action) {
         if (group.getOwnerId().equals(actorId)) {
             return;
         }
-        boolean isPrivilegedMember = groupMemberRepository.findByGroupIdAndUserId(group.getId(), actorId)
-                .map(member -> member.getRole() == GroupRole.OWNER || member.getRole() == GroupRole.ADMIN)
-                .orElse(false);
-        if (!isPrivilegedMember) {
-            throw Status.PERMISSION_DENIED
-                    .withDescription("Only a group owner or admin can " + action)
-                    .asRuntimeException();
+        GroupAccessMode mode = groupPermissionsService != null
+                ? groupPermissionsService.getPermissionsInternal(group.getId()).editInfoMode()
+                : GroupAccessMode.OWNER_ONLY;
+        if (mode == GroupAccessMode.EVERYONE
+                && groupMemberRepository.existsByGroupIdAndUserId(group.getId(), actorId)) {
+            return;
         }
+        String msg = mode == GroupAccessMode.EVERYONE
+                ? "Only group members can " + action
+                : "Only the group owner can " + action;
+        throw Status.PERMISSION_DENIED.withDescription(msg).asRuntimeException();
     }
 
     private static void requireOwner(GroupEntity group, UUID actorId, String action) {

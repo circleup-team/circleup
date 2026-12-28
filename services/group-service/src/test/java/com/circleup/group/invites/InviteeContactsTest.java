@@ -107,7 +107,7 @@ class InviteeContactsTest {
         verify(invites, never()).save(any());
 
         assertThatThrownBy(() -> service.createInvite(GROUP, email("someone@example.com"), UUID.randomUUID()))
-                .isInstanceOf(StatusRuntimeException.class).hasMessageContaining("owner or admin");
+                .isInstanceOf(StatusRuntimeException.class).hasMessageContaining("group owner");
         verify(accounts, never()).findByEmail("someone@example.com");
     }
 

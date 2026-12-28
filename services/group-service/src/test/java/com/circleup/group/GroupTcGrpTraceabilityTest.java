@@ -564,6 +564,10 @@ class GroupTcGrpTraceabilityTest {
 
         authenticate(adminId, "USER", "US", null);
         mockMvc.perform(get("/api/groups/{groupId}/invites", groupId))
+                .andExpect(status().isForbidden());
+
+        authenticate(ownerId, "USER", "US", null);
+        mockMvc.perform(get("/api/groups/{groupId}/invites", groupId))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(2));
 
@@ -856,13 +860,19 @@ class GroupTcGrpTraceabilityTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.status").value(403));
 
-        // Admin cannot remove owner directly (400 ApiError)
+        // Non-owner (even ADMIN role row) cannot remove members under owner-only rules
         authenticate(adminId, "USER", "US", null);
+        mockMvc.perform(delete("/api/groups/{groupId}/members/{userId}", groupId, memberAId))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403));
+
+        // Owner cannot remove self directly (400 ApiError)
+        authenticate(ownerId, "USER", "US", null);
         mockMvc.perform(delete("/api/groups/{groupId}/members/{userId}", groupId, ownerId))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400));
 
-        // Admin removes memberA -> deletes group_members row and executes Redis SREM
+        // Owner removes memberA -> deletes group_members row and executes Redis SREM
         mockMvc.perform(delete("/api/groups/{groupId}/members/{userId}", groupId, memberAId))
                 .andExpect(status().isNoContent());
         verify(groupMemberRepository).delete(memberARow);
@@ -897,10 +907,10 @@ class GroupTcGrpTraceabilityTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.ownerId").value(adminId.toString()))
                 .andExpect(jsonPath("$.memberCount").value(3));
-        assertThat(ownerRow.getRole()).isEqualTo(GroupRole.ADMIN);
+        assertThat(ownerRow.getRole()).isEqualTo(GroupRole.MEMBER);
         assertThat(adminRow.getRole()).isEqualTo(GroupRole.OWNER);
 
-        // Previous owner (now ADMIN) and regular member can leave cleanly with Redis SREM
+        // Previous owner (now MEMBER) and regular member can leave cleanly with Redis SREM
         mockMvc.perform(post("/api/groups/{groupId}/leave", groupId))
                 .andExpect(status().isNoContent());
         verify(groupMemberRepository).delete(ownerRow);

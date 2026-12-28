@@ -9,6 +9,8 @@ import com.circleup.group.notifications.NotificationResponse;
 import com.circleup.group.notifications.NotificationService;
 import com.circleup.group.permissions.GroupPermissionsDto;
 import com.circleup.group.permissions.GroupPermissionsService;
+import com.circleup.proto.group.GetChatMemberAccessRequest;
+import com.circleup.proto.group.GetChatMemberAccessResponse;
 import com.circleup.proto.group.GetGroupPermissionsRequest;
 import com.circleup.proto.group.GetGroupPermissionsResponse;
 import com.circleup.proto.group.GetGroupRequest;
@@ -301,6 +303,54 @@ public class GroupGrpcService extends GroupServiceGrpc.GroupServiceImplBase {
                     .setAllowMemberVoice(permissions.allowMemberVoice())
                     .setAllowMemberPolls(permissions.allowMemberPolls())
                     .setSlowModeSeconds(permissions.slowModeSeconds())
+                    .build();
+        });
+    }
+
+    @Override
+    public void getChatMemberAccess(
+            GetChatMemberAccessRequest request,
+            StreamObserver<GetChatMemberAccessResponse> responseObserver
+    ) {
+        executeUnary(responseObserver, "Unexpected failure executing GetChatMemberAccess over gRPC", () -> {
+            GetChatMemberAccessRequest safeRequest = requireRequest(request);
+            UUID groupId = parseUuid(safeRequest.getGroupId(), "group_id");
+            UUID userId = parseUuid(safeRequest.getUserId(), "user_id");
+
+            GroupEntity group = groupRepository.findById(groupId)
+                    .orElseThrow(() -> Status.NOT_FOUND
+                            .withDescription("Group not found: " + groupId)
+                            .asRuntimeException());
+
+            GroupMemberEntity member = groupMemberRepository.findByGroupIdAndUserId(groupId, userId).orElse(null);
+            if (member == null) {
+                return GetChatMemberAccessResponse.newBuilder()
+                        .setIsMember(false)
+                        .build();
+            }
+
+            GroupPermissionsDto permissions = groupPermissionsService != null
+                    ? groupPermissionsService.getPermissionsInternal(groupId)
+                    : GroupPermissionsDto.defaultsFor(groupId);
+            Instant now = Instant.now();
+            boolean isOwner = group.getOwnerId().equals(userId) || member.getRole() == com.circleup.group.group.GroupRole.OWNER;
+            boolean chatMuted = !isOwner && member.isChatMutedAt(now);
+            String mutedUntil = (!isOwner && chatMuted && !member.isChatMutedForever() && member.getChatMutedUntil() != null)
+                    ? member.getChatMutedUntil().toString()
+                    : "";
+
+            return GetChatMemberAccessResponse.newBuilder()
+                    .setIsMember(true)
+                    .setRole(member.getRole().name())
+                    .setChatMuted(chatMuted)
+                    .setMutedUntil(mutedUntil)
+                    .setSendMessagesMode(permissions.sendMessagesMode().name())
+                    .setAllowMemberMedia(permissions.allowMemberMedia())
+                    .setAllowMemberFiles(permissions.allowMemberFiles())
+                    .setAllowMemberVoice(permissions.allowMemberVoice())
+                    .setAllowMemberPolls(permissions.allowMemberPolls())
+                    .setSlowModeSeconds(permissions.slowModeSeconds())
+                    .setFrozen(group.isFrozen())
                     .build();
         });
     }

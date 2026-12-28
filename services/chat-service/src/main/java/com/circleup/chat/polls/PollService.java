@@ -4,6 +4,8 @@ import com.circleup.chat.exception.ChatException;
 import com.circleup.chat.exception.ChatException.Reason;
 import com.circleup.chat.live.ChatEvent;
 import com.circleup.chat.live.ChatEventPublisher;
+import com.circleup.chat.membership.ChatAccess;
+import com.circleup.chat.membership.ChatContentKind;
 import com.circleup.chat.membership.MembershipGuard;
 import com.circleup.chat.messages.MessageDto;
 import com.circleup.chat.messages.MessageEntity;
@@ -16,6 +18,7 @@ import com.circleup.chat.polls.PollStore.VoteOutcome;
 import com.circleup.chat.reads.ChatReadStore;
 import com.circleup.chat.rules.ChatRuleService;
 import com.circleup.chat.rules.EffectiveChatRules;
+import com.circleup.chat.slowmode.SlowModeTracker;
 import com.circleup.common.security.CurrentUser;
 import java.time.Clock;
 import java.time.Instant;
@@ -26,6 +29,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -53,6 +57,7 @@ public class PollService {
     private final ChatEventPublisher events;
     private final OfflineMemberNotifier notifier;
     private final Clock clock;
+    private SlowModeTracker slowModeTracker;
 
     @Value("${FEATURE_DIRECT_CARDS:true}")
     private boolean directCards = true;
@@ -81,6 +86,11 @@ public class PollService {
         this.clock = clock;
     }
 
+    @Autowired(required = false)
+    public void setSlowModeTracker(SlowModeTracker slowModeTracker) {
+        this.slowModeTracker = slowModeTracker;
+    }
+
     @Transactional
     public SendResult create(CurrentUser sender, UUID groupId, CreatePollRequest request) {
         if (!enabled) {
@@ -93,10 +103,12 @@ public class PollService {
         List<String> options = normalizeOptions(request.options());
         boolean allowMultiple = Boolean.TRUE.equals(request.allowMultiple());
 
-        membership.requireMember(groupId, sender.userId());
+        ChatAccess access = membership.requireChatAccess(groupId, sender.userId());
         if (!directCards && membership.isDirect(groupId)) {
             throw new ChatException(Reason.BAD_REQUEST, "Polls are not available in direct chats");
         }
+        membership.requireCanSendInGroup(access);
+        membership.requireContentAllowed(access, ChatContentKind.POLL);
         EffectiveChatRules rules = requireCanWrite(sender, groupId);
 
         UUID clientMessageId = request.clientMessageId();
@@ -106,6 +118,14 @@ public class PollService {
             if (existing.isPresent()) {
                 PollDto poll = pollStore.findOne(existing.get().getId(), sender.userId()).orElse(null);
                 return new SendResult(MessageDto.from(existing.get(), null, null, poll), false);
+            }
+        }
+
+        if (!access.directConversation() && !access.owner() && access.slowModeSeconds() > 0 && slowModeTracker != null) {
+            long waitSeconds = slowModeTracker.remainingSeconds(groupId, sender.userId(), access.slowModeSeconds());
+            if (waitSeconds > 0L) {
+                throw new ChatException(Reason.TOO_MANY_REQUESTS,
+                        "Slow mode is active: wait " + waitSeconds + "s before creating another poll");
             }
         }
 
@@ -134,6 +154,9 @@ public class PollService {
         PollDto poll = pollStore.create(saved.getId(), sender.userId(), question, allowMultiple, options, timestamp);
         MessageDto dto = MessageDto.from(saved, null, null, poll);
         markOwnMessageRead(dto);
+        if (!access.directConversation() && !access.owner() && access.slowModeSeconds() > 0 && slowModeTracker != null) {
+            slowModeTracker.markSent(groupId, sender.userId(), dto.createdAt(), access.slowModeSeconds());
+        }
         events.publish(ChatEvent.message(dto));
         notifier.messageSent(dto);
         return new SendResult(dto, true);
@@ -165,7 +188,8 @@ public class PollService {
         if (!enabled) {
             throw new ChatException(Reason.NOT_FOUND, "Polls are switched off");
         }
-        membership.requireMember(groupId, user.userId());
+        ChatAccess access = membership.requireChatAccess(groupId, user.userId());
+        membership.requireNotMutedOrFrozen(access);
         requireCanWrite(user, groupId);
         messages.findByIdAndGroupId(messageId, groupId)
                 .filter(message -> message.getType() == MessageType.POLL)

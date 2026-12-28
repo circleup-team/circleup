@@ -24,10 +24,14 @@ function readPhotoBody(req, res, next) {
 export function createAvatarsRouter(avatarsService, groupAccess = noGroupAccessCheck) {
   const router = Router();
 
-  const requireGroupAdmin = async (req, _res, next) => {
+  const requireGroupInfoEditor = async (req, _res, next) => {
     const groupId = validateUuid(req.params.groupId, 'groupId');
     req.groupId = groupId;
-    await groupAccess.requireAdmin(groupId, req.currentUser);
+    if (groupAccess.requireGroupInfoEditor) {
+      await groupAccess.requireGroupInfoEditor(groupId, req.currentUser);
+    } else {
+      await groupAccess.requireAdmin(groupId, req.currentUser);
+    }
     next();
   };
 
@@ -36,18 +40,18 @@ export function createAvatarsRouter(avatarsService, groupAccess = noGroupAccessC
     res.json(await avatarsService.saveAvatar(req.currentUser, req.body));
   });
 
-  // Group profile photos: only group owners or admins can set or remove the photo.
+  // Group profile photos follow edit_info_mode (OWNER_ONLY by default, or EVERYONE).
   router.put(
     '/api/v1/avatars/groups/:groupId',
     requireUser,
-    requireGroupAdmin,
+    requireGroupInfoEditor,
     readPhotoBody,
     async (req, res) => {
       res.json(await avatarsService.saveGroupAvatar(req.currentUser, req.groupId, req.body));
     }
   );
 
-  router.delete('/api/v1/avatars/groups/:groupId', requireUser, requireGroupAdmin, async (req, res) => {
+  router.delete('/api/v1/avatars/groups/:groupId', requireUser, requireGroupInfoEditor, async (req, res) => {
     await avatarsService.deleteGroupAvatar(req.groupId);
     res.status(204).end();
   });

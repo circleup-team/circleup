@@ -3,6 +3,7 @@ package com.circleup.group.invites;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -13,10 +14,18 @@ import com.circleup.group.group.GroupMemberEntity;
 import com.circleup.group.group.GroupMemberRepository;
 import com.circleup.group.group.GroupRepository;
 import com.circleup.group.group.GroupRole;
+import com.circleup.group.moderation.GroupBanRepository;
+import com.circleup.group.moderation.GroupJoinRequestEntity;
+import com.circleup.group.moderation.GroupJoinRequestRepository;
+import com.circleup.group.moderation.GroupJoinRequestStatus;
+import com.circleup.group.permissions.GroupAccessMode;
+import com.circleup.group.permissions.GroupPermissionsDto;
+import com.circleup.group.permissions.GroupPermissionsService;
 import com.circleup.group.rules.RulesService;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
@@ -87,7 +96,7 @@ class InviteServiceTest {
     }
 
     @Test
-    void createEmailAndPhoneInvitesByAdminNormalizeContactsAndRespectExpiry() {
+    void createEmailAndPhoneInvitesRequireOwnerUnderDefaultRules() {
         UUID groupId = UUID.randomUUID();
         UUID ownerId = UUID.randomUUID();
         UUID adminId = UUID.randomUUID();
@@ -104,10 +113,19 @@ class InviteServiceTest {
             return saved;
         });
 
+        assertThatThrownBy(() -> inviteService.createInvite(
+                groupId,
+                new CreateInviteRequest(InviteChannel.EMAIL, "Alice@Example.com", inviteeId, null, 24),
+                adminId
+        ))
+                .isInstanceOf(StatusRuntimeException.class)
+                .extracting(ex -> ((StatusRuntimeException) ex).getStatus().getCode())
+                .isEqualTo(Status.Code.PERMISSION_DENIED);
+
         InviteResponse emailInvite = inviteService.createInvite(
                 groupId,
                 new CreateInviteRequest(InviteChannel.EMAIL, "  Alice.Example@Example.COM ", inviteeId, null, 24),
-                adminId
+                ownerId
         );
         assertThat(emailInvite.channel()).isEqualTo(InviteChannel.EMAIL);
         assertThat(emailInvite.inviteeContact()).isEqualTo("alice.example@example.com");
@@ -118,11 +136,93 @@ class InviteServiceTest {
         InviteResponse phoneInvite = inviteService.createInvite(
                 groupId,
                 new CreateInviteRequest(InviteChannel.PHONE, "+1 (415) 555-2671", null, explicitExpiry, null),
-                adminId
+                ownerId
         );
         assertThat(phoneInvite.channel()).isEqualTo(InviteChannel.PHONE);
         assertThat(phoneInvite.inviteeContact()).isEqualTo("+14155552671");
         assertThat(phoneInvite.expiresAt()).isEqualTo(explicitExpiry);
+    }
+
+    @Test
+    void inviteMembersModeEveryoneLetsMembersCreateListAndCancelOwnInvites() {
+        UUID groupId = UUID.randomUUID();
+        UUID ownerId = UUID.randomUUID();
+        UUID memberId = UUID.randomUUID();
+        UUID otherMemberId = UUID.randomUUID();
+        UUID outsiderId = UUID.randomUUID();
+        UUID ownerInviteId = UUID.randomUUID();
+        UUID memberInviteId = UUID.randomUUID();
+        GroupEntity group = group(groupId, ownerId, "Hiking Club", null);
+
+        GroupPermissionsService permissionsService = mock(GroupPermissionsService.class);
+        when(permissionsService.getPermissionsInternal(groupId)).thenReturn(new GroupPermissionsDto(
+                groupId,
+                GroupAccessMode.OWNER_ONLY,
+                GroupAccessMode.OWNER_ONLY,
+                GroupAccessMode.EVERYONE,
+                false,
+                true,
+                true,
+                true,
+                true,
+                0
+        ));
+        inviteService.setGroupPermissionsService(permissionsService);
+
+        InviteEntity ownerInvite = new InviteEntity(
+                groupId, ownerId, null, null, "owner-tok", InviteStatus.PENDING, FIXED_NOW.plusSeconds(600)
+        );
+        ownerInvite.setId(ownerInviteId);
+        InviteEntity memberInvite = new InviteEntity(
+                groupId, memberId, null, null, "member-tok", InviteStatus.PENDING, FIXED_NOW.plusSeconds(600)
+        );
+        memberInvite.setId(memberInviteId);
+
+        when(groupRepository.findById(groupId)).thenReturn(Optional.of(group));
+        when(groupMemberRepository.existsByGroupIdAndUserId(groupId, memberId)).thenReturn(true);
+        when(groupMemberRepository.existsByGroupIdAndUserId(groupId, otherMemberId)).thenReturn(true);
+        when(groupMemberRepository.existsByGroupIdAndUserId(groupId, outsiderId)).thenReturn(false);
+        when(inviteRepository.findByGroupId(eq(groupId), any()))
+                .thenReturn(new PageImpl<>(List.of(ownerInvite, memberInvite)));
+        when(inviteRepository.findByIdAndGroupId(ownerInviteId, groupId)).thenReturn(Optional.of(ownerInvite));
+        when(inviteRepository.findByIdAndGroupId(memberInviteId, groupId)).thenReturn(Optional.of(memberInvite));
+        when(inviteRepository.save(any(InviteEntity.class))).thenAnswer(inv -> {
+            InviteEntity saved = inv.getArgument(0);
+            if (saved.getId() == null) {
+                saved.setId(UUID.randomUUID());
+            }
+            return saved;
+        });
+
+        InviteResponse createdByMember = inviteService.createInvite(
+                groupId,
+                new CreateInviteRequest(InviteChannel.LINK, null, null, null, null),
+                memberId
+        );
+        assertThat(createdByMember.invitedBy()).isEqualTo(memberId);
+        assertThat(inviteService.listGroupInvites(groupId, memberId, null, PageRequest.of(0, 10)).getTotalElements())
+                .isEqualTo(2);
+
+        assertThatThrownBy(() -> inviteService.createInvite(
+                groupId,
+                new CreateInviteRequest(InviteChannel.LINK, null, null, null, null),
+                outsiderId
+        ))
+                .isInstanceOf(StatusRuntimeException.class)
+                .extracting(ex -> ((StatusRuntimeException) ex).getStatus().getCode())
+                .isEqualTo(Status.Code.PERMISSION_DENIED);
+
+        // Other member cannot cancel another user's invite; creator or owner can.
+        assertThatThrownBy(() -> inviteService.cancelInvite(groupId, memberInviteId, otherMemberId))
+                .isInstanceOf(StatusRuntimeException.class)
+                .extracting(ex -> ((StatusRuntimeException) ex).getStatus().getCode())
+                .isEqualTo(Status.Code.PERMISSION_DENIED);
+
+        InviteResponse cancelledByCreator = inviteService.cancelInvite(groupId, memberInviteId, memberId);
+        assertThat(cancelledByCreator.status()).isEqualTo(InviteStatus.REVOKED);
+
+        InviteResponse cancelledByOwner = inviteService.cancelInvite(groupId, ownerInviteId, ownerId);
+        assertThat(cancelledByOwner.status()).isEqualTo(InviteStatus.REVOKED);
     }
 
     @Test
@@ -295,6 +395,63 @@ class InviteServiceTest {
                 .isInstanceOf(StatusRuntimeException.class)
                 .extracting(ex -> ((StatusRuntimeException) ex).getStatus().getCode())
                 .isEqualTo(Status.Code.FAILED_PRECONDITION);
+    }
+
+    @Test
+    void acceptInviteBlocksBannedUsersAndQueuesPendingJoinRequestWhenApprovalEnabled() {
+        InviteService moderatedInvites = new InviteService(
+                inviteRepository,
+                groupRepository,
+                groupMemberRepository,
+                rulesService,
+                null,
+                userId -> FIXED_NOW.minus(10, ChronoUnit.DAYS),
+                org.springframework.transaction.support.TransactionOperations.withoutTransaction(),
+                FIXED_CLOCK,
+                () -> FIXED_INVITE_CODE
+        );
+        GroupBanRepository banRepo = mock(GroupBanRepository.class);
+        GroupJoinRequestRepository joinReqRepo = mock(GroupJoinRequestRepository.class);
+        GroupPermissionsService permsService = mock(GroupPermissionsService.class);
+        moderatedInvites.setGroupBanRepository(banRepo);
+        moderatedInvites.setGroupJoinRequestRepository(joinReqRepo);
+        moderatedInvites.setGroupPermissionsService(permsService);
+
+        UUID groupId = UUID.randomUUID();
+        UUID ownerId = UUID.randomUUID();
+        UUID bannedUserId = UUID.randomUUID();
+        UUID applicantId = UUID.randomUUID();
+        GroupEntity group = group(groupId, ownerId, "Moderated", null);
+
+        InviteEntity linkInvite = new InviteEntity(
+                groupId, ownerId, null, null, "join-link", InviteStatus.PENDING, FIXED_NOW.plusSeconds(3600));
+        linkInvite.setId(UUID.randomUUID());
+
+        when(inviteRepository.findByToken("join-link")).thenReturn(Optional.of(linkInvite));
+        when(groupRepository.findById(groupId)).thenReturn(Optional.of(group));
+        when(rulesService.getEffectiveJoinRules(any(), any()))
+                .thenReturn(new RulesService.GroupJoinRules(100, Duration.ZERO, 20));
+        when(groupMemberRepository.countByGroupId(groupId)).thenReturn(1L);
+        when(groupMemberRepository.countByUserId(any())).thenReturn(0L);
+
+        when(banRepo.existsByGroupIdAndUserId(groupId, bannedUserId)).thenReturn(true);
+        assertThatThrownBy(() -> moderatedInvites.acceptInvite("join-link", bannedUserId, null, null))
+                .isInstanceOf(StatusRuntimeException.class)
+                .extracting(ex -> ((StatusRuntimeException) ex).getStatus().getCode())
+                .isEqualTo(Status.Code.PERMISSION_DENIED);
+
+        when(banRepo.existsByGroupIdAndUserId(groupId, applicantId)).thenReturn(false);
+        when(permsService.getPermissionsInternal(groupId)).thenReturn(new GroupPermissionsDto(
+                groupId, GroupAccessMode.OWNER_ONLY, GroupAccessMode.OWNER_ONLY, GroupAccessMode.OWNER_ONLY,
+                true, true, true, true, true, 0));
+        when(joinReqRepo.findByGroupIdAndUserIdAndStatus(groupId, applicantId, GroupJoinRequestStatus.PENDING))
+                .thenReturn(Optional.empty());
+        when(joinReqRepo.save(any(GroupJoinRequestEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        InviteResponse response = moderatedInvites.acceptInvite("join-link", applicantId, null, null);
+        assertThat(response.pendingApproval()).isTrue();
+        verify(joinReqRepo).save(any(GroupJoinRequestEntity.class));
+        verify(groupMemberRepository, never()).save(any(GroupMemberEntity.class));
     }
 
     private static GroupEntity group(UUID id, UUID ownerId, String name, String description) {
