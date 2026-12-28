@@ -153,7 +153,8 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
 
     /** Only for a chat this connection follows, so membership was checked when it subscribed. */
     private void typing(Connection connection, UUID groupId, JsonNode frame) {
-        if (!typingIndicator || groupId == null || !connection.follows(groupId) || membership.isDirectBlocked(groupId)) {
+        if (!typingIndicator || groupId == null || !connection.follows(groupId)
+                || membership.isSendRestricted(groupId, connection.userId())) {
             return;
         }
         String activity = frame.path("activity").asString("typing");
@@ -164,7 +165,8 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
     }
 
     private void stopTyping(Connection connection, UUID groupId) {
-        if (!typingIndicator || groupId == null || !connection.follows(groupId) || membership.isDirectBlocked(groupId)) {
+        if (!typingIndicator || groupId == null || !connection.follows(groupId)
+                || membership.isSendRestricted(groupId, connection.userId())) {
             return;
         }
         if (connection.mayType(clock.millis(), TYPING_GAP_MILLIS, "typing", false)) {

@@ -55,6 +55,7 @@ export function InviteAcceptPage({ initialToken = '', onNavigate }: InviteAccept
   const [loading, setLoading] = useState(Boolean(startToken) && isAuthenticated);
   const [previewError, setPreviewError] = useState<DetailedErrorState | null>(null);
   const [actionError, setActionError] = useState<DetailedErrorState | null>(null);
+  const [pendingApprovalGroup, setPendingApprovalGroup] = useState<string | null>(null);
   const [acting, setActing] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(0);
 
@@ -160,8 +161,13 @@ export function InviteAcceptPage({ initialToken = '', onNavigate }: InviteAccept
     }
     setActing(true);
     setActionError(null);
+    setPendingApprovalGroup(null);
     try {
       const accepted = await client.acceptInvite(activeToken);
+      if (accepted.pendingApproval) {
+        setPendingApprovalGroup(accepted.groupName);
+        return;
+      }
       showToast({
         tone: 'success',
         title: 'Joined group',
@@ -312,6 +318,12 @@ export function InviteAcceptPage({ initialToken = '', onNavigate }: InviteAccept
                   </div>
                 )}
                 <div>{actionError.message}</div>
+              </Alert>
+            )}
+
+            {pendingApprovalGroup && (
+              <Alert tone="info" title="Join request submitted">
+                Waiting for the group owner to approve your request to join &ldquo;{pendingApprovalGroup}&rdquo;.
               </Alert>
             )}
 

@@ -18,6 +18,8 @@ import com.circleup.group.notifications.NotificationService;
 import com.circleup.group.permissions.GroupAccessMode;
 import com.circleup.group.permissions.GroupPermissionsDto;
 import com.circleup.group.permissions.GroupPermissionsService;
+import com.circleup.proto.group.GetChatMemberAccessRequest;
+import com.circleup.proto.group.GetChatMemberAccessResponse;
 import com.circleup.proto.group.GetGroupPermissionsRequest;
 import com.circleup.proto.group.GetGroupPermissionsResponse;
 import com.circleup.proto.group.GetGroupRequest;
@@ -436,5 +438,54 @@ class GroupGrpcServiceTest {
                 .isInstanceOf(StatusRuntimeException.class)
                 .extracting(ex -> ((StatusRuntimeException) ex).getStatus().getCode())
                 .isEqualTo(Status.Code.INVALID_ARGUMENT);
+    }
+
+    @Test
+    void getChatMemberAccessReportsMutePermissionsAndOwnerOverride() {
+        UUID groupId = UUID.randomUUID();
+        UUID ownerId = UUID.randomUUID();
+        UUID memberId = UUID.randomUUID();
+        UUID outsiderId = UUID.randomUUID();
+
+        GroupEntity group = new GroupEntity("Rules Club", ownerId, null, Map.of());
+        group.setId(groupId);
+        GroupMemberEntity ownerMember = new GroupMemberEntity(groupId, ownerId, GroupRole.OWNER);
+        GroupMemberEntity mutedMember = new GroupMemberEntity(groupId, memberId, GroupRole.MEMBER);
+        mutedMember.setChatMutedUntil(Instant.now().plusSeconds(1200));
+
+        when(groupRepository.findById(groupId)).thenReturn(Optional.of(group));
+        when(groupMemberRepository.findByGroupIdAndUserId(groupId, outsiderId)).thenReturn(Optional.empty());
+        when(groupMemberRepository.findByGroupIdAndUserId(groupId, memberId)).thenReturn(Optional.of(mutedMember));
+        when(groupMemberRepository.findByGroupIdAndUserId(groupId, ownerId)).thenReturn(Optional.of(ownerMember));
+        when(groupPermissionsService.getPermissionsInternal(groupId)).thenReturn(new GroupPermissionsDto(
+                groupId, GroupAccessMode.EVERYONE, GroupAccessMode.OWNER_ONLY, GroupAccessMode.OWNER_ONLY,
+                false, true, false, true, false, 15));
+
+        GetChatMemberAccessResponse outsider = stub.getChatMemberAccess(GetChatMemberAccessRequest.newBuilder()
+                .setGroupId(groupId.toString())
+                .setUserId(outsiderId.toString())
+                .build());
+        assertThat(outsider.getIsMember()).isFalse();
+
+        GetChatMemberAccessResponse member = stub.getChatMemberAccess(GetChatMemberAccessRequest.newBuilder()
+                .setGroupId(groupId.toString())
+                .setUserId(memberId.toString())
+                .build());
+        assertThat(member.getIsMember()).isTrue();
+        assertThat(member.getRole()).isEqualTo("MEMBER");
+        assertThat(member.getChatMuted()).isTrue();
+        assertThat(member.getMutedUntil()).isNotBlank();
+        assertThat(member.getSendMessagesMode()).isEqualTo("EVERYONE");
+        assertThat(member.getAllowMemberFiles()).isFalse();
+        assertThat(member.getAllowMemberPolls()).isFalse();
+        assertThat(member.getSlowModeSeconds()).isEqualTo(15);
+
+        GetChatMemberAccessResponse owner = stub.getChatMemberAccess(GetChatMemberAccessRequest.newBuilder()
+                .setGroupId(groupId.toString())
+                .setUserId(ownerId.toString())
+                .build());
+        assertThat(owner.getIsMember()).isTrue();
+        assertThat(owner.getRole()).isEqualTo("OWNER");
+        assertThat(owner.getChatMuted()).isFalse();
     }
 }

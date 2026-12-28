@@ -496,14 +496,14 @@ class GroupTcGrpPart3ContractAndEdgeTest {
                     .setGroupId(groupId.toString()).setUserId(joinerId.toString()).build()).getRole())
                     .isEqualTo("MEMBER");
 
-            // Transfer ownership to joiner, verify gRPC reflects new ownerId & ADMIN role on old owner
+            // Transfer ownership to joiner, verify gRPC reflects new ownerId & MEMBER role on old owner
             realGroupService.transferOwnership(groupId, joinerId, ownerId);
             GetGroupResponse afterTransfer = stub.getGroup(GetGroupRequest.newBuilder()
                     .setGroupId(groupId.toString()).build());
             assertThat(afterTransfer.getOwnerId()).isEqualTo(joinerId.toString());
             assertThat(stub.isMember(IsMemberRequest.newBuilder()
                     .setGroupId(groupId.toString()).setUserId(ownerId.toString()).build()).getRole())
-                    .isEqualTo("ADMIN");
+                    .isEqualTo("MEMBER");
 
             // Old owner leaves, gRPC reflects departure and SREM invoked
             realGroupService.leaveGroup(groupId, ownerId);

@@ -8,7 +8,14 @@ import { listMembers } from './groupMembers.ts';
 import { defaultGroupPermissions, summarizeGroupPermissions } from './groupPermissions.ts';
 import { groupSettingsMenu, type GroupSettingsChange } from './groupSettings.ts';
 import type { GroupTabId } from './groupTabs.ts';
-import type { GroupDto, GroupMemberDto, GroupPermissionsDto, GroupSettingsDto } from './types.ts';
+import type {
+  GroupBanDto,
+  GroupDto,
+  GroupJoinRequestDto,
+  GroupMemberDto,
+  GroupPermissionsDto,
+  GroupSettingsDto,
+} from './types.ts';
 
 export interface GroupInfoPanelProps {
   group: GroupDto;
@@ -16,8 +23,12 @@ export interface GroupInfoPanelProps {
   memberName: (member: GroupMemberDto) => string;
   currentUserId?: string;
   isOwner: boolean;
-  /** Owners and admins: may invite and remove people. */
+  /** Group owner: may remove people or transfer ownership. */
   canManage: boolean;
+  /** Controlled by #2 (editInfoMode): defaults to isOwner. */
+  canEditInfo?: boolean;
+  /** Controlled by #3 (inviteMembersMode): defaults to canManage. */
+  canInvite?: boolean;
   pendingInvites: number;
   /** Who is online and when the others were last seen. */
   presence?: GroupPresence;
@@ -41,6 +52,14 @@ export interface GroupInfoPanelProps {
   onSelectMember: (member: GroupMemberDto) => void;
   onMakeOwner: (userId: string) => void;
   onRemoveMember: (userId: string) => void;
+  onMuteMember?: (member: GroupMemberDto) => void;
+  onUnmuteMember?: (userId: string) => void;
+  onBanMember?: (userId: string) => void;
+  onUnbanMember?: (userId: string) => void;
+  bans?: readonly GroupBanDto[];
+  joinRequests?: readonly GroupJoinRequestDto[];
+  onApproveJoinRequest?: (requestId: string) => void;
+  onRejectJoinRequest?: (requestId: string) => void;
   permissions?: GroupPermissionsDto;
   onOpenPermissions?: () => void;
   settings?: GroupSettingsDto;
@@ -48,7 +67,7 @@ export interface GroupInfoPanelProps {
   onChangeSettings?: (change: GroupSettingsChange) => void;
 }
 
-const ROLE_LABELS = { OWNER: 'Owner', ADMIN: 'Admin', MEMBER: '' } as const;
+const ROLE_LABELS = { OWNER: 'Owner', ADMIN: '', MEMBER: '' } as const;
 /** Height of the photo above the sticky name; the same as in groupPage.css. */
 const PHOTO_HEIGHT = 148;
 
@@ -60,6 +79,8 @@ export function GroupInfoPanel({
   currentUserId,
   isOwner,
   canManage,
+  canEditInfo,
+  canInvite,
   pendingInvites,
   presence = new Map(),
   problem,
@@ -79,6 +100,14 @@ export function GroupInfoPanel({
   onSelectMember,
   onMakeOwner,
   onRemoveMember,
+  onMuteMember,
+  onUnmuteMember,
+  onBanMember,
+  onUnbanMember,
+  bans = [],
+  joinRequests = [],
+  onApproveJoinRequest,
+  onRejectJoinRequest,
   permissions,
   onOpenPermissions,
   settings,
@@ -88,7 +117,9 @@ export function GroupInfoPanel({
   const [memberMenu, setMemberMenu] = useState<string | null>(null);
   const [small, setSmall] = useState(false);
   const photoInputRef = useRef<HTMLInputElement>(null);
-  const canEditPhoto = canManage && isFlagOn('FEATURE_PROFILE_PHOTO') && Boolean(onChangePhoto);
+  const allowEditInfo = canEditInfo ?? isOwner;
+  const allowInvite = canInvite ?? canManage;
+  const canEditPhoto = allowEditInfo && isFlagOn('FEATURE_PROFILE_PHOTO') && Boolean(onChangePhoto);
 
   function handleScroll({ currentTarget }: UIEvent<HTMLDivElement>) {
     setSmall(currentTarget.scrollTop >= PHOTO_HEIGHT);
@@ -113,7 +144,7 @@ export function GroupInfoPanel({
     ...(canOpenPermissions
       ? [{ id: 'permissions', label: 'Group permissions', icon: 'lock' as const, onSelect: onOpenPermissions! }]
       : []),
-    ...(canManage
+    ...(allowInvite
       ? [
           {
             id: 'invites',
@@ -137,7 +168,7 @@ export function GroupInfoPanel({
             : []),
         ]
       : []),
-    ...(isOwner ? [{ id: 'edit', label: 'Edit group', icon: 'edit' as const, onSelect: onEdit }] : []),
+    ...(allowEditInfo ? [{ id: 'edit', label: 'Edit group', icon: 'edit' as const, onSelect: onEdit }] : []),
     { id: 'leave', label: 'Leave group', icon: 'leave', divider: true, onSelect: onLeave },
     ...(isOwner
       ? [{ id: 'delete', label: 'Delete group', icon: 'trash' as const, danger: true, onSelect: onDelete }]
@@ -148,19 +179,30 @@ export function GroupInfoPanel({
   const shown = listMembers(members, memberName, presence);
 
   function manageMenu(member: GroupMemberDto): MenuItem[] {
-    if (member.userId === group.ownerId || member.userId === currentUserId) return [];
+    if (!isOwner || member.userId === group.ownerId || member.userId === currentUserId) return [];
+    const muted = Boolean(member.chatMuted);
     return [
-      ...(isOwner
-        ? [{ id: 'owner', label: 'Make owner', icon: 'shield' as const, onSelect: () => onMakeOwner(member.userId) }]
-        : []),
-      ...(canManage
+      ...(muted && onUnmuteMember
+        ? [{ id: 'unmute', label: 'Unmute in chat', icon: 'bell' as const, onSelect: () => onUnmuteMember(member.userId) }]
+        : !muted && onMuteMember
+          ? [{ id: 'mute', label: 'Mute in chat', icon: 'lock' as const, onSelect: () => onMuteMember(member) }]
+          : []),
+      { id: 'owner', label: 'Make owner', icon: 'shield' as const, onSelect: () => onMakeOwner(member.userId) },
+      {
+        id: 'remove',
+        label: 'Remove from group',
+        icon: 'trash' as const,
+        danger: true,
+        onSelect: () => onRemoveMember(member.userId),
+      },
+      ...(onBanMember
         ? [
             {
-              id: 'remove',
-              label: 'Remove from group',
-              icon: 'trash' as const,
+              id: 'ban',
+              label: 'Ban from group',
+              icon: 'block' as const,
               danger: true,
-              onSelect: () => onRemoveMember(member.userId),
+              onSelect: () => onBanMember(member.userId),
             },
           ]
         : []),
@@ -276,7 +318,7 @@ export function GroupInfoPanel({
             Members <span>{shown.length}</span>
           </h2>
           <ul aria-label="Members">
-            {canManage && (
+            {allowInvite && (
               <li className="cu-info-row">
                 <button type="button" className="cu-info-member-btn" onClick={onInvite}>
                   <span className="cu-info-add">
@@ -307,6 +349,9 @@ export function GroupInfoPanel({
                         {ROLE_LABELS[member.role]}
                       </small>
                     )}
+                    {member.chatMuted && (
+                      <small className="cu-info-role cu-info-role-muted">Muted</small>
+                    )}
                   </button>
                   {manage.length > 0 && (
                     <button
@@ -333,6 +378,79 @@ export function GroupInfoPanel({
             })}
           </ul>
         </div>
+
+        {isOwner && joinRequests.length > 0 && (
+          <div className="cu-info-list">
+            <h2 className="cu-info-members-head">
+              Pending join requests <span>{joinRequests.length}</span>
+            </h2>
+            <ul aria-label="Pending join requests">
+              {joinRequests.map((req) => (
+                <li key={req.id} className="cu-info-row cu-info-mod-row">
+                  <div className="cu-info-member-btn">
+                    <UserAvatar id={req.userId} name={req.displayName ?? 'Applicant'} size={36} />
+                    <span className="cu-info-member-name">
+                      {req.displayName ?? 'Unknown user'}
+                      <span className="cu-member-seen">
+                        Requested {new Date(req.createdAt).toLocaleDateString()}
+                      </span>
+                    </span>
+                  </div>
+                  <div className="cu-info-mod-actions">
+                    {onApproveJoinRequest && (
+                      <button
+                        type="button"
+                        className="cu-info-mod-btn cu-info-mod-approve"
+                        onClick={() => onApproveJoinRequest(req.id)}
+                      >
+                        Approve
+                      </button>
+                    )}
+                    {onRejectJoinRequest && (
+                      <button
+                        type="button"
+                        className="cu-info-mod-btn cu-info-mod-danger"
+                        onClick={() => onRejectJoinRequest(req.id)}
+                      >
+                        Reject
+                      </button>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {isOwner && bans.length > 0 && (
+          <div className="cu-info-list">
+            <h2 className="cu-info-members-head">
+              Banned members <span>{bans.length}</span>
+            </h2>
+            <ul aria-label="Banned members">
+              {bans.map((ban) => (
+                <li key={ban.userId} className="cu-info-row cu-info-mod-row">
+                  <div className="cu-info-member-btn">
+                    <UserAvatar id={ban.userId} name={ban.displayName ?? 'Banned user'} size={36} />
+                    <span className="cu-info-member-name">
+                      {ban.displayName ?? 'Unknown user'}
+                      {ban.reason && <span className="cu-member-seen">Reason: {ban.reason}</span>}
+                    </span>
+                  </div>
+                  {onUnbanMember && (
+                    <button
+                      type="button"
+                      className="cu-info-mod-btn"
+                      onClick={() => onUnbanMember(ban.userId)}
+                    >
+                      Unban
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
     </section>
   );

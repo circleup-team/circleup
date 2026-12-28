@@ -7,6 +7,12 @@ import com.circleup.group.group.GroupRepository;
 import com.circleup.group.group.GroupRole;
 import com.circleup.group.group.UserAccountLookup;
 import com.circleup.group.grpc.GroupMemberCache;
+import com.circleup.group.moderation.GroupBanRepository;
+import com.circleup.group.moderation.GroupJoinRequestEntity;
+import com.circleup.group.moderation.GroupJoinRequestRepository;
+import com.circleup.group.moderation.GroupJoinRequestStatus;
+import com.circleup.group.permissions.GroupAccessMode;
+import com.circleup.group.permissions.GroupPermissionsService;
 import com.circleup.group.rules.RulesService;
 import io.grpc.Status;
 import java.security.SecureRandom;
@@ -57,6 +63,9 @@ public class InviteService {
     private final Clock clock;
     private final Supplier<String> tokenGenerator;
     private InviteeContacts inviteeContacts;
+    private GroupPermissionsService groupPermissionsService;
+    private GroupBanRepository groupBanRepository;
+    private GroupJoinRequestRepository groupJoinRequestRepository;
 
     @Autowired
     public InviteService(
@@ -194,6 +203,22 @@ public class InviteService {
         this.inviteeContacts = inviteeContacts;
     }
 
+    /** Optional dependency so existing constructors remain compatible in unit tests. */
+    @Autowired(required = false)
+    public void setGroupPermissionsService(GroupPermissionsService groupPermissionsService) {
+        this.groupPermissionsService = groupPermissionsService;
+    }
+
+    @Autowired(required = false)
+    public void setGroupBanRepository(GroupBanRepository groupBanRepository) {
+        this.groupBanRepository = groupBanRepository;
+    }
+
+    @Autowired(required = false)
+    public void setGroupJoinRequestRepository(GroupJoinRequestRepository groupJoinRequestRepository) {
+        this.groupJoinRequestRepository = groupJoinRequestRepository;
+    }
+
     private static UserAccountLookup unavailableAccountLookup() {
         return userId -> {
             throw Status.UNAVAILABLE
@@ -230,7 +255,7 @@ public class InviteService {
             return request;
         }
         // Only those who may invite can make the service look an account up.
-        requireOwnerOrAdmin(findGroupOrThrow(groupId), actorId, "create invites");
+        requireInvitePermission(findGroupOrThrow(groupId), actorId, "create invites");
         String contact = normalizeContact(request.channel(), request.contact(), null);
         UUID inviteeId = inviteeContacts.find(request.channel(), contact, actorId);
         return new CreateInviteRequest(
@@ -244,7 +269,7 @@ public class InviteService {
                     .withDescription("Group is currently frozen: " + group.getId())
                     .asRuntimeException();
         }
-        requireOwnerOrAdmin(group, actorId, "create invites");
+        requireInvitePermission(group, actorId, "create invites");
 
         String normalizedContact = normalizeContact(request.channel(), request.contact(), request.inviteeUserId());
         if (request.inviteeUserId() != null) {
@@ -254,6 +279,12 @@ public class InviteService {
             if (groupMemberRepository.existsByGroupIdAndUserId(groupId, request.inviteeUserId())) {
                 throw Status.ALREADY_EXISTS
                         .withDescription("User is already a member of group: " + groupId)
+                        .asRuntimeException();
+            }
+            if (groupBanRepository != null
+                    && groupBanRepository.existsByGroupIdAndUserId(groupId, request.inviteeUserId())) {
+                throw Status.PERMISSION_DENIED
+                        .withDescription("User is banned from this group")
                         .asRuntimeException();
             }
         }
@@ -343,7 +374,7 @@ public class InviteService {
         Objects.requireNonNull(pageable, "pageable must not be null");
 
         GroupEntity group = findGroupOrThrow(groupId);
-        requireOwnerOrAdmin(group, actorId, "list invites");
+        requireInvitePermission(group, actorId, "list invites");
 
         Instant now = Instant.now(clock);
         Page<InviteEntity> page = findGroupPage(groupId, statusFilter, now, pageable);
@@ -360,12 +391,24 @@ public class InviteService {
         Objects.requireNonNull(actorId, "actorId must not be null");
 
         GroupEntity group = findGroupOrThrow(groupId);
-        requireOwnerOrAdmin(group, actorId, "cancel invites");
+        GroupAccessMode inviteMode = resolveInviteMembersMode(group.getId());
+        boolean isOwner = group.getOwnerId().equals(actorId);
+        boolean isMember = isOwner || groupMemberRepository.existsByGroupIdAndUserId(groupId, actorId);
+        if (!isOwner && !(inviteMode == GroupAccessMode.EVERYONE && isMember)) {
+            throw Status.PERMISSION_DENIED
+                    .withDescription("Only the group owner can cancel invites")
+                    .asRuntimeException();
+        }
 
         InviteEntity invite = inviteRepository.findByIdAndGroupId(inviteId, groupId)
                 .orElseThrow(() -> Status.NOT_FOUND
                         .withDescription("Invite not found: " + inviteId)
                         .asRuntimeException());
+        if (!isOwner && !invite.getInvitedBy().equals(actorId)) {
+            throw Status.PERMISSION_DENIED
+                    .withDescription("Only the group owner or invite creator can cancel this invite")
+                    .asRuntimeException();
+        }
 
         Instant now = Instant.now(clock);
         InviteStatus effectiveStatus = invite.effectiveStatus(now);
@@ -467,6 +510,12 @@ public class InviteService {
                     .withDescription("User is already a member of group: " + group.getId())
                     .asRuntimeException();
         }
+        if (groupBanRepository != null
+                && groupBanRepository.existsByGroupIdAndUserId(group.getId(), userId)) {
+            throw Status.PERMISSION_DENIED
+                    .withDescription("You are banned from this group")
+                    .asRuntimeException();
+        }
 
         String effectiveOrgId = firstNonBlank(metadataString(group.getMetadata(), "orgId"), callerOrgId);
         String effectiveRegionId = firstNonBlank(metadataString(group.getMetadata(), "region"), callerRegionId);
@@ -494,6 +543,23 @@ public class InviteService {
         }
 
         boolean link = invite.isLink();
+        boolean requiresApproval = groupJoinRequestRepository != null
+                && groupPermissionsService != null
+                && groupPermissionsService.getPermissionsInternal(group.getId()).approveNewMembers();
+        if (requiresApproval) {
+            if (groupJoinRequestRepository.findByGroupIdAndUserIdAndStatus(
+                    group.getId(), userId, GroupJoinRequestStatus.PENDING).isEmpty()) {
+                groupJoinRequestRepository.save(
+                        new GroupJoinRequestEntity(group.getId(), userId, link ? null : invite.getId(), now)
+                );
+            }
+            if (!link && invite.getInviteeUserId() == null) {
+                invite.setInviteeUserId(userId);
+                inviteRepository.save(invite);
+            }
+            return InviteResponse.from(invite, group.getName(), now).withPendingApproval(true);
+        }
+
         if (!link) {
             invite.setInviteeUserId(userId);
             invite.setStatus(InviteStatus.ACCEPTED);
@@ -645,18 +711,26 @@ public class InviteService {
                         .asRuntimeException());
     }
 
-    private void requireOwnerOrAdmin(GroupEntity group, UUID actorId, String action) {
+    private GroupAccessMode resolveInviteMembersMode(UUID groupId) {
+        if (groupPermissionsService == null) {
+            return GroupAccessMode.OWNER_ONLY;
+        }
+        return groupPermissionsService.getPermissionsInternal(groupId).inviteMembersMode();
+    }
+
+    private void requireInvitePermission(GroupEntity group, UUID actorId, String action) {
         if (group.getOwnerId().equals(actorId)) {
             return;
         }
-        boolean isPrivilegedMember = groupMemberRepository.findByGroupIdAndUserId(group.getId(), actorId)
-                .map(member -> member.getRole() == GroupRole.OWNER || member.getRole() == GroupRole.ADMIN)
-                .orElse(false);
-        if (!isPrivilegedMember) {
-            throw Status.PERMISSION_DENIED
-                    .withDescription("Only a group owner or admin can " + action)
-                    .asRuntimeException();
+        GroupAccessMode mode = resolveInviteMembersMode(group.getId());
+        if (mode == GroupAccessMode.EVERYONE
+                && groupMemberRepository.existsByGroupIdAndUserId(group.getId(), actorId)) {
+            return;
         }
+        String message = mode == GroupAccessMode.EVERYONE
+                ? "Only group members can " + action
+                : "Only the group owner can " + action;
+        throw Status.PERMISSION_DENIED.withDescription(message).asRuntimeException();
     }
 
     private static String normalizeContact(InviteChannel channel, String contact, UUID inviteeUserId) {

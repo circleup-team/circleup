@@ -69,6 +69,36 @@ export function createGroupClient({ host, port, protoPath, deadlineMs, tls }) {
       });
     },
 
+    /**
+     * @returns {Promise<{ editInfoMode: string }|null>} null when the group does not exist
+     * @throws {GroupServiceUnavailableError} when Group Service cannot answer
+     */
+    groupPermissions(groupId) {
+      return new Promise((resolve, reject) => {
+        if (typeof client.GetGroupPermissions !== 'function') {
+          resolve(null);
+          return;
+        }
+        client.GetGroupPermissions(
+          { group_id: groupId },
+          { deadline: new Date(Date.now() + deadlineMs) },
+          (err, response) => {
+            if (err) {
+              if (err.code === grpc.status.NOT_FOUND) {
+                resolve(null);
+                return;
+              }
+              reject(new GroupServiceUnavailableError('GetGroupPermissions', err));
+              return;
+            }
+            resolve({
+              editInfoMode: (response?.edit_info_mode || 'OWNER_ONLY').trim().toUpperCase(),
+            });
+          }
+        );
+      });
+    },
+
     close() {
       client.close();
     },

@@ -18,6 +18,7 @@ service GroupService {
   rpc NotifyGroup(NotifyGroupRequest) returns (NotifyResponse);
   rpc GetRules(GetRulesRequest) returns (GetRulesResponse);
   rpc GetGroupPermissions(GetGroupPermissionsRequest) returns (GetGroupPermissionsResponse);
+  rpc GetChatMemberAccess(GetChatMemberAccessRequest) returns (GetChatMemberAccessResponse);
 }
 
 message IsMemberRequest {
@@ -124,4 +125,23 @@ message GetGroupPermissionsResponse {
   bool allow_member_voice = 8;
   bool allow_member_polls = 9;
   int32 slow_mode_seconds = 10;
+}
+
+message GetChatMemberAccessRequest {
+  string group_id = 1;
+  string user_id = 2;
+}
+
+message GetChatMemberAccessResponse {
+  bool is_member = 1;
+  string role = 2;
+  bool chat_muted = 3;
+  string muted_until = 4;
+  string send_messages_mode = 5;
+  bool allow_member_media = 6;
+  bool allow_member_files = 7;
+  bool allow_member_voice = 8;
+  bool allow_member_polls = 9;
+  int32 slow_mode_seconds = 10;
+  bool frozen = 11;
 }

@@ -871,7 +871,7 @@ routes:
   vars:
   - - uri
     - ~~
-    - ^/api/v1/groups/[^/]+/(messages(/.*)?|presence|polls(/.*)?|pinned)$
+    - ^/api/v1/groups/[^/]+/(messages(/.*)?|presence|polls(/.*)?|pinned|access|queued-messages(/.*)?)$
   methods:
   - GET
   - POST
@@ -901,7 +901,7 @@ routes:
   vars:
   - - uri
     - ~~
-    - ^/api/chat/groups/[^/]+/(messages(/.*)?|polls(/.*)?|pinned)$
+    - ^/api/chat/groups/[^/]+/(messages(/.*)?|polls(/.*)?|pinned|access|queued-messages(/.*)?)$
   methods:
   - GET
   - POST
