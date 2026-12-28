@@ -46,6 +46,21 @@ public class ChatPresenceRefresher {
             for (UUID groupId : connection.groups()) {
                 refresh(connection, groupId);
             }
+            for (UUID watchedGroupId : connection.watchedGroups()) {
+                if (!connection.follows(watchedGroupId)) {
+                    verifyWatchedMembership(connection, watchedGroupId);
+                }
+            }
+        }
+    }
+
+    private void verifyWatchedMembership(Connection connection, UUID groupId) {
+        try {
+            membership.requireMember(groupId, connection.userId());
+        } catch (ChatException ex) {
+            if (ex.getReason() == ChatException.Reason.FORBIDDEN) {
+                sessions.unwatch(connection, groupId);
+            }
         }
     }
 

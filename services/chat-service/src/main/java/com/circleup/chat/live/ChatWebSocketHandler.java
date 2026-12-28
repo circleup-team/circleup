@@ -84,10 +84,11 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
         if (connection == null) {
             return;
         }
+        JsonNode frame;
         String type;
         UUID groupId;
         try {
-            JsonNode frame = json.readTree(message.getPayload());
+            frame = json.readTree(message.getPayload());
             type = frame.path("type").asString("");
             String rawGroupId = frame.path("groupId").asString("");
             groupId = rawGroupId.isBlank() ? null : UUID.fromString(rawGroupId);
@@ -98,7 +99,10 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
         switch (type) {
             case "SUBSCRIBE" -> subscribe(connection, groupId);
             case "UNSUBSCRIBE" -> unsubscribe(connection, groupId);
-            case "TYPING" -> typing(connection, groupId);
+            case "WATCH" -> watch(connection, groupId, frame);
+            case "UNWATCH" -> unwatch(connection, groupId, frame);
+            case "TYPING" -> typing(connection, groupId, frame);
+            case "STOP_TYPING" -> stopTyping(connection, groupId);
             case "PING" -> sessions.send(connection, Map.of("type", "PONG"));
             default -> sessions.send(connection, error(groupId, "Unknown type: " + type));
         }
@@ -148,12 +152,73 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
     }
 
     /** Only for a chat this connection follows, so membership was checked when it subscribed. */
-    private void typing(Connection connection, UUID groupId) {
-        if (typingIndicator && groupId != null && connection.follows(groupId)
-                && !membership.isDirectBlocked(groupId)
-                && connection.mayType(clock.millis(), TYPING_GAP_MILLIS)) {
-            events.publish(ChatEvent.typing(groupId, connection.userId()));
+    private void typing(Connection connection, UUID groupId, JsonNode frame) {
+        if (!typingIndicator || groupId == null || !connection.follows(groupId) || membership.isDirectBlocked(groupId)) {
+            return;
         }
+        String activity = frame.path("activity").asString("typing");
+        boolean active = !frame.has("active") || frame.path("active").asBoolean(true);
+        if (connection.mayType(clock.millis(), TYPING_GAP_MILLIS, activity, active)) {
+            events.publish(ChatEvent.typing(groupId, connection.userId(), activity, active ? null : Boolean.FALSE));
+        }
+    }
+
+    private void stopTyping(Connection connection, UUID groupId) {
+        if (!typingIndicator || groupId == null || !connection.follows(groupId) || membership.isDirectBlocked(groupId)) {
+            return;
+        }
+        if (connection.mayType(clock.millis(), TYPING_GAP_MILLIS, "typing", false)) {
+            events.publish(ChatEvent.typing(groupId, connection.userId(), null, Boolean.FALSE));
+        }
+    }
+
+    private void watch(Connection connection, UUID singleGroupId, JsonNode frame) {
+        java.util.List<UUID> targets = extractGroupIds(singleGroupId, frame);
+        if (targets.isEmpty()) {
+            sessions.send(connection, error(null, "groupId or groupIds is required"));
+            return;
+        }
+        for (UUID groupId : targets) {
+            try {
+                membership.requireMember(groupId, connection.userId());
+            } catch (ChatException ex) {
+                sessions.send(connection, error(groupId, ex.getMessage()));
+                continue;
+            }
+            if (!sessions.watch(connection, groupId)) {
+                sessions.send(connection, error(groupId,
+                        "Watch at most " + ChatSessionRegistry.MAX_WATCHED_GROUPS_PER_CONNECTION + " chats at once"));
+                break;
+            }
+        }
+    }
+
+    private void unwatch(Connection connection, UUID singleGroupId, JsonNode frame) {
+        java.util.List<UUID> targets = extractGroupIds(singleGroupId, frame);
+        for (UUID groupId : targets) {
+            sessions.unwatch(connection, groupId);
+        }
+    }
+
+    private static java.util.List<UUID> extractGroupIds(UUID singleGroupId, JsonNode frame) {
+        java.util.List<UUID> result = new java.util.ArrayList<>();
+        if (singleGroupId != null) {
+            result.add(singleGroupId);
+        }
+        JsonNode groupIdsNode = frame.path("groupIds");
+        if (groupIdsNode.isArray()) {
+            for (JsonNode item : groupIdsNode) {
+                String raw = item.asString("");
+                if (!raw.isBlank()) {
+                    try {
+                        result.add(UUID.fromString(raw));
+                    } catch (IllegalArgumentException ignored) {
+                        // Skip malformed IDs inside batch arrays cleanly.
+                    }
+                }
+            }
+        }
+        return result;
     }
 
     private void closed(WebSocketSession session) {

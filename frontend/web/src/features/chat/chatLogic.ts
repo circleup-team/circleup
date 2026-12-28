@@ -5,6 +5,7 @@ import {
   type ChatMessageType,
   type ChatPollUpdatedFrame,
   type ChatServerFrame,
+  type ChatTypingActivity,
   type EffectiveChatRulesDto,
   type PollDto,
   type QuotedMessageDto,
@@ -102,7 +103,13 @@ export function parseChatFrame(raw: unknown): ChatServerFrame | null {
         : null;
     case 'TYPING':
       return typeof frame.groupId === 'string' && typeof frame.userId === 'string'
-        ? { type: 'TYPING', groupId: frame.groupId, userId: frame.userId }
+        ? {
+            type: 'TYPING',
+            groupId: frame.groupId,
+            userId: frame.userId,
+            ...(frame.activity === 'recording' || frame.activity === 'typing' ? { activity: frame.activity } : {}),
+            ...(typeof frame.active === 'boolean' ? { active: frame.active } : {}),
+          }
         : null;
     case 'REACTION':
       return typeof frame.groupId === 'string' && typeof frame.messageId === 'string' && typeof frame.userId === 'string'
@@ -341,20 +348,72 @@ export function isReadByAll(message: ChatMessageDto, positions: ReadPositions): 
   return true;
 }
 
-/** "Ravi is typing…" for the group header; null when nobody is. */
-export function typingLabel(names: readonly string[]): string | null {
-  const first = names.map((name) => name.trim().split(/\s+/)[0] || 'Someone');
-  if (first.length === 0) return null;
-  if (first.length === 1) return `${first[0]} is typing…`;
-  if (first.length === 2) return `${first[0]} and ${first[1]} are typing…`;
-  return `${first.length} people are typing…`;
+export interface TypingParticipant {
+  name: string;
+  activity?: ChatTypingActivity;
+}
+
+export type TypingInput = string | TypingParticipant;
+
+function normalizeTypers(items: readonly TypingInput[]): { name: string; firstName: string; activity: ChatTypingActivity }[] {
+  return items.map((item) => {
+    const rawName = typeof item === 'string' ? item : item.name;
+    const trimmed = rawName.trim();
+    const firstName = trimmed ? trimmed.split(/\s+/)[0] || 'Someone' : '';
+    const activity: ChatTypingActivity = typeof item === 'string' ? 'typing' : item.activity ?? 'typing';
+    return { name: trimmed || 'Someone', firstName: firstName || 'Someone', activity };
+  });
+}
+
+function typingVerbPhrase(
+  count: number,
+  allRecording: boolean,
+  isDirectOrAnonymous: boolean,
+): string {
+  if (allRecording) {
+    return isDirectOrAnonymous ? 'recording audio…' : count === 1 ? 'is recording audio…' : 'are recording audio…';
+  }
+  return isDirectOrAnonymous ? 'typing…' : count === 1 ? 'is typing…' : 'are typing…';
+}
+
+/** "Ravi is typing…" (or "Ravi is recording audio…") for the group/direct header; null when nobody is active. */
+export function typingLabel(names: readonly TypingInput[]): string | null {
+  const typers = normalizeTypers(names);
+  if (typers.length === 0) return null;
+  const allRecording = typers.every((item) => item.activity === 'recording');
+  const verb = typingVerbPhrase(typers.length, allRecording, false);
+  if (typers.length === 1) return `${typers[0]!.firstName} ${verb}`;
+  if (typers.length === 2) return `${typers[0]!.firstName} and ${typers[1]!.firstName} ${verb}`;
+  return `${typers.length} people ${verb}`;
+}
+
+/** Compact live typing/recording text for sidebar conversation rows. */
+export function sidebarTypingLabel(
+  kind: 'group' | 'direct',
+  typersInput: readonly TypingInput[],
+): string | null {
+  if (typersInput.length === 0) return null;
+  const typers = normalizeTypers(typersInput);
+  const allRecording = typers.every((item) => item.activity === 'recording');
+  if (kind === 'direct') {
+    return typingVerbPhrase(1, allRecording, true);
+  }
+  const hasRealNames = typersInput.some((item) => {
+    const raw = typeof item === 'string' ? item : item.name;
+    return raw.trim().length > 0 && raw.trim() !== 'Someone';
+  });
+  if (!hasRealNames && typers.length === 1) {
+    return typingVerbPhrase(1, allRecording, true);
+  }
+  return typingLabel(typers);
 }
 
 /** The names above the typing dots; the dots say the rest. */
-export function typingNames(names: readonly string[]): string {
-  if (names.length === 1) return names[0];
-  if (names.length === 2) return names.map((name) => name.trim().split(/\s+/)[0]).join(' and ');
-  return `${names.length} people`;
+export function typingNames(names: readonly TypingInput[]): string {
+  const typers = normalizeTypers(names);
+  if (typers.length === 1) return typers[0]!.name;
+  if (typers.length === 2) return `${typers[0]!.firstName} and ${typers[1]!.firstName}`;
+  return `${typers.length} people`;
 }
 
 /**

@@ -26,7 +26,7 @@ import { formatApiErrorMessage } from '../groups/validation.ts';
 import { createChatClient } from './chatClient.ts';
 import { ChatForms } from './ChatForms.tsx';
 import { chatFormItems, type ChatForm } from './chatFormItems.ts';
-import { typingLabel } from './chatLogic.ts';
+import { typingLabel, type TypingParticipant } from './chatLogic.ts';
 import { directChatPath, type DirectChatView } from './directChatNavigation.ts';
 import { DirectHeader } from './DirectHeader.tsx';
 import { DirectProfile } from './DirectProfile.tsx';
@@ -79,7 +79,7 @@ export function DirectChatPage({
   const [pollOpen, setPollOpen] = useState(false);
   const [locationOpen, setLocationOpen] = useState(false);
   const [locationsSent, setLocationsSent] = useState(0);
-  const [typingNames, setTypingNames] = useState<string[]>([]);
+  const [typingTypers, setTypingTypers] = useState<readonly TypingParticipant[]>([]);
   const [callingType, setCallingType] = useState<CallType | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
 
@@ -120,16 +120,16 @@ export function DirectChatPage({
   );
   const peerName = contact?.displayName ?? 'Direct chat';
   const peerPresence = directChat?.canSend ? presence.get(directChat.peerUserId) : undefined;
+  const typingStatus = directChat?.canSend ? typingLabel(typingTypers) : null;
   const statusText = useMemo(() => {
-    const typing = directChat?.canSend ? typingLabel(typingNames) : null;
-    if (typing) return typing;
+    if (typingStatus) return typingStatus;
     if (directChat && !directChat.canSend) return 'Read only';
     return (
       presenceLabel(peerPresence) ??
       contact?.primarySharedGroupName ??
       'Direct chat'
     );
-  }, [contact?.primarySharedGroupName, directChat, peerPresence, typingNames]);
+  }, [contact?.primarySharedGroupName, directChat, peerPresence, typingStatus]);
 
   const members = useMemo<ChatMember[]>(() => {
     const list: ChatMember[] = [];
@@ -330,6 +330,7 @@ export function DirectChatPage({
           userId={directChat.peerUserId}
           name={peerName}
           status={statusText}
+          typing={Boolean(typingStatus)}
           online={peerPresence?.online}
           onCall={directCallsAvailable ? (type) => void handleStartCall(type) : undefined}
           callingType={callingType}
@@ -363,7 +364,7 @@ export function DirectChatPage({
               message,
             })
           }
-          onTypingChange={setTypingNames}
+          onTypingChange={setTypingTypers}
           onWriteForbidden={refreshDirectChat}
           attachItems={attachItems.length > 0 ? attachItems : undefined}
           searchOpen={searchOpen}

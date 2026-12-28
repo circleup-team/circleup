@@ -29,7 +29,7 @@ import { useGroupCall } from '../calls/useGroupCall.ts';
 import { GroupExpensesPanel } from '../expenses/GroupExpensesPanel.tsx';
 import { GroupPaymentsPanel } from '../payments/GroupPaymentsPanel.tsx';
 import { GroupEventsPanel } from '../events/GroupEventsPanel.tsx';
-import { typingLabel } from '../chat/chatLogic.ts';
+import { typingLabel, type TypingParticipant } from '../chat/chatLogic.ts';
 import { membersLabel, presenceLabel } from '../chat/presence.ts';
 import { useGroupPresence } from '../chat/useGroupPresence.ts';
 import { GroupChatPanel } from '../chat/GroupChatPanel.tsx';
@@ -124,7 +124,8 @@ export function GroupHomePage({
   const [searchOpen, setSearchOpen] = useState(false);
   const presence = useGroupPresence(groupId);
   const groupCall = useGroupCall(groupId);
-  const [typingNames, setTypingNames] = useState<string[]>([]);
+  const [typingTypers, setTypingTypers] = useState<readonly TypingParticipant[]>([]);
+  const typingStatus = typingLabel(typingTypers);
   // The paperclip's form that is open over the chat.
   const [form, setForm] = useState<ChatForm | null>(null);
   const [loading, setLoading] = useState(true);
@@ -664,9 +665,8 @@ export function GroupHomePage({
             id={group.id}
             name={group.name}
             avatarUrl={group.avatarUrl}
-            status={
-              typingLabel(typingNames) ?? membersLabel(group.memberCount, presence)
-            }
+            status={typingStatus ?? membersLabel(group.memberCount, presence)}
+            typing={Boolean(typingStatus)}
             infoOpen={infoOpen}
             onBack={onBackToGroups}
             onToggleInfo={() => (infoOpen ? backToChat() : openTab('info'))}
@@ -697,7 +697,7 @@ export function GroupHomePage({
                 // Someone who was not called hears of the call only through the chat.
                 if (message.type === 'SYSTEM' || message.type === 'CALL') groupCall?.reload();
               }}
-              onTypingChange={setTypingNames}
+              onTypingChange={setTypingTypers}
               attachItems={attachItems}
               searchOpen={searchOpen}
               onCloseSearch={() => setSearchOpen(false)}

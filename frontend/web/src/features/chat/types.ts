@@ -189,11 +189,16 @@ export interface ChatReadFrame {
   lastReadAt: string;
 }
 
-/** A member is writing; sent again every few seconds while they do. */
+/** What someone is actively composing in a chat. */
+export type ChatTypingActivity = 'typing' | 'recording';
+
+/** A member is writing or recording; sent again every few seconds while they do. */
 export interface ChatTypingFrame {
   type: 'TYPING';
   groupId: string;
   userId: string;
+  activity?: ChatTypingActivity;
+  active?: boolean;
 }
 
 /** A member's emoji on a message now; without {@code emoji} they took it off. */

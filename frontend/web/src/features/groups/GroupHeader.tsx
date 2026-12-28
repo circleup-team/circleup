@@ -9,6 +9,8 @@ export interface GroupHeaderProps {
   name: string;
   avatarUrl?: string | null;
   status: ReactNode;
+  /** Highlights the status line when someone is actively typing or recording. */
+  typing?: boolean;
   infoOpen: boolean;
   onBack: () => void;
   onToggleInfo: () => void;
@@ -20,7 +22,19 @@ export interface GroupHeaderProps {
 }
 
 /** The bar above an open chat: who it is with, calls, search and the group's info panel. */
-export function GroupHeader({ id, name, avatarUrl, status, infoOpen, onBack, onToggleInfo, onSearch, call, callPicker }: GroupHeaderProps) {
+export function GroupHeader({
+  id,
+  name,
+  avatarUrl,
+  status,
+  typing = false,
+  infoOpen,
+  onBack,
+  onToggleInfo,
+  onSearch,
+  call,
+  callPicker,
+}: GroupHeaderProps) {
   const headerRef = useRef<HTMLElement | null>(null);
   const compact = useNarrow(headerRef, COMPACT_WIDTH);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -46,7 +60,9 @@ export function GroupHeader({ id, name, avatarUrl, status, infoOpen, onBack, onT
           <h1 className="cu-page-title" title={name}>
             {name}
           </h1>
-          <span className="cu-group-status">{status}</span>
+          <span className={typing ? 'cu-group-status cu-group-status-typing' : 'cu-group-status'}>
+            {status}
+          </span>
         </span>
       </button>
       {call && <CallButtonView {...call} compact={compact} />}

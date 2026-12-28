@@ -8,6 +8,7 @@ import {
   ownReaction,
   parseChatFrame,
   quoteFor,
+  sidebarTypingLabel,
   typingLabel,
   type ReadPositions,
 } from '../src/features/chat/chatLogic.ts';
@@ -117,6 +118,69 @@ test('the header says who is typing by first name', () => {
   assert.equal(typingLabel(['Ravi Kumar']), 'Ravi is typing…');
   assert.equal(typingLabel(['Ravi Kumar', 'Meena Joseph']), 'Ravi and Meena are typing…');
   assert.equal(typingLabel(['a', 'b', 'c']), '3 people are typing…');
+  assert.equal(typingLabel([{ name: 'Ravi Kumar', activity: 'recording' }]), 'Ravi is recording audio…');
+  assert.equal(sidebarTypingLabel('direct', [{ name: 'Ravi Kumar', activity: 'typing' }]), 'typing…');
+  assert.equal(sidebarTypingLabel('direct', [{ name: 'Ravi Kumar', activity: 'recording' }]), 'recording audio…');
+  assert.equal(sidebarTypingLabel('group', [{ name: 'Ravi Kumar', activity: 'typing' }]), 'Ravi is typing…');
+  assert.equal(sidebarTypingLabel('group', [{ name: 'Someone', activity: 'typing' }]), 'typing…');
+  assert.equal(sidebarTypingLabel('group', [{ name: 'Ravi Kumar', activity: 'recording' }]), 'Ravi is recording audio…');
+});
+
+test('stopTyping and activity transitions send immediately and watched chats receive typing and message events', async () => {
+  const fake = new FakeWebSocket();
+  const heardTyping: { groupId: string; userId: string; activity?: string; active?: boolean }[] = [];
+  const heardEvents: string[] = [];
+  const WATCHED = '33333333-3333-4333-8333-333333333333';
+  const NEXT = '44444444-4444-4444-8444-444444444444';
+
+  const socket = new ChatSocket({
+    groupId: GROUP,
+    watchGroupIds: [WATCHED],
+    getUrl: async () => 'wss://gw',
+    createSocket: () => fake,
+    onEvent: (event) => heardEvents.push(event.message.messageId),
+    onTyping: (event) => heardTyping.push(event),
+  });
+  socket.start();
+  await settle();
+  fake.onopen?.({});
+
+  // stopTyping when nothing was sent does not emit an extra frame.
+  socket.stopTyping();
+  assert.deepEqual(fake.sent, [
+    { type: 'SUBSCRIBE', groupId: GROUP },
+    { type: 'WATCH', groupIds: [WATCHED] },
+  ]);
+
+  // typing -> recording transition bypasses 3s keepalive wait; stopTyping resets throttle immediately.
+  socket.typing(10_000, 'typing');
+  socket.typing(10_500, 'recording');
+  socket.stopTyping();
+  socket.typing(10_600, 'typing');
+  assert.deepEqual(fake.sent.slice(2), [
+    { type: 'TYPING', groupId: GROUP },
+    { type: 'TYPING', groupId: GROUP, activity: 'recording' },
+    { type: 'TYPING', groupId: GROUP, active: false },
+    { type: 'TYPING', groupId: GROUP },
+  ]);
+
+  socket.setWatchGroupIds([NEXT]);
+  assert.deepEqual(fake.sent.slice(6), [
+    { type: 'WATCH', groupIds: [NEXT] },
+    { type: 'UNWATCH', groupIds: [WATCHED] },
+  ]);
+
+  fake.receive({ type: 'TYPING', groupId: NEXT, userId: 'ravi', activity: 'recording' });
+  fake.receive({ type: 'TYPING', groupId: NEXT, userId: 'ravi', active: false });
+  fake.receive({ type: 'TYPING', groupId: WATCHED, userId: 'meena' }); // unwatched, ignored
+  fake.receive({ type: 'MESSAGE', groupId: NEXT, message: message({ groupId: NEXT, messageId: 'm-watch' }) });
+
+  assert.deepEqual(heardTyping, [
+    { type: 'TYPING', groupId: NEXT, userId: 'ravi', activity: 'recording' },
+    { type: 'TYPING', groupId: NEXT, userId: 'ravi', active: false },
+  ]);
+  assert.deepEqual(heardEvents, ['m-watch']);
+  socket.stop();
 });
 
 // ---- Online and last seen -----
