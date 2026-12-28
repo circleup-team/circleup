@@ -2343,6 +2343,7 @@ button.cu-chat-call-again {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-width: thin;
   padding: 0 16px calc(24px + env(safe-area-inset-bottom));
 }
 
@@ -2402,8 +2403,7 @@ button.cu-chat-call-again {
   padding: 6px;
 }
 
-.cu-profile .cu-info-sections {
-  border-radius: 14px;
+.cu-profile .cu-info-sections button {
   background: var(--panel);
 }
 

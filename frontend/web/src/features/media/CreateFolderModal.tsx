@@ -1,25 +1,24 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { Alert, Button, Input, Modal, useToast } from '../../components/ui/index.ts';
+import { Alert, Button, Input, Modal } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
 import {
-  ALBUM_DESCRIPTION_MAX_LENGTH,
-  ALBUM_NAME_MAX_LENGTH,
-  validateAlbumDraft,
-} from './albumValidation.ts';
+  FOLDER_DESCRIPTION_MAX_LENGTH,
+  FOLDER_NAME_MAX_LENGTH,
+  validateFolderDraft,
+} from './folderValidation.ts';
 import { createMediaClient } from './mediaClient.ts';
 import type { AlbumDto } from './types.ts';
 import './media.css';
 
-export interface CreateAlbumModalProps {
+export interface CreateFolderModalProps {
   open: boolean;
   groupId: string;
   onClose: () => void;
-  onCreated?: (album: AlbumDto) => void;
+  onCreated?: (folder: AlbumDto) => void;
 }
 
-export function CreateAlbumModal({ open, groupId, onClose, onCreated }: CreateAlbumModalProps) {
+export function CreateFolderModal({ open, groupId, onClose, onCreated }: CreateFolderModalProps) {
   const { authorizedFetch, apiBaseUrl } = useAuth();
-  const { showToast } = useToast();
   const client = useMemo(
     () => createMediaClient(authorizedFetch, apiBaseUrl),
     [authorizedFetch, apiBaseUrl],
@@ -46,7 +45,7 @@ export function CreateAlbumModal({ open, groupId, onClose, onCreated }: CreateAl
     event.preventDefault();
     if (creating) return;
 
-    const result = validateAlbumDraft({ name, description });
+    const result = validateFolderDraft({ name, description });
     if (!result.ok) {
       setError(result.error);
       return;
@@ -55,30 +54,29 @@ export function CreateAlbumModal({ open, groupId, onClose, onCreated }: CreateAl
     setError(null);
     setCreating(true);
     try {
-      const created = await client.createAlbum(groupId, result.payload);
+      const created = await client.createFolder(groupId, result.payload);
       reset();
       onClose();
-      showToast({ tone: 'success', title: 'Album created', message: created.name });
       onCreated?.(created);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not create album.');
+      setError(err instanceof Error ? err.message : 'Could not create folder.');
     } finally {
       setCreating(false);
     }
   }
 
   return (
-    <Modal open={open} title="Create Album" onClose={handleClose}>
+    <Modal open={open} title="Create Folder" onClose={handleClose}>
       <form className="media-form" onSubmit={handleSubmit} noValidate>
         {error ? (
-          <Alert tone="danger" title="Could not create album">
+          <Alert tone="danger" title="Could not create folder">
             {error}
           </Alert>
         ) : null}
         <Input
-          label="Album name"
+          label="Folder name"
           value={name}
-          maxLength={ALBUM_NAME_MAX_LENGTH}
+          maxLength={FOLDER_NAME_MAX_LENGTH}
           disabled={creating}
           required
           onChange={(event) => {
@@ -89,7 +87,7 @@ export function CreateAlbumModal({ open, groupId, onClose, onCreated }: CreateAl
         <Input
           label="Description (optional)"
           value={description}
-          maxLength={ALBUM_DESCRIPTION_MAX_LENGTH}
+          maxLength={FOLDER_DESCRIPTION_MAX_LENGTH}
           disabled={creating}
           onChange={(event) => {
             setDescription(event.target.value);
@@ -97,7 +95,7 @@ export function CreateAlbumModal({ open, groupId, onClose, onCreated }: CreateAl
           }}
         />
         <Button type="submit" loading={creating} disabled={creating}>
-          {creating ? 'Creating...' : 'Create album'}
+          {creating ? 'Creating...' : 'Create folder'}
         </Button>
       </form>
     </Modal>
