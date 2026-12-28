@@ -32,6 +32,9 @@ export function createGroupAccess(groupClient) {
       }
       return role;
     },
+    requireGroupMember(groupId, user) {
+      return this.requireMember(groupId, user);
+    },
     async requireAdmin(groupId, user) {
       const role = await this.requireMember(groupId, user);
       if (!isGroupAdminRole(role)) {
@@ -86,6 +89,12 @@ export function createAlbumAccess(groupClient, chatClient) {
   const groupAccess = createGroupAccess(groupClient);
   return {
     enforcing: true,
+    requireGroupMember(groupId, user) {
+      return groupAccess.requireMember(groupId, user);
+    },
+    requireAdmin(groupId, user) {
+      return groupAccess.requireAdmin(groupId, user);
+    },
     async requireMember(conversationId, user, { adding = false } = {}) {
       try {
         return await groupAccess.requireMember(conversationId, user);
@@ -118,6 +127,9 @@ export function createAlbumAccess(groupClient, chatClient) {
 export const noGroupAccessCheck = Object.freeze({
   enforcing: false,
   async requireMember() {
+    return null;
+  },
+  async requireGroupMember() {
     return null;
   },
   async requireAdmin() {

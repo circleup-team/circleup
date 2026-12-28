@@ -4,7 +4,7 @@ import { after, before, beforeEach, describe, it } from 'node:test';
 import sharp from 'sharp';
 import { createApp } from '../src/app.js';
 import { AVATAR_SIZE_PX, createAvatarsService } from '../src/avatars/avatarsService.js';
-import { createGroupAccess } from '../src/security/groupAccess.js';
+import { createAlbumAccess } from '../src/security/groupAccess.js';
 
 const USER_ID = '33333333-3333-3333-3333-333333333333';
 const OTHER_ID = '44444444-4444-4444-4444-444444444444';
@@ -73,9 +73,10 @@ describe('profile photos', () => {
       getGroupAvatar: (...args) => service('getGroupAvatar', ...args),
       deleteGroupAvatar: (...args) => service('deleteGroupAvatar', ...args),
     };
-    const groupAccess = createGroupAccess({
-      memberRole: async (groupId, userId) => state.roles.get(`${groupId}:${userId}`) ?? null,
-    });
+    const groupAccess = createAlbumAccess(
+      { memberRole: async (groupId, userId) => state.roles.get(`${groupId}:${userId}`) ?? null },
+      { directParticipants: async () => ({ userIds: [OTHER_ID], canWrite: true }) }
+    );
     server = http.createServer(createApp({ rulesService: {}, avatarsService, groupAccess }));
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
     baseUrl = `http://127.0.0.1:${server.address().port}`;

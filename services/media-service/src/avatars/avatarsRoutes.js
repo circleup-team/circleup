@@ -55,7 +55,9 @@ export function createAvatarsRouter(avatarsService, groupAccess = noGroupAccessC
   router.get('/api/v1/avatars/groups/:groupId/:avatarId', requireUser, async (req, res) => {
     const groupId = validateUuid(req.params.groupId, 'groupId');
     const avatarId = validateUuid(req.params.avatarId, 'avatarId');
-    await groupAccess.requireMember(groupId, req.currentUser);
+    await (groupAccess.requireGroupMember
+      ? groupAccess.requireGroupMember(groupId, req.currentUser)
+      : groupAccess.requireMember(groupId, req.currentUser));
     const photo = await avatarsService.getGroupAvatar(groupId, avatarId);
     sendAvatarImage(res, photo);
   });
