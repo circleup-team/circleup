@@ -1,11 +1,13 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { Avatar, Icon, PopupMenu, useNarrow, type MenuItem } from '../../components/ui/index.ts';
+import { Icon, PopupMenu, useNarrow, type MenuItem } from '../../components/ui/index.ts';
+import { GroupAvatar } from '../../shared/photos/index.ts';
 import { CallButtonView, type CallButtonViewProps } from '../calls/CallButton.tsx';
 import { COMPACT_WIDTH } from './headerWidth.ts';
 
 export interface GroupHeaderProps {
   id: string;
   name: string;
+  avatarUrl?: string | null;
   status: ReactNode;
   infoOpen: boolean;
   onBack: () => void;
@@ -18,7 +20,7 @@ export interface GroupHeaderProps {
 }
 
 /** The bar above an open chat: who it is with, calls, search and the group's info panel. */
-export function GroupHeader({ id, name, status, infoOpen, onBack, onToggleInfo, onSearch, call, callPicker }: GroupHeaderProps) {
+export function GroupHeader({ id, name, avatarUrl, status, infoOpen, onBack, onToggleInfo, onSearch, call, callPicker }: GroupHeaderProps) {
   const headerRef = useRef<HTMLElement | null>(null);
   const compact = useNarrow(headerRef, COMPACT_WIDTH);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -39,7 +41,7 @@ export function GroupHeader({ id, name, status, infoOpen, onBack, onToggleInfo, 
         <Icon name="back" />
       </button>
       <button type="button" className="cu-group-title" aria-expanded={infoOpen} onClick={onToggleInfo}>
-        <Avatar id={id} name={name} size={40} />
+        <GroupAvatar id={id} name={name} avatarUrl={avatarUrl} size={40} />
         <span>
           <h1 className="cu-page-title" title={name}>
             {name}

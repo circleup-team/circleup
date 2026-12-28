@@ -14,7 +14,13 @@ import {
 import { useOptionalRouter } from '../../app/routerContext.ts';
 import { useAuth } from '../../shared/auth/index.ts';
 import { isFlagOn } from '../../shared/flags/index.ts';
-import { MemberPhotosContext, memberPhotos } from '../../shared/photos/index.ts';
+import {
+  deleteGroupPhoto,
+  MemberPhotosContext,
+  memberPhotos,
+  photoProblem,
+  uploadGroupPhoto,
+} from '../../shared/photos/index.ts';
 import { MemberProfileModal, type ProfileSubject } from '../blocks/index.ts';
 import { GroupMap } from '../location/GroupMap.tsx';
 import { LiveShareBar, LocationModal } from '../location/LocationModal.tsx';
@@ -125,6 +131,7 @@ export function GroupHomePage({
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
+  const [photoBusy, setPhotoBusy] = useState(false);
 
   const [editOpen, setEditOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -308,6 +315,43 @@ export function GroupHomePage({
       setActionError(formatApiErrorMessage(err, 'Unable to transfer ownership.'));
     } finally {
       setActionBusy(false);
+    }
+  }
+
+  async function handleChangeGroupPhoto(file: File) {
+    if (!group || photoBusy) return;
+    const problem = photoProblem(file);
+    if (problem) {
+      setActionError(problem);
+      return;
+    }
+    setActionError(null);
+    setPhotoBusy(true);
+    try {
+      const avatarUrl = await uploadGroupPhoto(group.id, file, apiBaseUrl, authorizedFetch);
+      const updated = await client.updateGroupAvatar(group.id, avatarUrl);
+      setGroup(updated);
+      emitGroupListEvent({ type: 'groups-changed' });
+    } catch (err) {
+      setActionError(formatApiErrorMessage(err, 'Could not update the group photo.'));
+    } finally {
+      setPhotoBusy(false);
+    }
+  }
+
+  async function handleRemoveGroupPhoto() {
+    if (!group || photoBusy) return;
+    setActionError(null);
+    setPhotoBusy(true);
+    try {
+      await deleteGroupPhoto(group.id, authorizedFetch);
+      const updated = await client.deleteGroupAvatar(group.id);
+      setGroup(updated);
+      emitGroupListEvent({ type: 'groups-changed' });
+    } catch (err) {
+      setActionError(formatApiErrorMessage(err, 'Could not remove the group photo.'));
+    } finally {
+      setPhotoBusy(false);
     }
   }
 
@@ -606,6 +650,7 @@ export function GroupHomePage({
           <GroupHeader
             id={group.id}
             name={group.name}
+            avatarUrl={group.avatarUrl}
             status={
               typingLabel(typingNames) ?? membersLabel(group.memberCount, presence)
             }
@@ -688,6 +733,9 @@ export function GroupHomePage({
           onInvite={() => setInviteOpen(true)}
           onLeave={() => setConfirmLeaveOpen(true)}
           onDelete={() => setConfirmDeleteOpen(true)}
+          photoBusy={photoBusy}
+          onChangePhoto={(file) => void handleChangeGroupPhoto(file)}
+          onRemovePhoto={() => void handleRemoveGroupPhoto()}
           settings={groupSettings.get(group.id)}
           onChangeSettings={
             isFlagOn('FEATURE_GROUP_MUTE_ARCHIVE')

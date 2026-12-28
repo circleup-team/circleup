@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Avatar, Badge, Button, Card, EmptyState, Spinner } from '../../components/ui/index.ts';
+import { Alert, Badge, Button, Card, EmptyState, Spinner } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
 import { isFlagOn } from '../../shared/flags/index.ts';
+import { GroupAvatar } from '../../shared/photos/index.ts';
 import { createGroupsClient } from '../groups/groupsClient.ts';
 import type { GroupDto } from '../groups/types.ts';
 import { formatApiErrorMessage } from '../groups/validation.ts';
@@ -45,6 +46,10 @@ export function CallsHomePage({ onNavigate }: CallsHomePageProps) {
   }, [groupsClient]);
 
   const groupNames = useMemo(() => new Map((groups ?? []).map((group) => [group.id, group.name])), [groups]);
+  const groupAvatars = useMemo(
+    () => new Map((groups ?? []).map((group) => [group.id, group.avatarUrl ?? null])),
+    [groups],
+  );
 
   return (
     <div className="cu-call-home">
@@ -76,7 +81,7 @@ export function CallsHomePage({ onNavigate }: CallsHomePageProps) {
           <ul className="cu-call-group-list">
             {groups.map((group) => (
               <li key={group.id} className="cu-call-group-row">
-                <Avatar id={group.id} name={group.name} size={42} />
+                <GroupAvatar id={group.id} name={group.name} avatarUrl={group.avatarUrl} size={42} />
                 <button
                   type="button"
                   className="cu-call-group-name"
@@ -94,7 +99,7 @@ export function CallsHomePage({ onNavigate }: CallsHomePageProps) {
         )}
       </Card>
       {isFlagOn('FEATURE_CALL_HISTORY') && groups !== null && (
-        <RecentCalls groupNames={groupNames} onNavigate={onNavigate} />
+        <RecentCalls groupNames={groupNames} groupAvatars={groupAvatars} onNavigate={onNavigate} />
       )}
       <RingAlertsSettings />
     </div>

@@ -187,6 +187,56 @@
   box-sizing: border-box;
 }
 
+.cu-info-avatar-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.cu-info-photo-edit,
+.cu-info-photo-remove {
+  position: absolute;
+  bottom: 0;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 2px solid var(--info-hero);
+  border-radius: 50%;
+  background: var(--accent);
+  color: #ffffff;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+  transition: transform 140ms ease, filter 140ms ease;
+}
+
+.cu-info-photo-edit {
+  right: 0;
+}
+
+.cu-info-photo-remove {
+  left: 0;
+  background: var(--danger, #dc2626);
+}
+
+.cu-info-photo-edit:hover:not(:disabled),
+.cu-info-photo-remove:hover:not(:disabled) {
+  transform: scale(1.06);
+  filter: brightness(1.06);
+}
+
+.cu-info-photo-edit:disabled,
+.cu-info-photo-remove:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.cu-info-photo-edit:focus-visible,
+.cu-info-photo-remove:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .cu-info-name {
   position: sticky;
   top: 0;

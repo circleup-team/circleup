@@ -86,7 +86,13 @@ async function main() {
     console.log(`media-service ${security.tls ? 'HTTPS' : 'HTTP'} listening on port ${config.port}`);
   });
 
-  const grpcServer = createMediaGrpcServer(rulesService, config.protoPath, albumsService, photosService);
+  const grpcServer = createMediaGrpcServer(
+    rulesService,
+    config.protoPath,
+    albumsService,
+    photosService,
+    avatarsService
+  );
   const grpcPort = await startGrpcServer(grpcServer, config.grpcPort, security.tls);
   console.log(`media-service gRPC (${security.tls ? 'mTLS' : 'plaintext'}) listening on port ${grpcPort}`);
 

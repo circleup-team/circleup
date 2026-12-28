@@ -77,3 +77,51 @@ test('a plain member cannot invite or manage, and only sees the members list', a
 test('an admin can remove others but not the owner', async () => {
   assert.deepEqual(managed(await page({ isOwner: false, currentUserId: 'm' })), ['Bala', 'Zoya']);
 });
+
+test('only group owner and admins see group profile photo controls', async () => {
+  const withHandlers = { onChangePhoto: noop, onRemovePhoto: noop };
+
+  const ownerHtml = await page(withHandlers);
+  assert.match(ownerHtml, /aria-label="Add group photo"/);
+  assert.match(ownerHtml, /<input[^>]*type="file"/);
+
+  const adminHtml = await page({
+    ...withHandlers,
+    isOwner: false,
+    canManage: true,
+    currentUserId: 'm',
+    group: {
+      id: 'g',
+      name: 'Goa Trip',
+      description: 'Beach and food',
+      ownerId: 'o',
+      memberCount: 4,
+      createdAt: '2026-12-01T09:00:00Z',
+      updatedAt: '2026-12-01T09:00:00Z',
+      avatarUrl: '/api/v1/avatars/groups/g/photo',
+    },
+  });
+  assert.match(adminHtml, /aria-label="Change group photo"/);
+  assert.match(adminHtml, /aria-label="Remove group photo"/);
+
+  const memberHtml = await page({
+    ...withHandlers,
+    isOwner: false,
+    canManage: false,
+    currentUserId: 'b',
+    group: {
+      id: 'g',
+      name: 'Goa Trip',
+      description: 'Beach and food',
+      ownerId: 'o',
+      memberCount: 4,
+      createdAt: '2026-12-01T09:00:00Z',
+      updatedAt: '2026-12-01T09:00:00Z',
+      avatarUrl: '/api/v1/avatars/groups/g/photo',
+    },
+  });
+  assert.doesNotMatch(memberHtml, /Add group photo/);
+  assert.doesNotMatch(memberHtml, /Change group photo/);
+  assert.doesNotMatch(memberHtml, /Remove group photo/);
+  assert.doesNotMatch(memberHtml, /<input[^>]*type="file"/);
+});
