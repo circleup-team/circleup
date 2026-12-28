@@ -3,7 +3,7 @@ import path from 'node:path';
 import sharp from 'sharp';
 import { HttpError } from '../middleware/auth.js';
 
-export const MAX_CHAT_UPLOAD_MB = 25;
+export const MAX_CHAT_UPLOAD_MB = 100;
 export const MAX_VOICE_UPLOAD_MB = 10;
 export const MAX_VIDEO_PREVIEW_MB = 2;
 export const CHAT_THUMB_WIDTH_PX = 480;

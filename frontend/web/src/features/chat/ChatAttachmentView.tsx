@@ -56,8 +56,8 @@ function useAuthedObjectUrl(path: string | null | undefined, videoMime: InlineVi
   return state;
 }
 
-/** Videos sent without a preview picture get one from the video itself, unless it is a big download. */
-const MAX_POSTER_DOWNLOAD_BYTES = 10 * 1024 * 1024;
+/** Videos sent without a preview picture get one from the video itself, unless it is larger than the cap. */
+const MAX_POSTER_DOWNLOAD_BYTES = 100 * 1024 * 1024;
 
 /** The preview picture of a video, loaded once the message comes into view. */
 function useVideoPoster(attachment: ChatAttachmentDto | null, mime: InlineVideoMimeType | null) {
