@@ -74,40 +74,31 @@ test('a plain member cannot invite or manage, and only sees the members list', a
   assert.deepEqual(managed(html), []);
 });
 
-test('an admin can remove others but not the owner', async () => {
-  assert.deepEqual(managed(await page({ isOwner: false, currentUserId: 'm' })), ['Bala', 'Zoya']);
+test('only the owner sees management controls, while editInfo and invite flags open edit and invite actions', async () => {
+  assert.deepEqual(managed(await page({ isOwner: false, canManage: false, currentUserId: 'm' })), []);
+
+  const canInviteHtml = await page({
+    isOwner: false,
+    canManage: false,
+    canInvite: true,
+    currentUserId: 'b',
+  });
+  assert.match(canInviteHtml, /Add Members/);
+  assert.deepEqual(managed(canInviteHtml), []);
 });
 
-test('only group owner and admins see group profile photo controls', async () => {
+test('group profile photo controls respect editInfoMode (#2) instead of separate admin roles', async () => {
   const withHandlers = { onChangePhoto: noop, onRemovePhoto: noop };
 
   const ownerHtml = await page(withHandlers);
   assert.match(ownerHtml, /aria-label="Add group photo"/);
   assert.match(ownerHtml, /<input[^>]*type="file"/);
 
-  const adminHtml = await page({
-    ...withHandlers,
-    isOwner: false,
-    canManage: true,
-    currentUserId: 'm',
-    group: {
-      id: 'g',
-      name: 'Goa Trip',
-      description: 'Beach and food',
-      ownerId: 'o',
-      memberCount: 4,
-      createdAt: '2026-12-01T09:00:00Z',
-      updatedAt: '2026-12-01T09:00:00Z',
-      avatarUrl: '/api/v1/avatars/groups/g/photo',
-    },
-  });
-  assert.match(adminHtml, /aria-label="Change group photo"/);
-  assert.match(adminHtml, /aria-label="Remove group photo"/);
-
-  const memberHtml = await page({
+  const memberAllowedHtml = await page({
     ...withHandlers,
     isOwner: false,
     canManage: false,
+    canEditInfo: true,
     currentUserId: 'b',
     group: {
       id: 'g',
@@ -120,8 +111,28 @@ test('only group owner and admins see group profile photo controls', async () =>
       avatarUrl: '/api/v1/avatars/groups/g/photo',
     },
   });
-  assert.doesNotMatch(memberHtml, /Add group photo/);
-  assert.doesNotMatch(memberHtml, /Change group photo/);
-  assert.doesNotMatch(memberHtml, /Remove group photo/);
-  assert.doesNotMatch(memberHtml, /<input[^>]*type="file"/);
+  assert.match(memberAllowedHtml, /aria-label="Change group photo"/);
+  assert.match(memberAllowedHtml, /aria-label="Remove group photo"/);
+
+  const adminLockedHtml = await page({
+    ...withHandlers,
+    isOwner: false,
+    canManage: false,
+    canEditInfo: false,
+    currentUserId: 'm',
+    group: {
+      id: 'g',
+      name: 'Goa Trip',
+      description: 'Beach and food',
+      ownerId: 'o',
+      memberCount: 4,
+      createdAt: '2026-12-01T09:00:00Z',
+      updatedAt: '2026-12-01T09:00:00Z',
+      avatarUrl: '/api/v1/avatars/groups/g/photo',
+    },
+  });
+  assert.doesNotMatch(adminLockedHtml, /Add group photo/);
+  assert.doesNotMatch(adminLockedHtml, /Change group photo/);
+  assert.doesNotMatch(adminLockedHtml, /Remove group photo/);
+  assert.doesNotMatch(adminLockedHtml, /<input[^>]*type="file"/);
 });

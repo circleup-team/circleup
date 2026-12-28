@@ -118,9 +118,13 @@ public class ChatSessionRegistry {
         }
         String payload = json.writeValueAsString(event);
         boolean typing = ChatEvent.TYPING.equals(event.type());
+        boolean senderOnly = ChatEvent.QUEUE_UPDATED.equals(event.type());
         Set<Connection> followerSnapshot = followers == null ? Set.of() : Set.copyOf(followers);
         for (Connection connection : followerSnapshot) {
             if (typing && connection.userId.equals(event.userId())) {
+                continue;
+            }
+            if (senderOnly && !connection.userId.equals(event.userId())) {
                 continue;
             }
             sendText(connection, payload);

@@ -220,6 +220,49 @@ export interface ChatPollUpdatedFrame {
   selectedOptionIds?: string[];
 }
 
+/** Live per-group capability, mute status, slow-mode cooldown, and stacked queue. */
+export interface SlowModeQueueDto {
+  queueId: string;
+  groupId: string;
+  senderId: string;
+  body?: string | null;
+  replyToId?: string | null;
+  attachmentId?: string | null;
+  attachmentKind?: ChatAttachmentKind | null;
+  attachmentFileName?: string | null;
+  attachmentContentType?: string | null;
+  attachmentSizeBytes?: number | null;
+  attachmentDurationMs?: number | null;
+  scheduledReleaseAt: string;
+  createdAt: string;
+  position: number;
+}
+
+export interface ChatAccessDto {
+  groupId: string;
+  isOwner: boolean;
+  role: string;
+  chatMuted: boolean;
+  mutedUntil?: string | null;
+  sendMessagesMode: 'EVERYONE' | 'OWNER_ONLY';
+  allowMemberMedia: boolean;
+  allowMemberFiles: boolean;
+  allowMemberVoice: boolean;
+  allowMemberPolls: boolean;
+  slowModeSeconds: number;
+  canSend: boolean;
+  nextAllowedAt?: string | null;
+  remainingSeconds: number;
+  frozen: boolean;
+  queuedMessages: SlowModeQueueDto[];
+}
+
+export interface ChatQueueUpdatedFrame {
+  type: 'QUEUE_UPDATED';
+  groupId: string;
+  userId?: string;
+}
+
 /** The service that owns this type of card has new data for this group. */
 export interface ChatCardsChangedFrame {
   type: 'CARDS_CHANGED';
@@ -235,6 +278,7 @@ export type ChatServerFrame =
   | ChatReactionFrame
   | ChatPollUpdatedFrame
   | ChatCardsChangedFrame
+  | ChatQueueUpdatedFrame
   | { type: 'SUBSCRIBED' | 'UNSUBSCRIBED'; groupId: string }
   | { type: 'PONG' }
   | { type: 'ERROR'; groupId?: string; message: string };

@@ -39,49 +39,44 @@ class GroupMembershipServiceTest {
     }
 
     @Test
-    void removeMemberByOwnerAndAdminDeletesRowAndUpdatesRedisCache() {
+    void removeMemberByOwnerDeletesRowAndUpdatesRedisCache() {
         UUID groupId = UUID.randomUUID();
         UUID ownerId = UUID.randomUUID();
         UUID adminId = UUID.randomUUID();
         UUID memberAId = UUID.randomUUID();
-        UUID memberBId = UUID.randomUUID();
 
         GroupEntity group = group(groupId, ownerId, "Hiking Club");
         GroupMemberEntity memberA = new GroupMemberEntity(groupId, memberAId, GroupRole.MEMBER);
-        GroupMemberEntity memberB = new GroupMemberEntity(groupId, memberBId, GroupRole.MEMBER);
 
         when(groupRepository.findById(groupId)).thenReturn(Optional.of(group));
         when(groupMemberRepository.findByGroupIdAndUserId(groupId, adminId))
                 .thenReturn(Optional.of(new GroupMemberEntity(groupId, adminId, GroupRole.ADMIN)));
         when(groupMemberRepository.findByGroupIdAndUserId(groupId, memberAId)).thenReturn(Optional.of(memberA));
-        when(groupMemberRepository.findByGroupIdAndUserId(groupId, memberBId)).thenReturn(Optional.of(memberB));
 
         groupService.removeMember(groupId, memberAId, ownerId);
         verify(groupMemberRepository).delete(memberA);
         verify(groupMemberCache).removeMember(groupId, memberAId);
 
-        groupService.removeMember(groupId, memberBId, adminId);
-        verify(groupMemberRepository).delete(memberB);
-        verify(groupMemberCache).removeMember(groupId, memberBId);
+        assertThatThrownBy(() -> groupService.removeMember(groupId, memberAId, adminId))
+                .isInstanceOf(StatusRuntimeException.class)
+                .extracting(ex -> ((StatusRuntimeException) ex).getStatus().getCode())
+                .isEqualTo(Status.Code.PERMISSION_DENIED);
     }
 
     @Test
     void removeMemberRejectsOwnerTargetUnauthorizedCallerAndMissingTarget() {
         UUID groupId = UUID.randomUUID();
         UUID ownerId = UUID.randomUUID();
-        UUID adminId = UUID.randomUUID();
         UUID regularMemberId = UUID.randomUUID();
         UUID nonMemberId = UUID.randomUUID();
 
         GroupEntity group = group(groupId, ownerId, "Hiking Club");
         when(groupRepository.findById(groupId)).thenReturn(Optional.of(group));
-        when(groupMemberRepository.findByGroupIdAndUserId(groupId, adminId))
-                .thenReturn(Optional.of(new GroupMemberEntity(groupId, adminId, GroupRole.ADMIN)));
         when(groupMemberRepository.findByGroupIdAndUserId(groupId, regularMemberId))
                 .thenReturn(Optional.of(new GroupMemberEntity(groupId, regularMemberId, GroupRole.MEMBER)));
         when(groupMemberRepository.findByGroupIdAndUserId(groupId, nonMemberId)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> groupService.removeMember(groupId, ownerId, adminId))
+        assertThatThrownBy(() -> groupService.removeMember(groupId, ownerId, ownerId))
                 .isInstanceOf(StatusRuntimeException.class)
                 .extracting(ex -> ((StatusRuntimeException) ex).getStatus().getCode())
                 .isEqualTo(Status.Code.FAILED_PRECONDITION);
@@ -140,7 +135,7 @@ class GroupMembershipServiceTest {
         assertThat(updated.ownerId()).isEqualTo(newOwnerId);
         assertThat(updated.updatedAt()).isEqualTo(FIXED_NOW);
         assertThat(updated.memberCount()).isEqualTo(3L);
-        assertThat(oldOwnerMembership.getRole()).isEqualTo(GroupRole.ADMIN);
+        assertThat(oldOwnerMembership.getRole()).isEqualTo(GroupRole.MEMBER);
         assertThat(newOwnerMembership.getRole()).isEqualTo(GroupRole.OWNER);
         verify(groupMemberRepository).save(oldOwnerMembership);
         verify(groupMemberRepository).save(newOwnerMembership);

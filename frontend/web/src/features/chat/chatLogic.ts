@@ -146,6 +146,14 @@ export function parseChatFrame(raw: unknown): ChatServerFrame | null {
       return typeof frame.groupId === 'string' && CHAT_MESSAGE_TYPES.includes(frame.cardType as ChatMessageType)
         ? { type: 'CARDS_CHANGED', groupId: frame.groupId, cardType: frame.cardType as ChatMessageType }
         : null;
+    case 'QUEUE_UPDATED':
+      return typeof frame.groupId === 'string'
+        ? {
+            type: 'QUEUE_UPDATED',
+            groupId: frame.groupId,
+            userId: typeof frame.userId === 'string' ? frame.userId : undefined,
+          }
+        : null;
     case 'SUBSCRIBED':
     case 'UNSUBSCRIBED':
       return typeof frame.groupId === 'string' ? { type: frame.type, groupId: frame.groupId } : null;
@@ -290,14 +298,14 @@ export function latestPinnedMessage(
   return latest;
 }
 
-/** Only the sender may delete, and only a message that is not deleted yet. */
-export function canDeleteMessage(message: ChatMessageDto, currentUserId: string | null | undefined): boolean {
-  return (
-    Boolean(currentUserId) &&
-    message.type !== 'SYSTEM' &&
-    !message.deleted &&
-    message.senderId === currentUserId
-  );
+/** The sender may delete their own message; the group owner may also delete any non-SYSTEM message. */
+export function canDeleteMessage(
+  message: ChatMessageDto,
+  currentUserId: string | null | undefined,
+  canModerate = false,
+): boolean {
+  if (!currentUserId || message.type === 'SYSTEM' || message.deleted) return false;
+  return message.senderId === currentUserId || canModerate;
 }
 
 /**

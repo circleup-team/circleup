@@ -4,6 +4,7 @@ import com.circleup.chat.direct.DirectConversationStore;
 import com.circleup.chat.exception.ChatException;
 import com.circleup.chat.exception.ChatException.Reason;
 import com.circleup.chat.grpc.client.GroupServiceClient;
+import com.circleup.chat.grpc.client.GroupServiceClient.ChatMemberAccessSnapshot;
 import com.circleup.chat.grpc.client.GroupServiceException;
 import com.circleup.chat.rules.EffectiveChatRules;
 import java.util.List;
@@ -74,6 +75,137 @@ public class MembershipGuard {
         }
         if (!member) {
             throw new ChatException(Reason.FORBIDDEN, "You are not a member of this group");
+        }
+    }
+
+    /**
+     * Resolves group membership, role, per-member mute state, and group permissions for {@code userId}.
+     * Falls back to {@link #memberRole} with permissive defaults only when {@code chatMemberAccess}
+     * is unstubbed in isolated unit tests.
+     */
+    public ChatAccess requireChatAccess(UUID groupId, UUID userId) {
+        requireMember(groupId, userId);
+        if (isDirect(groupId)) {
+            return ChatAccess.DIRECT;
+        }
+        Optional<ChatMemberAccessSnapshot> snapshot;
+        try {
+            snapshot = groupServiceClient.chatMemberAccess(groupId, userId);
+        } catch (GroupServiceException ex) {
+            log.warn("Could not load chat member access for group {}", groupId, ex);
+            throw new ChatException(Reason.UNAVAILABLE, "Chat is not available right now; try again", ex);
+        }
+        if (snapshot == null || snapshot.isEmpty()) {
+            String role;
+            try {
+                role = groupServiceClient.memberRole(groupId, userId).orElse(null);
+            } catch (GroupServiceException ex) {
+                log.warn("Could not check membership role of group {}", groupId, ex);
+                throw new ChatException(Reason.UNAVAILABLE, "Chat is not available right now; try again", ex);
+            }
+            return ChatAccess.permissiveFallback(role);
+        }
+        ChatMemberAccessSnapshot resolved = snapshot.get();
+        if (!resolved.member()) {
+            throw new ChatException(Reason.FORBIDDEN, "You are not a member of this group");
+        }
+        boolean isOwner = "OWNER".equalsIgnoreCase(resolved.role());
+        return new ChatAccess(
+                false,
+                resolved.role(),
+                isOwner,
+                !isOwner && resolved.chatMuted(),
+                isOwner ? null : resolved.mutedUntil(),
+                resolved.sendMessagesMode(),
+                resolved.allowMemberMedia(),
+                resolved.allowMemberFiles(),
+                resolved.allowMemberVoice(),
+                resolved.allowMemberPolls(),
+                resolved.slowModeSeconds(),
+                resolved.frozen()
+        );
+    }
+
+    public void requireCanSendInGroup(ChatAccess access) {
+        if (access.directConversation()) {
+            return;
+        }
+        if (access.frozen()) {
+            throw new ChatException(Reason.FORBIDDEN, "This group is frozen and read-only");
+        }
+        if (access.owner()) {
+            return;
+        }
+        if (access.chatMuted()) {
+            String msg = access.mutedUntil() != null
+                    ? "You are muted in this group chat until " + access.mutedUntil()
+                    : "You are muted from sending messages in this group";
+            throw new ChatException(Reason.FORBIDDEN, msg);
+        }
+        if ("OWNER_ONLY".equalsIgnoreCase(access.sendMessagesMode())) {
+            throw new ChatException(Reason.FORBIDDEN, "Only the group owner can send messages in this group");
+        }
+    }
+
+    public void requireNotMutedOrFrozen(ChatAccess access) {
+        if (access.directConversation()) {
+            return;
+        }
+        if (access.frozen()) {
+            throw new ChatException(Reason.FORBIDDEN, "This group is frozen and read-only");
+        }
+        if (access.owner()) {
+            return;
+        }
+        if (access.chatMuted()) {
+            String msg = access.mutedUntil() != null
+                    ? "You are muted in this group chat until " + access.mutedUntil()
+                    : "You are muted from participating in this group";
+            throw new ChatException(Reason.FORBIDDEN, msg);
+        }
+    }
+
+    public void requireContentAllowed(ChatAccess access, ChatContentKind kind) {
+        if (access.directConversation() || access.owner() || kind == null || kind == ChatContentKind.TEXT) {
+            return;
+        }
+        switch (kind) {
+            case MEDIA -> {
+                if (!access.allowMemberMedia()) {
+                    throw new ChatException(Reason.FORBIDDEN, "Only the group owner can send photos or videos right now");
+                }
+            }
+            case FILE -> {
+                if (!access.allowMemberFiles()) {
+                    throw new ChatException(Reason.FORBIDDEN, "Only the group owner can send files right now");
+                }
+            }
+            case VOICE -> {
+                if (!access.allowMemberVoice()) {
+                    throw new ChatException(Reason.FORBIDDEN, "Only the group owner can send voice messages right now");
+                }
+            }
+            case POLL -> {
+                if (!access.allowMemberPolls()) {
+                    throw new ChatException(Reason.FORBIDDEN, "Only the group owner can create polls right now");
+                }
+            }
+            case TEXT -> {
+            }
+        }
+    }
+
+    /**
+     * @return true when direct chat is blocked or group rules / mute forbid sending messages
+     */
+    public boolean isSendRestricted(UUID groupId, UUID userId) {
+        if (isDirectBlocked(groupId)) {
+            return true;
+        }
+        try {
+            return !requireChatAccess(groupId, userId).canSendMessages();
+        } catch (ChatException ex) {
+            return ex.getReason() == Reason.FORBIDDEN;
         }
     }
 
@@ -152,7 +284,7 @@ public class MembershipGuard {
     }
 
     /**
-     * Requires the caller to be a group {@code OWNER} or {@code ADMIN}, or either participant in a
+     * Requires the caller to be the group {@code OWNER}, or either participant in a
      * direct conversation.
      *
      * @throws ChatException FORBIDDEN for non-members or plain group members, UNAVAILABLE when Group Service cannot answer
@@ -177,8 +309,8 @@ public class MembershipGuard {
         if (role == null) {
             throw new ChatException(Reason.FORBIDDEN, "You are not a member of this group");
         }
-        if (!"OWNER".equals(role) && !"ADMIN".equals(role)) {
-            throw new ChatException(Reason.FORBIDDEN, "Only group owners and admins can pin or unpin messages");
+        if (!"OWNER".equals(role)) {
+            throw new ChatException(Reason.FORBIDDEN, "Only the group owner can pin or unpin messages");
         }
     }
 }
