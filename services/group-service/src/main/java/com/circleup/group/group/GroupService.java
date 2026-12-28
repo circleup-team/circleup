@@ -3,6 +3,7 @@ package com.circleup.group.group;
 import com.circleup.group.cleanup.GroupCleanupClient;
 import com.circleup.group.grpc.GroupMemberCache;
 import io.grpc.Status;
+import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -15,6 +16,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
@@ -27,6 +30,9 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 public class GroupService {
+
+    private static final Pattern GROUP_AVATAR_PATH_PATTERN =
+            Pattern.compile("^/api/v1/avatars/groups/([0-9a-fA-F-]{36})/([0-9a-fA-F-]{36})$");
 
     private final GroupRepository groupRepository;
     private final GroupMemberRepository groupMemberRepository;
@@ -357,6 +363,63 @@ public class GroupService {
         GroupEntity saved = groupRepository.save(group);
         long memberCount = groupMemberRepository.countByGroupId(groupId);
         return GroupResponse.from(saved, memberCount);
+    }
+
+    /**
+     * Sets or clears a group's profile photo URL after verifying that {@code actorId} is the
+     * group owner or a group admin.
+     */
+    @Transactional
+    public GroupResponse updateGroupAvatar(UUID groupId, UpdateGroupAvatarRequest request, UUID actorId) {
+        Objects.requireNonNull(groupId, "groupId must not be null");
+        Objects.requireNonNull(actorId, "actorId must not be null");
+
+        GroupEntity group = findGroupOrThrow(groupId);
+        requireNotFrozen(group);
+        requireOwnerOrAdmin(group, actorId, "change the group profile photo");
+
+        String normalizedAvatarUrl = request == null ? null : normalizeGroupAvatarUrl(groupId, request.avatarUrl());
+        group.setAvatarUrl(normalizedAvatarUrl);
+        group.setUpdatedAt(Instant.now(clock));
+
+        GroupEntity saved = groupRepository.save(group);
+        long memberCount = groupMemberRepository.countByGroupId(groupId);
+        return GroupResponse.from(saved, memberCount);
+    }
+
+    private static String normalizeGroupAvatarUrl(UUID groupId, String rawAvatarUrl) {
+        if (rawAvatarUrl == null || rawAvatarUrl.isBlank()) {
+            return null;
+        }
+        String trimmed = rawAvatarUrl.trim();
+        if (trimmed.length() > 512) {
+            throw new IllegalArgumentException("avatarUrl must not exceed 512 characters");
+        }
+        URI uri;
+        try {
+            uri = URI.create(trimmed);
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalArgumentException("Invalid group avatarUrl", ex);
+        }
+        if (uri.getScheme() != null) {
+            String scheme = uri.getScheme().toLowerCase(Locale.ROOT);
+            boolean isLoopbackHttp = "http".equals(scheme)
+                    && ("localhost".equalsIgnoreCase(uri.getHost()) || "127.0.0.1".equals(uri.getHost()));
+            if (!"https".equals(scheme) && !isLoopbackHttp) {
+                throw new IllegalArgumentException("Group avatarUrl must use https or a relative CircleUp path");
+            }
+        }
+        String path = uri.getPath();
+        Matcher matcher = path == null ? null : GROUP_AVATAR_PATH_PATTERN.matcher(path);
+        if (matcher == null || !matcher.matches()) {
+            throw new IllegalArgumentException("Invalid group avatarUrl path");
+        }
+        UUID pathGroupId = UUID.fromString(matcher.group(1));
+        UUID.fromString(matcher.group(2));
+        if (!pathGroupId.equals(groupId)) {
+            throw new IllegalArgumentException("avatarUrl does not belong to this group");
+        }
+        return trimmed;
     }
 
     /**

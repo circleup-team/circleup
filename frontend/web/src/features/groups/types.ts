@@ -13,6 +13,7 @@ export interface GroupDto {
   memberCount: number;
   createdAt: string;
   updatedAt: string;
+  avatarUrl?: string | null;
 }
 
 /** How you keep a group in your own list; the other members do not see it. */

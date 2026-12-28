@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { MainMenu, type NavItem } from '../../components/layout/index.ts';
-import { BrandLogo, Avatar, Button, Icon, PopupMenu, type MenuItem } from '../../components/ui/index.ts';
+import { BrandLogo, Button, Icon, PopupMenu, type MenuItem } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
 import { isFlagOn } from '../../shared/flags/index.ts';
-import { UserAvatar } from '../../shared/photos/index.ts';
+import { GroupAvatar, UserAvatar } from '../../shared/photos/index.ts';
 import { createChatClient } from '../chat/chatClient.ts';
 import { groupSort, timeFormat, usePreference } from '../../shared/preferences/index.ts';
 import { formatUnreadBadge } from '../chat/chatLogic.ts';
@@ -213,7 +213,7 @@ export function GroupSidebar({ currentPath, navItems, onNavigate, actions }: Gro
           {isDirect ? (
             <UserAvatar id={item.peerUserId} name={item.name} size={50} />
           ) : (
-            <Avatar id={item.id} name={item.name} size={50} />
+            <GroupAvatar id={item.id} name={item.name} avatarUrl={item.group.avatarUrl} size={50} />
           )}
           <span className="cu-side-row-text">
             <span className="cu-side-row-line">

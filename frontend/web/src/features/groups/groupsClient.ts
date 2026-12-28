@@ -56,6 +56,8 @@ export interface GroupsClient {
   getGroup(groupId: string): Promise<GroupDto>;
   createGroup(request: CreateGroupRequest): Promise<GroupDto>;
   updateGroup(groupId: string, request: UpdateGroupRequest): Promise<GroupDto>;
+  updateGroupAvatar(groupId: string, avatarUrl: string | null): Promise<GroupDto>;
+  deleteGroupAvatar(groupId: string): Promise<GroupDto>;
   deleteGroup(groupId: string): Promise<void>;
   listGroupMembers(groupId: string): Promise<GroupMemberDto[]>;
   removeMember(groupId: string, userId: string): Promise<void>;
@@ -134,6 +136,21 @@ export function createGroupsClient(
         }),
       });
       return parseJsonOrThrow<GroupDto>(response, 'Unable to update group.');
+    },
+
+    async updateGroupAvatar(groupId, avatarUrl) {
+      const response = await authorizedFetch(`${root}/api/groups/${encodeURIComponent(groupId)}/avatar`, {
+        method: 'PUT',
+        body: JSON.stringify({ avatarUrl }),
+      });
+      return parseJsonOrThrow<GroupDto>(response, 'Unable to update group photo.');
+    },
+
+    async deleteGroupAvatar(groupId) {
+      const response = await authorizedFetch(`${root}/api/groups/${encodeURIComponent(groupId)}/avatar`, {
+        method: 'DELETE',
+      });
+      return parseJsonOrThrow<GroupDto>(response, 'Unable to remove group photo.');
     },
 
     async deleteGroup(groupId) {

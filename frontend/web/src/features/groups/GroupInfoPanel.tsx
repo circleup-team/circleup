@@ -1,6 +1,7 @@
-import { useState, type ReactNode, type UIEvent } from 'react';
-import { Avatar, Icon, PopupMenu, type MenuItem } from '../../components/ui/index.ts';
-import { UserAvatar } from '../../shared/photos/index.ts';
+import { useRef, useState, type ChangeEvent, type ReactNode, type UIEvent } from 'react';
+import { Icon, PopupMenu, type MenuItem } from '../../components/ui/index.ts';
+import { isFlagOn } from '../../shared/flags/index.ts';
+import { GroupAvatar, PHOTO_TYPES, UserAvatar } from '../../shared/photos/index.ts';
 import { ProfileSections } from '../blocks/ProfileSections.tsx';
 import { membersLabel, presenceLabel, type GroupPresence } from '../chat/presence.ts';
 import { listMembers } from './groupMembers.ts';
@@ -33,6 +34,9 @@ export interface GroupInfoPanelProps {
   onInvite: () => void;
   onLeave: () => void;
   onDelete: () => void;
+  photoBusy?: boolean;
+  onChangePhoto?: (file: File) => void;
+  onRemovePhoto?: () => void;
   onSelectMember: (member: GroupMemberDto) => void;
   onMakeOwner: (userId: string) => void;
   onRemoveMember: (userId: string) => void;
@@ -66,6 +70,9 @@ export function GroupInfoPanel({
   onInvite,
   onLeave,
   onDelete,
+  photoBusy = false,
+  onChangePhoto,
+  onRemovePhoto,
   onSelectMember,
   onMakeOwner,
   onRemoveMember,
@@ -75,9 +82,19 @@ export function GroupInfoPanel({
   const [menuOpen, setMenuOpen] = useState(false);
   const [memberMenu, setMemberMenu] = useState<string | null>(null);
   const [small, setSmall] = useState(false);
+  const photoInputRef = useRef<HTMLInputElement>(null);
+  const canEditPhoto = canManage && isFlagOn('FEATURE_PROFILE_PHOTO') && Boolean(onChangePhoto);
 
   function handleScroll({ currentTarget }: UIEvent<HTMLDivElement>) {
     setSmall(currentTarget.scrollTop >= PHOTO_HEIGHT);
+  }
+
+  function handlePhotoSelect(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (file && onChangePhoto) {
+      onChangePhoto(file);
+    }
   }
 
   const [mute, archive] = onChangeSettings ? groupSettingsMenu(settings, onChangeSettings) : [];
@@ -95,6 +112,19 @@ export function GroupInfoPanel({
             badge: pendingInvites > 0 ? <span className="cu-count">{pendingInvites}</span> : undefined,
             onSelect: () => onOpenSection('invites'),
           },
+        ]
+      : []),
+    ...(canEditPhoto
+      ? [
+          {
+            id: 'photo',
+            label: group.avatarUrl ? 'Change group photo' : 'Add group photo',
+            icon: 'camera' as const,
+            onSelect: () => photoInputRef.current?.click(),
+          },
+          ...(group.avatarUrl && onRemovePhoto
+            ? [{ id: 'remove-photo', label: 'Remove group photo', icon: 'trash' as const, onSelect: onRemovePhoto }]
+            : []),
         ]
       : []),
     ...(isOwner ? [{ id: 'edit', label: 'Edit group', icon: 'edit' as const, onSelect: onEdit }] : []),
@@ -148,7 +178,42 @@ export function GroupInfoPanel({
       )}
       <div className="cu-info-scroll" onScroll={handleScroll}>
         <div className="cu-info-photo">
-          <Avatar id={group.id} name={group.name} size={112} />
+          <div className="cu-info-avatar-wrap">
+            <GroupAvatar id={group.id} name={group.name} avatarUrl={group.avatarUrl} size={112} />
+            {canEditPhoto && (
+              <>
+                <input
+                  ref={photoInputRef}
+                  type="file"
+                  accept={PHOTO_TYPES.join(',')}
+                  hidden
+                  onChange={handlePhotoSelect}
+                />
+                <button
+                  type="button"
+                  className="cu-info-photo-edit"
+                  aria-label={group.avatarUrl ? 'Change group photo' : 'Add group photo'}
+                  title={group.avatarUrl ? 'Change group photo' : 'Add group photo'}
+                  disabled={photoBusy}
+                  onClick={() => photoInputRef.current?.click()}
+                >
+                  <Icon name="camera" size={16} />
+                </button>
+                {group.avatarUrl && onRemovePhoto && (
+                  <button
+                    type="button"
+                    className="cu-info-photo-remove"
+                    aria-label="Remove group photo"
+                    title="Remove group photo"
+                    disabled={photoBusy}
+                    onClick={onRemovePhoto}
+                  >
+                    <Icon name="trash" size={14} />
+                  </button>
+                )}
+              </>
+            )}
+          </div>
         </div>
         <div className={small ? 'cu-info-name cu-info-name-small' : 'cu-info-name'}>
           <h1 title={group.name}>{group.name}</h1>

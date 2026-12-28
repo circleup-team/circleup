@@ -2,6 +2,7 @@ import express, { Router } from 'express';
 import { validateUuid } from '../albums/albumsValidation.js';
 import { HttpError, requireUser } from '../middleware/auth.js';
 import { MAX_UPLOAD_MB } from './avatarsService.js';
+import { noGroupAccessCheck } from '../security/groupAccess.js';
 
 const readPhoto = express.raw({ type: ['image/jpeg', 'image/png', 'image/webp'], limit: `${MAX_UPLOAD_MB}mb` });
 
@@ -20,12 +21,45 @@ function readPhotoBody(req, res, next) {
 }
 
 /** Profile photos. Mounted only with FEATURE_PROFILE_PHOTO on, so every path is 404 without it. */
-export function createAvatarsRouter(avatarsService) {
+export function createAvatarsRouter(avatarsService, groupAccess = noGroupAccessCheck) {
   const router = Router();
+
+  const requireGroupAdmin = async (req, _res, next) => {
+    const groupId = validateUuid(req.params.groupId, 'groupId');
+    req.groupId = groupId;
+    await groupAccess.requireAdmin(groupId, req.currentUser);
+    next();
+  };
 
   // The body is the photo itself. Answers with the address to save in the Auth profile.
   router.put('/api/v1/avatars/me', requireUser, readPhotoBody, async (req, res) => {
     res.json(await avatarsService.saveAvatar(req.currentUser, req.body));
+  });
+
+  // Group profile photos: only group owners or admins can set or remove the photo.
+  router.put(
+    '/api/v1/avatars/groups/:groupId',
+    requireUser,
+    requireGroupAdmin,
+    readPhotoBody,
+    async (req, res) => {
+      res.json(await avatarsService.saveGroupAvatar(req.currentUser, req.groupId, req.body));
+    }
+  );
+
+  router.delete('/api/v1/avatars/groups/:groupId', requireUser, requireGroupAdmin, async (req, res) => {
+    await avatarsService.deleteGroupAvatar(req.groupId);
+    res.status(204).end();
+  });
+
+  router.get('/api/v1/avatars/groups/:groupId/:avatarId', requireUser, async (req, res) => {
+    const groupId = validateUuid(req.params.groupId, 'groupId');
+    const avatarId = validateUuid(req.params.avatarId, 'avatarId');
+    await (groupAccess.requireGroupMember
+      ? groupAccess.requireGroupMember(groupId, req.currentUser)
+      : groupAccess.requireMember(groupId, req.currentUser));
+    const photo = await avatarsService.getGroupAvatar(groupId, avatarId);
+    sendAvatarImage(res, photo);
   });
 
   router.delete('/api/v1/avatars/me', requireUser, async (req, res) => {
@@ -38,10 +72,14 @@ export function createAvatarsRouter(avatarsService) {
     const userId = validateUuid(req.params.userId, 'userId');
     const avatarId = validateUuid(req.params.avatarId, 'avatarId');
     const photo = await avatarsService.getAvatar(userId, avatarId);
-    res.set('Cache-Control', 'private, max-age=86400');
-    res.set('X-Content-Type-Options', 'nosniff');
-    res.type('image/jpeg').send(photo);
+    sendAvatarImage(res, photo);
   });
 
   return router;
+}
+
+function sendAvatarImage(res, photo) {
+  res.set('Cache-Control', 'private, max-age=86400');
+  res.set('X-Content-Type-Options', 'nosniff');
+  res.type('image/jpeg').send(photo);
 }

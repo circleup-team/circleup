@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Alert, Avatar, Button, Card, EmptyState, Icon, Spinner } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
+import { GroupAvatar } from '../../shared/photos/index.ts';
 import { formatListTime } from '../groups/groupPreviews.ts';
 import { createGroupsClient } from '../groups/groupsClient.ts';
 import { formatApiErrorMessage } from '../groups/validation.ts';
@@ -16,11 +17,13 @@ const FORMER_GROUP = 'A group you left';
 export interface RecentCallsProps {
   /** Names of the groups the page already has; the others are looked up. */
   groupNames: ReadonlyMap<string, string>;
+  /** Profile photo URLs of the groups the page already loaded. */
+  groupAvatars?: ReadonlyMap<string, string | null>;
   onNavigate: (path: string) => void;
 }
 
 /** The user's own calls, newest first: outgoing, incoming, declined and missed. */
-export function RecentCalls({ groupNames, onNavigate }: RecentCallsProps) {
+export function RecentCalls({ groupNames, groupAvatars, onNavigate }: RecentCallsProps) {
   const { authorizedFetch, apiBaseUrl, user } = useAuth();
   const client = useMemo(() => createCallsClient(authorizedFetch, apiBaseUrl), [authorizedFetch, apiBaseUrl]);
   const groupsClient = useMemo(() => createGroupsClient(authorizedFetch, apiBaseUrl), [authorizedFetch, apiBaseUrl]);
@@ -28,7 +31,9 @@ export function RecentCalls({ groupNames, onNavigate }: RecentCallsProps) {
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [lookedUp, setLookedUp] = useState<ReadonlyMap<string, string>>(new Map());
+  const [lookedUp, setLookedUp] = useState<ReadonlyMap<string, { name: string; avatarUrl: string | null }>>(
+    new Map(),
+  );
   const [contactNames, setContactNames] = useState<ReadonlyMap<string, string>>(new Map());
 
   useEffect(() => {
@@ -78,8 +83,8 @@ export function RecentCalls({ groupNames, onNavigate }: RecentCallsProps) {
     void Promise.all(
       missingIds.split(',').map((id) =>
         groupsClient.getGroup(id).then(
-          (group) => [id, group.name] as const,
-          () => [id, FORMER_GROUP] as const,
+          (group) => [id, { name: group.name, avatarUrl: group.avatarUrl ?? null }] as const,
+          () => [id, { name: FORMER_GROUP, avatarUrl: null }] as const,
         ),
       ),
     ).then((found) => {
@@ -127,13 +132,17 @@ export function RecentCalls({ groupNames, onNavigate }: RecentCallsProps) {
                   : call.startedBy
                 : null;
             const rowName = call.groupId
-              ? groupNames.get(call.groupId) ?? lookedUp.get(call.groupId) ?? '…'
+              ? groupNames.get(call.groupId) ?? lookedUp.get(call.groupId)?.name ?? '…'
               : (peerId ? contactNames.get(peerId) : undefined) ?? 'Direct call';
+            const groupAvatarUrl = call.groupId
+              ? groupAvatars?.get(call.groupId) ?? lookedUp.get(call.groupId)?.avatarUrl ?? null
+              : null;
             return (
               <RecentCallRow
                 key={call.callId}
                 item={item}
                 groupName={rowName}
+                groupAvatarUrl={groupAvatarUrl}
                 peerId={peerId}
                 onNavigate={onNavigate}
               />
@@ -153,12 +162,13 @@ export function RecentCalls({ groupNames, onNavigate }: RecentCallsProps) {
 export interface RecentCallRowProps {
   item: CallHistoryItemDto;
   groupName: string;
+  groupAvatarUrl?: string | null;
   peerId?: string | null;
   onNavigate: (path: string) => void;
 }
 
 /** One call. An open call leads to the call, an ended one to the group's chat (or calls page for 1:1). */
-export function RecentCallRow({ item, groupName, peerId, onNavigate }: RecentCallRowProps) {
+export function RecentCallRow({ item, groupName, groupAvatarUrl, peerId, onNavigate }: RecentCallRowProps) {
   const { call } = item;
   const line = describeHistoryItem(item);
   const isDirect = call.callScope === 'DIRECT' || !call.groupId;
@@ -171,7 +181,11 @@ export function RecentCallRow({ item, groupName, peerId, onNavigate }: RecentCal
       : callPath(call.callId);
   return (
     <li className="cu-call-group-row">
-      <Avatar id={avatarId} name={groupName} size={42} />
+      {isDirect ? (
+        <Avatar id={avatarId} name={groupName} size={42} />
+      ) : (
+        <GroupAvatar id={avatarId} name={groupName} avatarUrl={groupAvatarUrl} size={42} />
+      )}
       <button
         type="button"
         className="cu-call-group-name"

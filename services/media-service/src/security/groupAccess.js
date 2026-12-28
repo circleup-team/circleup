@@ -2,6 +2,12 @@ import { ChatServiceUnavailableError } from '../grpc/chatClient.js';
 import { GroupServiceUnavailableError } from '../grpc/groupClient.js';
 import { HttpError } from '../middleware/auth.js';
 
+/** Returns true when a group membership role is permitted to manage group-admin settings. */
+export function isGroupAdminRole(role) {
+  const normalized = typeof role === 'string' ? role.trim().toUpperCase() : '';
+  return normalized === 'OWNER' || normalized === 'ADMIN';
+}
+
 /**
  * Checks group membership through Group Service gRPC (IsMember) before a user reads or
  * changes data that belongs to a group.
@@ -23,6 +29,16 @@ export function createGroupAccess(groupClient) {
       }
       if (!role) {
         throw new HttpError(403, 'Forbidden', 'You are not a member of this group');
+      }
+      return role;
+    },
+    requireGroupMember(groupId, user) {
+      return this.requireMember(groupId, user);
+    },
+    async requireAdmin(groupId, user) {
+      const role = await this.requireMember(groupId, user);
+      if (!isGroupAdminRole(role)) {
+        throw new HttpError(403, 'Forbidden', 'Only group admins can manage the group profile photo');
       }
       return role;
     },
@@ -73,6 +89,12 @@ export function createAlbumAccess(groupClient, chatClient) {
   const groupAccess = createGroupAccess(groupClient);
   return {
     enforcing: true,
+    requireGroupMember(groupId, user) {
+      return groupAccess.requireMember(groupId, user);
+    },
+    requireAdmin(groupId, user) {
+      return groupAccess.requireAdmin(groupId, user);
+    },
     async requireMember(conversationId, user, { adding = false } = {}) {
       try {
         return await groupAccess.requireMember(conversationId, user);
@@ -105,6 +127,12 @@ export function createAlbumAccess(groupClient, chatClient) {
 export const noGroupAccessCheck = Object.freeze({
   enforcing: false,
   async requireMember() {
+    return null;
+  },
+  async requireGroupMember() {
+    return null;
+  },
+  async requireAdmin() {
     return null;
   },
 });

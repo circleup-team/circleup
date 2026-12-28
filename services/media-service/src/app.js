@@ -49,7 +49,7 @@ export function createApp({
     app.use(createPhotosRouter(photosService, groupAccess, albumsService));
   }
   if (avatarsService) {
-    app.use(createAvatarsRouter(avatarsService));
+    app.use(createAvatarsRouter(avatarsService, groupAccess));
   }
   if (chatAttachmentsService) {
     app.use(createChatAttachmentsRouter(chatAttachmentsService, chatAccess));

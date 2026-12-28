@@ -190,6 +190,47 @@ class GroupControllerTest {
     }
 
     @Test
+    void updateAndDeleteGroupAvatarEnforceRoleAndValidation() throws Exception {
+        UUID actorId = UUID.randomUUID();
+        UUID groupId = UUID.randomUUID();
+        String avatarUrl = "https://localhost:9443/api/v1/avatars/groups/" + groupId + "/" + UUID.randomUUID();
+        authenticate(actorId);
+
+        GroupResponse updated = new GroupResponse(
+                groupId, "Runners", UUID.randomUUID(), null, Map.of(), 3L, FIXED_INSTANT, FIXED_INSTANT, avatarUrl
+        );
+        when(groupService.updateGroupAvatar(eq(groupId), eq(new UpdateGroupAvatarRequest(avatarUrl)), eq(actorId)))
+                .thenReturn(updated);
+
+        mockMvc.perform(put("/api/groups/{groupId}/avatar", groupId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"avatarUrl\":\"" + avatarUrl + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.avatarUrl").value(avatarUrl));
+
+        GroupResponse cleared = new GroupResponse(
+                groupId, "Runners", UUID.randomUUID(), null, Map.of(), 3L, FIXED_INSTANT, FIXED_INSTANT, null
+        );
+        when(groupService.updateGroupAvatar(eq(groupId), eq(new UpdateGroupAvatarRequest(null)), eq(actorId)))
+                .thenReturn(cleared);
+
+        mockMvc.perform(delete("/api/groups/{groupId}/avatar", groupId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.avatarUrl").doesNotExist());
+
+        when(groupService.updateGroupAvatar(eq(groupId), any(UpdateGroupAvatarRequest.class), eq(actorId)))
+                .thenThrow(Status.PERMISSION_DENIED
+                        .withDescription("Only a group owner or admin can change the group profile photo")
+                        .asRuntimeException());
+
+        mockMvc.perform(put("/api/groups/{groupId}/avatar", groupId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"avatarUrl\":\"" + avatarUrl + "\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403));
+    }
+
+    @Test
     void deleteGroupReturnsNoContentAndMapsForbiddenTo403() throws Exception {
         UUID userId = UUID.randomUUID();
         UUID groupId = UUID.randomUUID();

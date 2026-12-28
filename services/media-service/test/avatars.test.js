@@ -4,20 +4,28 @@ import { after, before, beforeEach, describe, it } from 'node:test';
 import sharp from 'sharp';
 import { createApp } from '../src/app.js';
 import { AVATAR_SIZE_PX, createAvatarsService } from '../src/avatars/avatarsService.js';
+import { createAlbumAccess } from '../src/security/groupAccess.js';
 
 const USER_ID = '33333333-3333-3333-3333-333333333333';
 const OTHER_ID = '44444444-4444-4444-4444-444444444444';
+const OWNER_ID = '11111111-1111-4111-8111-111111111111';
+const ADMIN_ID = '22222222-2222-4222-8222-222222222222';
+const MEMBER_ID = '55555555-5555-4555-8555-555555555555';
+const GROUP_ID = '66666666-6666-4666-8666-666666666666';
 
-/** user_avatars and MinIO, kept in memory. */
+/** user_avatars, group_avatars, and MinIO, kept in memory. */
 function fakes() {
-  const rows = new Map();
+  const userRows = new Map();
+  const groupRows = new Map();
   const objects = new Map();
+  const rowsFor = (sql) => (sql.includes('group_avatars') ? groupRows : userRows);
   const query = async (sql, params = []) => {
+    const rows = rowsFor(sql);
     if (sql.startsWith('SELECT id FROM')) {
       return { rows: rows.has(params[0]) ? [{ id: rows.get(params[0]) }] : [] };
     }
     if (sql.startsWith('SELECT 1 FROM')) return { rows: rows.get(params[0]) === params[1] ? [{}] : [] };
-    if (sql.startsWith('INSERT INTO user_avatars')) rows.set(params[0], params[1]);
+    if (sql.startsWith('INSERT INTO')) rows.set(params[0], params[1]);
     if (sql.startsWith('DELETE FROM')) {
       const id = rows.get(params[0]);
       rows.delete(params[0]);
@@ -27,6 +35,12 @@ function fakes() {
   };
   return {
     objects,
+    groupRows,
+    roles: new Map([
+      [`${GROUP_ID}:${OWNER_ID}`, 'OWNER'],
+      [`${GROUP_ID}:${ADMIN_ID}`, 'ADMIN'],
+      [`${GROUP_ID}:${MEMBER_ID}`, 'MEMBER'],
+    ]),
     rules: { mediaEnabled: true, maxFileSizeMb: 1 },
     pool: { query, connect: async () => ({ query, release() {} }) },
     storage: {
@@ -55,8 +69,15 @@ describe('profile photos', () => {
       saveAvatar: (...args) => service('saveAvatar', ...args),
       getAvatar: (...args) => service('getAvatar', ...args),
       deleteAvatar: (...args) => service('deleteAvatar', ...args),
+      saveGroupAvatar: (...args) => service('saveGroupAvatar', ...args),
+      getGroupAvatar: (...args) => service('getGroupAvatar', ...args),
+      deleteGroupAvatar: (...args) => service('deleteGroupAvatar', ...args),
     };
-    server = http.createServer(createApp({ rulesService: {}, avatarsService }));
+    const groupAccess = createAlbumAccess(
+      { memberRole: async (groupId, userId) => state.roles.get(`${groupId}:${userId}`) ?? null },
+      { directParticipants: async () => ({ userIds: [OTHER_ID], canWrite: true }) }
+    );
+    server = http.createServer(createApp({ rulesService: {}, avatarsService, groupAccess }));
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
     baseUrl = `http://127.0.0.1:${server.address().port}`;
   });
@@ -130,5 +151,57 @@ describe('profile photos', () => {
     });
     await new Promise((resolve) => off.close(resolve));
     assert.equal(res.status, 404);
+  });
+
+  it('allows only group owners and admins to set, replace, or remove a group photo', async () => {
+    const png = await picture().png().toBuffer();
+
+    const uploadGroup = (userId, body = png) =>
+      fetch(`${baseUrl}/api/v1/avatars/groups/${GROUP_ID}`, {
+        method: 'PUT',
+        headers: as(userId, { 'Content-Type': 'image/png' }),
+        body,
+      });
+
+    // Regular member and outsider cannot set a group profile photo.
+    assert.equal((await uploadGroup(MEMBER_ID)).status, 403);
+    assert.equal((await uploadGroup(OTHER_ID)).status, 403);
+    assert.equal(state.objects.size, 0);
+
+    // Group owner can set it, and any group member (not an outsider) can view it.
+    const savedByOwner = await uploadGroup(OWNER_ID);
+    assert.equal(savedByOwner.status, 200);
+    const { path: firstPath } = await savedByOwner.json();
+    assert.match(firstPath, new RegExp(`^/api/v1/avatars/groups/${GROUP_ID}/[0-9a-f-]{36}$`));
+
+    const seenByMember = await fetch(baseUrl + firstPath, { headers: as(MEMBER_ID) });
+    assert.equal(seenByMember.status, 200);
+    assert.equal(seenByMember.headers.get('content-type'), 'image/jpeg');
+    const seenByOutsider = await fetch(baseUrl + firstPath, { headers: as(OTHER_ID) });
+    assert.equal(seenByOutsider.status, 403);
+
+    // Regular member cannot delete the group photo set by the owner/admin.
+    const deletedByMember = await fetch(`${baseUrl}/api/v1/avatars/groups/${GROUP_ID}`, {
+      method: 'DELETE',
+      headers: as(MEMBER_ID),
+    });
+    assert.equal(deletedByMember.status, 403);
+    assert.equal((await fetch(baseUrl + firstPath, { headers: as(MEMBER_ID) })).status, 200);
+
+    // Group admin can replace the group photo and remove it cleanly.
+    const savedByAdmin = await uploadGroup(ADMIN_ID);
+    assert.equal(savedByAdmin.status, 200);
+    const { path: secondPath } = await savedByAdmin.json();
+    assert.equal(state.objects.size, 1);
+    assert.equal((await fetch(baseUrl + firstPath, { headers: as(MEMBER_ID) })).status, 404);
+    assert.equal((await fetch(baseUrl + secondPath, { headers: as(MEMBER_ID) })).status, 200);
+
+    const deletedByAdmin = await fetch(`${baseUrl}/api/v1/avatars/groups/${GROUP_ID}`, {
+      method: 'DELETE',
+      headers: as(ADMIN_ID),
+    });
+    assert.equal(deletedByAdmin.status, 204);
+    assert.equal(state.objects.size, 0);
+    assert.equal((await fetch(baseUrl + secondPath, { headers: as(MEMBER_ID) })).status, 404);
   });
 });

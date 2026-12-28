@@ -150,6 +150,91 @@ class GroupServiceTest {
     }
 
     @Test
+    void updateGroupAvatarAllowsOwnerAndAdminButRejectsRegularMemberNonMemberAndInvalidUrls() {
+        UUID groupId = UUID.randomUUID();
+        UUID ownerId = UUID.randomUUID();
+        UUID adminId = UUID.randomUUID();
+        UUID memberId = UUID.randomUUID();
+        UUID outsiderId = UUID.randomUUID();
+        String avatarPath = "/api/v1/avatars/groups/" + groupId + "/" + UUID.randomUUID();
+        String fullAvatarUrl = "https://localhost:9443" + avatarPath;
+
+        GroupEntity group = new GroupEntity("Goa Trip", ownerId, null, Map.of());
+        group.setId(groupId);
+
+        when(groupRepository.findById(groupId)).thenReturn(Optional.of(group));
+        when(groupRepository.save(any(GroupEntity.class))).thenAnswer(inv -> inv.getArgument(0, GroupEntity.class));
+        when(groupMemberRepository.countByGroupId(groupId)).thenReturn(3L);
+        when(groupMemberRepository.findByGroupIdAndUserId(groupId, adminId))
+                .thenReturn(Optional.of(new GroupMemberEntity(groupId, adminId, GroupRole.ADMIN)));
+        when(groupMemberRepository.findByGroupIdAndUserId(groupId, memberId))
+                .thenReturn(Optional.of(new GroupMemberEntity(groupId, memberId, GroupRole.MEMBER)));
+        when(groupMemberRepository.findByGroupIdAndUserId(groupId, outsiderId))
+                .thenReturn(Optional.empty());
+
+        GroupResponse savedByOwner = groupService.updateGroupAvatar(
+                groupId,
+                new UpdateGroupAvatarRequest(fullAvatarUrl),
+                ownerId
+        );
+        assertThat(savedByOwner.avatarUrl()).isEqualTo(fullAvatarUrl);
+
+        GroupResponse clearedByAdmin = groupService.updateGroupAvatar(
+                groupId,
+                new UpdateGroupAvatarRequest(null),
+                adminId
+        );
+        assertThat(clearedByAdmin.avatarUrl()).isNull();
+
+        GroupResponse savedByAdmin = groupService.updateGroupAvatar(
+                groupId,
+                new UpdateGroupAvatarRequest(avatarPath),
+                adminId
+        );
+        assertThat(savedByAdmin.avatarUrl()).isEqualTo(avatarPath);
+
+        assertThatThrownBy(() -> groupService.updateGroupAvatar(
+                groupId,
+                new UpdateGroupAvatarRequest(fullAvatarUrl),
+                memberId
+        ))
+                .isInstanceOf(StatusRuntimeException.class)
+                .extracting(ex -> ((StatusRuntimeException) ex).getStatus().getCode())
+                .isEqualTo(Status.Code.PERMISSION_DENIED);
+
+        assertThatThrownBy(() -> groupService.updateGroupAvatar(
+                groupId,
+                new UpdateGroupAvatarRequest(null),
+                memberId
+        ))
+                .isInstanceOf(StatusRuntimeException.class)
+                .extracting(ex -> ((StatusRuntimeException) ex).getStatus().getCode())
+                .isEqualTo(Status.Code.PERMISSION_DENIED);
+
+        assertThatThrownBy(() -> groupService.updateGroupAvatar(
+                groupId,
+                new UpdateGroupAvatarRequest(fullAvatarUrl),
+                outsiderId
+        ))
+                .isInstanceOf(StatusRuntimeException.class)
+                .extracting(ex -> ((StatusRuntimeException) ex).getStatus().getCode())
+                .isEqualTo(Status.Code.PERMISSION_DENIED);
+
+        assertThatThrownBy(() -> groupService.updateGroupAvatar(
+                groupId,
+                new UpdateGroupAvatarRequest("https://evil.example/avatar.jpg"),
+                adminId
+        )).isInstanceOf(IllegalArgumentException.class);
+
+        String otherGroupAvatar = "/api/v1/avatars/groups/" + UUID.randomUUID() + "/" + UUID.randomUUID();
+        assertThatThrownBy(() -> groupService.updateGroupAvatar(
+                groupId,
+                new UpdateGroupAvatarRequest(otherGroupAvatar),
+                ownerId
+        )).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void deleteGroupDeletesForOwnerAndRejectsNonOwner() {
         UUID ownerId = UUID.randomUUID();
         UUID nonOwnerId = UUID.randomUUID();
