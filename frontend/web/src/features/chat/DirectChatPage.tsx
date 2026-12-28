@@ -167,9 +167,21 @@ export function DirectChatPage({
 
   const openView = (next: DirectChatView) => onNavigate?.(directChatPath(conversationId, next));
 
-  function backTo(previous: DirectChatView) {
-    if (router) router.back(directChatPath(conversationId, previous));
-    else openView(previous);
+  function backToChat() {
+    const chatPath = directChatPath(conversationId, 'chat');
+    if (router) {
+      router.back(chatPath, {
+        onlyIfFrom: (from) => from === chatPath || from === '/groups',
+      });
+    } else {
+      openView('chat');
+    }
+  }
+
+  function backToInfo() {
+    const infoPath = directChatPath(conversationId, 'info');
+    if (router) router.back(infoPath, { onlyIfFrom: infoPath });
+    else openView('info');
   }
 
   async function toggleMute() {
@@ -260,7 +272,7 @@ export function DirectChatPage({
         contact={contact}
         callingType={callingType}
         onCall={directCallsAvailable ? (type) => void handleStartCall(type) : undefined}
-        onBack={() => backTo('chat')}
+        onBack={backToChat}
         onOpenChat={() => openView('chat')}
         onOpenSection={
           isFlagOn('FEATURE_DIRECT_CARDS')
@@ -284,7 +296,7 @@ export function DirectChatPage({
           <SectionHeader
             title={SECTION_TITLES[view]}
             groupName={peerName}
-            onBack={() => backTo('info')}
+            onBack={backToInfo}
           />
           <div className="cu-page-scroll">
             <div className="cu-page-inner">

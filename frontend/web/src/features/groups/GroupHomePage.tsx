@@ -200,9 +200,22 @@ export function GroupHomePage({
     onTabChange?.(tab);
   }
 
-  function backTo(tab: GroupTabId) {
-    if (router) router.back(groupTabPath(groupId, tab));
-    else onTabChange?.(tab);
+  function backToChat() {
+    const chatPath = groupTabPath(groupId, 'chat');
+    const overviewPath = groupTabPath(groupId, 'overview');
+    if (router) {
+      router.back(chatPath, {
+        onlyIfFrom: (from) => from === chatPath || from === overviewPath || from === '/groups',
+      });
+    } else {
+      onTabChange?.('chat');
+    }
+  }
+
+  function backToInfo() {
+    const infoPath = groupTabPath(groupId, 'info');
+    if (router) router.back(infoPath, { onlyIfFrom: infoPath });
+    else onTabChange?.('info');
   }
 
   function refreshGroupData() {
@@ -611,7 +624,7 @@ export function GroupHomePage({
             }
             infoOpen={infoOpen}
             onBack={onBackToGroups}
-            onToggleInfo={() => (infoOpen ? backTo('chat') : openTab('info'))}
+            onToggleInfo={() => (infoOpen ? backToChat() : openTab('info'))}
             onSearch={() => setSearchOpen((open) => !open)}
             call={groupCall}
             callPicker={groupCall?.picker}
@@ -620,7 +633,7 @@ export function GroupHomePage({
           <SectionHeader
             title={SECTION_TITLES[activeTab as keyof typeof SECTION_TITLES]}
             groupName={group.name}
-            onBack={() => backTo('info')}
+            onBack={backToInfo}
           />
         )}
 
@@ -675,7 +688,7 @@ export function GroupHomePage({
           problem={problem}
           presence={presence}
           pendingInvites={invites.filter((inv) => inv.status === 'PENDING').length}
-          onClose={() => backTo('chat')}
+          onClose={backToChat}
           onSearch={() => {
             openTab('chat');
             setSearchOpen(true);

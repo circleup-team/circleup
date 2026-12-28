@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   RouterContext,
+  shouldPopHistory,
+  type BackOptions,
   type NavigateOptions,
   type RouterContextValue,
 } from './routerContext.ts';
@@ -61,8 +63,9 @@ export function RouterProvider({ initialPath, children }: RouterProviderProps) {
   }, []);
 
   const back = useCallback(
-    (fallback: string) => {
-      if (window.history.state?.from) window.history.back();
+    (fallback: string, options?: BackOptions) => {
+      const from = typeof window !== 'undefined' ? (window.history.state as { from?: unknown } | null)?.from : undefined;
+      if (shouldPopHistory(from, options?.onlyIfFrom)) window.history.back();
       else navigate(fallback, { replace: true });
     },
     [navigate]

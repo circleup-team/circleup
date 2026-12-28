@@ -1,7 +1,7 @@
 import { AppRouteView } from './app/AppRouteView.tsx';
 import { RouterProvider } from './app/router.tsx';
 import { useRouter } from './app/routerContext.ts';
-import { matchRoute, NAV_ITEMS } from './app/routes.tsx';
+import { isWorkspaceFillRoute, matchRoute, NAV_ITEMS } from './app/routes.tsx';
 import { AppLayout } from './components/layout/index.ts';
 import { ToastProvider } from './components/ui/index.ts';
 import { CallsProvider } from './features/calls/index.ts';
@@ -24,10 +24,7 @@ function WebShell() {
           currentPath={currentPath}
           onNavigate={navigate}
           onBack={back}
-          fill={
-        matched?.route.id.startsWith('groups-detail') ||
-        matched?.route.id.startsWith('chats-direct')
-      }
+          fill={isWorkspaceFillRoute(matched?.route.id)}
           sidebar={
             isAuthenticated ? (
               <GroupSidebar
