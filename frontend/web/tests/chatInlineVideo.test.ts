@@ -190,3 +190,17 @@ test('staged MP4 video renders staged thumbnail preview and Photo / video attach
   assert.match(html, /holiday\.mp4/);
   assert.match(html, /Video · /);
 });
+
+test('media default max file size supports 100 MB video uploads and poster fallback', async () => {
+  const { MEDIA_RULES_CONFIG } = await vite.ssrLoadModule('/src/features/admin/serviceRules.ts');
+  assert.equal(MEDIA_RULES_CONFIG.defaults.maxFileSizeMb, 100);
+
+  const largeVideoHtml = await renderAttachment({
+    ...baseAttachment,
+    attachmentId: 'att-large',
+    fileName: 'long-trip.mp4',
+    sizeBytes: 50 * 1024 * 1024,
+  });
+  assert.match(largeVideoHtml, /cu-chat-video-frame/);
+  assert.match(largeVideoHtml, /50\.0 MB · MP4/);
+});

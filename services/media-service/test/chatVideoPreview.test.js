@@ -3,7 +3,7 @@ import http from 'node:http';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import sharp from 'sharp';
 import { createApp } from '../src/app.js';
-import { createChatAttachmentsService } from '../src/chatAttachments/chatAttachmentsService.js';
+import { createChatAttachmentsService, MAX_CHAT_UPLOAD_MB } from '../src/chatAttachments/chatAttachmentsService.js';
 import { HttpError } from '../src/middleware/auth.js';
 
 const GROUP_ID = '11111111-1111-4111-8111-111111111111';
@@ -33,7 +33,7 @@ describe('preview pictures of chat videos', () => {
     };
     const chatAttachmentsService = createChatAttachmentsService({
       pool,
-      rulesService: { getEffectiveRules: async () => ({ mediaEnabled: true, maxFileSizeMb: 25 }) },
+      rulesService: { getEffectiveRules: async () => ({ mediaEnabled: true, maxFileSizeMb: 100 }) },
       storage: {
         putObjectBuffer: async (key, buffer) => objects.set(key, buffer),
         getObjectBuffer: async (key) => objects.get(key),
@@ -89,5 +89,9 @@ describe('preview pictures of chat videos', () => {
     assert.equal((await add(url, Buffer.alloc(2 * 1024 * 1024 + 1))).status, 413);
     assert.equal((await add(url, await picture('jpeg'))).status, 204);
     assert.equal((await add((await send('notes.pdf', 'application/pdf')).url, await picture('jpeg'))).status, 400);
+  });
+
+  it('supports chat video uploads up to 100 MB', () => {
+    assert.equal(MAX_CHAT_UPLOAD_MB, 100);
   });
 });

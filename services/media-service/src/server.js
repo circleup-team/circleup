@@ -52,6 +52,9 @@ async function main() {
   }
 
   const rulesCache = createRulesCache(redisClient);
+  if (executed.length > 0) {
+    await rulesCache.invalidate('GLOBAL', 'GLOBAL');
+  }
   const albumCache = createAlbumCache(redisClient);
   const rulesService = createRulesService({ pool, cache: rulesCache });
   const albumsService = createAlbumsService({ pool, rulesService, storage, albumCache });

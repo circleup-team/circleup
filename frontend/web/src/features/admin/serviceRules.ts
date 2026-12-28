@@ -402,7 +402,7 @@ export const MEDIA_RULES_CONFIG: ServiceRulesConfig<MediaRuleKey> = {
   ],
   defaults: {
     mediaEnabled: true,
-    maxFileSizeMb: 10,
+    maxFileSizeMb: 100,
     maxAlbumsPerGroup: 20,
     maxItemsPerAlbum: 100,
   },
