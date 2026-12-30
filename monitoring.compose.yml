@@ -18,6 +18,10 @@ services:
       - "127.0.0.1:3000:3000"
     environment:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD for first startup}
+      # CI dashboard: install the GitHub data source plugin (needs Grafana 11.6.7 or newer).
+      GF_INSTALL_PLUGINS: grafana-github-datasource 2.13.0
+      # Read-only GitHub token, set in the untracked .env on the machine. Empty is allowed.
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
     volumes:
       - ./infra/monitoring/provisioning:/etc/grafana/provisioning:ro
       - ./infra/monitoring/dashboards:/etc/grafana/circleup:ro

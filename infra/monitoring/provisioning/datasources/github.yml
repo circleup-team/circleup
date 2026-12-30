@@ -1,0 +1,13 @@
+# GitHub data source for the CI dashboard (plugin: grafana-github-datasource).
+# The token is NOT stored here. Grafana replaces ${GITHUB_TOKEN} with the value of the
+# environment variable of the same name when it starts (see monitoring.compose.yml).
+# Use a fine-grained token with read-only access to public repositories only.
+apiVersion: 1
+datasources:
+  - name: CircleUp GitHub
+    uid: circleup-github
+    type: grafana-github-datasource
+    jsonData:
+      selectedAuthType: personal-access-token
+    secureJsonData:
+      accessToken: ${GITHUB_TOKEN}
