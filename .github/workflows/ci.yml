@@ -1,14 +1,16 @@
 # CircleUp CI: one workflow, one graph.
 #
 # Stage 1 (parallel): lint, secrets, SAST, deps/config, workflow security
-# Stage 2 (parallel): build and test (backend, web, media/expense)
-# Stage 3:            summary table
-# Stage 4:            CI gate (the single result that says pass or fail)
+# Stage 2 (parallel): build and test (backend, web, media/expense), build and scan the 9 images
+# Stage 3:            push images to GHCR (main only, after everything above passed)
+# Stage 4:            summary table
+# Stage 5:            CI gate (the single result that says pass or fail)
 #
 # Rules used in this file (and why):
 #  - Every third-party action is pinned to a full commit SHA, so a moved tag
 #    cannot swap in different code (the March 2026 Trivy incident did exactly that).
-#  - Permissions are read-only. No job here can write to the repo or registry.
+#  - Permissions are read-only everywhere except job "Image push", which alone gets
+#    packages: write, and only runs on main. Pull requests can never publish an image.
 #  - Every job has a name (shows in the graph) and a timeout (a stuck job cannot burn minutes).
 #  - Job "Maven Multi-Module Compile" keeps its exact name: it is a required check on main.
 name: CI
@@ -377,7 +379,127 @@ jobs:
           npm ci
           npm test
 
-  # ------------------------------------------------------------ Stage 3: summary
+  # ------------------------------------------------- Stage 2b: build and scan images
+  image-scan:
+    name: Image scan (${{ matrix.service }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false   # one broken service must not hide the other eight
+      matrix:
+        service:
+          - auth-service
+          - call-service
+          - chat-service
+          - events-service
+          - expense-service
+          - group-service
+          - location-service
+          - media-service
+          - payment-service
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false   # do not leave the token in .git/config
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build image (not pushed)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: services/${{ matrix.service }}/Dockerfile
+          push: false   # nothing leaves this runner
+          load: true    # keep the image on the runner so Trivy can scan it
+          tags: circleup-ci/${{ matrix.service }}:ci
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+      - name: Trivy image scan (report only for now)
+        # Same pinned commit as the filesystem scan above.
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: circleup-ci/${{ matrix.service }}:ci
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true   # skip findings that have no fix yet: nothing to act on
+          exit-code: '0'         # report only. Switch to '1' once the findings are reviewed.
+          format: table
+          output: trivy-image-${{ matrix.service }}.txt
+      - name: Show report in the run summary
+        env:
+          SERVICE: ${{ matrix.service }}
+        run: |
+          {
+            echo "### Image scan: ${SERVICE}"
+            echo '```'
+            cat "trivy-image-${SERVICE}.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: image-scan-${{ matrix.service }}
+          path: trivy-image-${{ matrix.service }}.txt
+          retention-days: 14
+
+  # ------------------------------------------------------------ Stage 3: push images
+  image-push:
+    name: Image push (${{ matrix.service }})
+    # Only on main, and only when the checks above are green.
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    needs:
+      - image-scan
+      - secrets
+      - deps-config
+      - backend
+      - web
+      - media-expense
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write   # the only write permission in this file
+    strategy:
+      fail-fast: false
+      matrix:
+        service:
+          - auth-service
+          - call-service
+          - chat-service
+          - events-service
+          - expense-service
+          - group-service
+          - location-service
+          - media-service
+          - payment-service
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false   # do not leave the token in .git/config
+      - name: Short commit id
+        id: vars
+        run: echo "sha=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push (reuses the cache from the scan job)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: services/${{ matrix.service }}/Dockerfile
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository }}/${{ matrix.service }}:${{ steps.vars.outputs.sha }}
+            ghcr.io/${{ github.repository }}/${{ matrix.service }}:main
+          cache-from: type=gha,scope=${{ matrix.service }}
+
+  # ------------------------------------------------------------ Stage 4: summary
   summary:
     name: Summary
     if: always()   # run even when something failed, so the table always appears
@@ -394,6 +516,8 @@ jobs:
       - backend
       - web
       - media-expense
+      - image-scan
+      - image-push
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -412,6 +536,8 @@ jobs:
           R_BACKEND: ${{ needs.backend.result }}
           R_WEB: ${{ needs.web.result }}
           R_MEDIA: ${{ needs.media-expense.result }}
+          R_IMG_SCAN: ${{ needs.image-scan.result }}
+          R_IMG_PUSH: ${{ needs.image-push.result }}
         run: |
           row() { echo "| $1 | $2 | $3 |"; }
           {
@@ -431,11 +557,13 @@ jobs:
             row "Build and test" "Maven (backend)" "$R_BACKEND"
             row "Build and test" "npm (web)" "$R_WEB"
             row "Build and test" "Media and Expense tests" "$R_MEDIA"
+            row "Images" "Build + Trivy scan (9 services)" "$R_IMG_SCAN"
+            row "Images" "Push to GHCR (main only)" "$R_IMG_PUSH"
             echo
             echo "Logs: see Artifacts at the bottom of this run page."
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # --------------------------------------------------------------- Stage 4: gate
+  # --------------------------------------------------------------- Stage 5: gate
   ci-gate:
     name: CI gate
     if: always()
@@ -453,6 +581,8 @@ jobs:
       - backend
       - web
       - media-expense
+      - image-scan
+      - image-push
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
