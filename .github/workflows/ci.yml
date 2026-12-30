@@ -1,3 +1,16 @@
+# CircleUp CI: one workflow, one graph.
+#
+# Stage 1 (parallel): lint, secrets, SAST, deps/config, workflow security
+# Stage 2 (parallel): build and test (backend, web, media/expense)
+# Stage 3:            summary table
+# Stage 4:            CI gate (the single result that says pass or fail)
+#
+# Rules used in this file (and why):
+#  - Every third-party action is pinned to a full commit SHA, so a moved tag
+#    cannot swap in different code (the March 2026 Trivy incident did exactly that).
+#  - Permissions are read-only. No job here can write to the repo or registry.
+#  - Every job has a name (shows in the graph) and a timeout (a stuck job cannot burn minutes).
+#  - Job "Maven Multi-Module Compile" keeps its exact name: it is a required check on main.
 name: CI
 
 on:
@@ -15,51 +28,268 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-jobs:
-  backend:
-    name: Maven Multi-Module Compile
-    runs-on: ubuntu-latest
+defaults:
+  run:
+    shell: bash   # bash runs with -e -o pipefail, so a failing command in a pipe fails the step
 
+jobs:
+  # ---------------------------------------------------------------- Stage 1: lint
+  lint-web:
+    name: Lint web (Oxlint)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend/web
     steps:
       - name: Checkout repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false   # do not leave the token in .git/config
+      - name: Set up Node.js (LTS)
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "lts/*"
+          cache: npm
+          cache-dependency-path: frontend/web/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Oxlint (ratchet)
+        # Today Oxlint reports 0 errors and 16 warnings. --max-warnings 16 fails the job if
+        # anyone ADDS a warning. When you fix some, lower this number (a "ratchet").
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/reports"
+          npx oxlint --max-warnings 16 2>&1 | tee "$GITHUB_WORKSPACE/reports/oxlint.log"
+      - name: Upload log
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: log-lint-web
+          path: reports/
+          retention-days: 14
 
+  lint-docker:
+    name: Lint Dockerfiles (Hadolint)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false   # do not leave the token in .git/config
+      - name: Install Hadolint (checksum verified)
+        # The SHA-256 below is the hash of the v2.19.0 binary as downloaded when this
+        # file was written. If the download ever differs, the job stops.
+        run: |
+          curl -sSfL -o hadolint https://github.com/hadolint/hadolint/releases/download/v2.19.0/hadolint-linux-x86_64
+          echo "be87c92c3ffa61ebaaa241784b133250fdc024f3c15c3b86a02137d967af599c  hadolint" | sha256sum -c -
+          chmod +x hadolint
+      - name: Hadolint (fails on errors only)
+        # Today: 7x DL3008 (warning, pin apt versions) and 2x DL3066 (info). None is an error.
+        # Warnings stay visible in the log and artifact but do not block the PR.
+        run: |
+          mkdir -p reports
+          ./hadolint --failure-threshold error services/*/Dockerfile 2>&1 | tee reports/hadolint.log
+      - name: Upload log
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: log-lint-docker
+          path: reports/
+          retention-days: 14
+
+  lint-shell:
+    name: Lint shell scripts (ShellCheck)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false   # do not leave the token in .git/config
+      - name: ShellCheck
+        # Today: 4 scripts, 0 findings, so this is fully blocking.
+        run: |
+          command -v shellcheck >/dev/null || sudo apt-get install -y --no-install-recommends shellcheck
+          mkdir -p reports
+          git ls-files '*.sh' | xargs shellcheck 2>&1 | tee reports/shellcheck.log
+      - name: Upload log
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: log-lint-shell
+          path: reports/
+          retention-days: 14
+
+  lint-yaml:
+    name: Lint YAML (yamllint)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false   # do not leave the token in .git/config
+      - name: yamllint
+        # "relaxed" preset, line length off. Style findings are warnings (do not block);
+        # only real syntax errors fail the job.
+        run: |
+          mkdir -p reports
+          git ls-files '*.yml' '*.yaml' | xargs pipx run --spec yamllint==1.38.0 yamllint \
+            -d "{extends: relaxed, rules: {line-length: disable}}" 2>&1 | tee reports/yamllint.log
+      - name: Upload log
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: log-lint-yaml
+          path: reports/
+          retention-days: 14
+
+  lint-python:
+    name: Lint Python (Ruff, report only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false   # do not leave the token in .git/config
+      - name: Ruff
+        # Today: 3 findings in infra/apisix/*.py (2 import order, 1 unused import).
+        # --exit-zero = report only. Fix the 3 findings in a small PR, then remove --exit-zero.
+        run: |
+          mkdir -p reports
+          git ls-files '*.py' | xargs pipx run --spec ruff==0.17.8 ruff check --exit-zero 2>&1 | tee reports/ruff.log
+      - name: Upload log
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: log-lint-python
+          path: reports/
+          retention-days: 14
+
+  # ------------------------------------------------------------ Stage 1: security
+  secrets:
+    name: Secrets (Gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository (full history)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false   # do not leave the token in .git/config
+          fetch-depth: 0   # scan the whole git history, not just the diff
+      - name: Install Gitleaks (checksum verified)
+        # Hash is from the release's own gitleaks_8.30.1_checksums.txt.
+        run: |
+          curl -sSfL -o gitleaks.tar.gz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf gitleaks.tar.gz gitleaks
+      - name: Gitleaks
+        run: |
+          mkdir -p reports
+          ./gitleaks git . --redact --exit-code 1 2>&1 | tee reports/gitleaks.log
+      - name: Upload log
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: log-secrets
+          path: reports/
+          retention-days: 14
+
+  sast:
+    name: SAST (Semgrep)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container:
+      image: semgrep/semgrep   # unchanged from security.yml; pin by digest in a later hardening PR
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false   # do not leave the token in .git/config
+      - name: Semgrep
+        run: semgrep ci
+        env:
+          SEMGREP_RULES: "p/default p/java p/javascript p/secrets p/docker"
+
+  deps-config:
+    name: Deps and config (Trivy)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false   # do not leave the token in .git/config
+      - name: Trivy filesystem scan
+        # Pinned to the COMMIT of v0.36.0 (git ls-remote ... v0.36.0^{} = ed142fd...).
+        # Safe versions per Aqua's advisory GHSA-69fq-xp46-6x23 are 0.35.0 and newer.
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scanners: vuln,misconfig,secret
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+
+  workflows:
+    name: Workflows (actionlint, zizmor)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false   # do not leave the token in .git/config
+      - name: actionlint
+        uses: raven-actions/actionlint@b2c081142d48083ced1b35912160cab58b91b816 # v2.3.0
+      - name: zizmor (advisory)
+        # Report only, as in security.yml. Make it blocking once the workflows are clean.
+        run: pipx run --spec zizmor==1.34.0 zizmor --no-exit-codes .github/workflows/
+
+  # ------------------------------------------------------- Stage 2: build and test
+  backend:
+    name: Maven Multi-Module Compile   # DO NOT RENAME: required check on main
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false   # do not leave the token in .git/config
       - name: Set up JDK 21 (Temurin)
         uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           java-version: "21"
           distribution: "temurin"
           cache: "maven"
-
       - name: Run Maven tests across all modules
         run: mvn -B test
 
   web:
+    name: Web build and test
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: frontend/web
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-
+        with:
+          persist-credentials: false   # do not leave the token in .git/config
       - name: Set up Node.js (LTS)
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "lts/*"
-          cache: "npm"
+          cache: npm
           cache-dependency-path: frontend/web/package-lock.json
-
       - name: Install dependencies
         run: npm ci
-
       - name: Typecheck (if configured)
         run: npm run typecheck --if-present
-
       - name: Build
         run: npm run build
-
       - name: Run tests (if configured)
         run: npm run test --if-present
 
@@ -99,6 +329,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false   # do not leave the token in .git/config
       - name: Set up Node.js (LTS)
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
@@ -144,3 +376,91 @@ jobs:
         run: |
           npm ci
           npm test
+
+  # ------------------------------------------------------------ Stage 3: summary
+  summary:
+    name: Summary
+    if: always()   # run even when something failed, so the table always appears
+    needs:
+      - lint-web
+      - lint-docker
+      - lint-shell
+      - lint-yaml
+      - lint-python
+      - secrets
+      - sast
+      - deps-config
+      - workflows
+      - backend
+      - web
+      - media-expense
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Write summary table
+        # Results go through env: variables, never pasted into the script text.
+        env:
+          R_LINT_WEB: ${{ needs.lint-web.result }}
+          R_LINT_DOCKER: ${{ needs.lint-docker.result }}
+          R_LINT_SHELL: ${{ needs.lint-shell.result }}
+          R_LINT_YAML: ${{ needs.lint-yaml.result }}
+          R_LINT_PYTHON: ${{ needs.lint-python.result }}
+          R_SECRETS: ${{ needs.secrets.result }}
+          R_SAST: ${{ needs.sast.result }}
+          R_DEPS: ${{ needs.deps-config.result }}
+          R_WORKFLOWS: ${{ needs.workflows.result }}
+          R_BACKEND: ${{ needs.backend.result }}
+          R_WEB: ${{ needs.web.result }}
+          R_MEDIA: ${{ needs.media-expense.result }}
+        run: |
+          row() { echo "| $1 | $2 | $3 |"; }
+          {
+            echo "## CircleUp CI summary"
+            echo
+            echo "| Stage | Tool | Result |"
+            echo "| --- | --- | --- |"
+            row "Lint" "Oxlint (web)" "$R_LINT_WEB"
+            row "Lint" "Hadolint (Dockerfiles)" "$R_LINT_DOCKER"
+            row "Lint" "ShellCheck (scripts)" "$R_LINT_SHELL"
+            row "Lint" "yamllint (YAML)" "$R_LINT_YAML"
+            row "Lint" "Ruff (Python, report only)" "$R_LINT_PYTHON"
+            row "Security" "Gitleaks (secrets)" "$R_SECRETS"
+            row "Security" "Semgrep (SAST)" "$R_SAST"
+            row "Security" "Trivy (deps, config)" "$R_DEPS"
+            row "Security" "actionlint, zizmor (workflows)" "$R_WORKFLOWS"
+            row "Build and test" "Maven (backend)" "$R_BACKEND"
+            row "Build and test" "npm (web)" "$R_WEB"
+            row "Build and test" "Media and Expense tests" "$R_MEDIA"
+            echo
+            echo "Logs: see Artifacts at the bottom of this run page."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # --------------------------------------------------------------- Stage 4: gate
+  ci-gate:
+    name: CI gate
+    if: always()
+    needs:
+      - summary
+      - lint-web
+      - lint-docker
+      - lint-shell
+      - lint-yaml
+      - lint-python
+      - secrets
+      - sast
+      - deps-config
+      - workflows
+      - backend
+      - web
+      - media-expense
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail if any job failed or was cancelled
+        # "skipped" is allowed on purpose; failure and cancelled are not.
+        if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+        run: |
+          echo "At least one job failed or was cancelled. See the Summary job."
+          exit 1
+      - name: All good
+        run: echo "All jobs passed or were skipped."
