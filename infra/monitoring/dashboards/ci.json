@@ -1,0 +1,913 @@
+{
+  "uid": "circleup-ci",
+  "title": "CircleUp / CI",
+  "description": "GitHub Actions runs for the repository set in the variables. Data comes from the GitHub data source.",
+  "schemaVersion": 39,
+  "version": 3,
+  "refresh": "5m",
+  "time": {
+    "from": "now-7d",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "tags": [
+    "circleup",
+    "ci"
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "owner",
+        "label": "Owner",
+        "type": "textbox",
+        "query": "circleup-team",
+        "current": {
+          "text": "circleup-team",
+          "value": "circleup-team"
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "circleup-team",
+            "value": "circleup-team"
+          }
+        ]
+      },
+      {
+        "name": "repo",
+        "label": "Repository",
+        "type": "textbox",
+        "query": "circleup",
+        "current": {
+          "text": "circleup",
+          "value": "circleup"
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "circleup",
+            "value": "circleup"
+          }
+        ]
+      },
+      {
+        "name": "branch",
+        "label": "Branch",
+        "type": "textbox",
+        "query": "main",
+        "current": {
+          "text": "main",
+          "value": "main"
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "main",
+            "value": "main"
+          }
+        ]
+      },
+      {
+        "name": "workflow",
+        "label": "Workflow file",
+        "type": "textbox",
+        "query": "ci.yml",
+        "current": {
+          "text": "ci.yml",
+          "value": "ci.yml"
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "ci.yml",
+            "value": "ci.yml"
+          }
+        ]
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Runs in range",
+      "datasource": {
+        "type": "grafana-github-datasource",
+        "uid": "circleup-github"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-github-datasource",
+            "uid": "circleup-github"
+          },
+          "queryType": "Workflow_Runs",
+          "owner": "$owner",
+          "repository": "$repo",
+          "options": {
+            "branch": "$branch",
+            "workflow": "$workflow"
+          }
+        }
+      ],
+      "transformations": [],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "count"
+          ],
+          "fields": "/^id$/",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto",
+        "justifyMode": "center"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "mappings": []
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Passed",
+      "datasource": {
+        "type": "grafana-github-datasource",
+        "uid": "circleup-github"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-github-datasource",
+            "uid": "circleup-github"
+          },
+          "queryType": "Workflow_Runs",
+          "owner": "$owner",
+          "repository": "$repo",
+          "options": {
+            "branch": "$branch",
+            "workflow": "$workflow"
+          }
+        }
+      ],
+      "transformations": [
+        {
+          "id": "filterByValue",
+          "options": {
+            "type": "include",
+            "match": "all",
+            "filters": [
+              {
+                "fieldName": "conclusion",
+                "config": {
+                  "id": "equal",
+                  "options": {
+                    "value": "success"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "count"
+          ],
+          "fields": "/^id$/",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto",
+        "justifyMode": "center"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "green"
+          },
+          "mappings": []
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Failed",
+      "datasource": {
+        "type": "grafana-github-datasource",
+        "uid": "circleup-github"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-github-datasource",
+            "uid": "circleup-github"
+          },
+          "queryType": "Workflow_Runs",
+          "owner": "$owner",
+          "repository": "$repo",
+          "options": {
+            "branch": "$branch",
+            "workflow": "$workflow"
+          }
+        }
+      ],
+      "transformations": [
+        {
+          "id": "filterByValue",
+          "options": {
+            "type": "include",
+            "match": "all",
+            "filters": [
+              {
+                "fieldName": "conclusion",
+                "config": {
+                  "id": "equal",
+                  "options": {
+                    "value": "failure"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "count"
+          ],
+          "fields": "/^id$/",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto",
+        "justifyMode": "center"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "red"
+          },
+          "mappings": []
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Latest run",
+      "datasource": {
+        "type": "grafana-github-datasource",
+        "uid": "circleup-github"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-github-datasource",
+            "uid": "circleup-github"
+          },
+          "queryType": "Workflow_Runs",
+          "owner": "$owner",
+          "repository": "$repo",
+          "options": {
+            "branch": "$branch",
+            "workflow": "$workflow"
+          }
+        }
+      ],
+      "transformations": [
+        {
+          "id": "sortBy",
+          "options": {
+            "fields": {},
+            "sort": [
+              {
+                "field": "created_at",
+                "desc": true
+              }
+            ]
+          }
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "firstNotNull"
+          ],
+          "fields": "/^conclusion$/",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "auto",
+        "justifyMode": "center"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "success": {
+                  "text": "passing",
+                  "color": "green",
+                  "index": 0
+                },
+                "failure": {
+                  "text": "failing",
+                  "color": "red",
+                  "index": 1
+                },
+                "cancelled": {
+                  "text": "cancelled",
+                  "color": "yellow",
+                  "index": 2
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 5,
+      "type": "piechart",
+      "title": "Runs by result",
+      "datasource": {
+        "type": "grafana-github-datasource",
+        "uid": "circleup-github"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 8,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-github-datasource",
+            "uid": "circleup-github"
+          },
+          "queryType": "Workflow_Runs",
+          "owner": "$owner",
+          "repository": "$repo",
+          "options": {
+            "branch": "$branch",
+            "workflow": "$workflow"
+          }
+        }
+      ],
+      "transformations": [
+        {
+          "id": "groupBy",
+          "options": {
+            "fields": {
+              "conclusion": {
+                "aggregations": [],
+                "operation": "groupby"
+              },
+              "id": {
+                "aggregations": [
+                  "count"
+                ],
+                "operation": "aggregate"
+              }
+            }
+          }
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "values": true,
+          "calcs": [],
+          "fields": "/^id \\(count\\)$/"
+        },
+        "pieType": "donut",
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "values": [
+            "value"
+          ]
+        },
+        "displayLabels": [
+          "name"
+        ]
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "success"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "failure"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "cancelled"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "yellow"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Run duration (updated_at minus run_started_at)",
+      "datasource": {
+        "type": "grafana-github-datasource",
+        "uid": "circleup-github"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 4,
+        "w": 16,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-github-datasource",
+            "uid": "circleup-github"
+          },
+          "queryType": "Workflow_Runs",
+          "owner": "$owner",
+          "repository": "$repo",
+          "options": {
+            "branch": "$branch",
+            "workflow": "$workflow"
+          }
+        }
+      ],
+      "transformations": [
+        {
+          "id": "calculateField",
+          "options": {
+            "mode": "binary",
+            "binary": {
+              "left": "updated_at",
+              "operator": "-",
+              "right": "run_started_at"
+            },
+            "alias": "duration",
+            "reduce": {
+              "reducer": "sum"
+            },
+            "replaceFields": false
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "fields": {},
+            "sort": [
+              {
+                "field": "created_at"
+              }
+            ]
+          }
+        },
+        {
+          "id": "filterFieldsByName",
+          "options": {
+            "include": {
+              "names": [
+                "created_at",
+                "duration"
+              ]
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "custom": {
+            "drawStyle": "points",
+            "pointSize": 8,
+            "lineWidth": 1
+          },
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "single"
+        }
+      }
+    },
+    {
+      "id": 7,
+      "type": "table",
+      "title": "Latest runs (click Open to see the graph and logs)",
+      "datasource": {
+        "type": "grafana-github-datasource",
+        "uid": "circleup-github"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 13,
+        "w": 24,
+        "h": 12
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-github-datasource",
+            "uid": "circleup-github"
+          },
+          "queryType": "Workflow_Runs",
+          "owner": "$owner",
+          "repository": "$repo",
+          "options": {
+            "branch": "$branch",
+            "workflow": "$workflow"
+          }
+        }
+      ],
+      "transformations": [
+        {
+          "id": "sortBy",
+          "options": {
+            "fields": {},
+            "sort": [
+              {
+                "field": "created_at",
+                "desc": true
+              }
+            ]
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "id": true,
+              "head_sha": true,
+              "updated_at": true,
+              "url": true,
+              "workflow_id": true,
+              "status": false,
+              "run_started_at": true
+            },
+            "indexByName": {
+              "run_number": 0,
+              "name": 1,
+              "head_branch": 2,
+              "event": 3,
+              "conclusion": 4,
+              "status": 5,
+              "created_at": 6,
+              "html_url": 7
+            },
+            "renameByName": {
+              "run_number": "Run",
+              "name": "Workflow",
+              "head_branch": "Branch",
+              "event": "Trigger",
+              "conclusion": "Result",
+              "status": "Status",
+              "created_at": "Started",
+              "html_url": "Open"
+            }
+          }
+        }
+      ],
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "filterable": true
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Result"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "success": {
+                        "color": "green",
+                        "index": 0
+                      },
+                      "failure": {
+                        "color": "red",
+                        "index": 1
+                      },
+                      "cancelled": {
+                        "color": "yellow",
+                        "index": 2
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Open"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Open run on GitHub",
+                    "url": "${__value.raw}",
+                    "targetBlank": true
+                  }
+                ]
+              },
+              {
+                "id": "custom.width",
+                "value": 90
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 8,
+      "type": "table",
+      "title": "Recent failures (click Open, then the red job, then the red step)",
+      "datasource": {
+        "type": "grafana-github-datasource",
+        "uid": "circleup-github"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 25,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-github-datasource",
+            "uid": "circleup-github"
+          },
+          "queryType": "Workflow_Runs",
+          "owner": "$owner",
+          "repository": "$repo",
+          "options": {
+            "branch": "$branch",
+            "workflow": "$workflow"
+          }
+        }
+      ],
+      "transformations": [
+        {
+          "id": "filterByValue",
+          "options": {
+            "type": "include",
+            "match": "any",
+            "filters": [
+              {
+                "fieldName": "conclusion",
+                "config": {
+                  "id": "equal",
+                  "options": {
+                    "value": "failure"
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "fields": {},
+            "sort": [
+              {
+                "field": "created_at",
+                "desc": true
+              }
+            ]
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "id": true,
+              "head_sha": true,
+              "updated_at": true,
+              "url": true,
+              "workflow_id": true,
+              "status": false,
+              "run_started_at": true
+            },
+            "indexByName": {
+              "run_number": 0,
+              "name": 1,
+              "head_branch": 2,
+              "event": 3,
+              "conclusion": 4,
+              "status": 5,
+              "created_at": 6,
+              "html_url": 7
+            },
+            "renameByName": {
+              "run_number": "Run",
+              "name": "Workflow",
+              "head_branch": "Branch",
+              "event": "Trigger",
+              "conclusion": "Result",
+              "status": "Status",
+              "created_at": "Started",
+              "html_url": "Open"
+            }
+          }
+        }
+      ],
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "filterable": true
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Result"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "success": {
+                        "color": "green",
+                        "index": 0
+                      },
+                      "failure": {
+                        "color": "red",
+                        "index": 1
+                      },
+                      "cancelled": {
+                        "color": "yellow",
+                        "index": 2
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Open"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Open run on GitHub",
+                    "url": "${__value.raw}",
+                    "targetBlank": true
+                  }
+                ]
+              },
+              {
+                "id": "custom.width",
+                "value": 90
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
