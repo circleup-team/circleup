@@ -112,7 +112,8 @@ test('group profile photo controls respect editInfoMode (#2) instead of separate
     },
   });
   assert.match(memberAllowedHtml, /aria-label="Change group photo"/);
-  assert.match(memberAllowedHtml, /aria-label="Remove group photo"/);
+  // Removing it is in the menu and in Group settings, not a button on the photo.
+  assert.doesNotMatch(memberAllowedHtml, /aria-label="Remove group photo"/);
 
   const adminLockedHtml = await page({
     ...withHandlers,

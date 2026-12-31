@@ -121,6 +121,9 @@ export function GroupInfoPanel({
   const allowInvite = canInvite ?? canManage;
   const canEditPhoto = allowEditInfo && isFlagOn('FEATURE_PROFILE_PHOTO') && Boolean(onChangePhoto);
 
+  const photoLabel = group.avatarUrl ? 'Change group photo' : 'Add group photo';
+  const avatar = <GroupAvatar id={group.id} name={group.name} avatarUrl={group.avatarUrl} size={112} />;
+
   function handleScroll({ currentTarget }: UIEvent<HTMLDivElement>) {
     setSmall(currentTarget.scrollTop >= PHOTO_HEIGHT);
   }
@@ -158,7 +161,7 @@ export function GroupInfoPanel({
       ? [
           {
             id: 'photo',
-            label: group.avatarUrl ? 'Change group photo' : 'Add group photo',
+            label: photoLabel,
             icon: 'camera' as const,
             onSelect: () => photoInputRef.current?.click(),
           },
@@ -229,42 +232,33 @@ export function GroupInfoPanel({
       )}
       <div className="cu-info-scroll" onScroll={handleScroll}>
         <div className="cu-info-photo">
-          <div className="cu-info-avatar-wrap">
-            <GroupAvatar id={group.id} name={group.name} avatarUrl={group.avatarUrl} size={112} />
-            {canEditPhoto && (
-              <>
-                <input
-                  ref={photoInputRef}
-                  type="file"
-                  accept={PHOTO_TYPES.join(',')}
-                  hidden
-                  onChange={handlePhotoSelect}
-                />
-                <button
-                  type="button"
-                  className="cu-info-photo-edit"
-                  aria-label={group.avatarUrl ? 'Change group photo' : 'Add group photo'}
-                  title={group.avatarUrl ? 'Change group photo' : 'Add group photo'}
-                  disabled={photoBusy}
-                  onClick={() => photoInputRef.current?.click()}
-                >
-                  <Icon name="camera" size={16} />
-                </button>
-                {group.avatarUrl && onRemovePhoto && (
-                  <button
-                    type="button"
-                    className="cu-info-photo-remove"
-                    aria-label="Remove group photo"
-                    title="Remove group photo"
-                    disabled={photoBusy}
-                    onClick={onRemovePhoto}
-                  >
-                    <Icon name="trash" size={14} />
-                  </button>
-                )}
-              </>
-            )}
-          </div>
+          {canEditPhoto ? (
+            <>
+              <input
+                ref={photoInputRef}
+                type="file"
+                accept={PHOTO_TYPES.join(',')}
+                hidden
+                onChange={handlePhotoSelect}
+              />
+              <button
+                type="button"
+                className="cu-info-photo-button"
+                aria-label={photoLabel}
+                title={photoLabel}
+                aria-busy={photoBusy}
+                disabled={photoBusy}
+                onClick={() => photoInputRef.current?.click()}
+              >
+                {avatar}
+                <span className="cu-info-photo-hint" aria-hidden="true">
+                  <Icon name="camera" size={24} />
+                </span>
+              </button>
+            </>
+          ) : (
+            avatar
+          )}
         </div>
         <div className={small ? 'cu-info-name cu-info-name-small' : 'cu-info-name'}>
           <h1 title={group.name}>{group.name}</h1>
