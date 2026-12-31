@@ -46,6 +46,7 @@ public interface MessageRepository extends JpaRepository<MessageEntity, UUID> {
             where m.groupId = :groupId
               and m.type <> com.circleup.chat.messages.MessageType.SYSTEM
               and m.deletedAt is null
+              and m.attachmentViewOnce = false
               and m.body is not null
               and lower(m.body) like :pattern escape '!'
               and (m.createdAt < :createdAt or (m.createdAt = :createdAt and m.id < :id))
@@ -58,10 +59,47 @@ public interface MessageRepository extends JpaRepository<MessageEntity, UUID> {
             where m.groupId = :groupId
               and m.type in :types
               and m.deletedAt is null
+              and m.attachmentViewOnce = false
               and (m.createdAt < :createdAt or (m.createdAt = :createdAt and m.id < :id))
             order by m.createdAt desc, m.id desc""")
     List<MessageEntity> findShared(
             UUID groupId, Collection<MessageType> types, Instant createdAt, UUID id, Pageable page);
+
+    /** Voice messages and audio file attachments, excluding deleted and view-once items. */
+    @Query("""
+            select m from MessageEntity m
+            where m.groupId = :groupId
+              and m.deletedAt is null
+              and m.attachmentViewOnce = false
+              and (m.type = com.circleup.chat.messages.MessageType.VOICE
+                   or (m.type = com.circleup.chat.messages.MessageType.FILE
+                       and (lower(coalesce(m.attachmentContentType, '')) like 'audio/%'
+                            or lower(coalesce(m.attachmentFileName, '')) like '%.mp3'
+                            or lower(coalesce(m.attachmentFileName, '')) like '%.m4a'
+                            or lower(coalesce(m.attachmentFileName, '')) like '%.ogg'
+                            or lower(coalesce(m.attachmentFileName, '')) like '%.wav'
+                            or lower(coalesce(m.attachmentFileName, '')) like '%.aac'
+                            or lower(coalesce(m.attachmentFileName, '')) like '%.flac'
+                            or lower(coalesce(m.attachmentFileName, '')) like '%.opus')))
+              and (m.createdAt < :createdAt or (m.createdAt = :createdAt and m.id < :id))
+            order by m.createdAt desc, m.id desc""")
+    List<MessageEntity> findSharedAudio(UUID groupId, Instant createdAt, UUID id, Pageable page);
+
+    /** One-time media message IDs already opened by {@code userId}. */
+    @Query(nativeQuery = true, value = """
+            SELECT message_id
+            FROM message_view_once_opens
+            WHERE user_id = :userId AND message_id IN (:messageIds)""")
+    List<UUID> findViewOnceOpenedByUser(UUID userId, Collection<UUID> messageIds);
+
+    /** Records that {@code userId} opened a one-time media message. Returns 1 on first open, 0 thereafter. */
+    @Transactional
+    @Modifying
+    @Query(nativeQuery = true, value = """
+            INSERT INTO message_view_once_opens (message_id, user_id, opened_at)
+            VALUES (:messageId, :userId, :openedAt)
+            ON CONFLICT (message_id, user_id) DO NOTHING""")
+    int recordViewOnceOpen(UUID messageId, UUID userId, Instant openedAt);
 
     /** The reactions on these messages, oldest first. */
     @Query(nativeQuery = true, value = """

@@ -93,6 +93,7 @@ export function attachmentThumbnailKey(groupId, attachmentId, ext) {
 
 export function toAttachmentDto(row) {
   const isImage = row.kind === 'IMAGE';
+  const viewOnce = row.view_once === true;
   return {
     attachmentId: row.id,
     groupId: row.group_id,
@@ -102,7 +103,8 @@ export function toAttachmentDto(row) {
     contentType: row.content_type,
     sizeBytes: Number(row.size_bytes),
     url: `/api/v1/chat-attachments/${row.id}`,
-    thumbnailUrl: isImage ? `/api/v1/chat-attachments/${row.id}/thumbnail` : null,
+    thumbnailUrl: isImage && !viewOnce ? `/api/v1/chat-attachments/${row.id}/thumbnail` : null,
+    viewOnce,
     createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : row.created_at,
   };
 }
@@ -177,8 +179,10 @@ export function validateChatFile(rawName, rawContentType) {
   return { fileName, contentType: safeContentType, ext: safeExt };
 }
 
-const isVideo = (row) =>
-  row.kind === 'FILE' && (/^video\/(mp4|webm)$/.test(row.content_type) || /\.(mp4|webm)$/i.test(row.file_name));
+const isVideoSpec = (kind, contentType, fileName) =>
+  kind === 'FILE' && (/^video\/(mp4|webm)$/.test(contentType) || /\.(mp4|webm)$/i.test(fileName));
+
+const isVideo = (row) => isVideoSpec(row.kind, row.content_type, row.file_name);
 
 export function createChatAttachmentsService({
   pool,
@@ -214,7 +218,8 @@ export function createChatAttachmentsService({
     filesEnabled,
     voiceEnabled,
 
-    async uploadAttachment({ groupId, actor, kind, fileName, contentType, buffer }) {
+    async uploadAttachment({ groupId, actor, kind, fileName, contentType, buffer, viewOnce = false }) {
+      const isViewOnce = viewOnce === true;
       if (kind !== 'IMAGE' && kind !== 'FILE' && kind !== 'VOICE') {
         throw new HttpError(400, 'Bad Request', 'kind must be IMAGE, FILE or VOICE');
       }
@@ -226,6 +231,9 @@ export function createChatAttachmentsService({
       }
       if (kind === 'VOICE' && !voiceEnabled) {
         throw new HttpError(404, 'Not Found', 'Voice messages are turned off');
+      }
+      if (isViewOnce && kind === 'VOICE') {
+        throw new HttpError(400, 'Bad Request', 'Only photos and videos can be sent as view once');
       }
 
       const rules = await rulesService.getEffectiveRules(actor.orgId, actor.region);
@@ -256,14 +264,20 @@ export function createChatAttachmentsService({
         storedName = sanitizeFileName(fileName, `photo.${inspected.ext}`);
         storedContentType = inspected.contentType;
         objectKey = attachmentObjectKey(groupId, attachmentId, inspected.ext);
-        thumbnailKey = attachmentThumbnailKey(groupId, attachmentId, inspected.thumbExt);
-        objectsToCleanup = [objectKey, thumbnailKey];
-        await withStorage(() => storage.putObjectBuffer(objectKey, buffer, storedContentType));
-        try {
-          await withStorage(() => storage.putObjectBuffer(thumbnailKey, inspected.thumbnail, inspected.thumbContentType));
-        } catch (err) {
-          console.warn(`Failed to store chat photo thumbnail ${attachmentId}: ${err.message}`);
+        if (isViewOnce) {
           thumbnailKey = null;
+          objectsToCleanup = [objectKey];
+          await withStorage(() => storage.putObjectBuffer(objectKey, buffer, storedContentType));
+        } else {
+          thumbnailKey = attachmentThumbnailKey(groupId, attachmentId, inspected.thumbExt);
+          objectsToCleanup = [objectKey, thumbnailKey];
+          await withStorage(() => storage.putObjectBuffer(objectKey, buffer, storedContentType));
+          try {
+            await withStorage(() => storage.putObjectBuffer(thumbnailKey, inspected.thumbnail, inspected.thumbContentType));
+          } catch (err) {
+            console.warn(`Failed to store chat photo thumbnail ${attachmentId}: ${err.message}`);
+            thumbnailKey = null;
+          }
         }
       } else if (kind === 'VOICE') {
         const inspected = inspectVoice(buffer);
@@ -274,6 +288,9 @@ export function createChatAttachmentsService({
         await withStorage(() => storage.putObjectBuffer(objectKey, buffer, storedContentType));
       } else {
         const validated = validateChatFile(fileName, contentType);
+        if (isViewOnce && !isVideoSpec(kind, validated.contentType, validated.fileName)) {
+          throw new HttpError(400, 'Bad Request', 'Only photos and videos can be sent as view once');
+        }
         storedName = validated.fileName;
         storedContentType = validated.contentType;
         objectKey = attachmentObjectKey(groupId, attachmentId, validated.ext);
@@ -284,8 +301,8 @@ export function createChatAttachmentsService({
       try {
         const { rows } = await pool.query(
           `INSERT INTO chat_attachments
-             (id, group_id, uploaded_by, kind, file_name, content_type, size_bytes, object_key, thumbnail_key)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+             (id, group_id, uploaded_by, kind, file_name, content_type, size_bytes, object_key, thumbnail_key, view_once)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
            RETURNING *`,
           [
             attachmentId,
@@ -297,6 +314,7 @@ export function createChatAttachmentsService({
             buffer.length,
             objectKey,
             thumbnailKey,
+            isViewOnce,
           ]
         );
         return toAttachmentDto(rows[0]);
@@ -321,6 +339,9 @@ export function createChatAttachmentsService({
         throw new HttpError(403, 'Forbidden', 'Only the uploader can add a preview picture');
       }
       if (!isVideo(row)) throw new HttpError(400, 'Bad Request', 'Only a video can have a preview picture');
+      if (row.view_once === true) {
+        throw new HttpError(400, 'Bad Request', 'One-time videos cannot have a preview picture');
+      }
       if (row.thumbnail_key) throw new HttpError(409, 'Conflict', 'The video already has a preview picture');
       const { contentType, thumbnail } = await inspectAndThumbnailImage(buffer);
       if (contentType !== 'image/jpeg') {
@@ -331,17 +352,53 @@ export function createChatAttachmentsService({
       await pool.query('UPDATE chat_attachments SET thumbnail_key = $2 WHERE id = $1', [row.id, key]);
     },
 
-    async readAttachmentBytes(row, { thumbnail = false } = {}) {
+    async readAttachmentBytes(row, { thumbnail = false, viewerUserId = null } = {}) {
+      const viewOnce = row.view_once === true;
+      if (viewOnce && thumbnail) {
+        throw new HttpError(403, 'Forbidden', 'One-time media has no preview picture');
+      }
       if (thumbnail && row.kind === 'FILE' && !row.thumbnail_key) {
         throw new HttpError(404, 'Not Found', 'This file has no preview picture');
       }
+      let claimedView = false;
+      if (viewOnce) {
+        if (!viewerUserId) {
+          throw new HttpError(401, 'Unauthorized', 'Authentication required to open one-time media');
+        }
+        if (row.uploaded_by === viewerUserId) {
+          throw new HttpError(403, 'Forbidden', 'One-time media cannot be reopened by the sender');
+        }
+        const claim = await pool.query(
+          `INSERT INTO chat_attachment_views (attachment_id, user_id)
+           VALUES ($1, $2)
+           ON CONFLICT (attachment_id, user_id) DO NOTHING
+           RETURNING attachment_id`,
+          [row.id, viewerUserId]
+        );
+        if (!claim.rows || claim.rows.length === 0) {
+          throw new HttpError(410, 'Gone', 'This one-time media has already been viewed');
+        }
+        claimedView = true;
+      }
       const key = thumbnail && row.thumbnail_key ? row.thumbnail_key : row.object_key;
-      const buffer = await withStorage(() => storage.getObjectBuffer(key));
+      let buffer;
+      try {
+        buffer = await withStorage(() => storage.getObjectBuffer(key));
+      } catch (err) {
+        if (claimedView) {
+          await pool.query(
+            'DELETE FROM chat_attachment_views WHERE attachment_id = $1 AND user_id = $2',
+            [row.id, viewerUserId]
+          ).catch(() => undefined);
+        }
+        throw err;
+      }
       return {
         buffer,
         contentType: thumbnail && row.thumbnail_key && (row.content_type === 'image/gif' || row.kind === 'FILE') ? 'image/jpeg' : row.content_type,
         fileName: row.file_name,
         kind: row.kind,
+        viewOnce,
       };
     },
 

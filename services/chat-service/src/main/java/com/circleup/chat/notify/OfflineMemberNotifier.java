@@ -158,6 +158,9 @@ public class OfflineMemberNotifier {
     }
 
     static String preview(MessageDto message) {
+        if (message.attachment() != null && Boolean.TRUE.equals(message.attachment().viewOnce())) {
+            return "IMAGE".equals(message.attachment().kind()) ? "Sent a one-time photo" : "Sent a one-time video";
+        }
         if (message.body() != null && !message.body().isBlank()) {
             return preview(message.body());
         }

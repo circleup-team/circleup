@@ -60,6 +60,9 @@ public class MessageEntity {
     @Column(name = "attachment_duration_ms")
     private Integer attachmentDurationMs;
 
+    @Column(name = "attachment_view_once", nullable = false)
+    private boolean attachmentViewOnce;
+
     @Column(name = "call_video", updatable = false)
     private Boolean callVideo;
 
@@ -156,6 +159,26 @@ public class MessageEntity {
             Integer durationMs,
             Instant now
     ) {
+        return attachment(
+                groupId, senderId, type, caption, clientMessageId, replyToId,
+                attachmentId, fileName, contentType, sizeBytes, durationMs, false, now);
+    }
+
+    public static MessageEntity attachment(
+            UUID groupId,
+            UUID senderId,
+            MessageType type,
+            String caption,
+            UUID clientMessageId,
+            UUID replyToId,
+            UUID attachmentId,
+            String fileName,
+            String contentType,
+            long sizeBytes,
+            Integer durationMs,
+            boolean viewOnce,
+            Instant now
+    ) {
         MessageEntity message = new MessageEntity(groupId, senderId, type, caption, clientMessageId, now);
         message.replyToId = replyToId;
         message.referenceId = attachmentId;
@@ -164,6 +187,7 @@ public class MessageEntity {
         message.attachmentContentType = contentType;
         message.attachmentSizeBytes = sizeBytes;
         message.attachmentDurationMs = durationMs;
+        message.attachmentViewOnce = viewOnce;
         return message;
     }
 
@@ -250,6 +274,7 @@ public class MessageEntity {
         this.attachmentContentType = null;
         this.attachmentSizeBytes = null;
         this.attachmentDurationMs = null;
+        this.attachmentViewOnce = false;
         this.deletedAt = now;
         this.deletedBy = deletedBy;
         unpin();
@@ -309,6 +334,10 @@ public class MessageEntity {
     /** How long a voice message is; null for the others. */
     public Integer getAttachmentDurationMs() {
         return attachmentDurationMs;
+    }
+
+    public boolean isAttachmentViewOnce() {
+        return attachmentViewOnce;
     }
 
     /** Null for everything but a CALL. */

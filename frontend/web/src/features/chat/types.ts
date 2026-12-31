@@ -22,6 +22,10 @@ export interface ChatAttachmentDto {
   thumbnailUrl?: string | null;
   /** How long a voice message is; absent on the others. */
   durationMs?: number;
+  /** True when this photo or video may be opened only once per recipient. */
+  viewOnce?: boolean;
+  /** True when the signed-in recipient has already opened this one-time media. */
+  viewedByMe?: boolean;
 }
 
 export interface PollOptionDto {
@@ -125,7 +129,7 @@ export interface ChatSearchDto {
 }
 
 /** What the profile of a chat lists. */
-export type SharedKind = 'MEDIA' | 'FILES' | 'LINKS';
+export type SharedKind = 'MEDIA' | 'FILES' | 'AUDIO' | 'LINKS';
 
 /** {@code GET .../messages/unread} and {@code PUT .../messages/read}. */
 export interface ChatUnreadDto {
@@ -233,6 +237,7 @@ export interface SlowModeQueueDto {
   attachmentContentType?: string | null;
   attachmentSizeBytes?: number | null;
   attachmentDurationMs?: number | null;
+  attachmentViewOnce?: boolean | null;
   scheduledReleaseAt: string;
   createdAt: string;
   position: number;
@@ -263,6 +268,15 @@ export interface ChatQueueUpdatedFrame {
   userId?: string;
 }
 
+/** Private sender-only sync event when the signed-in user opens a one-time photo or video. */
+export interface ChatViewOnceOpenedFrame {
+  type: 'VIEW_ONCE_OPENED';
+  groupId: string;
+  messageId: string;
+  userId?: string;
+  lastReadAt?: string;
+}
+
 /** The service that owns this type of card has new data for this group. */
 export interface ChatCardsChangedFrame {
   type: 'CARDS_CHANGED';
@@ -279,6 +293,7 @@ export type ChatServerFrame =
   | ChatPollUpdatedFrame
   | ChatCardsChangedFrame
   | ChatQueueUpdatedFrame
+  | ChatViewOnceOpenedFrame
   | { type: 'SUBSCRIBED' | 'UNSUBSCRIBED'; groupId: string }
   | { type: 'PONG' }
   | { type: 'ERROR'; groupId?: string; message: string };

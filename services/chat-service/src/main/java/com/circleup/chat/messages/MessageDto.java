@@ -130,6 +130,16 @@ public record MessageDto(
             List<ReactionDto> reactions,
             PollDto poll
     ) {
+        return from(entity, replyTo, reactions, poll, false);
+    }
+
+    public static MessageDto from(
+            MessageEntity entity,
+            QuotedMessage replyTo,
+            List<ReactionDto> reactions,
+            PollDto poll,
+            boolean viewOnceOpenedByMe
+    ) {
         boolean deleted = entity.isDeleted();
         return new MessageDto(
                 entity.getId(),
@@ -148,7 +158,7 @@ public record MessageDto(
                 deleted ? null : entity.getPinnedAt(),
                 deleted ? null : entity.getPinnedBy(),
                 deleted ? null : entity.getReferenceId(),
-                deleted ? null : AttachmentDto.from(entity),
+                deleted ? null : AttachmentDto.from(entity, viewOnceOpenedByMe),
                 deleted ? null : entity.getPinnedUntil(),
                 deleted ? null : entity.getCall()
         );

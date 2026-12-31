@@ -8,6 +8,7 @@ import java.util.Locale;
 public enum SharedKind {
     MEDIA,
     FILES,
+    AUDIO,
     LINKS;
 
     /** @throws ChatException BAD_REQUEST for anything else */
@@ -15,7 +16,7 @@ public enum SharedKind {
         try {
             return valueOf(value == null ? "" : value.strip().toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException ex) {
-            throw new ChatException(Reason.BAD_REQUEST, "kind must be MEDIA, FILES or LINKS");
+            throw new ChatException(Reason.BAD_REQUEST, "kind must be MEDIA, FILES, AUDIO or LINKS");
         }
     }
 }

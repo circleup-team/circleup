@@ -53,10 +53,15 @@ export interface ChatClient {
     body: string,
     clientMessageId?: string,
     replyToId?: string,
-    attachment?: Pick<ChatAttachmentDto, 'attachmentId' | 'kind' | 'fileName' | 'contentType' | 'sizeBytes' | 'durationMs'>,
+    attachment?: Pick<ChatAttachmentDto, 'attachmentId' | 'kind' | 'fileName' | 'contentType' | 'sizeBytes' | 'durationMs' | 'viewOnce'>,
   ): Promise<ChatMessageDto>;
   /** Uploads a photo, file or recording for a chat to Media Service. */
-  uploadAttachment(groupId: string, file: File, kind: ChatAttachmentKind): Promise<ChatAttachmentDto>;
+  uploadAttachment(groupId: string, file: File, kind: ChatAttachmentKind, viewOnce?: boolean): Promise<ChatAttachmentDto>;
+  /** Marks a one-time photo or video message as opened by the signed-in recipient. */
+  openViewOnce(
+    groupId: string,
+    messageId: string,
+  ): Promise<{ messageId: string; attachmentId: string; opened: boolean; openedAt: string }>;
   /** Adds the picture shown for a video before it is played. */
   uploadVideoPreview(attachmentId: string, picture: Blob): Promise<void>;
   /** Sends your edit for one of your own text messages. */
@@ -104,7 +109,7 @@ export interface ChatClient {
     groupId: string,
     body?: string | null,
     replyToId?: string,
-    attachment?: Pick<ChatAttachmentDto, 'attachmentId' | 'kind' | 'fileName' | 'contentType' | 'sizeBytes' | 'durationMs'>,
+    attachment?: Pick<ChatAttachmentDto, 'attachmentId' | 'kind' | 'fileName' | 'contentType' | 'sizeBytes' | 'durationMs' | 'viewOnce'>,
   ): Promise<SlowModeQueueDto>;
   cancelQueuedMessage(groupId: string, queueId: string): Promise<SlowModeQueueDto[]>;
 }
@@ -142,8 +147,10 @@ export function createChatClient(authorizedFetch: AuthorizedFetch, apiBaseUrl: s
       return parseJsonOrThrow<ChatMessageDto>(response, 'Unable to send the message.');
     },
 
-    async uploadAttachment(groupId, file, kind) {
-      const url = `${root}/groups/${encodeURIComponent(groupId)}/chat-attachments?kind=${encodeURIComponent(kind)}`;
+    async uploadAttachment(groupId, file, kind, viewOnce) {
+      const query = new URLSearchParams({ kind });
+      if (viewOnce) query.set('viewOnce', 'true');
+      const url = `${root}/groups/${encodeURIComponent(groupId)}/chat-attachments?${query.toString()}`;
       const response = await authorizedFetch(url, {
         method: 'POST',
         headers: {
@@ -153,6 +160,16 @@ export function createChatClient(authorizedFetch: AuthorizedFetch, apiBaseUrl: s
         body: file,
       });
       return parseJsonOrThrow<ChatAttachmentDto>(response, 'Unable to upload the attachment.');
+    },
+
+    async openViewOnce(groupId, messageId) {
+      const response = await authorizedFetch(messagesUrl(groupId, `/${encodeURIComponent(messageId)}/view-once/open`), {
+        method: 'POST',
+      });
+      return parseJsonOrThrow<{ messageId: string; attachmentId: string; opened: boolean; openedAt: string }>(
+        response,
+        'Unable to record view-once open.',
+      );
     },
 
     async uploadVideoPreview(attachmentId, picture) {

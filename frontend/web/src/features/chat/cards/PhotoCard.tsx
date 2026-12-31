@@ -8,11 +8,19 @@ export function PhotoCard(props: MessageCardProps) {
   if (!message.attachment) {
     return <PreviewCard {...props} icon="image" label="Photo" />;
   }
+  const viewOnce = Boolean(message.attachment.viewOnce);
   return (
     <>
-      <ChatAttachmentView attachment={message.attachment} />
-      <p className="cu-chat-msg-body">
-        {message.body}
+      <ChatAttachmentView
+        attachment={message.attachment}
+        messageId={message.messageId}
+        groupId={message.groupId}
+        own={own}
+        caption={viewOnce ? message.body : null}
+        onViewOnceOpened={props.host?.onViewOnceOpened}
+      />
+      <p className={viewOnce ? 'cu-chat-msg-body cu-chat-viewonce-msg-meta' : 'cu-chat-msg-body'}>
+        {viewOnce ? null : message.body}
         <MessageMeta message={message} own={own} read={read} />
       </p>
     </>

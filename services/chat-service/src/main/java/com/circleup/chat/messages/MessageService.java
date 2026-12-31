@@ -271,6 +271,7 @@ public class MessageService {
                 spec.contentType(),
                 spec.sizeBytes(),
                 spec.durationMs(),
+                spec.viewOnce(),
                 now()
         );
         MessageDto stored;
@@ -373,6 +374,9 @@ public class MessageService {
         }
         if (message.getType() == MessageType.SYSTEM) {
             throw new ChatException(Reason.BAD_REQUEST, "System messages cannot be pinned");
+        }
+        if (message.isAttachmentViewOnce()) {
+            throw new ChatException(Reason.BAD_REQUEST, "One-time media cannot be pinned");
         }
         Instant pinnedAt = now();
         message.pin(actor.userId(), pinnedAt, duration.endsAt(pinnedAt));
@@ -674,6 +678,7 @@ public class MessageService {
         return searchPage(switch (kind) {
             case MEDIA -> messageRepository.findShared(groupId, List.of(MessageType.PHOTO), beforeTime, beforeId, page);
             case FILES -> messageRepository.findShared(groupId, List.of(MessageType.FILE), beforeTime, beforeId, page);
+            case AUDIO -> messageRepository.findSharedAudio(groupId, beforeTime, beforeId, page);
             case LINKS -> messageRepository.search(groupId, "%http%://_%", beforeTime, beforeId, page);
         }, size, userId);
     }
@@ -708,7 +713,35 @@ public class MessageService {
                 .orElseThrow(() -> new ChatException(Reason.BAD_REQUEST, "The message you reply to is no longer there"));
     }
 
-    /** With the messages they answer, reactions, and poll data. In the same order, in a list that can change. */
+    /**
+     * Marks a one-time photo or video message as opened by {@code userId}. Idempotent so retries
+     * after the bytes were already read from Media Service return 200.
+     */
+    public ViewOnceOpenResponse openViewOnce(UUID userId, UUID groupId, UUID messageId) {
+        membership.requireMember(groupId, userId);
+        MessageEntity message = messageRepository.findByIdAndGroupId(messageId, groupId)
+                .orElseThrow(() -> new ChatException(Reason.NOT_FOUND, "There is no such message in this group"));
+        if (message.isDeleted()) {
+            throw new ChatException(Reason.NOT_FOUND, "There is no such message in this group");
+        }
+        if (!message.isAttachmentViewOnce()) {
+            throw new ChatException(Reason.BAD_REQUEST, "This message is not one-time media");
+        }
+        if (userId.equals(message.getSenderId())) {
+            throw new ChatException(Reason.FORBIDDEN, "The sender cannot open their own one-time media");
+        }
+        Instant openedAt = now();
+        int inserted = messageRepository.recordViewOnceOpen(messageId, userId, openedAt);
+        if (inserted > 0) {
+            events.publish(ChatEvent.viewOnceOpened(groupId, messageId, userId, openedAt));
+        }
+        return new ViewOnceOpenResponse(messageId, message.getAttachmentId(), true, openedAt);
+    }
+
+    public record ViewOnceOpenResponse(UUID messageId, UUID attachmentId, boolean opened, Instant openedAt) {
+    }
+
+    /** With the messages they answer, reactions, poll data, and viewer view-once state. In the same order. */
     private List<MessageDto> toDtos(List<MessageEntity> messages, UUID viewerUserId) {
         Set<UUID> answeredIds = messages.stream()
                 .filter(message -> replies && !message.isDeleted() && message.getReplyToId() != null)
@@ -720,13 +753,29 @@ public class MessageService {
                         .collect(Collectors.toMap(MessageEntity::getId, QuotedMessage::from));
         Map<UUID, List<ReactionDto>> reactionsById = reactionsOf(messages);
         Map<UUID, PollDto> pollsById = pollsOf(messages, viewerUserId);
+        Set<UUID> openedViewOnce = viewOnceOpenedBy(messages, viewerUserId);
         List<MessageDto> items = new ArrayList<>(messages.size());
         for (MessageEntity message : messages) {
             UUID replyToId = message.getReplyToId();
+            boolean viewedByMe = openedViewOnce.contains(message.getId());
             items.add(MessageDto.from(message, replyToId == null ? null : answered.get(replyToId),
-                    reactionsById.get(message.getId()), pollsById.get(message.getId())));
+                    reactionsById.get(message.getId()), pollsById.get(message.getId()), viewedByMe));
         }
         return items;
+    }
+
+    private Set<UUID> viewOnceOpenedBy(List<MessageEntity> messages, UUID viewerUserId) {
+        if (viewerUserId == null || messages.isEmpty()) {
+            return Set.of();
+        }
+        List<UUID> viewOnceIds = messages.stream()
+                .filter(message -> !message.isDeleted() && message.isAttachmentViewOnce())
+                .map(MessageEntity::getId)
+                .toList();
+        if (viewOnceIds.isEmpty()) {
+            return Set.of();
+        }
+        return Set.copyOf(messageRepository.findViewOnceOpenedByUser(viewerUserId, viewOnceIds));
     }
 
     private Map<UUID, PollDto> pollsOf(List<MessageEntity> messages, UUID viewerUserId) {
@@ -803,6 +852,7 @@ public class MessageService {
                     spec.contentType(),
                     spec.sizeBytes(),
                     spec.durationMs(),
+                    spec.viewOnce(),
                     timestamp
             );
         } else {
@@ -871,15 +921,30 @@ public class MessageService {
             throw new ChatException(Reason.BAD_REQUEST, "attachment.sizeBytes must be positive");
         }
         ChatContentKind contentKind;
+        String lowerContentType = contentType.toLowerCase(Locale.ROOT);
+        int semi = lowerContentType.indexOf(';');
+        String baseContentType = (semi >= 0 ? lowerContentType.substring(0, semi) : lowerContentType).strip();
+        String lowerFileName = fileName.toLowerCase(Locale.ROOT);
         if (type == MessageType.PHOTO
-                || (type == MessageType.FILE && contentType.toLowerCase(Locale.ROOT).startsWith("video/"))) {
+                || (type == MessageType.FILE && baseContentType.startsWith("video/"))) {
             contentKind = ChatContentKind.MEDIA;
         } else if (type == MessageType.VOICE) {
             contentKind = ChatContentKind.VOICE;
         } else {
             contentKind = ChatContentKind.FILE;
         }
-        return new ValidatedAttachment(type, contentKind, fileName, contentType, sizeBytes, durationMs);
+        boolean viewOnce = Boolean.TRUE.equals(attachment.viewOnce());
+        if (viewOnce) {
+            boolean supportedVideo = type == MessageType.FILE
+                    && ("video/mp4".equals(baseContentType)
+                            || "video/webm".equals(baseContentType)
+                            || lowerFileName.endsWith(".mp4")
+                            || lowerFileName.endsWith(".webm"));
+            if (type != MessageType.PHOTO && !supportedVideo) {
+                throw new ChatException(Reason.BAD_REQUEST, "Only photos and videos can be sent as view once");
+            }
+        }
+        return new ValidatedAttachment(type, contentKind, fileName, contentType, sizeBytes, durationMs, viewOnce);
     }
 
     public record ValidatedAttachment(
@@ -888,8 +953,19 @@ public class MessageService {
             String fileName,
             String contentType,
             long sizeBytes,
-            Integer durationMs
+            Integer durationMs,
+            boolean viewOnce
     ) {
+        public ValidatedAttachment(
+                MessageType type,
+                ChatContentKind contentKind,
+                String fileName,
+                String contentType,
+                long sizeBytes,
+                Integer durationMs
+        ) {
+            this(type, contentKind, fileName, contentType, sizeBytes, durationMs, false);
+        }
     }
 
     private void requireSlowModeReady(ChatAccess access, UUID groupId, UUID userId) {

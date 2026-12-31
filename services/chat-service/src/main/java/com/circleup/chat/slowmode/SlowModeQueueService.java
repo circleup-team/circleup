@@ -158,10 +158,13 @@ public class SlowModeQueueService {
             throw new ChatException(Reason.BAD_REQUEST,
                     (attachment == null ? "Message" : "Caption") + " must be at most " + rules.maxMessageLength() + " characters");
         }
+        boolean attachmentViewOnce = false;
         if (attachment != null) {
             ValidatedAttachment spec = messageService.validateAttachment(attachment);
             membership.requireContentAllowed(access, spec.contentKind());
+            attachmentViewOnce = spec.viewOnce();
         }
+        final boolean viewOnceFlag = attachmentViewOnce;
         if (request.replyToId() != null) {
             messageService.validateReplyTarget(groupId, request.replyToId());
         }
@@ -200,6 +203,7 @@ public class SlowModeQueueService {
                     attachment == null ? null : attachment.contentType(),
                     attachment == null ? null : attachment.sizeBytes(),
                     attachment == null ? null : attachment.durationMs(),
+                    viewOnceFlag,
                     scheduledAt,
                     now
             );
@@ -406,7 +410,8 @@ public class SlowModeQueueService {
                 entity.getAttachmentFileName(),
                 entity.getAttachmentContentType(),
                 entity.getAttachmentSizeBytes(),
-                entity.getAttachmentDurationMs()
+                entity.getAttachmentDurationMs(),
+                entity.isAttachmentViewOnce() ? Boolean.TRUE : null
         );
     }
 

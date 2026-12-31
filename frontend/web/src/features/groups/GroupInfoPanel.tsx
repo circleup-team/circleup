@@ -39,8 +39,7 @@ export interface GroupInfoPanelProps {
   /** Opens the chat with its search. */
   onSearch: () => void;
   onOpenSection: (tab: GroupTabId) => void;
-  onOpenPhotos: () => void;
-  onOpenVideos: () => void;
+  onOpenMedia: () => void;
   onOpenFolders: () => void;
   onEdit: () => void;
   onInvite: () => void;
@@ -87,8 +86,7 @@ export function GroupInfoPanel({
   onClose,
   onSearch,
   onOpenSection,
-  onOpenPhotos,
-  onOpenVideos,
+  onOpenMedia,
   onOpenFolders,
   onEdit,
   onInvite,
@@ -302,13 +300,11 @@ export function GroupInfoPanel({
           <ProfileSections
             label="Parts of this group"
             onOpen={(section) =>
-              section === 'photos'
-                ? onOpenPhotos()
-                : section === 'videos'
-                  ? onOpenVideos()
-                  : section === 'folders'
-                    ? onOpenFolders()
-                    : onOpenSection(section)
+              section === 'media'
+                ? onOpenMedia()
+                : section === 'folders'
+                  ? onOpenFolders()
+                  : onOpenSection(section)
             }
           />
         </div>

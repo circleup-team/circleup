@@ -172,8 +172,7 @@ export const FEATURE_MODULE_ROUTES: Record<FeatureModuleId, readonly AppRouteDef
             onBackToGroups={() => navigate('/groups')}
             onOpenEvent={(eventId) => navigate(`/events/${encodeURIComponent(eventId)}`)}
             onTabChange={(next) => navigate(groupTabPath(params.groupId ?? '', next))}
-            onOpenPhotos={() => navigate(`/groups/${encodeURIComponent(params.groupId ?? '')}/media`)}
-            onOpenVideos={() => navigate(`/groups/${encodeURIComponent(params.groupId ?? '')}/videos`)}
+            onOpenMedia={() => navigate(`/groups/${encodeURIComponent(params.groupId ?? '')}/media`)}
             onOpenFolders={() => navigate(`/groups/${encodeURIComponent(params.groupId ?? '')}/folders`)}
           />
         ),
@@ -214,7 +213,7 @@ export const FEATURE_MODULE_ROUTES: Record<FeatureModuleId, readonly AppRouteDef
     })),
     ...(
       [
-        ['media', 'Photos', GroupPhotosPage],
+        ['media', 'Media', GroupPhotosPage],
         ['videos', 'Videos', GroupVideosPage],
         ['folders', 'Folders', GroupMediaPage],
       ] as const

@@ -40,6 +40,7 @@ import {
   applyOptimisticPollVote,
   applyPollUpdate,
   applyReaction,
+  applyViewOnceOpened,
   canDeleteMessage,
   canEditMessage,
   canForwardMessage,
@@ -105,6 +106,7 @@ export interface StagedAttachment {
   file: File;
   kind: ChatAttachmentKind;
   previewUrl: string | null;
+  viewOnce?: boolean;
 }
 
 export interface ChatViewProps {
@@ -155,6 +157,7 @@ export interface ChatViewProps {
   /** Files and photos staged above the composer before sending, one message each. */
   stagedAttachments?: readonly StagedAttachment[];
   onUnstageAttachment?: (id: string) => void;
+  onToggleStagedViewOnce?: (id: string) => void;
   onPickAttachment?: (kind: ChatAttachmentPickerKind) => void;
   /** Recording voice messages; without it there is no microphone button. */
   voice?: VoiceControls;
@@ -252,6 +255,7 @@ export function ChatView({
   onOpenQuote,
   stagedAttachments = [],
   onUnstageAttachment,
+  onToggleStagedViewOnce,
   onPickAttachment,
   pinnedMessage = null,
   canPin = false,
@@ -673,32 +677,50 @@ export function ChatView({
           </span>
           {hasStaged && (
             <div className="cu-chat-staged-list">
-              {stagedAttachments.map(({ id, file, kind, previewUrl }) => (
-                <div key={id} className="cu-chat-staged">
-                  {previewUrl ? (
-                    <img src={previewUrl} alt="" className="cu-chat-staged-thumb" />
-                  ) : (
-                    <span className="cu-chat-staged-icon" aria-hidden="true">
-                      <Icon name={kind === 'IMAGE' ? 'image' : 'file'} size={22} />
-                    </span>
-                  )}
-                  <div className="cu-chat-staged-text">
-                    <strong>{file.name}</strong>
-                    <span>
-                      {kind === 'IMAGE' ? 'Photo' : videoMimeType({ kind, contentType: file.type, fileName: file.name }) ? 'Video' : 'File'} · {formatFileSize(file.size)}
-                    </span>
+              {stagedAttachments.map(({ id, file, kind, previewUrl, viewOnce }) => {
+                const isVideo = Boolean(videoMimeType({ kind, contentType: file.type, fileName: file.name }));
+                const canViewOnce = kind === 'IMAGE' || isVideo;
+                return (
+                  <div key={id} className="cu-chat-staged">
+                    {previewUrl ? (
+                      <img src={previewUrl} alt="" className="cu-chat-staged-thumb" />
+                    ) : (
+                      <span className="cu-chat-staged-icon" aria-hidden="true">
+                        <Icon name={kind === 'IMAGE' ? 'image' : 'file'} size={22} />
+                      </span>
+                    )}
+                    <div className="cu-chat-staged-text">
+                      <strong>{file.name}</strong>
+                      <span>
+                        {kind === 'IMAGE' ? 'Photo' : isVideo ? 'Video' : 'File'} · {formatFileSize(file.size)}
+                        {viewOnce ? ' · View once' : ''}
+                      </span>
+                    </div>
+                    {canViewOnce && onToggleStagedViewOnce && (
+                      <button
+                        type="button"
+                        className={viewOnce ? 'cu-chat-staged-viewonce active' : 'cu-chat-staged-viewonce'}
+                        aria-label={viewOnce ? `Disable view once for ${file.name}` : `Send ${file.name} as view once`}
+                        aria-pressed={Boolean(viewOnce)}
+                        title={viewOnce ? 'View once enabled' : 'Send as view once'}
+                        disabled={sending}
+                        onClick={() => onToggleStagedViewOnce(id)}
+                      >
+                        1
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="cu-icon-btn"
+                      aria-label={`Remove ${file.name}`}
+                      disabled={sending}
+                      onClick={() => onUnstageAttachment?.(id)}
+                    >
+                      <Icon name="close" size={20} />
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    className="cu-icon-btn"
-                    aria-label={`Remove ${file.name}`}
-                    disabled={sending}
-                    onClick={() => onUnstageAttachment?.(id)}
-                  >
-                    <Icon name="close" size={20} />
-                  </button>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
           {slowModeSeconds > 0 && (remainingCooldownSeconds > 0 || queuedMessages.length > 0) && (
@@ -723,13 +745,16 @@ export function ChatView({
                   const secLeft = resolvedQueueClockMs > 0
                     ? Math.max(0, Math.ceil((Date.parse(item.scheduledReleaseAt) - resolvedQueueClockMs) / 1000))
                     : 0;
-                  const label =
-                    item.body?.trim() ||
-                    (item.attachmentKind === 'IMAGE'
-                      ? 'Photo'
-                      : item.attachmentKind === 'VOICE'
-                        ? 'Voice message'
-                        : item.attachmentFileName ?? 'Attachment');
+                  const label = item.attachmentViewOnce
+                    ? item.attachmentKind === 'IMAGE'
+                      ? 'One-time photo'
+                      : 'One-time video'
+                    : item.body?.trim() ||
+                      (item.attachmentKind === 'IMAGE'
+                        ? 'Photo'
+                        : item.attachmentKind === 'VOICE'
+                          ? 'Voice message'
+                          : item.attachmentFileName ?? 'Attachment');
                   return (
                     <li key={item.queueId} className="cu-chat-queue-item">
                       <span className="cu-chat-queue-pos">#{item.position}</span>
@@ -1186,6 +1211,9 @@ export function GroupChatPanel({
     onOpenEvent,
     payments,
     onCall,
+    onViewOnceOpened: (messageId) => {
+      setMessages((previous) => applyViewOnceOpened(previous, messageId));
+    },
   };
 
   useEffect(() => {
@@ -1387,6 +1415,9 @@ export function GroupChatPanel({
       onCardsChanged: ({ cardType }) => refreshCards(cardType),
       onQueueUpdated: () => {
         void refreshChatAccess();
+      },
+      onViewOnceOpened: ({ messageId }) => {
+        setMessages((previous) => applyViewOnceOpened(previous, messageId));
       },
       onStatus: setStatus,
       onServerError: (message) => setLoadError(message),
@@ -1652,8 +1683,8 @@ export function GroupChatPanel({
       try {
         let stackedActive = shouldStackInSlowMode;
         for (const item of staged) {
-          const uploaded = await client.uploadAttachment(groupId, item.file, item.kind);
-          const picture = await videoFramesRef.current.get(item.id);
+          const uploaded = await client.uploadAttachment(groupId, item.file, item.kind, item.viewOnce);
+          const picture = item.viewOnce ? null : await videoFramesRef.current.get(item.id);
           // Before the message, so nobody sees the video without it. A video also goes without a preview.
           if (picture) await client.uploadVideoPreview(uploaded.attachmentId, picture).catch(() => undefined);
           const att = {
@@ -1662,6 +1693,7 @@ export function GroupChatPanel({
             fileName: uploaded.fileName,
             contentType: uploaded.contentType,
             sizeBytes: uploaded.sizeBytes,
+            ...(item.viewOnce ? { viewOnce: true } : {}),
           };
           if (stackedActive && typeof client.enqueueMessage === 'function') {
             const queued = await client.enqueueMessage(groupId, caption, replyToId, att);
@@ -2039,6 +2071,11 @@ export function GroupChatPanel({
         onUnstageAttachment={(id) => {
           const item = staged.find((entry) => entry.id === id);
           if (item) unstage(item);
+        }}
+        onToggleStagedViewOnce={(id) => {
+          setStaged((previous) =>
+            previous.map((item) => (item.id === id ? { ...item, viewOnce: !item.viewOnce } : item)),
+          );
         }}
         onPickAttachment={(kind) => {
           if (kind === 'MEDIA') mediaInputRef.current?.click();

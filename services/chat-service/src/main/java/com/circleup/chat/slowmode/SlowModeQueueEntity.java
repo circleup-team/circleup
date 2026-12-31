@@ -60,6 +60,9 @@ public class SlowModeQueueEntity {
     @Column(name = "attachment_duration_ms")
     private Integer attachmentDurationMs;
 
+    @Column(name = "attachment_view_once", nullable = false)
+    private boolean attachmentViewOnce;
+
     @Column(name = "scheduled_release_at", nullable = false)
     private Instant scheduledReleaseAt;
 
@@ -95,6 +98,30 @@ public class SlowModeQueueEntity {
             Instant scheduledReleaseAt,
             Instant createdAt
     ) {
+        this(
+                groupId, senderId, orgId, region, body, replyToId, attachmentId,
+                attachmentKind, attachmentFileName, attachmentContentType,
+                attachmentSizeBytes, attachmentDurationMs, false, scheduledReleaseAt, createdAt
+        );
+    }
+
+    public SlowModeQueueEntity(
+            UUID groupId,
+            UUID senderId,
+            String orgId,
+            String region,
+            String body,
+            UUID replyToId,
+            UUID attachmentId,
+            String attachmentKind,
+            String attachmentFileName,
+            String attachmentContentType,
+            Long attachmentSizeBytes,
+            Integer attachmentDurationMs,
+            boolean attachmentViewOnce,
+            Instant scheduledReleaseAt,
+            Instant createdAt
+    ) {
         this.groupId = groupId;
         this.senderId = senderId;
         this.orgId = orgId;
@@ -107,6 +134,7 @@ public class SlowModeQueueEntity {
         this.attachmentContentType = attachmentContentType;
         this.attachmentSizeBytes = attachmentSizeBytes;
         this.attachmentDurationMs = attachmentDurationMs;
+        this.attachmentViewOnce = attachmentViewOnce;
         this.scheduledReleaseAt = scheduledReleaseAt;
         this.createdAt = createdAt;
         this.status = SlowModeQueueStatus.PENDING;
@@ -162,6 +190,10 @@ public class SlowModeQueueEntity {
 
     public Integer getAttachmentDurationMs() {
         return attachmentDurationMs;
+    }
+
+    public boolean isAttachmentViewOnce() {
+        return attachmentViewOnce;
     }
 
     public Instant getScheduledReleaseAt() {
