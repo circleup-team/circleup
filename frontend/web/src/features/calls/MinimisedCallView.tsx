@@ -201,6 +201,17 @@ export function MinimisedVideoWindowView({
           </span>
         )}
       </button>
+      <button
+        type="button"
+        className="cu-call-pip-expand"
+        aria-label="Full screen"
+        title="Full screen"
+        onClick={onMaximise}
+      >
+        <span className="cu-call-mini-btn">
+          <Icon name="expand" size={15} />
+        </span>
+      </button>
       <div className="cu-call-pip-actions">
         <button
           type="button"
@@ -372,7 +383,7 @@ export function MinimisedVideoWindow({
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 && event.pointerType === 'mouse') return;
-    if ((event.target as Element | null)?.closest('.cu-call-pip-actions')) return;
+    if ((event.target as Element | null)?.closest('.cu-call-pip-actions, .cu-call-pip-expand')) return;
     dragRef.current = {
       pointerId: event.pointerId,
       startX: event.clientX,
@@ -382,11 +393,6 @@ export function MinimisedVideoWindow({
       moved: false,
     };
     suppressClickRef.current = false;
-    try {
-      event.currentTarget.setPointerCapture(event.pointerId);
-    } catch {
-      // Synthetic pointer events in some browsers may not have an active pointerId.
-    }
   };
 
   const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -395,8 +401,16 @@ export function MinimisedVideoWindow({
     const dx = event.clientX - state.startX;
     const dy = event.clientY - state.startY;
     if (!state.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return;
-    state.moved = true;
-    suppressClickRef.current = true;
+    if (!state.moved) {
+      state.moved = true;
+      suppressClickRef.current = true;
+      // Only once it is a drag: a captured pointer sends its click here, not to the button that opens the call.
+      try {
+        event.currentTarget.setPointerCapture(event.pointerId);
+      } catch {
+        // Synthetic pointer events in some browsers may not have an active pointerId.
+      }
+    }
     setDragPos(clampPipPosition({ x: state.originX + dx, y: state.originY + dy }, size, viewport, insets));
   };
 
@@ -420,6 +434,10 @@ export function MinimisedVideoWindow({
         insets,
       );
       setCorner(nearestPipCorner(next, size, viewport, insets));
+      // The click of this drag, if there is one, comes before this runs.
+      window.setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 0);
     }
     setDragPos(null);
   };

@@ -539,7 +539,7 @@
   position: absolute;
   left: 8px;
   top: 8px;
-  max-width: calc(100% - 16px);
+  max-width: calc(100% - 56px);
   padding: 2px 8px;
   border-radius: 999px;
   background: rgba(0, 0, 0, 0.55);
@@ -562,6 +562,26 @@
   font-size: 12px;
   font-weight: 700;
   pointer-events: none;
+}
+
+.cu-call-pip-expand {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.cu-call-pip-expand:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -4px;
 }
 
 .cu-call-pip-actions {

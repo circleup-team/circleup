@@ -72,7 +72,7 @@ export const AUDIO_BAR_HEIGHT_PX = 44;
 export const PIP_PHONE_BREAKPOINT = 640;
 
 /** Extra clearance above the mobile chat composer (.cu-chat-composer) so PiP never covers Send. */
-export const PIP_PHONE_BOTTOM_CLEARANCE = 92;
+export const PIP_BOTTOM_CLEARANCE = 92;
 
 export function isInActiveCall(status: CallSessionStatus): boolean {
   return status === 'ringing-out' || status === 'connecting' || status === 'active';
@@ -251,14 +251,14 @@ export function pipInsetsForViewport(viewportWidth: number, safeAreaBottom = 0, 
     return {
       top: 12 + safeAreaTop,
       right: 12,
-      bottom: PIP_PHONE_BOTTOM_CLEARANCE + safeAreaBottom,
+      bottom: PIP_BOTTOM_CLEARANCE + safeAreaBottom,
       left: 12,
     };
   }
   return {
     top: 16 + safeAreaTop,
     right: 20,
-    bottom: 20 + safeAreaBottom,
+    bottom: PIP_BOTTOM_CLEARANCE + safeAreaBottom,
     left: 20,
   };
 }

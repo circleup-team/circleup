@@ -279,6 +279,7 @@ test('PiP geometry sizes, clamps above mobile chat composer, and snaps to neares
   const desktopSize = pipSizeForViewport(desktop.width);
   const desktopInsets = pipInsetsForViewport(desktop.width);
   assert.deepEqual(desktopSize, { width: 240, height: 160 });
+  assert.ok(desktopInsets.bottom >= 88, 'clears the send button on a computer too');
 
   const clamped = clampPipPosition({ x: -50, y: 2000 }, desktopSize, desktop, desktopInsets);
   assert.equal(clamped.x, desktopInsets.left);
@@ -347,6 +348,7 @@ test('MinimisedVideoWindowView renders active speaker, reconnecting pill, mute a
   assert.match(html, /Arjun Mehta/);
   assert.match(html, /Reconnecting…/);
   assert.match(html, /aria-label="Return to video call with Weekend Trekkers"/);
+  assert.match(html, /aria-label="Full screen"/);
   assert.match(html, /aria-label="Mute microphone"/);
   assert.match(html, /aria-label="End call"/);
   assert.match(html, />AM</);
