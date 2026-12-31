@@ -19,7 +19,9 @@ public class ChatException extends RuntimeException {
         /** The member sent more messages this minute than R-CHAT-3 allows. */
         TOO_MANY_REQUESTS(HttpStatus.TOO_MANY_REQUESTS),
         /** Group Service could not be reached. */
-        UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE);
+        UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE),
+        /** Optimistic concurrency conflict (e.g. stale MLS epoch). */
+        CONFLICT(HttpStatus.CONFLICT);
 
         private final HttpStatus httpStatus;
 

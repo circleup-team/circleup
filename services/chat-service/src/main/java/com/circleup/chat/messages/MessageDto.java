@@ -44,8 +44,39 @@ public record MessageDto(
         @JsonInclude(JsonInclude.Include.NON_NULL) UUID referenceId,
         @JsonInclude(JsonInclude.Include.NON_NULL) AttachmentDto attachment,
         @JsonInclude(JsonInclude.Include.NON_NULL) Instant pinnedUntil,
-        @JsonInclude(JsonInclude.Include.NON_NULL) CallInfo call
+        @JsonInclude(JsonInclude.Include.NON_NULL) CallInfo call,
+        @JsonInclude(JsonInclude.Include.NON_NULL) Integer e2eeVersion,
+        @JsonInclude(JsonInclude.Include.NON_NULL) Long e2eeEpoch,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String e2eeCiphertext,
+        @JsonInclude(JsonInclude.Include.NON_NULL) UUID e2eeSenderDeviceId
 ) {
+
+    public MessageDto(
+            UUID messageId,
+            UUID groupId,
+            UUID senderId,
+            MessageType type,
+            String body,
+            Instant createdAt,
+            boolean deleted,
+            QuotedMessage replyTo,
+            List<ReactionDto> reactions,
+            PollDto poll,
+            Instant editedAt,
+            UUID forwardedFromGroupId,
+            UUID forwardedFromMessageId,
+            Instant pinnedAt,
+            UUID pinnedBy,
+            UUID referenceId,
+            AttachmentDto attachment,
+            Instant pinnedUntil,
+            CallInfo call
+    ) {
+        this(messageId, groupId, senderId, type, body, createdAt, deleted,
+                replyTo, reactions, poll, editedAt, forwardedFromGroupId,
+                forwardedFromMessageId, pinnedAt, pinnedBy, referenceId,
+                attachment, pinnedUntil, call, null, null, null, null);
+    }
 
     /** A message that answers no other and has no reactions, poll, or attachment. */
     public MessageDto(
@@ -160,7 +191,11 @@ public record MessageDto(
                 deleted ? null : entity.getReferenceId(),
                 deleted ? null : AttachmentDto.from(entity, viewOnceOpenedByMe),
                 deleted ? null : entity.getPinnedUntil(),
-                deleted ? null : entity.getCall()
+                deleted ? null : entity.getCall(),
+                deleted ? null : entity.getE2eeVersion(),
+                deleted ? null : entity.getE2eeEpoch(),
+                deleted ? null : entity.getE2eeCiphertext(),
+                deleted ? null : entity.getE2eeSenderDeviceId()
         );
     }
 }

@@ -47,6 +47,7 @@ public interface MessageRepository extends JpaRepository<MessageEntity, UUID> {
               and m.type <> com.circleup.chat.messages.MessageType.SYSTEM
               and m.deletedAt is null
               and m.attachmentViewOnce = false
+              and m.e2eeVersion is null
               and m.body is not null
               and lower(m.body) like :pattern escape '!'
               and (m.createdAt < :createdAt or (m.createdAt = :createdAt and m.id < :id))

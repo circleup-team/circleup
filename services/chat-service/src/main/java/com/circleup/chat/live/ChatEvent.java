@@ -38,7 +38,10 @@ public record ChatEvent(
         List<UUID> selectedOptionIds,
         MessageType cardType,
         String activity,
-        Boolean active
+        Boolean active,
+        Long e2eeEpoch,
+        Long e2eeSeq,
+        UUID targetDeviceId
 ) {
 
     public static final String MESSAGE = "MESSAGE";
@@ -53,6 +56,26 @@ public record ChatEvent(
     public static final String CARDS_CHANGED = "CARDS_CHANGED";
     public static final String QUEUE_UPDATED = "QUEUE_UPDATED";
     public static final String VIEW_ONCE_OPENED = "VIEW_ONCE_OPENED";
+    public static final String E2EE_COMMIT = "E2EE_COMMIT";
+    public static final String E2EE_WELCOME = "E2EE_WELCOME";
+
+    public ChatEvent(
+            String type,
+            UUID groupId,
+            MessageDto message,
+            UUID userId,
+            Instant lastReadAt,
+            UUID messageId,
+            String emoji,
+            PollDto poll,
+            List<UUID> selectedOptionIds,
+            MessageType cardType,
+            String activity,
+            Boolean active
+    ) {
+        this(type, groupId, message, userId, lastReadAt, messageId, emoji, poll, selectedOptionIds, cardType,
+                activity, active, null, null, null);
+    }
 
     public ChatEvent(
             String type,
@@ -159,5 +182,19 @@ public record ChatEvent(
 
     public static ChatEvent viewOnceOpened(UUID groupId, UUID messageId, UUID userId, Instant openedAt) {
         return new ChatEvent(VIEW_ONCE_OPENED, groupId, null, userId, openedAt, messageId, null, null, null, null, null, null);
+    }
+
+    public static ChatEvent e2eeEvent(
+            String type,
+            UUID groupId,
+            UUID actorId,
+            long epoch,
+            long seq,
+            UUID targetDeviceId
+    ) {
+        return new ChatEvent(
+                type, groupId, null, actorId, null, null, null, null, null, null,
+                null, null, epoch, seq, targetDeviceId
+        );
     }
 }

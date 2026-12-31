@@ -15,10 +15,19 @@ public record SendMessageRequest(
         String body,
         UUID clientMessageId,
         UUID replyToId,
-        AttachmentRequest attachment
+        AttachmentRequest attachment,
+        Integer e2eeVersion,
+        Long e2eeEpoch,
+        String e2eeCiphertext,
+        UUID e2eeSenderDeviceId
 ) {
     /** Backwards-compatible constructor for callers without an attachment. */
     public SendMessageRequest(String body, UUID clientMessageId, UUID replyToId) {
-        this(body, clientMessageId, replyToId, null);
+        this(body, clientMessageId, replyToId, null, null, null, null, null);
+    }
+
+    /** Backwards-compatible constructor for plaintext attachment messages. */
+    public SendMessageRequest(String body, UUID clientMessageId, UUID replyToId, AttachmentRequest attachment) {
+        this(body, clientMessageId, replyToId, attachment, null, null, null, null);
     }
 }

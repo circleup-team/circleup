@@ -94,6 +94,7 @@ export function attachmentThumbnailKey(groupId, attachmentId, ext) {
 export function toAttachmentDto(row) {
   const isImage = row.kind === 'IMAGE';
   const viewOnce = row.view_once === true;
+  const encrypted = row.encrypted === true;
   return {
     attachmentId: row.id,
     groupId: row.group_id,
@@ -105,6 +106,7 @@ export function toAttachmentDto(row) {
     url: `/api/v1/chat-attachments/${row.id}`,
     thumbnailUrl: isImage && !viewOnce ? `/api/v1/chat-attachments/${row.id}/thumbnail` : null,
     viewOnce,
+    encrypted,
     createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : row.created_at,
   };
 }
@@ -218,8 +220,9 @@ export function createChatAttachmentsService({
     filesEnabled,
     voiceEnabled,
 
-    async uploadAttachment({ groupId, actor, kind, fileName, contentType, buffer, viewOnce = false }) {
+    async uploadAttachment({ groupId, actor, kind, fileName, contentType, buffer, viewOnce = false, encrypted = false }) {
       const isViewOnce = viewOnce === true;
+      const isEncrypted = encrypted === true;
       if (kind !== 'IMAGE' && kind !== 'FILE' && kind !== 'VOICE') {
         throw new HttpError(400, 'Bad Request', 'kind must be IMAGE, FILE or VOICE');
       }
@@ -259,7 +262,14 @@ export function createChatAttachmentsService({
       let thumbnailKey = null;
       let objectsToCleanup = [];
 
-      if (kind === 'IMAGE') {
+      if (isEncrypted) {
+        storedName = 'encrypted.bin';
+        storedContentType = 'application/octet-stream';
+        objectKey = attachmentObjectKey(groupId, attachmentId, 'bin');
+        thumbnailKey = null;
+        objectsToCleanup = [objectKey];
+        await withStorage(() => storage.putObjectBuffer(objectKey, buffer, storedContentType));
+      } else if (kind === 'IMAGE') {
         const inspected = await inspectAndThumbnailImage(buffer);
         storedName = sanitizeFileName(fileName, `photo.${inspected.ext}`);
         storedContentType = inspected.contentType;
@@ -301,8 +311,8 @@ export function createChatAttachmentsService({
       try {
         const { rows } = await pool.query(
           `INSERT INTO chat_attachments
-             (id, group_id, uploaded_by, kind, file_name, content_type, size_bytes, object_key, thumbnail_key, view_once)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+             (id, group_id, uploaded_by, kind, file_name, content_type, size_bytes, object_key, thumbnail_key, view_once, encrypted)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
            RETURNING *`,
           [
             attachmentId,
@@ -315,6 +325,7 @@ export function createChatAttachmentsService({
             objectKey,
             thumbnailKey,
             isViewOnce,
+            isEncrypted,
           ]
         );
         return toAttachmentDto(rows[0]);
@@ -332,17 +343,26 @@ export function createChatAttachmentsService({
       return rows[0];
     },
 
-    /** The picture shown for a video before it is played; the sender's browser takes it from the video. */
+    /** The picture shown for a video or encrypted photo before it is opened; the sender's browser makes it. */
     async saveVideoPreview(row, actor, buffer) {
-      if (!filesEnabled) throw new HttpError(404, 'Not Found', 'Chat files are turned off');
+      if (!filesEnabled && row.kind !== 'IMAGE') throw new HttpError(404, 'Not Found', 'Chat files are turned off');
       if (row.uploaded_by !== actor.userId) {
         throw new HttpError(403, 'Forbidden', 'Only the uploader can add a preview picture');
       }
-      if (!isVideo(row)) throw new HttpError(400, 'Bad Request', 'Only a video can have a preview picture');
       if (row.view_once === true) {
         throw new HttpError(400, 'Bad Request', 'One-time videos cannot have a preview picture');
       }
-      if (row.thumbnail_key) throw new HttpError(409, 'Conflict', 'The video already has a preview picture');
+      if (row.thumbnail_key) throw new HttpError(409, 'Conflict', 'The attachment already has a preview picture');
+      if (row.encrypted === true) {
+        if (row.kind !== 'IMAGE' && row.kind !== 'FILE') {
+          throw new HttpError(400, 'Bad Request', 'Only encrypted photos and videos can have a preview picture');
+        }
+        const key = attachmentThumbnailKey(row.group_id, row.id, 'bin');
+        await withStorage(() => storage.putObjectBuffer(key, buffer, 'application/octet-stream'));
+        await pool.query('UPDATE chat_attachments SET thumbnail_key = $2 WHERE id = $1', [row.id, key]);
+        return;
+      }
+      if (!isVideo(row)) throw new HttpError(400, 'Bad Request', 'Only a video can have a preview picture');
       const { contentType, thumbnail } = await inspectAndThumbnailImage(buffer);
       if (contentType !== 'image/jpeg') {
         throw new HttpError(400, 'Bad Request', 'The preview picture must be a JPEG image');
@@ -357,8 +377,8 @@ export function createChatAttachmentsService({
       if (viewOnce && thumbnail) {
         throw new HttpError(403, 'Forbidden', 'One-time media has no preview picture');
       }
-      if (thumbnail && row.kind === 'FILE' && !row.thumbnail_key) {
-        throw new HttpError(404, 'Not Found', 'This file has no preview picture');
+      if (thumbnail && (row.kind === 'FILE' || row.encrypted === true) && !row.thumbnail_key) {
+        throw new HttpError(404, 'Not Found', 'This attachment has no preview picture');
       }
       let claimedView = false;
       if (viewOnce) {
@@ -393,12 +413,18 @@ export function createChatAttachmentsService({
         }
         throw err;
       }
+      const encrypted = row.encrypted === true;
       return {
         buffer,
-        contentType: thumbnail && row.thumbnail_key && (row.content_type === 'image/gif' || row.kind === 'FILE') ? 'image/jpeg' : row.content_type,
+        contentType: encrypted
+          ? 'application/octet-stream'
+          : thumbnail && row.thumbnail_key && (row.content_type === 'image/gif' || row.kind === 'FILE')
+            ? 'image/jpeg'
+            : row.content_type,
         fileName: row.file_name,
         kind: row.kind,
         viewOnce,
+        encrypted,
       };
     },
 

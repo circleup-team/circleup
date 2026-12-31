@@ -164,6 +164,18 @@ export function parseChatFrame(raw: unknown): ChatServerFrame | null {
             lastReadAt: typeof frame.lastReadAt === 'string' ? frame.lastReadAt : undefined,
           }
         : null;
+    case 'E2EE_COMMIT':
+    case 'E2EE_WELCOME':
+      return typeof frame.groupId === 'string'
+        ? {
+            type: frame.type,
+            groupId: frame.groupId,
+            userId: typeof frame.userId === 'string' ? frame.userId : undefined,
+            e2eeEpoch: typeof frame.e2eeEpoch === 'number' ? frame.e2eeEpoch : undefined,
+            e2eeSeq: typeof frame.e2eeSeq === 'number' ? frame.e2eeSeq : undefined,
+            targetDeviceId: typeof frame.targetDeviceId === 'string' ? frame.targetDeviceId : undefined,
+          }
+        : null;
     case 'SUBSCRIBED':
     case 'UNSUBSCRIBED':
       return typeof frame.groupId === 'string' ? { type: frame.type, groupId: frame.groupId } : null;
@@ -234,12 +246,15 @@ export function callDuration(seconds: number): string {
 }
 
 /** Short label for a message when shown as a preview or reply quote. */
-export function messagePreviewText(message: Pick<ChatMessageDto, 'type' | 'body' | 'deleted' | 'attachment'>): string {
+export function messagePreviewText(
+  message: Pick<ChatMessageDto, 'type' | 'body' | 'deleted' | 'attachment' | 'e2eeVersion'>,
+): string {
   if (message.deleted) return 'Message deleted';
   if (message.attachment?.viewOnce) {
     return message.type === 'PHOTO' || message.attachment.kind === 'IMAGE' ? 'One-time photo' : 'One-time video';
   }
   if (message.body?.trim()) return message.body;
+  if (message.e2eeVersion != null && !message.attachment) return 'Encrypted message';
   if (message.type === 'PHOTO' || message.attachment?.kind === 'IMAGE') return 'Photo';
   if (message.type === 'VOICE') return 'Voice message';
   if (message.type === 'FILE' || message.attachment?.kind === 'FILE') {
@@ -263,9 +278,9 @@ export function canEditMessage(message: ChatMessageDto, currentUserId: string | 
   return Boolean(currentUserId) && message.type === 'TEXT' && !message.deleted && message.senderId === currentUserId;
 }
 
-/** Active TEXT messages can be forwarded. */
+/** Active plaintext TEXT messages can be forwarded directly. */
 export function canForwardMessage(message: ChatMessageDto): boolean {
-  return message.type === 'TEXT' && !message.deleted && Boolean(message.body);
+  return message.type === 'TEXT' && !message.deleted && Boolean(message.body) && message.e2eeVersion == null;
 }
 
 /** Owners/admins can pin or unpin active non-SYSTEM messages (excluding one-time media). */

@@ -351,6 +351,7 @@ public class ChatGrpcService extends ChatServiceGrpc.ChatServiceImplBase {
             case FORBIDDEN -> Status.PERMISSION_DENIED;
             case NOT_FOUND -> Status.NOT_FOUND;
             case TOO_MANY_REQUESTS -> Status.RESOURCE_EXHAUSTED;
+            case CONFLICT -> Status.ABORTED;
             case UNAVAILABLE -> Status.UNAVAILABLE;
         };
     }

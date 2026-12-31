@@ -54,9 +54,16 @@ export interface ChatClient {
     clientMessageId?: string,
     replyToId?: string,
     attachment?: Pick<ChatAttachmentDto, 'attachmentId' | 'kind' | 'fileName' | 'contentType' | 'sizeBytes' | 'durationMs' | 'viewOnce'>,
+    e2ee?: { e2eeVersion: 1; e2eeEpoch: number; e2eeCiphertext: string; e2eeSenderDeviceId: string },
   ): Promise<ChatMessageDto>;
   /** Uploads a photo, file or recording for a chat to Media Service. */
-  uploadAttachment(groupId: string, file: File, kind: ChatAttachmentKind, viewOnce?: boolean): Promise<ChatAttachmentDto>;
+  uploadAttachment(
+    groupId: string,
+    file: File | Blob,
+    kind: ChatAttachmentKind,
+    viewOnce?: boolean,
+    encrypted?: boolean,
+  ): Promise<ChatAttachmentDto>;
   /** Marks a one-time photo or video message as opened by the signed-in recipient. */
   openViewOnce(
     groupId: string,
@@ -65,7 +72,12 @@ export interface ChatClient {
   /** Adds the picture shown for a video before it is played. */
   uploadVideoPreview(attachmentId: string, picture: Blob): Promise<void>;
   /** Sends your edit for one of your own text messages. */
-  editMessage(groupId: string, messageId: string, body: string): Promise<ChatMessageDto>;
+  editMessage(
+    groupId: string,
+    messageId: string,
+    body: string | null,
+    e2ee?: { e2eeVersion: 1; e2eeEpoch: number; e2eeCiphertext: string; e2eeSenderDeviceId: string },
+  ): Promise<ChatMessageDto>;
   /** Pins a message in a group (owner/admin only); pinning again starts the time anew. */
   pinMessage(groupId: string, messageId: string, duration: PinDuration): Promise<ChatMessageDto>;
   /** Unpins a message in a group (owner/admin only). */
@@ -110,6 +122,7 @@ export interface ChatClient {
     body?: string | null,
     replyToId?: string,
     attachment?: Pick<ChatAttachmentDto, 'attachmentId' | 'kind' | 'fileName' | 'contentType' | 'sizeBytes' | 'durationMs' | 'viewOnce'>,
+    e2ee?: { e2eeVersion: 1; e2eeEpoch: number; e2eeCiphertext: string; e2eeSenderDeviceId: string },
   ): Promise<SlowModeQueueDto>;
   cancelQueuedMessage(groupId: string, queueId: string): Promise<SlowModeQueueDto[]>;
 }
@@ -134,28 +147,31 @@ export function createChatClient(authorizedFetch: AuthorizedFetch, apiBaseUrl: s
       );
     },
 
-    async sendMessage(groupId, body, clientMessageId, replyToId, attachment) {
+    async sendMessage(groupId, body, clientMessageId, replyToId, attachment, e2ee) {
       const response = await authorizedFetch(messagesUrl(groupId), {
         method: 'POST',
         body: JSON.stringify({
-          body: body || null,
+          body: e2ee ? null : (body || null),
           ...(clientMessageId && { clientMessageId }),
           ...(replyToId && { replyToId }),
           ...(attachment && { attachment }),
+          ...(e2ee ?? {}),
         }),
       });
       return parseJsonOrThrow<ChatMessageDto>(response, 'Unable to send the message.');
     },
 
-    async uploadAttachment(groupId, file, kind, viewOnce) {
+    async uploadAttachment(groupId, file, kind, viewOnce, encrypted) {
       const query = new URLSearchParams({ kind });
       if (viewOnce) query.set('viewOnce', 'true');
+      if (encrypted) query.set('encrypted', 'true');
       const url = `${root}/groups/${encodeURIComponent(groupId)}/chat-attachments?${query.toString()}`;
+      const name = encrypted ? 'encrypted.bin' : (file instanceof File && file.name ? file.name : (kind === 'IMAGE' ? 'photo.jpg' : 'file'));
       const response = await authorizedFetch(url, {
         method: 'POST',
         headers: {
-          'Content-Type': file.type || 'application/octet-stream',
-          'X-File-Name': encodeURIComponent(file.name || (kind === 'IMAGE' ? 'photo.jpg' : 'file')),
+          'Content-Type': encrypted ? 'application/octet-stream' : (file.type || 'application/octet-stream'),
+          'X-File-Name': encodeURIComponent(name),
         },
         body: file,
       });
@@ -181,10 +197,10 @@ export function createChatClient(authorizedFetch: AuthorizedFetch, apiBaseUrl: s
       if (!response.ok) throw new Error('Unable to upload the preview picture.');
     },
 
-    async editMessage(groupId, messageId, body) {
+    async editMessage(groupId, messageId, body, e2ee) {
       const response = await authorizedFetch(messagesUrl(groupId, `/${encodeURIComponent(messageId)}`), {
         method: 'PATCH',
-        body: JSON.stringify({ body }),
+        body: JSON.stringify(e2ee ? { body: null, ...e2ee } : { body }),
       });
       return parseJsonOrThrow<ChatMessageDto>(response, 'Unable to edit the message.');
     },
@@ -351,15 +367,16 @@ export function createChatClient(authorizedFetch: AuthorizedFetch, apiBaseUrl: s
       );
     },
 
-    async enqueueMessage(groupId, body, replyToId, attachment) {
+    async enqueueMessage(groupId, body, replyToId, attachment, e2ee) {
       const response = await authorizedFetch(
         `${root}/groups/${encodeURIComponent(groupId)}/queued-messages`,
         {
           method: 'POST',
           body: JSON.stringify({
-            body: body || null,
+            body: e2ee ? null : (body || null),
             ...(replyToId && { replyToId }),
             ...(attachment && { attachment }),
+            ...(e2ee ?? {}),
           }),
         },
       );

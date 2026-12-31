@@ -24,6 +24,14 @@ import {
 import { useAuth } from '../../shared/auth/index.ts';
 import { isFlagOn } from '../../shared/flags/index.ts';
 import { UserAvatar } from '../../shared/photos/index.ts';
+import {
+  createPhotoThumbnailBlob,
+  encryptMediaBytes,
+  encryptThumbnailBytes,
+  useE2ee,
+  type DecryptedMessagePayload,
+  type EncryptedAttachmentMeta,
+} from '../e2ee/index.ts';
 import { useChatEvents } from '../events/useChatEvents.ts';
 import { ExpenseDetailModal } from '../expenses/ExpenseDetailModal.tsx';
 import { createExpensesClient } from '../expenses/expensesClient.ts';
@@ -982,11 +990,18 @@ export function GroupChatPanel({
   onCall,
 }: GroupChatPanelProps) {
   const { authorizedFetch, apiBaseUrl, accessToken, user } = useAuth();
+  const e2ee = useE2ee();
   const getSocketUrl = useChatSocketUrl();
   const client = useMemo(() => createChatClient(authorizedFetch, apiBaseUrl), [authorizedFetch, apiBaseUrl]);
   const currentUserId = user?.id ?? null;
 
   const [messages, setMessages] = useState<ChatMessageDto[]>([]);
+  const [decryptedById, setDecryptedById] = useState<Record<string, DecryptedMessagePayload | 'failed'>>({});
+  const decryptingRef = useRef(new Set<string>());
+  const e2eeEngineRef = useRef(e2ee.engine);
+  useEffect(() => {
+    e2eeEngineRef.current = e2ee.engine;
+  }, [e2ee.engine]);
   const [hasMore, setHasMore] = useState(false);
   const [nextBefore, setNextBefore] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -1123,7 +1138,74 @@ export function GroupChatPanel({
     [draftKey],
   );
 
-  const lastMessage = messages[messages.length - 1];
+  const renderedMessages = useMemo<ChatMessageDto[]>(() => {
+    return messages.map((message) => {
+      if (message.deleted || message.e2eeVersion !== 1) return message;
+      const dec = decryptedById[message.messageId];
+      if (!dec) {
+        return { ...message, body: 'Decrypting message…' };
+      }
+      if (dec === 'failed') {
+        return {
+          ...message,
+          body: 'Encrypted message — restore your recovery passphrase in Settings to read.',
+          e2eeUndecryptable: true,
+        };
+      }
+      const nextAttachment =
+        message.attachment && dec.attachment
+          ? {
+              ...message.attachment,
+              fileName: dec.attachment.originalFileName || message.attachment.fileName,
+              contentType: dec.attachment.originalContentType || message.attachment.contentType,
+              sizeBytes: dec.attachment.originalSizeBytes || message.attachment.sizeBytes,
+              durationMs: dec.attachment.durationMs ?? message.attachment.durationMs,
+              e2eeKeyB64: dec.attachment.keyB64,
+              e2eeIvB64: dec.attachment.ivB64,
+              e2eeSha256B64: dec.attachment.sha256B64,
+              e2eeThumbIvB64: dec.attachment.thumbIvB64 ?? null,
+            }
+          : message.attachment;
+      return {
+        ...message,
+        body: dec.text ?? null,
+        attachment: nextAttachment,
+      };
+    });
+  }, [messages, decryptedById]);
+
+  // Decrypt any loaded or live E2EE messages using this device's MLS state (cached in IndexedDB).
+  useEffect(() => {
+    const engine = e2ee.engine;
+    if (!e2ee.ready || !engine) return;
+    let cancelled = false;
+    for (const message of messages) {
+      if (message.deleted || message.e2eeVersion !== 1 || !message.e2eeCiphertext) continue;
+      if (decryptedById[message.messageId] || decryptingRef.current.has(message.messageId)) continue;
+      decryptingRef.current.add(message.messageId);
+      void engine
+        .decryptPayload(groupId, message.messageId, message.e2eeCiphertext)
+        .then((payload) => {
+          if (cancelled) return;
+          setDecryptedById((prev) => ({
+            ...prev,
+            [message.messageId]: payload ?? 'failed',
+          }));
+        })
+        .catch(() => {
+          if (cancelled) return;
+          setDecryptedById((prev) => ({ ...prev, [message.messageId]: 'failed' }));
+        })
+        .finally(() => {
+          decryptingRef.current.delete(message.messageId);
+        });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [messages, decryptedById, e2ee.ready, e2ee.engine, groupId]);
+
+  const lastMessage = renderedMessages[renderedMessages.length - 1];
   useEffect(() => {
     if (lastMessage) onLastMessageRef.current?.(lastMessage);
   }, [lastMessage]);
@@ -1419,6 +1501,9 @@ export function GroupChatPanel({
       onViewOnceOpened: ({ messageId }) => {
         setMessages((previous) => applyViewOnceOpened(previous, messageId));
       },
+      onE2eeEvent: () => {
+        void e2eeEngineRef.current?.syncGroup(groupId).catch(() => undefined);
+      },
       onStatus: setStatus,
       onServerError: (message) => setLoadError(message),
       onResubscribed: () => {
@@ -1565,17 +1650,66 @@ export function GroupChatPanel({
 
   async function sendVoice({ file, durationMs }: VoiceClip, clientMessageId: string) {
     try {
-      const uploaded = await client.uploadAttachment(groupId, file, 'VOICE');
-      const att = {
-        attachmentId: uploaded.attachmentId,
-        kind: uploaded.kind,
-        fileName: uploaded.fileName,
-        contentType: uploaded.contentType,
-        sizeBytes: uploaded.sizeBytes,
-        durationMs,
+      const useE2ee = e2ee.enabled && e2ee.engine !== null;
+      if (useE2ee && (!e2ee.ready || !e2ee.engine)) {
+        throw new Error('End-to-end encryption is still initializing. Please try again in a moment.');
+      }
+      let att: {
+        attachmentId: string;
+        kind: ChatAttachmentKind;
+        fileName: string;
+        contentType: string;
+        sizeBytes: number;
+        durationMs: number;
       };
+      let e2eePayload: DecryptedMessagePayload | null = null;
+      let e2eeEnvelope: { e2eeVersion: 1; e2eeEpoch: number; e2eeCiphertext: string; e2eeSenderDeviceId: string } | undefined;
+
+      if (useE2ee && e2ee.engine) {
+        const encryptedMedia = await encryptMediaBytes(await file.arrayBuffer());
+        const uploaded = await client.uploadAttachment(
+          groupId,
+          new Blob([encryptedMedia.ciphertext], { type: 'application/octet-stream' }),
+          'VOICE',
+          false,
+          true,
+        );
+        att = {
+          attachmentId: uploaded.attachmentId,
+          kind: uploaded.kind,
+          fileName: 'encrypted.bin',
+          contentType: 'application/octet-stream',
+          sizeBytes: uploaded.sizeBytes,
+          durationMs,
+        };
+        e2eePayload = {
+          replyToId: replyingTo?.messageId ?? null,
+          attachment: {
+            attachmentId: uploaded.attachmentId,
+            kind: 'VOICE',
+            originalFileName: file.name || 'voice-message.webm',
+            originalContentType: file.type || 'audio/webm',
+            originalSizeBytes: file.size,
+            keyB64: encryptedMedia.keyB64,
+            ivB64: encryptedMedia.ivB64,
+            sha256B64: encryptedMedia.sha256B64,
+            durationMs,
+          },
+        };
+        e2eeEnvelope = await e2ee.engine.encryptPayload(groupId, e2eePayload);
+      } else {
+        const uploaded = await client.uploadAttachment(groupId, file, 'VOICE');
+        att = {
+          attachmentId: uploaded.attachmentId,
+          kind: uploaded.kind,
+          fileName: uploaded.fileName,
+          contentType: uploaded.contentType,
+          sizeBytes: uploaded.sizeBytes,
+          durationMs,
+        };
+      }
       if (shouldStackInSlowMode && typeof client.enqueueMessage === 'function') {
-        const queued = await client.enqueueMessage(groupId, '', replyingTo?.messageId, att);
+        const queued = await client.enqueueMessage(groupId, '', replyingTo?.messageId, att, e2eeEnvelope);
         setQueuedMessages((previous) => [...previous, queued]);
         setReplyingTo(null);
         void refreshChatAccess();
@@ -1583,7 +1717,7 @@ export function GroupChatPanel({
       }
       let sent: ChatMessageDto;
       try {
-        sent = await client.sendMessage(groupId, '', clientMessageId, replyingTo?.messageId, att);
+        sent = await client.sendMessage(groupId, '', clientMessageId, replyingTo?.messageId, att, e2eeEnvelope);
       } catch (innerErr) {
         if (
           innerErr instanceof ChatApiError &&
@@ -1591,13 +1725,17 @@ export function GroupChatPanel({
           innerErr.message.startsWith('Slow mode') &&
           typeof client.enqueueMessage === 'function'
         ) {
-          const queued = await client.enqueueMessage(groupId, '', replyingTo?.messageId, att);
+          const queued = await client.enqueueMessage(groupId, '', replyingTo?.messageId, att, e2eeEnvelope);
           setQueuedMessages((previous) => [...previous, queued]);
           setReplyingTo(null);
           void refreshChatAccess();
           return;
         }
         throw innerErr;
+      }
+      if (e2eePayload && e2ee.engine) {
+        await e2ee.engine.cacheOwnSentPayload(sent.messageId, e2eePayload);
+        setDecryptedById((prev) => ({ ...prev, [sent.messageId]: e2eePayload! }));
       }
       stickToBottomRef.current = true;
       setMessages((previous) => mergeMessages(previous, [sent]));
@@ -1655,7 +1793,16 @@ export function GroupChatPanel({
       setSending(true);
       setSendError(null);
       try {
-        const edited = await client.editMessage(groupId, editingMessage.messageId, check.body);
+        let edited: ChatMessageDto;
+        if (e2ee.enabled && e2ee.engine && (editingMessage.e2eeVersion === 1 || e2ee.ready)) {
+          const payload: DecryptedMessagePayload = { text: check.body };
+          const envelope = await e2ee.engine.encryptPayload(groupId, payload);
+          edited = await client.editMessage(groupId, editingMessage.messageId, null, envelope);
+          await e2ee.engine.cacheOwnSentPayload(edited.messageId, payload);
+          setDecryptedById((prev) => ({ ...prev, [edited.messageId]: payload }));
+        } else {
+          edited = await client.editMessage(groupId, editingMessage.messageId, check.body);
+        }
         setMessages((previous) => mergeMessages(previous, [edited]));
         setPinnedList((previous) =>
           previous.map((item) => (item.messageId === edited.messageId ? edited : item)),
@@ -1675,6 +1822,11 @@ export function GroupChatPanel({
     }
     if (staged.length > 0) {
       if (!check.ok && check.error !== null) return;
+      const useE2ee = e2ee.enabled && e2ee.engine !== null;
+      if (useE2ee && !e2ee.ready) {
+        setSendError('End-to-end encryption is still initializing. Please try again in a moment.');
+        return;
+      }
       // The caption and the reply go with the first one. What fails stays above the composer.
       let caption = check.ok ? check.body : '';
       let replyToId = replyingTo?.messageId;
@@ -1683,25 +1835,102 @@ export function GroupChatPanel({
       try {
         let stackedActive = shouldStackInSlowMode;
         for (const item of staged) {
-          const uploaded = await client.uploadAttachment(groupId, item.file, item.kind, item.viewOnce);
-          const picture = item.viewOnce ? null : await videoFramesRef.current.get(item.id);
-          // Before the message, so nobody sees the video without it. A video also goes without a preview.
-          if (picture) await client.uploadVideoPreview(uploaded.attachmentId, picture).catch(() => undefined);
-          const att = {
-            attachmentId: uploaded.attachmentId,
-            kind: uploaded.kind,
-            fileName: uploaded.fileName,
-            contentType: uploaded.contentType,
-            sizeBytes: uploaded.sizeBytes,
-            ...(item.viewOnce ? { viewOnce: true } : {}),
+          let att: {
+            attachmentId: string;
+            kind: ChatAttachmentKind;
+            fileName: string;
+            contentType: string;
+            sizeBytes: number;
+            viewOnce?: boolean;
           };
+          let e2eePayload: DecryptedMessagePayload | null = null;
+          let e2eeEnvelope: { e2eeVersion: 1; e2eeEpoch: number; e2eeCiphertext: string; e2eeSenderDeviceId: string } | undefined;
+
+          if (useE2ee && e2ee.engine) {
+            const encryptedMedia = await encryptMediaBytes(await item.file.arrayBuffer());
+            const uploaded = await client.uploadAttachment(
+              groupId,
+              new Blob([encryptedMedia.ciphertext], { type: 'application/octet-stream' }),
+              item.kind,
+              item.viewOnce,
+              true,
+            );
+            let thumbIvB64: string | null = null;
+            if (!item.viewOnce) {
+              const rawThumb =
+                item.kind === 'IMAGE'
+                  ? await createPhotoThumbnailBlob(item.file)
+                  : await videoFramesRef.current.get(item.id);
+              if (rawThumb) {
+                const encThumb = await encryptThumbnailBytes(await rawThumb.arrayBuffer(), encryptedMedia.keyB64);
+                await client
+                  .uploadVideoPreview(
+                    uploaded.attachmentId,
+                    new Blob([encThumb.ciphertext], { type: 'application/octet-stream' }),
+                  )
+                  .then(() => {
+                    thumbIvB64 = encThumb.thumbIvB64;
+                  })
+                  .catch(() => undefined);
+              }
+            }
+            const metaForMls: EncryptedAttachmentMeta = {
+              attachmentId: uploaded.attachmentId,
+              kind: uploaded.kind,
+              originalFileName: item.file.name || (item.kind === 'IMAGE' ? 'photo.jpg' : 'file'),
+              originalContentType: item.file.type || 'application/octet-stream',
+              originalSizeBytes: item.file.size,
+              keyB64: encryptedMedia.keyB64,
+              ivB64: encryptedMedia.ivB64,
+              sha256B64: encryptedMedia.sha256B64,
+              thumbIvB64,
+              viewOnce: Boolean(item.viewOnce),
+            };
+            e2eePayload = {
+              text: caption || null,
+              replyToId: replyToId ?? null,
+              attachment: metaForMls,
+            };
+            e2eeEnvelope = await e2ee.engine.encryptPayload(groupId, e2eePayload);
+            att = {
+              attachmentId: uploaded.attachmentId,
+              kind: uploaded.kind,
+              fileName: 'encrypted.bin',
+              contentType: 'application/octet-stream',
+              sizeBytes: uploaded.sizeBytes,
+              ...(item.viewOnce ? { viewOnce: true } : {}),
+            };
+          } else {
+            const uploaded = await client.uploadAttachment(groupId, item.file, item.kind, item.viewOnce);
+            const picture = item.viewOnce ? null : await videoFramesRef.current.get(item.id);
+            if (picture) await client.uploadVideoPreview(uploaded.attachmentId, picture).catch(() => undefined);
+            att = {
+              attachmentId: uploaded.attachmentId,
+              kind: uploaded.kind,
+              fileName: uploaded.fileName,
+              contentType: uploaded.contentType,
+              sizeBytes: uploaded.sizeBytes,
+              ...(item.viewOnce ? { viewOnce: true } : {}),
+            };
+          }
           if (stackedActive && typeof client.enqueueMessage === 'function') {
-            const queued = await client.enqueueMessage(groupId, caption, replyToId, att);
+            const queued = await client.enqueueMessage(groupId, e2eeEnvelope ? '' : caption, replyToId, att, e2eeEnvelope);
             setQueuedMessages((previous) => [...previous, queued]);
             void refreshChatAccess();
           } else {
             try {
-              const sent = await client.sendMessage(groupId, caption, crypto.randomUUID(), replyToId, att);
+              const sent = await client.sendMessage(
+                groupId,
+                e2eeEnvelope ? '' : caption,
+                crypto.randomUUID(),
+                replyToId,
+                att,
+                e2eeEnvelope,
+              );
+              if (e2eePayload && e2ee.engine) {
+                await e2ee.engine.cacheOwnSentPayload(sent.messageId, e2eePayload);
+                setDecryptedById((prev) => ({ ...prev, [sent.messageId]: e2eePayload! }));
+              }
               stickToBottomRef.current = true;
               setMessages((previous) => mergeMessages(previous, [sent]));
               markSlowModeCooldownLocal();
@@ -1715,7 +1944,7 @@ export function GroupChatPanel({
                 innerErr.message.startsWith('Slow mode') &&
                 typeof client.enqueueMessage === 'function'
               ) {
-                const queued = await client.enqueueMessage(groupId, caption, replyToId, att);
+                const queued = await client.enqueueMessage(groupId, e2eeEnvelope ? '' : caption, replyToId, att, e2eeEnvelope);
                 setQueuedMessages((previous) => [...previous, queued]);
                 stackedActive = true;
                 void refreshChatAccess();
@@ -1744,11 +1973,29 @@ export function GroupChatPanel({
       return;
     }
     if (!check.ok) return;
+    const useE2ee = e2ee.enabled && e2ee.engine !== null;
+    if (useE2ee && !e2ee.ready) {
+      setSendError('End-to-end encryption is still initializing. Please try again in a moment.');
+      return;
+    }
     if (shouldStackInSlowMode && typeof client.enqueueMessage === 'function') {
       setSending(true);
       setSendError(null);
       try {
-        const queued = await client.enqueueMessage(groupId, check.body, replyingTo?.messageId);
+        let e2eeEnvelope: { e2eeVersion: 1; e2eeEpoch: number; e2eeCiphertext: string; e2eeSenderDeviceId: string } | undefined;
+        if (useE2ee && e2ee.engine) {
+          e2eeEnvelope = await e2ee.engine.encryptPayload(groupId, {
+            text: check.body,
+            replyToId: replyingTo?.messageId ?? null,
+          });
+        }
+        const queued = await client.enqueueMessage(
+          groupId,
+          e2eeEnvelope ? '' : check.body,
+          replyingTo?.messageId,
+          undefined,
+          e2eeEnvelope,
+        );
         setQueuedMessages((previous) => [...previous, queued]);
         setDraft('');
         setReplyingTo(null);
@@ -1774,8 +2021,25 @@ export function GroupChatPanel({
     pendingSendRef.current = pending;
     setSending(true);
     setSendError(null);
+    let e2eePayload: DecryptedMessagePayload | null = null;
+    let e2eeEnvelope: { e2eeVersion: 1; e2eeEpoch: number; e2eeCiphertext: string; e2eeSenderDeviceId: string } | undefined;
     try {
-      const sent = await client.sendMessage(groupId, pending.body, pending.clientMessageId, pending.replyToId);
+      if (useE2ee && e2ee.engine) {
+        e2eePayload = { text: pending.body, replyToId: pending.replyToId ?? null };
+        e2eeEnvelope = await e2ee.engine.encryptPayload(groupId, e2eePayload);
+      }
+      const sent = await client.sendMessage(
+        groupId,
+        e2eeEnvelope ? '' : pending.body,
+        pending.clientMessageId,
+        pending.replyToId,
+        undefined,
+        e2eeEnvelope,
+      );
+      if (e2eePayload && e2ee.engine) {
+        await e2ee.engine.cacheOwnSentPayload(sent.messageId, e2eePayload);
+        setDecryptedById((prev) => ({ ...prev, [sent.messageId]: e2eePayload! }));
+      }
       pendingSendRef.current = null;
       stickToBottomRef.current = true;
       setMessages((previous) => mergeMessages(previous, [sent]));
@@ -1791,7 +2055,13 @@ export function GroupChatPanel({
         typeof client.enqueueMessage === 'function'
       ) {
         try {
-          const queued = await client.enqueueMessage(groupId, pending.body, pending.replyToId);
+          const queued = await client.enqueueMessage(
+            groupId,
+            e2eeEnvelope ? '' : pending.body,
+            pending.replyToId,
+            undefined,
+            e2eeEnvelope,
+          );
           pendingSendRef.current = null;
           setQueuedMessages((previous) => [...previous, queued]);
           setDraft('');
@@ -2007,9 +2277,11 @@ export function GroupChatPanel({
       )}
       {searchOpen && (
         <ChatSearch
-          messages={messages}
+          messages={renderedMessages}
           search={
-            isFlagOn('FEATURE_CHAT_SEARCH') ? (query, before) => client.searchMessages(groupId, query, before) : undefined
+            !e2ee.enabled && isFlagOn('FEATURE_CHAT_SEARCH')
+              ? (query, before) => client.searchMessages(groupId, query, before)
+              : undefined
           }
           namesById={namesById}
           currentUserId={currentUserId}
@@ -2156,7 +2428,7 @@ export function GroupChatPanel({
         onCancelQueued={(queueId) => void cancelQueued(queueId)}
         queueClockMs={queueClockMs}
         emptyDescription={emptyDescription}
-        messages={messages}
+        messages={renderedMessages}
         namesById={namesById}
         currentUserId={currentUserId}
         rules={rules}

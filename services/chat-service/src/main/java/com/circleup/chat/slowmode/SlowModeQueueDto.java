@@ -21,6 +21,10 @@ public record SlowModeQueueDto(
         Long attachmentSizeBytes,
         Integer attachmentDurationMs,
         Boolean attachmentViewOnce,
+        Integer e2eeVersion,
+        Long e2eeEpoch,
+        String e2eeCiphertext,
+        UUID e2eeSenderDeviceId,
         Instant scheduledReleaseAt,
         Instant createdAt,
         int position
@@ -44,7 +48,9 @@ public record SlowModeQueueDto(
         this(
                 queueId, groupId, senderId, body, replyToId, attachmentId,
                 attachmentKind, attachmentFileName, attachmentContentType,
-                attachmentSizeBytes, attachmentDurationMs, null, scheduledReleaseAt, createdAt, position
+                attachmentSizeBytes, attachmentDurationMs, null,
+                null, null, null, null,
+                scheduledReleaseAt, createdAt, position
         );
     }
 
@@ -62,6 +68,10 @@ public record SlowModeQueueDto(
                 entity.getAttachmentSizeBytes(),
                 entity.getAttachmentDurationMs(),
                 entity.isAttachmentViewOnce() ? Boolean.TRUE : null,
+                entity.getE2eeVersion(),
+                entity.getE2eeEpoch(),
+                entity.getE2eeCiphertext(),
+                entity.getE2eeSenderDeviceId(),
                 entity.getScheduledReleaseAt(),
                 entity.getCreatedAt(),
                 position

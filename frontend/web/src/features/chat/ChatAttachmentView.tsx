@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Button, Icon, Modal, type ModalProps } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
+import { decryptMediaBytes } from '../e2ee/cryptoMedia.ts';
 import { resolveChatApiRoot } from './chatClient.ts';
 import { formatFileSize } from './chatLogic.ts';
 import { resolveMediaUrl } from './mediaUrl.ts';
@@ -14,17 +15,43 @@ import {
   type InlineVideoMimeType,
 } from './videoAttachment.ts';
 
+interface DecryptSpec {
+  keyB64: string;
+  ivB64: string;
+  sha256B64?: string | null;
+  mimeType?: string;
+}
+
+async function decodeFetchedBlob(response: Response, decrypt?: DecryptSpec | null, videoMime?: InlineVideoMimeType | null): Promise<Blob> {
+  if (decrypt) {
+    const cipher = await response.arrayBuffer();
+    const plain = await decryptMediaBytes(cipher, decrypt.keyB64, decrypt.ivB64, decrypt.sha256B64);
+    const mime = videoMime || decrypt.mimeType || 'application/octet-stream';
+    return new Blob([plain], { type: mime });
+  }
+  const raw = await response.blob();
+  return videoMime ? normalizeVideoBlob(raw, videoMime) : raw;
+}
+
 /**
  * Loads an authenticated photo, video, or file from Media Service (APISIX) using the bearer token,
- * creating an object URL that is revoked on unmount.
+ * decrypting client-side when E2EE metadata is present, and revoking the object URL on unmount.
  */
-function useAuthedObjectUrl(path: string | null | undefined, videoMime: InlineVideoMimeType | null = null) {
+function useAuthedObjectUrl(
+  path: string | null | undefined,
+  videoMime: InlineVideoMimeType | null = null,
+  decrypt: DecryptSpec | null = null,
+) {
   const { authorizedFetch, apiBaseUrl } = useAuth();
   const [state, setState] = useState<{ url: string | null; error: boolean; loading: boolean }>({
     url: null,
     error: false,
     loading: Boolean(path),
   });
+  const keyB64 = decrypt?.keyB64 ?? null;
+  const ivB64 = decrypt?.ivB64 ?? null;
+  const sha256B64 = decrypt?.sha256B64 ?? null;
+  const mimeType = decrypt?.mimeType ?? undefined;
 
   useEffect(() => {
     if (!path) {
@@ -35,12 +62,12 @@ function useAuthedObjectUrl(path: string | null | undefined, videoMime: InlineVi
     let objectUrl: string | null = null;
     setState({ url: null, error: false, loading: true });
 
+    const spec = keyB64 && ivB64 ? { keyB64, ivB64, sha256B64, mimeType } : null;
     authorizedFetch(resolveMediaUrl(apiBaseUrl, path))
       .then(async (response) => {
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const raw = await response.blob();
+        const blob = await decodeFetchedBlob(response, spec, videoMime);
         if (cancelled) return;
-        const blob = videoMime ? normalizeVideoBlob(raw, videoMime) : raw;
         objectUrl = URL.createObjectURL(blob);
         setState({ url: objectUrl, error: false, loading: false });
       })
@@ -52,7 +79,7 @@ function useAuthedObjectUrl(path: string | null | undefined, videoMime: InlineVi
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [authorizedFetch, apiBaseUrl, path, videoMime]);
+  }, [authorizedFetch, apiBaseUrl, path, videoMime, keyB64, ivB64, sha256B64, mimeType]);
 
   return state;
 }
@@ -146,23 +173,39 @@ export function ChatAttachmentView({
   const viewOnceOpenRef = useRef(false);
   const viewOnceReqRef = useRef(0);
 
+  const fullDecrypt: DecryptSpec | null =
+    attachment.e2eeKeyB64 && attachment.e2eeIvB64
+      ? {
+          keyB64: attachment.e2eeKeyB64,
+          ivB64: attachment.e2eeIvB64,
+          sha256B64: attachment.e2eeSha256B64,
+          mimeType: attachment.contentType,
+        }
+      : null;
+  const thumbDecrypt: DecryptSpec | null =
+    attachment.e2eeKeyB64 && attachment.e2eeThumbIvB64
+      ? { keyB64: attachment.e2eeKeyB64, ivB64: attachment.e2eeThumbIvB64, mimeType: 'image/jpeg' }
+      : null;
   const isViewOnce = Boolean(attachment.viewOnce);
   const isImage = attachment.kind === 'IMAGE';
   const playableVideoMime = videoMimeType(attachment);
-  const previewPath = isImage && !isViewOnce ? (attachment.thumbnailUrl || attachment.url) : null;
-  const preview = useAuthedObjectUrl(previewPath);
-  const full = useAuthedObjectUrl(isImage && !isViewOnce && viewerOpen ? attachment.url : null);
+  const useThumb = Boolean(isImage && !isViewOnce && attachment.thumbnailUrl && (!fullDecrypt || thumbDecrypt));
+  const previewPath = isImage && !isViewOnce ? (useThumb ? attachment.thumbnailUrl : attachment.url) : null;
+  const preview = useAuthedObjectUrl(previewPath, null, useThumb ? thumbDecrypt : fullDecrypt);
+  const full = useAuthedObjectUrl(isImage && !isViewOnce && viewerOpen ? attachment.url : null, null, fullDecrypt);
   const inlineVideo = useAuthedObjectUrl(
     playableVideoMime && !isViewOnce && videoActivated ? attachment.url : null,
     playableVideoMime,
+    fullDecrypt,
   );
   const { ref: frameRef, poster } = useVideoPoster(
-    playableVideoMime && !isViewOnce ? attachment : null,
+    playableVideoMime && !isViewOnce && !fullDecrypt ? attachment : null,
     playableVideoMime,
   );
   const modalVideo = useAuthedObjectUrl(
     playableVideoMime && !isViewOnce && viewerOpen ? attachment.url : null,
     playableVideoMime,
+    fullDecrypt,
   );
 
   useEffect(() => {
@@ -226,9 +269,8 @@ export function ChatAttachmentView({
         return;
       }
       recordViewOnceOpen();
-      const raw = await response.blob();
+      const blob = await decodeFetchedBlob(response, fullDecrypt, playableVideoMime);
       if (!viewOnceOpenRef.current || reqId !== viewOnceReqRef.current) return;
-      const blob = playableVideoMime ? normalizeVideoBlob(raw, playableVideoMime) : raw;
       const objectUrl = URL.createObjectURL(blob);
       if (viewOnceUrlRef.current) URL.revokeObjectURL(viewOnceUrlRef.current);
       viewOnceUrlRef.current = objectUrl;
@@ -252,7 +294,7 @@ export function ChatAttachmentView({
     try {
       const response = await authorizedFetch(resolveMediaUrl(apiBaseUrl, attachment.url));
       if (!response.ok) throw new Error('Unable to download file.');
-      const blob = await response.blob();
+      const blob = await decodeFetchedBlob(response, fullDecrypt, null);
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;

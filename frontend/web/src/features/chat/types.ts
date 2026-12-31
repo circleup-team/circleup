@@ -26,6 +26,11 @@ export interface ChatAttachmentDto {
   viewOnce?: boolean;
   /** True when the signed-in recipient has already opened this one-time media. */
   viewedByMe?: boolean;
+  /** Client-only E2EE attachment decryption metadata (never sent in plaintext to the server). */
+  e2eeKeyB64?: string;
+  e2eeIvB64?: string;
+  e2eeSha256B64?: string;
+  e2eeThumbIvB64?: string | null;
 }
 
 export interface PollOptionDto {
@@ -96,6 +101,13 @@ export interface ChatMessageDto {
   attachment?: ChatAttachmentDto | null;
   /** Only on a CALL. */
   call?: CallInfoDto;
+  /** End-to-end encryption metadata (1 = RFC 9420 MLS). */
+  e2eeVersion?: number | null;
+  e2eeEpoch?: number | null;
+  e2eeCiphertext?: string | null;
+  e2eeSenderDeviceId?: string | null;
+  /** Client-only marker when ciphertext could not be decrypted yet on this device. */
+  e2eeUndecryptable?: boolean;
 }
 
 /** One emoji on a message and who chose it. */
@@ -277,6 +289,16 @@ export interface ChatViewOnceOpenedFrame {
   lastReadAt?: string;
 }
 
+/** MLS group state change broadcast so active clients apply the Commit/Welcome immediately. */
+export interface ChatE2eeEventFrame {
+  type: 'E2EE_COMMIT' | 'E2EE_WELCOME';
+  groupId: string;
+  userId?: string;
+  e2eeEpoch?: number;
+  e2eeSeq?: number;
+  targetDeviceId?: string;
+}
+
 /** The service that owns this type of card has new data for this group. */
 export interface ChatCardsChangedFrame {
   type: 'CARDS_CHANGED';
@@ -294,6 +316,7 @@ export type ChatServerFrame =
   | ChatCardsChangedFrame
   | ChatQueueUpdatedFrame
   | ChatViewOnceOpenedFrame
+  | ChatE2eeEventFrame
   | { type: 'SUBSCRIBED' | 'UNSUBSCRIBED'; groupId: string }
   | { type: 'PONG' }
   | { type: 'ERROR'; groupId?: string; message: string };

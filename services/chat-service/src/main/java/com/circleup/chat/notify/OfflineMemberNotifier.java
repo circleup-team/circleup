@@ -158,6 +158,9 @@ public class OfflineMemberNotifier {
     }
 
     static String preview(MessageDto message) {
+        if (message.e2eeVersion() != null) {
+            return "New encrypted message";
+        }
         if (message.attachment() != null && Boolean.TRUE.equals(message.attachment().viewOnce())) {
             return "IMAGE".equals(message.attachment().kind()) ? "Sent a one-time photo" : "Sent a one-time video";
         }

@@ -41,6 +41,7 @@ export function createChatAttachmentsRouter(chatAttachmentsService, groupAccess 
       await groupAccess.requireMember(groupId, req.currentUser);
       const kind = String(req.query.kind || '').trim().toUpperCase();
       const viewOnce = String(req.query.viewOnce || '').trim().toLowerCase() === 'true';
+      const encrypted = String(req.query.encrypted || '').trim().toLowerCase() === 'true';
       const saved = await chatAttachmentsService.uploadAttachment({
         groupId,
         actor: req.currentUser,
@@ -49,6 +50,7 @@ export function createChatAttachmentsRouter(chatAttachmentsService, groupAccess 
         contentType: req.headers['content-type'],
         buffer: req.body,
         viewOnce,
+        encrypted,
       });
       res.status(201).json(saved);
     }
@@ -58,7 +60,7 @@ export function createChatAttachmentsRouter(chatAttachmentsService, groupAccess 
     const attachmentId = validateUuid(req.params.attachmentId, 'attachmentId');
     const row = await chatAttachmentsService.getAttachmentMeta(attachmentId);
     await groupAccess.requireMember(row.group_id, req.currentUser);
-    const { buffer, contentType, fileName, kind, viewOnce } = await chatAttachmentsService.readAttachmentBytes(row, {
+    const { buffer, contentType, fileName, kind, viewOnce, encrypted } = await chatAttachmentsService.readAttachmentBytes(row, {
       viewerUserId: req.currentUser.userId,
     });
     res.set('X-Content-Type-Options', 'nosniff');
@@ -66,10 +68,14 @@ export function createChatAttachmentsRouter(chatAttachmentsService, groupAccess 
       res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
       res.set('Pragma', 'no-cache');
       res.set('Expires', '0');
-      res.type(contentType || 'application/octet-stream').send(buffer);
+      res.type(encrypted ? 'application/octet-stream' : (contentType || 'application/octet-stream')).send(buffer);
       return;
     }
     res.set('Cache-Control', 'private, max-age=86400');
+    if (encrypted) {
+      res.type('application/octet-stream').send(buffer);
+      return;
+    }
     if (kind === 'FILE') {
       res.set('Content-Disposition', contentDispositionAttachment(fileName));
       res.type(contentType || 'application/octet-stream').send(buffer);

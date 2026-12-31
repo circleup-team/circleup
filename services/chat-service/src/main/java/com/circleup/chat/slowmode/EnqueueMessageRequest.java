@@ -9,6 +9,13 @@ import java.util.UUID;
 public record EnqueueMessageRequest(
         String body,
         UUID replyToId,
-        AttachmentRequest attachment
+        AttachmentRequest attachment,
+        Integer e2eeVersion,
+        Long e2eeEpoch,
+        String e2eeCiphertext,
+        UUID e2eeSenderDeviceId
 ) {
+    public EnqueueMessageRequest(String body, UUID replyToId, AttachmentRequest attachment) {
+        this(body, replyToId, attachment, null, null, null, null);
+    }
 }

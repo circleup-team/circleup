@@ -15,6 +15,9 @@ public record QuotedMessage(UUID messageId, UUID senderId, String body, boolean 
         if (entity.isDeleted()) {
             return new QuotedMessage(entity.getId(), entity.getSenderId(), null, true);
         }
+        if (entity.isEncrypted()) {
+            return new QuotedMessage(entity.getId(), entity.getSenderId(), "Encrypted message", false);
+        }
         String text = entity.isAttachmentViewOnce() ? null : entity.getBody();
         if (text == null || text.isBlank()) {
             if (entity.isAttachmentViewOnce()) {
