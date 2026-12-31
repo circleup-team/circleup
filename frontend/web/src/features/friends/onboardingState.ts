@@ -47,11 +47,15 @@ export function pathAfterSignIn(userId: string): string {
   return pendingOnboarding(userId) ? '/welcome' : '/';
 }
 
+/** First what the app can do, then friends, then a group. */
+export type OnboardingStep = 'tour' | 'friends' | 'group';
+
 /** What comes after a step was finished or skipped: another step, or the page that is opened at the end. */
 export function afterOnboardingStep(
-  step: 'friends' | 'group',
+  step: OnboardingStep,
   pending: PendingOnboarding | null,
-): { step: 'group' } | { path: string } {
+): { step: OnboardingStep } | { path: string } {
+  if (step === 'tour') return { step: 'friends' };
   if (step === 'friends' && !pending?.viaInvite) return { step: 'group' };
   return { path: pending?.groupId ? `/groups/${encodeURIComponent(pending.groupId)}/chat` : '/' };
 }

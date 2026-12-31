@@ -12,6 +12,7 @@ import { BlockedUsersPage } from '../features/blocks/index.ts';
 import { CallPage, CallsHomePage } from '../features/calls/index.ts';
 import { DirectChatPage } from '../features/chat/index.ts';
 import { ContactsPage, ExploreFriendsPage } from '../features/contacts/index.ts';
+import { AppTour } from '../features/tour/index.ts';
 import { FriendsPage, OnboardingPage, pathAfterSignIn } from '../features/friends/index.ts';
 import { EventPage, EventsHomePage } from '../features/events/index.ts';
 import { GroupHomePage, GroupsListPage, InviteAcceptPage } from '../features/groups/index.ts';
@@ -167,6 +168,15 @@ export const FEATURE_MODULE_ROUTES: Record<FeatureModuleId, readonly AppRouteDef
       showInNav: false,
       requiresAuth: true,
       render: ({ navigate }) => <OnboardingPage onNavigate={navigate} />,
+    },
+    {
+      id: 'tour',
+      path: '/tour',
+      label: 'Tour',
+      section: 'workspace',
+      showInNav: false,
+      requiresAuth: true,
+      render: ({ navigate, back }) => <AppTour onDone={() => (back ?? navigate)('/')} />,
     },
     {
       id: 'contacts',

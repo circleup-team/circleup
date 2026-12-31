@@ -1,0 +1,137 @@
+/* The page of someone who has no chats yet, on the wallpaper of the chats. */
+.cu-explore-page {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  padding: 24px 16px;
+  overflow-y: auto;
+  box-sizing: border-box;
+  background: var(--chat-bg);
+}
+
+/* Centred, and still reachable from its top when it is higher than the screen. */
+.cu-explore-stack {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+  width: min(480px, 100%);
+  margin: auto;
+}
+
+.cu-explore-stack h1 {
+  margin: 0;
+  color: var(--text-h);
+  font-size: 1.75rem;
+  font-weight: 700;
+  letter-spacing: 0;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.cu-explore-panel {
+  width: 100%;
+  max-width: none;
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-sizing: border-box;
+  background: var(--panel);
+}
+
+.cu-explore-groups {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.cu-explore-panel > .cu-explore-tour {
+  align-self: center;
+  margin: -8px 0;
+}
+
+/* A phone shows the list of chats instead of that page. */
+.cu-side-new-user {
+  display: none;
+}
+
+@media (max-width: 767px) {
+  .cu-side-new-user {
+    display: block;
+    margin: 24px 0;
+  }
+
+  /* Without a group there are no group calls to hear, and the question would cover the picture. */
+  body:has(.cu-side-new-user) .cu-ring-prompt {
+    display: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .cu-explore-panel {
+    padding: 16px;
+  }
+}
+
+/* Three overlapping avatars with three subtle burst rays above the center avatar. */
+.cu-explore-avatars {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-top: 22px;
+  margin-bottom: 2px;
+}
+
+.cu-explore-rays {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--accent);
+}
+
+.cu-explore-avatar-ring {
+  position: relative;
+  border-radius: 50%;
+  border: 4px solid var(--panel);
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.16);
+  overflow: hidden;
+  background: var(--search-bg);
+  flex: none;
+}
+
+.cu-explore-avatar-side {
+  width: 68px;
+  height: 68px;
+  z-index: 1;
+}
+
+.cu-explore-avatar-left {
+  margin-right: -18px;
+}
+
+.cu-explore-avatar-right {
+  margin-left: -18px;
+}
+
+.cu-explore-avatar-center {
+  width: 100px;
+  height: 100px;
+  z-index: 2;
+}
+
+.cu-explore-avatar-ring svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+@media (max-width: 767px) {
+  .cu-side-new-user .cu-explore-avatars {
+    margin-bottom: 20px;
+  }
+}

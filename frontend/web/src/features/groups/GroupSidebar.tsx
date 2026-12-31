@@ -7,6 +7,7 @@ import { GroupAvatar, UserAvatar } from '../../shared/photos/index.ts';
 import { createChatClient } from '../chat/chatClient.ts';
 import { groupSort, timeFormat, usePreference } from '../../shared/preferences/index.ts';
 import { formatUnreadBadge, sidebarTypingLabel } from '../chat/chatLogic.ts';
+import { PeoplePicture } from '../contacts/PeoplePicture.tsx';
 import { NewDirectChatModal } from '../chat/NewDirectChatModal.tsx';
 import type { DirectChatDto } from '../chat/types.ts';
 import { useFriends } from '../friends/friendsContext.ts';
@@ -321,6 +322,16 @@ export function GroupSidebar({ currentPath, navItems, onNavigate, actions }: Gro
         {groups === null && !error && <p className="cu-side-note">Loading chats…</p>}
         {groups !== null && allRows.length === 0 && !error && (
           <div className="cu-side-note">
+            {!search.trim() && (
+              <div className="cu-side-new-user">
+                <PeoplePicture />
+                {isFlagOn('FEATURE_FRIENDS') && (
+                  <Button fullWidth onClick={() => onNavigate('/explore')}>
+                    Find your friends
+                  </Button>
+                )}
+              </div>
+            )}
             <p>
               {search.trim()
                 ? `No groups or chats matched "${search.trim()}".`

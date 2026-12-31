@@ -6,19 +6,18 @@ import { emitGroupListEvent } from '../groups/groupListEvents.ts';
 import { createGroupsClient } from '../groups/groupsClient.ts';
 import type { InviteDto } from '../groups/types.ts';
 import { extractInviteToken } from '../groups/validation.ts';
+import { AppTour } from '../tour/index.ts';
 import { AddFriendForm } from './AddFriendForm.tsx';
 import { FriendSuggestions } from './FriendSuggestions.tsx';
 import { createFriendsClient } from './friendsClient.ts';
-import { afterOnboardingStep, endOnboarding, pendingOnboarding } from './onboardingState.ts';
+import { afterOnboardingStep, endOnboarding, pendingOnboarding, type OnboardingStep } from './onboardingState.ts';
 import type { FriendSuggestionDto } from './types.ts';
 import './friends.css';
-
-export type OnboardingStep = 'friends' | 'group';
 
 const NO_SUGGESTIONS = 'Add a friend by email or phone, or share your invite link.';
 
 export interface OnboardingStepsProps {
-  step: OnboardingStep;
+  step: Exclude<OnboardingStep, 'tour'>;
   /** The number of steps; there is only one after an invite link. */
   steps: 1 | 2;
   onNext: () => void;
@@ -163,13 +162,13 @@ export interface OnboardingPageProps {
   onNavigate: (path: string, options?: { replace?: boolean }) => void;
 }
 
-/** After signing up: find friends, then a group. Shown once, which the server remembers. */
+/** After signing up: the tour, then find friends, then a group. Shown once, which the server remembers. */
 export function OnboardingPage({ onNavigate }: OnboardingPageProps) {
   const { authorizedFetch, user } = useAuth();
   const client = useMemo(() => createFriendsClient(authorizedFetch), [authorizedFetch]);
   const [pending] = useState(() => pendingOnboarding(user?.id));
   const [ready, setReady] = useState(false);
-  const [step, setStep] = useState<OnboardingStep>('friends');
+  const [step, setStep] = useState<OnboardingStep>('tour');
 
   useEffect(() => {
     let cancelled = false;
@@ -208,15 +207,18 @@ export function OnboardingPage({ onNavigate }: OnboardingPageProps) {
       </main>
     );
   }
+  function next() {
+    const after = afterOnboardingStep(step, pending);
+    if ('step' in after) setStep(after.step);
+    else finish(after.path);
+  }
+
+  if (step === 'tour') return <AppTour onDone={next} />;
   return (
     <OnboardingSteps
       step={step}
       steps={pending?.viaInvite ? 1 : 2}
-      onNext={() => {
-        const next = afterOnboardingStep(step, pending);
-        if ('step' in next) setStep(next.step);
-        else finish(next.path);
-      }}
+      onNext={next}
       onOpenGroup={openGroup}
       onOpenInvite={(token) => finish(`/invites/${encodeURIComponent(token)}`)}
     />

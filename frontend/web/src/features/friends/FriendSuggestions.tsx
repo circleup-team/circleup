@@ -13,8 +13,8 @@ const SHOWN_FIRST = 10;
 const loadSuggestions = (client: FriendsClient) => client.listSuggestions();
 
 export interface FriendSuggestionsProps {
-  /** What to say when there is nobody to suggest. */
-  empty: string;
+  /** What to say when there is nobody to suggest; without it nothing at all is shown then. */
+  empty?: string;
   onSent?: () => void;
   /** Known already (tests). */
   initial?: readonly FriendSuggestionDto[];
@@ -28,6 +28,7 @@ export function FriendSuggestions({ empty, onSent, initial }: FriendSuggestionsP
   const photos = useMemo(() => memberPhotos(items ?? []), [items]);
   const shown = all ? (items ?? []) : (items ?? []).slice(0, SHOWN_FIRST);
 
+  if (!empty && !error && !items?.length) return null;
   return (
     <MemberPhotosContext value={photos}>
       <section className="cu-friends-section" aria-labelledby="cu-friends-suggestions">

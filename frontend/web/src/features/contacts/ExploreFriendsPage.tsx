@@ -9,6 +9,7 @@ import type { FriendRequestDto, FriendSuggestionDto } from '../friends/types.ts'
 import { GroupFormModal } from '../groups/GroupFormModal.tsx';
 import { emitGroupListEvent } from '../groups/groupListEvents.ts';
 import { createGroupsClient } from '../groups/groupsClient.ts';
+import { PeoplePicture } from './PeoplePicture.tsx';
 import '../friends/friends.css';
 
 export interface ExploreFriendsPageProps {
@@ -38,23 +39,31 @@ export function ExploreFriendsPage({
   );
   const [createOpen, setCreateOpen] = useState(false);
 
-  const page = (
-    <div className="cu-friends-page">
-      {isNewUserEmptyState && <h1 className="cu-page-title">Find your friends</h1>}
-      {isFlagOn('FEATURE_FRIENDS') && (
-        <>
-          <AddFriendForm />
-          <FriendSuggestions
-            empty="Nobody to suggest. People in your groups who are not your friends yet appear here."
-            initial={initialSuggestions}
-          />
-          <FriendRequests hideWhenEmpty initial={initialRequests} />
-        </>
-      )}
-      {isNewUserEmptyState && (
-        <section className="cu-friends-section" aria-labelledby="cu-explore-groups">
-          <h2 id="cu-explore-groups">Groups</h2>
-          <div className="cu-groups-actions">
+  const friends = isFlagOn('FEATURE_FRIENDS') && (
+    <>
+      <AddFriendForm />
+      <FriendSuggestions
+        empty={
+          isNewUserEmptyState
+            ? undefined
+            : 'Nobody to suggest. People in your groups who are not your friends yet appear here.'
+        }
+        initial={initialSuggestions}
+      />
+      <FriendRequests hideWhenEmpty initial={initialRequests} />
+    </>
+  );
+  // On its own page the layout already scrolls.
+  if (!isNewUserEmptyState) return <div className="cu-friends-page">{friends}</div>;
+
+  return (
+    <section className="cu-explore-page" aria-labelledby="cu-explore-title">
+      <div className="cu-explore-stack">
+        <PeoplePicture />
+        <h1 id="cu-explore-title">Find your friends</h1>
+        <div className="cu-friends-page cu-explore-panel">
+          {friends}
+          <div className="cu-explore-groups">
             <Button variant="secondary" onClick={() => setCreateOpen(true)}>
               New group
             </Button>
@@ -62,8 +71,11 @@ export function ExploreFriendsPage({
               Join via invite
             </Button>
           </div>
-        </section>
-      )}
+          <Button variant="ghost" className="cu-explore-tour" onClick={() => onNavigate('/tour')}>
+            Take the tour
+          </Button>
+        </div>
+      </div>
       <GroupFormModal
         open={createOpen}
         onClose={() => setCreateOpen(false)}
@@ -75,8 +87,6 @@ export function ExploreFriendsPage({
           else onNavigate(`/groups/${encodeURIComponent(created.id)}/chat`);
         }}
       />
-    </div>
+    </section>
   );
-  // On its own page the layout already scrolls.
-  return isNewUserEmptyState ? <div className="cu-page-scroll">{page}</div> : page;
 }

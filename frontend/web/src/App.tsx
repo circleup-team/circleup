@@ -24,7 +24,7 @@ function WebShell() {
     <NotificationsProvider>
       <FriendsProvider>
         <CallsProvider onNavigate={navigate} currentPath={currentPath}>
-          {isAuthenticated && matched?.route.id === 'welcome' ? (
+          {isAuthenticated && (matched?.route.id === 'welcome' || matched?.route.id === 'tour') ? (
             page
           ) : (
             <AppLayout

@@ -184,8 +184,25 @@ test('Explore friends: add by email or phone, people from my groups, then open r
   assert.match(html, /aria-label="Add Ravi Kumar"/);
   assert.doesNotMatch(html, /<svg|New group/);
   const empty = await render(ExploreFriendsPage, { onNavigate: noop, isNewUserEmptyState: true, initialSuggestions: [], initialRequests: [] });
-  assert.match(empty, /Nobody to suggest[\s\S]*New group[\s\S]*Join via invite/);
-  assert.doesNotMatch(empty, /Incoming/);
+  assert.match(empty, /cu-explore-avatars[\s\S]*Find your friends[\s\S]*Send request[\s\S]*New group[\s\S]*Join via invite[\s\S]*Take the tour/);
+  assert.doesNotMatch(empty, /Incoming|People you may know|Nobody to suggest/, 'no empty lists for someone new');
+});
+
+test('the tour shows one thing at a time and can be skipped at every step', async () => {
+  const { AppTour } = await load('/src/features/tour/index.ts');
+  const titles = ['Find your friends', 'Join a group', 'Create an event', 'Send your location', 'Split an expense'];
+  for (const [initialStep, title] of titles.entries()) {
+    const html = await render(AppTour, { onDone: noop, initialStep });
+    assert.ok(html.includes(`Step ${initialStep + 1} of 5`));
+    assert.ok(html.includes(`>${title}</h1>`));
+    const last = initialStep === titles.length - 1;
+    assert.equal(html.includes('>Skip<'), !last);
+    assert.equal(html.includes('>Done<'), last, 'the last step only has to be closed');
+    assert.equal(html.includes('aria-label="Back"'), initialStep > 0);
+    // The picture is not read out and has nothing to focus.
+    const picture = html.slice(html.indexOf('cu-tour-scene'), html.indexOf('cu-tour-words'));
+    assert.doesNotMatch(picture, /<button|<input|<a /);
+  }
 });
 
 test('both steps after signing up can be skipped', async () => {
@@ -207,6 +224,7 @@ test('the steps come once, after signing up; an invite link comes before the fri
   state.beginOnboarding(ME);
   assert.equal(state.pathAfterSignIn(ME), '/welcome');
   assert.equal(state.pathAfterSignIn(RAVI), '/', 'only for whoever signed up');
+  assert.deepEqual(state.afterOnboardingStep('tour', state.pendingOnboarding(ME)), { step: 'friends' });
   assert.deepEqual(state.afterOnboardingStep('friends', state.pendingOnboarding(ME)), { step: 'group' });
   assert.deepEqual(state.afterOnboardingStep('group', state.pendingOnboarding(ME)), { path: '/' });
 

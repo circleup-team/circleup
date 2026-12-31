@@ -126,7 +126,7 @@ test('a created group opens straight away', async () => {
     const opened: string[] = [];
     let tree: unknown = null;
     function Probe() {
-      tree = page({ currentPath: '/groups', navItems: [], onNavigate: (path: string) => opened.push(path) });
+      tree = page({ currentPath: '/groups', navItems: [], isNewUserEmptyState: true, onNavigate: (path: string) => opened.push(path) });
       return null;
     }
     renderToStaticMarkup(

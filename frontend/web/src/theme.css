@@ -397,6 +397,7 @@
 
 /* Our own doodle wallpaper: behind a chat, and where a chat will open. */
 .cu-explore-page::before,
+.cu-tour-stage::before,
 .cu-no-page::before,
 .cu-group-main-chat::before {
   content: '';
