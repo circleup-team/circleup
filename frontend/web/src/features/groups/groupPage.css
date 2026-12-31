@@ -571,6 +571,7 @@
   color: var(--text-h);
   font-size: 0.78rem;
   font-weight: 500;
+  min-height: 44px;
   padding: 5px 10px;
   cursor: pointer;
 }

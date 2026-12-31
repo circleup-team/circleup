@@ -41,7 +41,9 @@ import { directChatPath } from '../chat/directChatNavigation.ts';
 import { GroupFormModal } from './GroupFormModal.tsx';
 import { GroupHeader, SectionHeader } from './GroupHeader.tsx';
 import { GroupInfoPanel } from './GroupInfoPanel.tsx';
-import { GroupPermissionsModal } from './GroupPermissionsModal.tsx';
+import { GroupPermissionsPanel } from './GroupPermissionsPanel.tsx';
+import { GroupSettingsPanel } from './GroupSettingsPanel.tsx';
+import { InvitePeopleCard } from './InvitePeopleCard.tsx';
 import { defaultGroupPermissions } from './groupPermissions.ts';
 import { emitGroupListEvent } from './groupListEvents.ts';
 import { createGroupsClient } from './groupsClient.ts';
@@ -81,6 +83,8 @@ const SECTION_TITLES: Record<Exclude<GroupTabId, 'overview' | 'chat' | 'info'>, 
   payments: 'Payments',
   map: 'Map',
   invites: 'Invites',
+  settings: 'Group settings',
+  permissions: 'Permissions',
 };
 
 function displayMemberName(
@@ -110,7 +114,7 @@ export function GroupHomePage({
   onOpenFolders,
 }: GroupHomePageProps) {
   const { authorizedFetch, apiBaseUrl, user } = useAuth();
-  const { showToast } = useToast();
+  const { showToast, showNotice } = useToast();
   const client = useMemo(
     () => createGroupsClient(authorizedFetch, apiBaseUrl),
     [authorizedFetch, apiBaseUrl],
@@ -144,7 +148,6 @@ export function GroupHomePage({
   const [photoBusy, setPhotoBusy] = useState(false);
 
   const [editOpen, setEditOpen] = useState(false);
-  const [permissionsOpen, setPermissionsOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [createFolderOpen, setCreateFolderOpen] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
@@ -253,10 +256,14 @@ export function GroupHomePage({
     }
   }
 
-  function backToInfo() {
+  /** Back to the info page, or to the settings page where this one was opened from. */
+  function backFromSection() {
     const infoPath = groupTabPath(groupId, 'info');
-    if (router) router.back(infoPath, { onlyIfFrom: infoPath });
-    else onTabChange?.('info');
+    const settingsPath = groupTabPath(groupId, 'settings');
+    const parent = activeTab === 'permissions' ? 'settings' : 'info';
+    const opener = activeTab === 'settings' ? [infoPath] : [infoPath, settingsPath];
+    if (router) router.back(groupTabPath(groupId, parent), { onlyIfFrom: (from) => opener.includes(from) });
+    else onTabChange?.(parent);
   }
 
   function refreshGroupData() {
@@ -537,11 +544,7 @@ export function GroupHomePage({
     try {
       if (typeof navigator !== 'undefined' && navigator.clipboard) {
         await navigator.clipboard.writeText(buildInviteShareUrl(token));
-        showToast({
-          tone: 'success',
-          title: 'Invite link copied',
-          message: 'Share link copied to clipboard.',
-        });
+        showNotice('Link copied');
       }
     } catch {
       showToast({
@@ -774,10 +777,50 @@ export function GroupHomePage({
         return open.id === groupId ? <GroupMap groupId={open.id} groupName={open.name} canDeletePins={isOwner} /> : null;
       case 'invites':
         return invitesPanel;
+      case 'settings':
+        return (
+          <GroupSettingsPanel
+            group={open}
+            members={effectiveMembers}
+            memberName={(member) => displayMemberName(member, user)}
+            isOwner={isOwner}
+            canEditInfo={canEditGroupInfo}
+            canInvite={canManageInvites}
+            pendingInvites={pendingInvites}
+            joinRequests={joinRequests.length}
+            photoBusy={photoBusy}
+            onChangePhoto={isFlagOn('FEATURE_PROFILE_PHOTO') ? (file) => void handleChangeGroupPhoto(file) : undefined}
+            onRemovePhoto={() => void handleRemoveGroupPhoto()}
+            onEdit={() => setEditOpen(true)}
+            onOpenPermissions={() => openTab('permissions')}
+            onOpenMembers={backFromSection}
+            onAddMembers={() => setInviteOpen(true)}
+            onOpenInvites={() => openTab('invites')}
+            onMakeOwner={setConfirmTransferTarget}
+            onLeave={() => setConfirmLeaveOpen(true)}
+            onDelete={() => setConfirmDeleteOpen(true)}
+          />
+        );
+      case 'permissions':
+        return (
+          <GroupPermissionsPanel
+            key={isOwner ? 'owner' : 'member'}
+            client={client}
+            groupId={open.id}
+            permissions={effectivePermissions}
+            canEdit={isOwner}
+            onSaved={(updated) => {
+              setGroup((prev) => (prev ? { ...prev, permissions: updated } : prev));
+              setChatAccessRefreshNonce((n) => n + 1);
+            }}
+          />
+        );
       default:
         return null;
     }
   }
+
+  const pendingInvites = invites.filter((inv) => inv.status === 'PENDING').length;
 
   const problem = actionError && (
     <div className="cu-group-problem">
@@ -808,7 +851,7 @@ export function GroupHomePage({
           <SectionHeader
             title={SECTION_TITLES[activeTab as keyof typeof SECTION_TITLES]}
             groupName={group.name}
-            onBack={backToInfo}
+            onBack={backFromSection}
           />
         )}
 
@@ -836,6 +879,17 @@ export function GroupHomePage({
               canPin={isOwner}
               canModerateDelete={isOwner}
               canSendVoice={canMemberVoice}
+              emptyTop={
+                canManageInvites ? (
+                  <InvitePeopleCard
+                    client={client}
+                    groupId={group.id}
+                    invites={invites}
+                    onCreated={(invite) => setInvites((prev) => [invite, ...prev])}
+                    onAddMembers={() => setInviteOpen(true)}
+                  />
+                ) : undefined
+              }
               onOpenEvent={onOpenEvent}
               onOpenLocation={() => setLocationModalOpen(true)}
               refreshSignal={locationRefreshNonce + chatAccessRefreshNonce}
@@ -844,7 +898,7 @@ export function GroupHomePage({
         ) : (
           <div className="cu-page-scroll">
             <div className="cu-page-inner">
-              {activeTab === 'expenses' ? (
+              {activeTab === 'expenses' || activeTab === 'settings' || activeTab === 'permissions' ? (
                 renderSection(activeTab, group)
               ) : (
                 <Card key={`${group.id}-${activeTab}`}>{renderSection(activeTab, group)}</Card>
@@ -866,7 +920,7 @@ export function GroupHomePage({
           canInvite={canManageInvites}
           problem={problem}
           presence={presence}
-          pendingInvites={invites.filter((inv) => inv.status === 'PENDING').length}
+          pendingInvites={pendingInvites}
           onClose={backToChat}
           onSearch={() => {
             openTab('chat');
@@ -909,7 +963,7 @@ export function GroupHomePage({
           onApproveJoinRequest={(reqId) => void handleApproveJoinRequest(reqId)}
           onRejectJoinRequest={(reqId) => void handleRejectJoinRequest(reqId)}
           permissions={group.permissions}
-          onOpenPermissions={isOwner ? () => setPermissionsOpen(true) : undefined}
+          onOpenGroupSettings={() => openTab('settings')}
         />
       )}
 
@@ -933,20 +987,6 @@ export function GroupHomePage({
           emitGroupListEvent({ type: 'groups-changed' });
         }}
       />
-
-      {isOwner && (
-        <GroupPermissionsModal
-          open={permissionsOpen}
-          onClose={() => setPermissionsOpen(false)}
-          client={client}
-          groupId={group.id}
-          initialPermissions={group.permissions}
-          onSaved={(updatedPermissions) => {
-            setGroup((prev) => (prev ? { ...prev, permissions: updatedPermissions } : prev));
-            setChatAccessRefreshNonce((n) => n + 1);
-          }}
-        />
-      )}
 
       <InviteSheetModal
         open={inviteOpen}
@@ -1113,22 +1153,22 @@ export function GroupHomePage({
             Member:{' '}
             <strong>{muteTarget ? displayMemberName(muteTarget, user) : 'Selected member'}</strong>
           </p>
-          <div className="cu-perm-pills" role="radiogroup" aria-label="Mute duration">
+          <div role="radiogroup" aria-label="Mute duration">
             {[
               { value: '3600', label: '1 hour' },
               { value: '86400', label: '24 hours' },
               { value: '604800', label: '7 days' },
               { value: 'PERMANENT', label: 'Permanent' },
             ].map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                className={muteDurationChoice === opt.value ? 'cu-perm-pill active' : 'cu-perm-pill'}
-                aria-pressed={muteDurationChoice === opt.value}
-                onClick={() => setMuteDurationChoice(opt.value)}
-              >
-                {opt.label}
-              </button>
+              <label key={opt.value} className="cu-settings-choice">
+                <input
+                  type="radio"
+                  name="mute-duration"
+                  checked={muteDurationChoice === opt.value}
+                  onChange={() => setMuteDurationChoice(opt.value)}
+                />
+                <span>{opt.label}</span>
+              </label>
             ))}
           </div>
         </div>

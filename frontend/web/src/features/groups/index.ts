@@ -1,7 +1,9 @@
 export { GroupFormModal } from './GroupFormModal.tsx';
 export type { GroupFormModalProps } from './GroupFormModal.tsx';
-export { GroupPermissionsModal } from './GroupPermissionsModal.tsx';
-export type { GroupPermissionsModalProps } from './GroupPermissionsModal.tsx';
+export { GroupPermissionsPanel } from './GroupPermissionsPanel.tsx';
+export type { GroupPermissionsPanelProps } from './GroupPermissionsPanel.tsx';
+export { GroupSettingsPanel } from './GroupSettingsPanel.tsx';
+export type { GroupSettingsPanelProps } from './GroupSettingsPanel.tsx';
 export { GroupHomePage } from './GroupHomePage.tsx';
 export type { GroupHomePageProps } from './GroupHomePage.tsx';
 export { GroupSidebar } from './GroupSidebar.tsx';

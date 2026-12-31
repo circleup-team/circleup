@@ -156,7 +156,7 @@ export const FEATURE_MODULE_ROUTES: Record<FeatureModuleId, readonly AppRouteDef
       requiresAuth: true,
       render: ({ navigate }) => <ContactsPage onNavigate={navigate} />,
     },
-    ...(['overview', 'chat', 'info', 'events', 'expenses', 'payments', 'map', 'invites'] as const).map(
+    ...(['overview', 'chat', 'info', 'events', 'expenses', 'payments', 'map', 'invites', 'settings', 'permissions'] as const).map(
       (tab): AppRouteDefinition => ({
         id: tab === 'overview' ? 'groups-detail' : `groups-detail-${tab}`,
         path: tab === 'overview' ? '/groups/:groupId' : `/groups/:groupId/${tab}`,

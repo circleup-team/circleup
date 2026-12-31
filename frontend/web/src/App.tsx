@@ -1,4 +1,5 @@
 import { AppRouteView } from './app/AppRouteView.tsx';
+import { SessionExpiredDialog } from './app/SessionExpiredDialog.tsx';
 import { RouterProvider } from './app/router.tsx';
 import { useRouter } from './app/routerContext.ts';
 import { isWorkspaceFillRoute, matchRoute, NAV_ITEMS } from './app/routes.tsx';
@@ -40,6 +41,7 @@ function WebShell() {
         </AppLayout>
         <OnlineConnection />
         <EventNotices onNavigate={navigate} />
+        <SessionExpiredDialog />
       </CallsProvider>
     </NotificationsProvider>
   );

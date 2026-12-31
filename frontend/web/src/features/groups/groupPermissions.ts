@@ -1,12 +1,12 @@
 import type { GroupPermissionsDto, SlowModeSeconds } from './types.ts';
 
-export const SLOW_MODE_OPTIONS: readonly { value: SlowModeSeconds; label: string }[] = [
-  { value: 0, label: 'Off' },
-  { value: 5, label: '5s' },
-  { value: 15, label: '15s' },
-  { value: 30, label: '30s' },
-  { value: 60, label: '1m' },
-  { value: 300, label: '5m' },
+export const SLOW_MODE_OPTIONS: readonly { value: SlowModeSeconds; label: string; longLabel: string }[] = [
+  { value: 0, label: 'Off', longLabel: 'Off' },
+  { value: 5, label: '5s', longLabel: '5 seconds' },
+  { value: 15, label: '15s', longLabel: '15 seconds' },
+  { value: 30, label: '30s', longLabel: '30 seconds' },
+  { value: 60, label: '1m', longLabel: '1 minute' },
+  { value: 300, label: '5m', longLabel: '5 minutes' },
 ];
 
 export function defaultGroupPermissions(groupId: string): GroupPermissionsDto {
