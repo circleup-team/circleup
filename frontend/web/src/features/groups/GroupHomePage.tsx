@@ -876,7 +876,7 @@ export function GroupHomePage({
               onCloseSearch={() => setSearchOpen(false)}
               createPollOpen={pollModalOpen}
               onCloseCreatePoll={() => setPollModalOpen(false)}
-              canPin={isOwner}
+              canPin={isOwner || Boolean(effectivePermissions.allowMemberPins)}
               canModerateDelete={isOwner}
               canSendVoice={canMemberVoice}
               emptyTop={

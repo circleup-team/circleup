@@ -1926,6 +1926,8 @@ export function GroupChatPanel({
   const liveFilesAllowed = !chatAccess || conversationKind === 'DIRECT' || chatAccess.isOwner || chatAccess.allowMemberFiles;
   const liveVoiceAllowed = !chatAccess || conversationKind === 'DIRECT' || chatAccess.isOwner || chatAccess.allowMemberVoice;
   const livePollsAllowed = !chatAccess || conversationKind === 'DIRECT' || chatAccess.isOwner || chatAccess.allowMemberPolls;
+  const livePinAllowed =
+    !chatAccess || conversationKind === 'DIRECT' ? canPin : chatAccess.isOwner || Boolean(chatAccess.allowMemberPins);
   const effectiveAttachItems = useMemo(() => {
     if (!attachItems) return undefined;
     return attachItems.filter((item) => {
@@ -2103,7 +2105,7 @@ export function GroupChatPanel({
         }
         onForward={isFlagOn('FEATURE_FORWARD_MESSAGE') ? setForwardTarget : undefined}
         pinnedMessage={activePinned}
-        canPin={canPin}
+        canPin={livePinAllowed}
         onOpenPinned={jumpToMessage}
         onReact={
           isFlagOn('FEATURE_MESSAGE_REACTIONS') && rules.chatEnabled
@@ -2199,7 +2201,7 @@ export function GroupChatPanel({
         open={pinnedListOpen}
         messages={pinnedNow}
         senderName={(senderId) => senderLabel({ senderId }, namesById, currentUserId)}
-        canPin={canPin}
+        canPin={livePinAllowed}
         now={pinClock}
         onClose={() => setPinnedListOpen(false)}
         onOpen={jumpToMessage}

@@ -230,6 +230,9 @@ public class GroupPermissionsService {
         if (request.allowMemberPolls() != null) {
             entity.setAllowMemberPolls(request.allowMemberPolls());
         }
+        if (request.allowMemberPins() != null) {
+            entity.setAllowMemberPins(request.allowMemberPins());
+        }
         if (request.slowModeSeconds() != null) {
             entity.setSlowModeSeconds(request.slowModeSeconds());
         }
@@ -283,6 +286,7 @@ public class GroupPermissionsService {
         map.put("allowMemberFiles", dto.allowMemberFiles());
         map.put("allowMemberVoice", dto.allowMemberVoice());
         map.put("allowMemberPolls", dto.allowMemberPolls());
+        map.put("allowMemberPins", dto.allowMemberPins());
         map.put("slowModeSeconds", dto.slowModeSeconds());
         return map;
     }

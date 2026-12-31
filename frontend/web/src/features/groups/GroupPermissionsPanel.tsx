@@ -18,7 +18,7 @@ export interface GroupPermissionsPanelProps {
 }
 
 type ModeKey = 'sendMessagesMode' | 'editInfoMode' | 'inviteMembersMode';
-type FlagKey = 'allowMemberMedia' | 'allowMemberFiles' | 'allowMemberVoice' | 'allowMemberPolls';
+type FlagKey = 'allowMemberMedia' | 'allowMemberFiles' | 'allowMemberVoice' | 'allowMemberPolls' | 'allowMemberPins';
 
 const MEMBER_RULES: readonly { key: ModeKey | FlagKey; label: string; hint: string }[] = [
   { key: 'sendMessagesMode', label: 'Send messages', hint: 'Off: members can read the chat but not write in it.' },
@@ -26,6 +26,7 @@ const MEMBER_RULES: readonly { key: ModeKey | FlagKey; label: string; hint: stri
   { key: 'allowMemberFiles', label: 'Send files', hint: 'Share documents in the chat.' },
   { key: 'allowMemberVoice', label: 'Send voice messages', hint: 'Record and send voice messages.' },
   { key: 'allowMemberPolls', label: 'Create polls', hint: 'Start polls and checklists in the chat.' },
+  { key: 'allowMemberPins', label: 'Pin messages', hint: 'Pin messages at the top of the chat, and unpin them.' },
   { key: 'editInfoMode', label: 'Edit group info', hint: 'Change the name, description and photo.' },
   { key: 'inviteMembersMode', label: 'Add and invite members', hint: 'Create invites and share invite links.' },
 ];
@@ -96,7 +97,7 @@ export function GroupPermissionsPanel({ client, groupId, permissions, canEdit, o
         )}
         {canEdit && shown.sendMessagesMode === 'OWNER_ONLY' && (
           <p className="cu-settings-note">
-            Only the owner can write in the chat now, so photos, files, voice messages and polls are off for members too.
+            Only the owner can write in the chat now, so the other chat permissions are off for members too.
           </p>
         )}
       </section>
@@ -108,7 +109,7 @@ export function GroupPermissionsPanel({ client, groupId, permissions, canEdit, o
         {canEdit ? (
           <Switch
             label="Approve new members"
-            hint="The owner approves everyone who uses an invite."
+            hint="People who open an invite link wait until you accept them."
             on={shown.approveNewMembers}
             onChange={(on) => change({ approveNewMembers: on })}
           />

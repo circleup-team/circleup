@@ -58,7 +58,7 @@ class SlowModeControllerTest {
 
         ChatAccessResponse access = new ChatAccessResponse(
                 GROUP_ID, false, "MEMBER", false, null, "EVERYONE",
-                true, true, true, true, 15, true, NOW.plusSeconds(15), 15L, false, List.of(item));
+                true, true, true, true, false, 15, true, NOW.plusSeconds(15), 15L, false, List.of(item));
 
         when(slowModeQueueService.getAccess(any(), eq(GROUP_ID))).thenReturn(access);
         when(slowModeQueueService.listQueued(USER_ID, GROUP_ID)).thenReturn(List.of(item));

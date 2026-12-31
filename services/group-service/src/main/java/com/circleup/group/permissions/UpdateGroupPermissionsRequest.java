@@ -12,6 +12,7 @@ public record UpdateGroupPermissionsRequest(
         Boolean allowMemberFiles,
         Boolean allowMemberVoice,
         Boolean allowMemberPolls,
+        Boolean allowMemberPins,
         Integer slowModeSeconds
 ) {
 
@@ -24,6 +25,7 @@ public record UpdateGroupPermissionsRequest(
                 || allowMemberFiles != null
                 || allowMemberVoice != null
                 || allowMemberPolls != null
+                || allowMemberPins != null
                 || slowModeSeconds != null;
     }
 }

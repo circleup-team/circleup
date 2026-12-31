@@ -20,6 +20,7 @@ export function defaultGroupPermissions(groupId: string): GroupPermissionsDto {
     allowMemberFiles: true,
     allowMemberVoice: true,
     allowMemberPolls: true,
+    allowMemberPins: false,
     slowModeSeconds: 0,
   };
 }

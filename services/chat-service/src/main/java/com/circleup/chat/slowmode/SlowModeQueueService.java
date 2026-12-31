@@ -118,6 +118,7 @@ public class SlowModeQueueService {
                 access.allowMemberFiles(),
                 access.allowMemberVoice(),
                 access.allowMemberPolls(),
+                access.allowMemberPins(),
                 access.slowModeSeconds(),
                 canSend,
                 nextAllowed,

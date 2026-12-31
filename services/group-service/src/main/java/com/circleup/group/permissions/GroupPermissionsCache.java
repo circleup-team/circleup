@@ -22,7 +22,7 @@ public class GroupPermissionsCache {
     public static final String KEY_SUFFIX = ":permissions";
     public static final Duration DEFAULT_TTL = Duration.ofMinutes(15);
 
-    private static final int FIELD_COUNT = 9;
+    private static final int FIELD_COUNT = 10;
     private static final Logger log = LoggerFactory.getLogger(GroupPermissionsCache.class);
 
     private final StringRedisTemplate redisTemplate;
@@ -93,6 +93,7 @@ public class GroupPermissionsCache {
                 Boolean.toString(dto.allowMemberFiles()),
                 Boolean.toString(dto.allowMemberVoice()),
                 Boolean.toString(dto.allowMemberPolls()),
+                Boolean.toString(dto.allowMemberPins()),
                 Integer.toString(dto.slowModeSeconds())
         );
     }
@@ -103,7 +104,7 @@ public class GroupPermissionsCache {
             return Optional.empty();
         }
         try {
-            int slowMode = Integer.parseInt(parts[8]);
+            int slowMode = Integer.parseInt(parts[9]);
             if (!GroupPermissionsDto.ALLOWED_SLOW_MODE_SECONDS.contains(slowMode)) {
                 return Optional.empty();
             }
@@ -117,6 +118,7 @@ public class GroupPermissionsCache {
                     Boolean.parseBoolean(parts[5]),
                     Boolean.parseBoolean(parts[6]),
                     Boolean.parseBoolean(parts[7]),
+                    Boolean.parseBoolean(parts[8]),
                     slowMode
             ));
         } catch (IllegalArgumentException ex) {

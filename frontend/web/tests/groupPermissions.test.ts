@@ -37,6 +37,7 @@ test('group permissions default to owner-only for chat, editing info, and invite
   assert.equal(defaults.allowMemberFiles, true);
   assert.equal(defaults.allowMemberVoice, true);
   assert.equal(defaults.allowMemberPolls, true);
+  assert.equal(defaults.allowMemberPins, false);
   assert.equal(defaults.slowModeSeconds, 0);
   assert.equal(formatSlowModeLabel(0), 'Off');
   assert.equal(formatSlowModeLabel(300), '5m');
@@ -130,6 +131,7 @@ const RULES = [
   'Send files',
   'Send voice messages',
   'Create polls',
+  'Pin messages',
   'Edit group info',
   'Add and invite members',
   'Approve new members',
