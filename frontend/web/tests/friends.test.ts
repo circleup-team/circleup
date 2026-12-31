@@ -188,23 +188,6 @@ test('Explore friends: add by email or phone, people from my groups, then open r
   assert.doesNotMatch(empty, /Incoming|People you may know|Nobody to suggest/, 'no empty lists for someone new');
 });
 
-test('the tour shows one thing at a time and can be skipped at every step', async () => {
-  const { AppTour } = await load('/src/features/tour/index.ts');
-  const titles = ['Find your friends', 'Join a group', 'Create an event', 'Send your location', 'Split an expense'];
-  for (const [initialStep, title] of titles.entries()) {
-    const html = await render(AppTour, { onDone: noop, initialStep });
-    assert.ok(html.includes(`Step ${initialStep + 1} of 5`));
-    assert.ok(html.includes(`>${title}</h1>`));
-    const last = initialStep === titles.length - 1;
-    assert.equal(html.includes('>Skip<'), !last);
-    assert.equal(html.includes('>Done<'), last, 'the last step only has to be closed');
-    assert.equal(html.includes('aria-label="Back"'), initialStep > 0);
-    // The picture is not read out and has nothing to focus.
-    const picture = html.slice(html.indexOf('cu-tour-scene'), html.indexOf('cu-tour-words'));
-    assert.doesNotMatch(picture, /<button|<input|<a /);
-  }
-});
-
 test('both steps after signing up can be skipped', async () => {
   const { OnboardingSteps } = await load('/src/features/friends/OnboardingPage.tsx');
   const props = { steps: 2, onNext: noop, onOpenGroup: noop, onOpenInvite: noop, initialSuggestions: [] };

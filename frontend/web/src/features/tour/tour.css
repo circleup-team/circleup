@@ -10,12 +10,14 @@
 }
 
 .cu-tour-panel {
+  /* Swiping sideways turns the pages of the tour, not those of the browser. */
+  touch-action: pan-y;
   display: flex;
   flex-direction: column;
   width: 100%;
   max-width: 460px;
   height: 100%;
-  max-height: 640px;
+  max-height: 680px;
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -50,24 +52,43 @@ body:has(.cu-tour, .cu-onboarding) .cu-ring-prompt {
   background: var(--panel);
 }
 
+.cu-tour-player {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+}
+
+.cu-tour-play {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  z-index: 2;
+  width: 44px;
+  height: 44px;
+  background: var(--panel);
+}
+
 .cu-tour-scene {
   position: relative;
   z-index: 1;
-  width: 256px;
-  height: calc(100% - 52px);
-  max-height: 400px;
-  margin-top: 28px;
   animation: cu-tour-in 260ms var(--ease-pane) both;
+}
+
+.cu-tour-scaled {
+  position: relative;
 }
 
 .cu-tour-phone {
   display: flex;
   flex-direction: column;
-  height: 100%;
-  box-sizing: border-box;
+  width: 256px;
+  height: 372px;
   overflow: hidden;
   border: 6px solid var(--border);
   border-radius: 28px;
+  box-sizing: border-box;
   background: var(--page-bg);
   color: var(--text-h);
   font-size: 12px;
@@ -77,6 +98,7 @@ body:has(.cu-tour, .cu-onboarding) .cu-ring-prompt {
 .cu-tour-phone small {
   color: var(--text);
   font-size: 11px;
+  line-height: 15px;
 }
 
 .cu-tour-phone strong {
@@ -87,10 +109,11 @@ body:has(.cu-tour, .cu-onboarding) .cu-ring-prompt {
   display: flex;
   flex-shrink: 0;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   height: 44px;
   padding: 0 14px;
   border-bottom: 1px solid var(--border);
+  box-sizing: border-box;
   background: var(--panel);
   font-size: 13px;
 }
@@ -104,6 +127,12 @@ body:has(.cu-tour, .cu-onboarding) .cu-ring-prompt {
   padding: 12px;
 }
 
+.cu-tour-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
 .cu-tour-two {
   display: flex;
   flex: 1;
@@ -111,29 +140,49 @@ body:has(.cu-tour, .cu-onboarding) .cu-ring-prompt {
   min-width: 0;
 }
 
+.cu-tour-title {
+  margin-top: 4px;
+}
+
+.cu-tour-label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
 .cu-tour-field {
-  padding: 9px 10px;
+  display: flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 10px;
   border: 1px solid var(--border);
   border-radius: 8px;
+  box-sizing: border-box;
   background: var(--search-bg);
+}
+
+/* One letter after the other. */
+.cu-tour-typed {
+  animation: cu-tour-type calc(var(--letters) * 60ms) steps(var(--letters)) both;
 }
 
 .cu-tour-btn,
 .cu-tour-btn-plain {
-  position: relative;
-  padding: 8px 12px;
+  flex: 1;
+  max-height: 34px;
+  padding: 8px;
+  border: 1px solid var(--border);
   border-radius: 8px;
+  box-sizing: border-box;
   font-weight: 600;
   text-align: center;
+  white-space: nowrap;
 }
 
 .cu-tour-btn {
+  border-color: var(--button);
   background: var(--button);
   color: var(--on-button);
-}
-
-.cu-tour-btn-plain {
-  border: 1px solid var(--border);
 }
 
 .cu-tour-row {
@@ -142,37 +191,153 @@ body:has(.cu-tour, .cu-onboarding) .cu-ring-prompt {
   gap: 10px;
 }
 
-.cu-tour-row > .cu-tour-btn-plain {
-  padding: 5px 10px;
+.cu-tour-row > svg {
+  flex-shrink: 0;
+  color: var(--accent-text);
 }
 
+.cu-tour-pair,
+.cu-tour-three,
 .cu-tour-faces {
   display: flex;
   gap: 8px;
 }
 
-.cu-tour-card {
+.cu-tour-faces {
+  justify-content: center;
+}
+
+.cu-tour-tabs {
+  display: flex;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.cu-tour-tabs > span {
+  flex: 1;
+  padding: 2px 0 8px;
+  text-align: center;
+}
+
+.cu-tour-tabs > .cu-tour-tab-on {
+  box-shadow: inset 0 -2px var(--accent);
+  color: var(--accent-text);
+}
+
+.cu-tour-profile {
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: 6px;
-  width: 190px;
-  padding: 10px;
+  padding: 10px 0;
+  font-size: 14px;
+}
+
+.cu-tour-calling {
+  margin: auto 0;
+}
+
+.cu-tour-tool,
+.cu-tour-answer {
+  flex: 1;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.cu-tour-tool {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 0;
+}
+
+.cu-tour-tool svg {
+  color: var(--accent-text);
+}
+
+.cu-tour-answer {
+  padding: 5px 0;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.cu-tour-answer-on {
+  border-color: var(--button);
+  background: var(--button);
+  color: var(--on-button);
+}
+
+.cu-tour-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+}
+
+.cu-tour-radio {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--text);
+  border-radius: 50%;
+  box-sizing: border-box;
+}
+
+.cu-tour-radio-on {
+  border: 4px solid var(--accent);
+}
+
+/* ---------- In a chat ---------- */
+
+.cu-tour-said,
+.cu-tour-card {
+  align-self: flex-start;
+  max-width: 190px;
+  padding: 8px 10px;
   border-radius: 12px 12px 12px 4px;
   background: var(--bubble-in);
 }
 
-.cu-tour-event {
-  flex-direction: row;
-  align-items: center;
-  gap: 10px;
+.cu-tour-said-own {
+  align-self: flex-end;
+  border-radius: 12px 12px 4px;
+  background: var(--bubble-out);
+  color: var(--bubble-out-text);
+}
+
+.cu-tour-note {
+  align-self: center;
+  padding: 3px 10px;
+  border-radius: 10px;
+  background: var(--pill-bg);
+  color: var(--pill-text);
+  font-size: 11px;
+}
+
+.cu-tour-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+}
+
+.cu-tour-wide {
+  align-self: stretch;
+  max-width: none;
+  padding: 10px;
 }
 
 .cu-tour-date {
   display: flex;
+  flex-shrink: 0;
   flex-direction: column;
   align-items: center;
-  width: 40px;
-  padding: 5px 0;
+  width: 38px;
+  padding: 4px 0;
   border-radius: 8px;
   background: var(--accent-bg);
 }
@@ -189,44 +354,25 @@ body:has(.cu-tour, .cu-onboarding) .cu-ring-prompt {
   line-height: 18px;
 }
 
-.cu-tour-sum {
+.cu-tour-place {
   display: flex;
-  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
 }
 
-.cu-tour-map {
-  position: relative;
-  padding: 4px 4px 8px;
-}
-
-.cu-tour-map svg:first-child {
-  display: block;
-  width: 100%;
-  height: 84px;
-  border-radius: 8px;
-  background: var(--search-bg);
-  fill: none;
-  stroke: var(--text);
-  stroke-opacity: 0.45;
-  stroke-width: 4;
-}
-
-.cu-tour-map > svg + svg {
-  position: absolute;
-  top: 26px;
-  left: calc(50% - 13px);
+.cu-tour-place svg {
   color: var(--accent-text);
 }
 
-.cu-tour-map small {
-  padding: 0 6px;
+.cu-tour-place small {
+  color: var(--accent-text);
 }
 
 .cu-tour-foot {
-  margin-top: auto;
   display: flex;
   flex-direction: column;
   gap: 8px;
+  margin-top: auto;
 }
 
 .cu-tour-menu {
@@ -239,7 +385,6 @@ body:has(.cu-tour, .cu-onboarding) .cu-ring-prompt {
 }
 
 .cu-tour-item {
-  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -251,11 +396,11 @@ body:has(.cu-tour, .cu-onboarding) .cu-ring-prompt {
   color: var(--text);
 }
 
-.cu-tour-item-on {
+.cu-tour-item[data-press] {
   background: var(--accent-bg);
 }
 
-.cu-tour-item-on svg {
+.cu-tour-item[data-press] svg {
   color: var(--accent-text);
 }
 
@@ -263,43 +408,256 @@ body:has(.cu-tour, .cu-onboarding) .cu-ring-prompt {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 12px;
+  height: 34px;
+  padding: 0 6px 0 12px;
   border-radius: 10px;
   background: var(--panel);
   color: var(--text);
 }
 
-/* Where to press: a dot with a ring that opens. */
-.cu-tour-tap {
-  position: absolute;
-  top: calc(50% - 7px);
-  right: 14px;
-  width: 14px;
-  height: 14px;
-  border: 2px solid var(--button);
-  border-radius: 50%;
-  background: #ffffff;
+.cu-tour-clip {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
 }
 
-.cu-tour-tap::after {
-  content: '';
+.cu-tour-live {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: -12px -12px 0;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+}
+
+.cu-tour-live > svg {
+  color: var(--accent-text);
+}
+
+/* ---------- Maps ---------- */
+
+.cu-tour-map {
+  position: relative;
+  height: 104px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--search-bg);
+}
+
+.cu-tour-map-small {
+  flex-shrink: 0;
+  height: 76px;
+}
+
+.cu-tour-map > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: var(--text);
+  stroke-opacity: 0.45;
+  stroke-width: 4;
+}
+
+/* The point of the pin is on the spot. */
+.cu-tour-pin {
+  position: absolute;
+  height: 26px;
+  margin: -23px 0 0 -13px;
+  color: var(--accent-text);
+  transition:
+    left 1.1s linear,
+    top 1.1s linear;
+}
+
+.cu-tour-map-card {
+  gap: 6px;
+  padding: 4px 4px 8px;
+}
+
+.cu-tour-map-card > small {
+  padding: 0 6px;
+}
+
+.cu-tour-option {
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+}
+
+.cu-tour-option-on {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+}
+
+/* ---------- Expenses ---------- */
+
+.cu-tour-sum {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.cu-tour-amount {
+  font-size: 18px;
+}
+
+.cu-tour-big {
+  font-size: 32px;
+  line-height: 40px;
+}
+
+.cu-tour-modes {
+  display: flex;
+  gap: 4px;
+}
+
+.cu-tour-modes > span {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  padding: 4px 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-weight: 600;
+}
+
+.cu-tour-modes > span > span {
+  display: grid;
+  place-items: center;
+  height: 16px;
+}
+
+.cu-tour-modes > .cu-tour-mode-on {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+}
+
+.cu-tour-parts {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.cu-tour-parts > .cu-tour-row {
+  height: 32px;
+}
+
+.cu-tour-off {
+  opacity: 0.45;
+}
+
+.cu-tour-tick {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--text);
+  border-radius: 4px;
+  box-sizing: border-box;
+}
+
+.cu-tour-tick-on {
+  border-color: var(--button);
+  background: var(--button);
+  color: var(--on-button);
+}
+
+.cu-tour-value {
+  min-width: 46px;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-sizing: border-box;
+  background: var(--search-bg);
+  text-align: right;
+}
+
+/* Worked out by the app, not typed. */
+.cu-tour-rest {
+  color: var(--accent-text);
+}
+
+.cu-tour-stepper {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.cu-tour-stepper > * {
+  width: 22px;
+  line-height: 22px;
+  text-align: center;
+}
+
+.cu-tour-paid {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--search-bg);
+}
+
+.cu-tour-paid > span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--success);
+  transition: width 500ms var(--ease-pane);
+}
+
+/* ---------- Motion ---------- */
+
+.cu-tour-pop {
+  animation: cu-tour-pop 260ms var(--ease-pane) both;
+}
+
+/* The pointer goes to what is pressed, and a ring opens there. */
+.cu-tour-hand {
+  position: absolute;
+  top: 60%;
+  left: 60%;
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -9px;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  box-sizing: border-box;
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  opacity: 0;
+  transition:
+    top 600ms var(--ease-pane),
+    left 600ms var(--ease-pane),
+    opacity 200ms ease;
+}
+
+.cu-tour-hand-on {
+  opacity: 1;
+}
+
+.cu-tour-hand-on > span {
   position: absolute;
   inset: -2px;
-  border: 2px solid #ffffff;
+  border: 2px solid var(--accent);
   border-radius: 50%;
-  animation: cu-tour-tap 1.8s ease-out infinite;
+  animation: cu-tour-ring 600ms 750ms ease-out both;
 }
 
-.cu-tour-item .cu-tour-tap::after {
-  border-color: var(--accent);
+[data-playing='true'] [data-press] {
+  animation: cu-tour-press 300ms 750ms ease-in-out;
 }
 
 /* ---------- The words ---------- */
 
 .cu-tour-words {
   /* The same height for every step, so nothing below it moves. */
-  min-height: 146px;
-  padding: 24px 32px 8px;
+  min-height: 176px;
+  padding: 20px 32px 0;
   box-sizing: border-box;
   text-align: center;
 }
@@ -319,6 +677,20 @@ body:has(.cu-tour, .cu-onboarding) .cu-ring-prompt {
   color: var(--text);
   font-size: 0.95rem;
   line-height: 1.5;
+}
+
+.cu-tour-topic {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--accent-text);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.cu-tour-more {
+  min-height: 44px;
+  margin-top: 4px;
+  color: var(--accent-text);
 }
 
 .cu-tour-foot-row {
@@ -361,24 +733,50 @@ body:has(.cu-tour, .cu-onboarding) .cu-ring-prompt {
   }
 }
 
-@keyframes cu-tour-tap {
-  70%,
-  100% {
+@keyframes cu-tour-pop {
+  from {
     opacity: 0;
-    transform: scale(2.4);
+    transform: scale(0.96);
+  }
+}
+
+@keyframes cu-tour-type {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+@keyframes cu-tour-press {
+  50% {
+    transform: scale(0.95);
+  }
+}
+
+@keyframes cu-tour-ring {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+    transform: scale(2.6);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .cu-tour-scene,
-  .cu-tour-tap::after {
-    animation: none;
+  .cu-tour-stage * {
+    animation: none !important;
+    transition: none !important;
   }
 }
 
-:root[data-reduced-motion='true'] .cu-tour-scene,
-:root[data-reduced-motion='true'] .cu-tour-tap::after {
-  animation: none;
+:root[data-reduced-motion='true'] .cu-tour-stage * {
+  animation: none !important;
+  transition: none !important;
 }
 
 @media (max-width: 640px) {
@@ -395,8 +793,8 @@ body:has(.cu-tour, .cu-onboarding) .cu-ring-prompt {
   }
 
   .cu-tour-words {
-    min-height: 170px;
-    padding: 24px 24px 8px;
+    min-height: 200px;
+    padding: 20px 24px 0;
   }
 
   .cu-tour-foot-row {
