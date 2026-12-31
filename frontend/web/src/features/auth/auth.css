@@ -442,6 +442,11 @@
   cursor: pointer;
 }
 
+/* Autofill paints the name of the country again, over the code. */
+.cu-auth-country select:-webkit-autofill {
+  -webkit-text-fill-color: transparent;
+}
+
 .cu-auth-country option {
   background: var(--panel);
   color: var(--text-h);
