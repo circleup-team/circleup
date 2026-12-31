@@ -165,6 +165,7 @@ class InviteServiceTest {
                 true,
                 true,
                 true,
+                false,
                 0
         ));
         inviteService.setGroupPermissionsService(permissionsService);
@@ -443,7 +444,7 @@ class InviteServiceTest {
         when(banRepo.existsByGroupIdAndUserId(groupId, applicantId)).thenReturn(false);
         when(permsService.getPermissionsInternal(groupId)).thenReturn(new GroupPermissionsDto(
                 groupId, GroupAccessMode.OWNER_ONLY, GroupAccessMode.OWNER_ONLY, GroupAccessMode.OWNER_ONLY,
-                true, true, true, true, true, 0));
+                true, true, true, true, true, false, 0));
         when(joinReqRepo.findByGroupIdAndUserIdAndStatus(groupId, applicantId, GroupJoinRequestStatus.PENDING))
                 .thenReturn(Optional.empty());
         when(joinReqRepo.save(any(GroupJoinRequestEntity.class))).thenAnswer(inv -> inv.getArgument(0));

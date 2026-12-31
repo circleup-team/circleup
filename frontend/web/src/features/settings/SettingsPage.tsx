@@ -46,7 +46,7 @@ export function SettingsPage({ section, onNavigate }: SettingsPageProps) {
       {section === 'notifications' && <NotificationSettings />}
       {section === 'storage' && <StorageSettings />}
       {section === 'language' && <LanguageSettings />}
-      {section === 'help' && <HelpSettings />}
+      {section === 'help' && <HelpSettings onNavigate={onNavigate} />}
     </div>
   );
 }
@@ -135,19 +135,24 @@ function LanguageSettings() {
   );
 }
 
-function HelpSettings() {
+function HelpSettings({ onNavigate }: { onNavigate: (path: string) => void }) {
   return (
-    <section className="cu-settings-group cu-settings-about">
-      <h2>{BRAND_NAME}</h2>
-      <p>
-        One place for your groups: chat, calls, events, shared expenses{isFlagOn('FEATURE_CHAT_PHOTOS') ? ', photos' : ''} and
-        live location.
-      </p>
-      <p>
-        To share something in a group, use the paper clip next to the message box. To block or call someone, open the
-        group's info and choose the person.
-      </p>
-      <p className="cu-settings-version">Version {APP_VERSION}</p>
-    </section>
+    <>
+      <div className="cu-settings-group">
+        <SettingsRow icon="play" label="Take the tour" onClick={() => onNavigate('/tour')} />
+      </div>
+      <section className="cu-settings-group cu-settings-about">
+        <h2>{BRAND_NAME}</h2>
+        <p>
+          One place for your groups: chat, calls, events, shared expenses{isFlagOn('FEATURE_CHAT_PHOTOS') ? ', photos' : ''} and
+          live location.
+        </p>
+        <p>
+          To share something in a group, use the paper clip next to the message box. To block or call someone, open the
+          group's info and choose the person.
+        </p>
+        <p className="cu-settings-version">Version {APP_VERSION}</p>
+      </section>
+    </>
   );
 }

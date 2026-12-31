@@ -96,6 +96,10 @@
   text-align: center;
 }
 
+.cu-chat-empty-below {
+  padding-top: 24px;
+}
+
 .cu-chat-empty .cu-empty {
   width: fit-content;
   margin: 0 auto;

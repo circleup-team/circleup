@@ -20,16 +20,18 @@
 .cu-call-incoming-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 1200;
+  z-index: 1250;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 16px;
   background: var(--backdrop);
   backdrop-filter: blur(6px);
+  animation: cu-call-fade-in var(--dur-base) var(--ease-smooth) backwards;
 }
 
 .cu-call-incoming {
+  animation: cu-call-rise-in var(--dur-pop) var(--ease-smooth) backwards;
   width: min(380px, 100%);
   max-height: 100%;
   overflow-y: auto;
@@ -104,6 +106,33 @@
   animation-delay: 0.9s;
 }
 
+/* The caller first, then the answers one after the other. */
+.cu-call-incoming-actions > *,
+.cu-call-incoming-dismiss {
+  animation: cu-call-rise-in var(--dur-base) var(--ease-smooth) 80ms backwards;
+}
+
+.cu-call-incoming-actions > :nth-child(2) {
+  animation-delay: 130ms;
+}
+
+.cu-call-incoming-dismiss {
+  animation-delay: 180ms;
+}
+
+@keyframes cu-call-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes cu-call-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+
 @keyframes cu-call-ring {
   from {
     transform: scale(1);
@@ -157,7 +186,7 @@
 
 .cu-call-incoming-dismiss {
   margin-top: 4px;
-  min-height: 40px;
+  min-height: 44px;
   padding: 6px 14px;
   border: none;
   background: none;
@@ -212,51 +241,14 @@
   box-sizing: border-box;
   padding: 16px;
   border-radius: 16px;
-  background: linear-gradient(145deg, #4b8cf5 0%, #6e68d8 50%, #9b4dca 100%);
-  background-size: 200% 200%;
-  animation: cu-call-gradient-shift 10s ease infinite;
   color: #f3f4f6;
   overflow: hidden;
   box-shadow: var(--shadow);
 }
 
-.cu-call-room.cu-call-room-video {
-  background: linear-gradient(165deg, #101827 0%, #162134 55%, #0e1621 100%);
-  animation: none;
-}
-
-.cu-call-room::before,
-.cu-call-room::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  pointer-events: none;
-  z-index: 1;
-}
-
-.cu-call-room::before {
-  top: 0;
-  height: 112px;
-  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.45), transparent);
-}
-
-.cu-call-room::after {
-  bottom: 0;
-  height: 140px;
-  background: linear-gradient(to top, rgba(0, 0, 0, 0.6), transparent);
-}
-
-@keyframes cu-call-gradient-shift {
-  0% {
-    background-position: 0% 50%;
-  }
-  50% {
-    background-position: 100% 50%;
-  }
-  100% {
-    background-position: 0% 50%;
-  }
+/* Doubled class: LiveKit's own background loads later and would win. */
+.cu-call-room.lk-room-container {
+  background: #0e1621;
 }
 
 .cu-call-header {
@@ -268,6 +260,408 @@
   gap: 12px;
 }
 
+.cu-call-header-leading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.cu-call-minimise-btn {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  cursor: pointer;
+  transition: background-color 150ms ease, transform 120ms ease;
+}
+
+.cu-call-minimise-btn:hover {
+  background: rgba(255, 255, 255, 0.26);
+}
+
+.cu-call-minimise-btn:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+/* ---------- Persistent full-screen overlay ---------- */
+
+.cu-call-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  flex-direction: column;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: #0e1621;
+  box-sizing: border-box;
+  transform-origin: 0 0;
+  transition:
+    transform var(--dur-base) var(--ease-smooth),
+    opacity var(--dur-base) ease-out;
+}
+
+/* Minimised: a video call shrinks onto the small window (CallOverlay sets where), an audio call lifts to the bar. */
+.cu-call-overlay.is-away {
+  transform: var(--call-away, translateY(-16px));
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    transform var(--dur-base) var(--ease-smooth),
+    opacity var(--dur-base) ease-in,
+    visibility 0s linear var(--dur-base);
+}
+
+/* Only the content fades in: the background is already there while the call screen loads. */
+.cu-call-overlay > .cu-call-room {
+  animation: cu-call-fade-in var(--dur-base) var(--ease-smooth) backwards;
+}
+
+.cu-call-opening {
+  align-items: center;
+  justify-content: center;
+}
+
+.cu-call-opening .cu-spinner-wrap {
+  color: #fff;
+}
+
+.cu-call-overlay .cu-call-room.lk-room-container {
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.cu-call-start-audio-floating {
+  position: fixed;
+  top: calc(var(--call-bar-height, 0px) + 12px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1210;
+}
+
+/* ---------- Minimised audio top bar ---------- */
+
+.cu-call-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 1050;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  padding: env(safe-area-inset-top) 10px 0 12px;
+  background: var(--accent-primary, var(--accent));
+  color: var(--on-button, #fff);
+  box-shadow: var(--shadow);
+  box-sizing: border-box;
+  transition:
+    transform var(--dur-base) var(--ease-smooth),
+    background-color var(--dur-base) ease;
+}
+
+.cu-call-bar.is-away {
+  transform: translateY(-100%);
+  visibility: hidden;
+  box-shadow: none;
+  transition:
+    transform var(--dur-base) var(--ease-smooth),
+    visibility 0s linear var(--dur-base);
+}
+
+.cu-call-bar.is-reconnecting {
+  background: #b45309;
+}
+
+.cu-call-bar-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cu-call-bar-main:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -2px;
+  border-radius: 6px;
+}
+
+.cu-call-bar-dot {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #86efac;
+  animation: cu-call-dot-pulse 1.4s ease-in-out infinite;
+}
+
+.cu-call-bar-dot.is-warn {
+  background: #fde047;
+}
+
+.cu-call-bar-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cu-call-bar-time {
+  font-variant-numeric: tabular-nums;
+}
+
+.cu-call-bar-status-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.cu-call-bar-actions {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+}
+
+.cu-call-mini-btn {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #fff;
+  cursor: pointer;
+}
+
+/* The circle is smaller than the button, so that the bar and the window stay small. */
+.cu-call-mini-btn::before {
+  content: '';
+  position: absolute;
+  inset: 5px;
+  z-index: -1;
+  box-sizing: border-box;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.22);
+  transition: background-color var(--dur-quick) ease;
+}
+
+.cu-call-mini-btn:hover:not(:disabled)::before {
+  background: rgba(0, 0, 0, 0.36);
+}
+
+.cu-call-mini-btn:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -2px;
+  border-radius: 50%;
+}
+
+.cu-call-mini-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.cu-call-mini-btn.is-muted {
+  color: #0e1621;
+}
+
+.cu-call-mini-btn.is-muted::before,
+.cu-call-mini-btn.is-muted:hover:not(:disabled)::before {
+  background: rgba(255, 255, 255, 0.92);
+  border-color: transparent;
+}
+
+.cu-call-mini-btn.is-danger::before {
+  background: var(--danger, #dc3545);
+  border-color: transparent;
+}
+
+.cu-call-mini-btn.is-danger:hover:not(:disabled)::before {
+  background: #b91c1c;
+}
+
+.cu-call-mini-hangup {
+  display: inline-flex;
+  line-height: 0;
+  transform: rotate(135deg);
+}
+
+/* ---------- Minimised video floating window ---------- */
+
+/* Placed and dragged with a transform (MinimisedVideoWindow). */
+.cu-call-pip {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 1150;
+  width: 240px;
+  height: 160px;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #182533;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+  transition:
+    transform var(--dur-base) var(--ease-smooth),
+    opacity var(--dur-base) ease-out;
+}
+
+.cu-call-pip.is-away {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--dur-base) ease-in,
+    visibility 0s linear var(--dur-base);
+}
+
+.cu-call-pip.is-dragging {
+  cursor: grabbing;
+  transition: none;
+}
+
+.cu-call-pip-tap {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #fff;
+  cursor: inherit;
+}
+
+.cu-call-pip-tap:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.cu-call-pip-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: #000;
+  pointer-events: none;
+}
+
+.cu-call-pip[data-back-camera] .cu-call-pip-video {
+  transform: none;
+}
+
+.cu-call-pip-avatar {
+  width: 56px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.2);
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  color: #fff;
+  font-size: 20px;
+  font-weight: 600;
+  margin-bottom: 24px;
+}
+
+.cu-call-pip-label {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  max-width: calc(100% - 56px);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.cu-call-pip-status {
+  position: absolute;
+  left: 8px;
+  top: 34px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.cu-call-pip-expand {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.cu-call-pip-expand:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -4px;
+}
+
+.cu-call-pip-actions {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 2;
+}
+
 .cu-call-header-meta {
   min-width: 0;
 }
@@ -277,6 +671,14 @@
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+/* The call screen is dark in the light theme too. */
+.cu-call-header-status .cu-badge {
+  border-color: transparent;
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  font-variant-numeric: tabular-nums;
 }
 
 .cu-call-status-pill {
@@ -316,7 +718,6 @@
   margin: 0;
   font-size: 20px;
   color: #ffffff;
-  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.28);
   overflow-wrap: anywhere;
 }
 
@@ -355,21 +756,30 @@
 .cu-call-enlarge {
   position: absolute;
   z-index: 2;
-  top: 4px;
-  right: 4px;
+  top: 0;
+  right: 0;
+  isolation: isolate;
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 44px;
+  height: 44px;
   padding: 0;
   border: 0;
-  border-radius: 8px;
-  background: rgba(0, 0, 0, 0.5);
+  background: none;
   color: #fff;
   cursor: pointer;
 }
 
-.cu-call-enlarge:hover {
+.cu-call-enlarge::before {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  z-index: -1;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.5);
+}
+
+.cu-call-enlarge:hover::before {
   background: rgba(0, 0, 0, 0.7);
 }
 
@@ -467,19 +877,12 @@
   inset: 0;
   display: grid;
   place-items: center;
-  background: rgba(15, 23, 42, 0.26);
-  backdrop-filter: blur(8px);
+  background: #182533;
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 14px;
   outline: 3px solid transparent;
   outline-offset: -3px;
   transition: outline-color 140ms ease, background-color 140ms ease;
-}
-
-/* A person whose camera is off, in a video call. */
-.cu-call-room-video .cu-call-tile-inner {
-  background: linear-gradient(145deg, #2f5fa8 0%, #4b469c 55%, #6b3690 100%);
-  border-color: transparent;
 }
 
 .cu-call-tile-speaking {
@@ -553,12 +956,11 @@
   display: grid;
   place-items: center;
   border-radius: 50%;
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.08));
+  background: rgba(255, 255, 255, 0.16);
   border: 2px solid rgba(255, 255, 255, 0.35);
   color: #fff;
   font-size: clamp(18px, 3vw, 36px);
   font-weight: 600;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
 }
 
 .cu-call-tile-label {
@@ -646,6 +1048,14 @@
   gap: 10px;
 }
 
+.cu-call-end-actions > .cu-btn {
+  min-height: 46px;
+}
+
+.cu-call-controls .lk-button-group-menu > .lk-button {
+  min-width: 44px;
+}
+
 .cu-call-end-actions > .cu-btn-secondary {
   border-radius: 999px;
   border-color: rgba(255, 255, 255, 0.24);
@@ -661,9 +1071,8 @@
 .cu-call-end-actions > .cu-btn-danger {
   border-radius: 999px;
   border-color: transparent;
-  background: linear-gradient(135deg, #e53935, #d32f2f);
+  background: var(--danger);
   color: #ffffff;
-  box-shadow: 0 4px 14px rgba(211, 47, 47, 0.35);
 }
 
 .cu-call-start-audio {
@@ -926,8 +1335,8 @@
 .cu-call-people-close {
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   padding: 0;
   border: none;
   border-radius: 50%;
@@ -1108,6 +1517,20 @@
     box-sizing: border-box;
   }
 
+  .cu-call-overlay .cu-call-room.lk-room-container {
+    height: 100%;
+    border-radius: 0;
+  }
+
+  .cu-call-pip {
+    width: 160px;
+    height: 220px;
+  }
+
+  .cu-call-pip-actions .cu-call-mini-btn::before {
+    inset: 3px;
+  }
+
   .cu-call-header {
     flex-wrap: wrap;
     gap: 6px 10px;
@@ -1241,18 +1664,61 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .cu-call-room {
+  .cu-call-incoming-backdrop,
+  .cu-call-incoming,
+  .cu-call-incoming-actions > *,
+  .cu-call-incoming-dismiss,
+  .cu-call-overlay > .cu-call-room {
     animation: none;
   }
 
-  .cu-call-tile {
+  .cu-call-tile,
+  .cu-call-overlay,
+  .cu-call-overlay.is-away,
+  .cu-call-bar,
+  .cu-call-bar.is-away,
+  .cu-call-pip,
+  .cu-call-pip.is-away,
+  .cu-call-mini-btn::before,
+  .cu-call-minimise-btn {
     transition: none;
   }
 
   .cu-call-ring-pulse,
   .cu-call-tile-pulse,
-  .cu-call-status-dot {
+  .cu-call-status-dot,
+  .cu-call-bar-dot {
     animation: none;
     opacity: 0.5;
   }
+}
+
+:root[data-reduced-motion='true']
+  :is(
+    .cu-call-incoming-backdrop,
+    .cu-call-incoming,
+    .cu-call-incoming-actions > *,
+    .cu-call-incoming-dismiss,
+    .cu-call-overlay,
+    .cu-call-overlay > .cu-call-room,
+    .cu-call-tile,
+    .cu-call-bar,
+    .cu-call-pip,
+    .cu-call-mini-btn,
+    .cu-call-minimise-btn,
+    .cu-call-ring-pulse,
+    .cu-call-tile-pulse,
+    .cu-call-status-dot,
+    .cu-call-bar-dot
+  ) {
+  animation: none;
+  transition: none;
+}
+
+:root[data-reduced-motion='true'] .cu-call-mini-btn::before {
+  transition: none;
+}
+
+:root[data-reduced-motion='true'] :is(.cu-call-ring-pulse, .cu-call-tile-pulse) {
+  opacity: 0.5;
 }

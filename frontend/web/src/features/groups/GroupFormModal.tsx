@@ -1,5 +1,5 @@
 import { useId, useState, type FormEvent } from 'react';
-import { Alert, Button, Input, Modal } from '../../components/ui/index.ts';
+import { Alert, Button, Input, Modal, useToast } from '../../components/ui/index.ts';
 import type { GroupDto } from './types.ts';
 import type { GroupsClient } from './groupsClient.ts';
 import { formatApiErrorMessage, validateGroupForm, type GroupFormField } from './validation.ts';
@@ -29,6 +29,7 @@ function GroupFormModalBody({
   initialGroup,
   onSaved,
 }: GroupFormInnerProps) {
+  const { showNotice } = useToast();
   const descriptionId = useId();
   const [name, setName] = useState(() => (mode === 'edit' && initialGroup ? initialGroup.name : ''));
   const [description, setDescription] = useState(() =>
@@ -56,6 +57,7 @@ function GroupFormModalBody({
           ? await client.updateGroup(initialGroup.id, { name, description })
           : await client.createGroup({ name, description });
       onSaved(saved);
+      showNotice(mode === 'edit' ? 'Saved' : 'Group created');
       onClose();
     } catch (err) {
       setSubmitError(formatApiErrorMessage(err, 'Unable to save group.'));

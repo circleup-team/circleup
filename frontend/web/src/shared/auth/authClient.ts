@@ -79,6 +79,7 @@ export class AuthClient {
   private readonly onSessionChange?: (session: AuthSession | null) => void;
 
   private activeSession: AuthSession | null;
+  private expired = false;
   private generation = 0;
   private rotation: Promise<AuthResponse> | null = null;
   private readonly listeners = new Set<() => void>();
@@ -109,7 +110,21 @@ export class AuthClient {
     return this.activeSession;
   }
 
-  setSession(session: AuthSession | null): void {
+  /** The session ended by itself, not because the user signed out, and nobody has signed in since. */
+  hasExpired = (): boolean => this.expired;
+
+  /** The user has been told that the session ended. */
+  acknowledgeExpired(): void {
+    this.expired = false;
+    this.listeners.forEach(listener => listener());
+  }
+
+  private expireSession(): void {
+    this.setSession(null, true);
+  }
+
+  setSession(session: AuthSession | null, expired = false): void {
+    this.expired = expired;
     this.generation++;
     this.inflightRefresh = null;
     this.rotation = null;
@@ -260,7 +275,7 @@ export class AuthClient {
       this.publish(next);
       return next;
     }).catch(error => {
-      if (generation === this.generation) this.setSession(null);
+      if (generation === this.generation) this.expireSession();
       throw error;
     }).finally(() => {
       if (this.rotation === rotation) {
@@ -311,7 +326,7 @@ export class AuthClient {
       this.ensureCurrent(generation);
       if (code === 'INVALID_CURRENT_PASSWORD') return response;
       if (code === 'ACCOUNT_BLOCKED' || code === 'TOKEN_REVOKED' || (response.status === 401 && attempt > 0)) {
-        if (session.accessToken === this.activeSession?.accessToken) this.setSession(null);
+        if (session.accessToken === this.activeSession?.accessToken) this.expireSession();
         return response;
       }
       if (response.status === 403) return response;
@@ -332,7 +347,7 @@ export class AuthClient {
     const user: UserSummaryDto = await response.json();
     this.ensureCurrent(generation);
     if (!this.activeSession || user.id !== this.activeSession.user.id || user.status !== 'ACTIVE') {
-      this.setSession(null);
+      this.expireSession();
       throw new AuthApiError({ status: 401, code: 'INVALID_TOKEN', message: 'Sign in again.' });
     }
     this.publish({ ...this.activeSession, user });

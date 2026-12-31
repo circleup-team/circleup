@@ -1,6 +1,7 @@
 package com.circleup.group.group;
 
 import com.circleup.group.cleanup.GroupCleanupClient;
+import com.circleup.group.friends.FriendStore;
 import com.circleup.group.grpc.GroupMemberCache;
 import com.circleup.group.permissions.GroupAccessMode;
 import com.circleup.group.permissions.GroupPermissionsDto;
@@ -23,6 +24,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -44,6 +46,7 @@ public class GroupService {
     private final UserProfileLookup userProfileLookup;
     private final Clock clock;
     private GroupPermissionsService groupPermissionsService;
+    private FriendStore friends;
 
     @Autowired
     public GroupService(
@@ -150,6 +153,12 @@ public class GroupService {
     @Autowired(required = false)
     public void setGroupPermissionsService(GroupPermissionsService groupPermissionsService) {
         this.groupPermissionsService = groupPermissionsService;
+    }
+
+    /** Without it the contacts are only the people in the user's groups. */
+    @Autowired(required = false)
+    public void setFriends(FriendStore friends, @Value("${FEATURE_FRIENDS:true}") boolean friendsEnabled) {
+        this.friends = friendsEnabled ? friends : null;
     }
 
     /**
@@ -280,18 +289,14 @@ public class GroupService {
     }
 
     /**
-     * Lists distinct peers sharing at least one group with {@code actorId}, sorted alphabetically
-     * by resolved display name. Intentionally non-transactional so the DB connection closes before
+     * Lists distinct peers sharing at least one group with {@code actorId}, and friends who share none,
+     * sorted alphabetically by resolved display name. Intentionally non-transactional so the DB connection closes before
      * calling Auth Service over gRPC.
      */
     public List<ContactResponse> listContacts(UUID actorId) {
         Objects.requireNonNull(actorId, "actorId must not be null");
 
         List<GroupMemberRepository.SharedGroupPeer> rows = groupMemberRepository.findSharedGroupPeers(actorId);
-        if (rows.isEmpty()) {
-            return List.of();
-        }
-
         Map<UUID, ContactAccumulator> byPeer = new LinkedHashMap<>();
         for (GroupMemberRepository.SharedGroupPeer row : rows) {
             UUID peerId = row.getUserId();
@@ -300,6 +305,10 @@ public class GroupService {
             }
             byPeer.computeIfAbsent(peerId, ignored -> new ContactAccumulator(row.getGroupId(), row.getGroupName()))
                     .addGroup(row.getGroupId());
+        }
+        if (friends != null) {
+            friends.friendsOf(actorId)
+                    .forEach(friend -> byPeer.putIfAbsent(friend.userId(), new ContactAccumulator(null, null)));
         }
         if (byPeer.isEmpty()) {
             return List.of();
@@ -334,7 +343,9 @@ public class GroupService {
         private ContactAccumulator(UUID primaryGroupId, String primaryGroupName) {
             this.primaryGroupId = primaryGroupId;
             this.primaryGroupName = primaryGroupName;
-            this.groupIds.add(primaryGroupId);
+            if (primaryGroupId != null) {
+                this.groupIds.add(primaryGroupId);
+            }
         }
 
         private void addGroup(UUID groupId) {

@@ -15,7 +15,11 @@ import { useAuth } from '../../shared/auth/index.ts';
 import { isFlagOn } from '../../shared/flags/index.ts';
 import { CallsApiError, type CallType } from '../calls/types.ts';
 import { startOrOpenDirectCall, useOptionalCalls } from '../calls/callsContext.ts';
+import { useCallEntry } from '../calls/useCallEntry.ts';
 import { DirectChatButton } from '../chat/DirectChatButton.tsx';
+import { FriendRefusal } from '../friends/FriendRefusal.tsx';
+import { refusalText } from '../friends/friendLogic.ts';
+import { useFriendAccess, type FriendAccessMap } from '../friends/useFriendAccess.ts';
 import { MemberProfileModal, type ProfileSubject } from '../blocks/index.ts';
 import { createGroupsClient } from '../groups/groupsClient.ts';
 import type { ContactDto } from '../groups/types.ts';
@@ -29,12 +33,15 @@ export interface ContactsPageProps {
   initialContacts?: readonly ContactDto[];
   /** Optional override for the Call button action. */
   onCall?: (contact: ContactDto) => void;
+  /** Known already (tests). */
+  initialAccess?: FriendAccessMap;
 }
 
-export function ContactsPage({ onNavigate, initialContacts, onCall }: ContactsPageProps) {
+export function ContactsPage({ onNavigate, initialContacts, onCall, initialAccess }: ContactsPageProps) {
   const { authorizedFetch, apiBaseUrl } = useAuth();
   const { showToast } = useToast();
   const calls = useOptionalCalls();
+  const callEntry = useCallEntry();
   const client = useMemo(() => createGroupsClient(authorizedFetch, apiBaseUrl), [authorizedFetch, apiBaseUrl]);
 
   const [contacts, setContacts] = useState<ContactDto[]>(() => (initialContacts ? [...initialContacts] : []));
@@ -86,11 +93,15 @@ export function ContactsPage({ onNavigate, initialContacts, onCall }: ContactsPa
         onNavigate('/calls');
         return;
       }
+      if (callEntry.inCall) {
+        callEntry.returnToCall();
+        return;
+      }
       setCallingId(contact.userId);
       try {
         if (directCallsEnabled) {
           await startOrOpenDirectCall(calls, contact.userId, type);
-        } else {
+        } else if (contact.primarySharedGroupId) {
           await calls.startCall(contact.primarySharedGroupId, type);
         }
       } catch (err) {
@@ -104,6 +115,7 @@ export function ContactsPage({ onNavigate, initialContacts, onCall }: ContactsPa
           });
           onNavigate(
             directCallsEnabled
+              || !contact.primarySharedGroupId
               ? '/calls'
               : `/groups/${encodeURIComponent(contact.primarySharedGroupId)}/chat`,
           );
@@ -118,16 +130,18 @@ export function ContactsPage({ onNavigate, initialContacts, onCall }: ContactsPa
         setCallingId(null);
       }
     },
-    [calls, directCallsEnabled, onCall, onNavigate, showToast],
+    [callEntry, calls, directCallsEnabled, onCall, onNavigate, showToast],
   );
 
+  const contactIds = useMemo(() => contacts.map((contact) => contact.userId), [contacts]);
+  const { access } = useFriendAccess(contactIds, initialAccess);
   const visible = useMemo(() => filterContacts(contacts, search), [contacts, search]);
 
   return (
     <div className="cu-contacts-stack">
       <Card
         title="Contacts"
-        subtitle="People you share at least one group with."
+        subtitle="Your friends and the people in your groups."
         actions={<Badge tone="neutral">{contacts.length}</Badge>}
       >
         <div className="cu-contacts-stack">
@@ -194,8 +208,15 @@ export function ContactsPage({ onNavigate, initialContacts, onCall }: ContactsPa
                       <span className="cu-contacts-meta">{sharedGroupSubtitle(contact)}</span>
                     </div>
                   </button>
+                  {refusalText(contact.displayName, access.get(contact.userId)) && (
+                    <FriendRefusal
+                      userId={contact.userId}
+                      name={contact.displayName}
+                      access={access.get(contact.userId)}
+                    />
+                  )}
                   <div className="cu-contacts-actions">
-                    {isFlagOn('FEATURE_DIRECT_CHAT') ? (
+                    {access.get(contact.userId)?.canMessage === false ? null : isFlagOn('FEATURE_DIRECT_CHAT') ? (
                       <DirectChatButton
                         targetUserId={contact.userId}
                         displayName={contact.displayName}
@@ -207,32 +228,43 @@ export function ContactsPage({ onNavigate, initialContacts, onCall }: ContactsPa
                         variant="secondary"
                         size="sm"
                         onClick={() =>
-                          onNavigate(`/groups/${encodeURIComponent(contact.primarySharedGroupId)}/chat`)
+                          contact.primarySharedGroupId
+                            ? onNavigate(`/groups/${encodeURIComponent(contact.primarySharedGroupId)}/chat`)
+                            : undefined
                         }
                       >
                         Chat
                       </Button>
                     )}
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      loading={callingId === contact.userId}
-                      disabled={callingId !== null}
-                      onClick={() => void handleStartCall(contact, 'AUDIO')}
-                    >
-                      <Icon name="phone" size={16} />
-                      <span>Call</span>
-                    </Button>
-                    {directCallsEnabled && calls && (
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        aria-label={`Video call ${contact.displayName}`}
-                        disabled={callingId !== null}
-                        onClick={() => void handleStartCall(contact, 'VIDEO')}
-                      >
-                        <Icon name="video" size={16} />
+                    {access.get(contact.userId)?.canCall === false ? null : callEntry.inCall ? (
+                      <Button variant="primary" size="sm" onClick={callEntry.returnToCall}>
+                        <Icon name="phone" size={16} />
+                        <span>{callEntry.returnLabel}</span>
                       </Button>
+                    ) : (
+                      <>
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          loading={callingId === contact.userId}
+                          disabled={callingId !== null}
+                          onClick={() => void handleStartCall(contact, 'AUDIO')}
+                        >
+                          <Icon name="phone" size={16} />
+                          <span>Call</span>
+                        </Button>
+                        {directCallsEnabled && calls && (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            aria-label={`Video call ${contact.displayName}`}
+                            disabled={callingId !== null}
+                            onClick={() => void handleStartCall(contact, 'VIDEO')}
+                          >
+                            <Icon name="video" size={16} />
+                          </Button>
+                        )}
+                      </>
                     )}
                   </div>
                 </li>

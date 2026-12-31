@@ -161,6 +161,10 @@
     width: 100%;
   }
 
+  .cu-blocks-stack .cu-btn {
+    min-height: 44px;
+  }
+
   .cu-tiles {
     gap: 6px;
   }

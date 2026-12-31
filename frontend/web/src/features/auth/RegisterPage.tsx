@@ -19,6 +19,7 @@ import {
   type GoogleProfileRequired,
   type RegisterFieldName,
 } from '../../shared/auth/index.ts';
+import { beginOnboarding } from '../friends/onboardingState.ts';
 import './auth.css';
 
 const DEFAULT_REGION = 'in-south';
@@ -135,6 +136,7 @@ export function RegisterPage({ onSuccess, onNavigateLogin }: RegisterPageProps) 
     setIsSubmitting(true);
     try {
       const session = await register(request);
+      beginOnboarding(session.user.id);
       const destination = takeDestination();
       if (router && destination && destination.startsWith('/invites/')) {
         router.navigate(destination, { replace: true });

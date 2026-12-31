@@ -353,14 +353,14 @@ public class MessageService {
     }
 
     /**
-     * Pins an active message in a group chat (owner/admin only) for {@code duration} and broadcasts
+     * Pins an active message in a group chat (owner, or members the owner lets pin) for {@code duration} and broadcasts
      * {@code MESSAGE_PINNED}. Pinning it again starts the time anew.
      */
     public MessageDto pin(CurrentUser actor, UUID groupId, UUID messageId, PinDuration duration) {
         if (!pinEnabled) {
             throw new ChatException(Reason.NOT_FOUND, "Message pinning is switched off");
         }
-        membership.requireAdminOrOwner(groupId, actor.userId());
+        membership.requireCanPin(groupId, actor.userId());
         EffectiveChatRules rules = ruleService.getEffectiveRules(actor.orgId(), actor.region());
         if (!rules.chatEnabled()) {
             throw new ChatException(Reason.FORBIDDEN, "Chat is turned off");
@@ -382,13 +382,13 @@ public class MessageService {
     }
 
     /**
-     * Unpins a message in a group chat (owner/admin only) and broadcasts {@code MESSAGE_UNPINNED}.
+     * Unpins a message in a group chat (whoever may pin) and broadcasts {@code MESSAGE_UNPINNED}.
      */
     public MessageDto unpin(CurrentUser actor, UUID groupId, UUID messageId) {
         if (!pinEnabled) {
             throw new ChatException(Reason.NOT_FOUND, "Message pinning is switched off");
         }
-        membership.requireAdminOrOwner(groupId, actor.userId());
+        membership.requireCanPin(groupId, actor.userId());
         EffectiveChatRules rules = ruleService.getEffectiveRules(actor.orgId(), actor.region());
         if (!rules.chatEnabled()) {
             throw new ChatException(Reason.FORBIDDEN, "Chat is turned off");

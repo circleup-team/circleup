@@ -7,6 +7,10 @@ import { ProfileTiles, type ProfileTile } from '../blocks/ProfileTiles.tsx';
 import { useBlockUser } from '../blocks/useBlockUser.ts';
 import type { CallType } from '../calls/types.ts';
 import type { ContactDto } from '../groups/types.ts';
+import { FriendRefusal } from '../friends/FriendRefusal.tsx';
+import { FriendshipActions } from '../friends/FriendshipActions.tsx';
+import { refusalText } from '../friends/friendLogic.ts';
+import type { FriendAccessDto } from '../friends/types.ts';
 import { SharedMedia } from './SharedMedia.tsx';
 import type { DirectChatDto } from './types.ts';
 
@@ -20,6 +24,8 @@ export interface DirectProfileProps {
   callingType?: CallType | null;
   /** Without it calls are not offered. */
   onCall?: (type: CallType) => void;
+  inCall?: boolean;
+  onReturnToCall?: () => void;
   /** Back to where this page was opened from. */
   onBack: () => void;
   onOpenChat: () => void;
@@ -27,6 +33,8 @@ export interface DirectProfileProps {
   onOpenGroup?: (groupId: string) => void;
   onToggleMute?: () => Promise<void>;
   onBlockedChange?: () => void;
+  /** How I stand with them; while it is not known the chat's own state counts. */
+  access?: FriendAccessDto;
 }
 
 /** The profile of the other person of a personal chat, in the place of the chat. */
@@ -38,12 +46,15 @@ export function DirectProfile({
   contact,
   callingType = null,
   onCall,
+  inCall = false,
+  onReturnToCall,
   onBack,
   onOpenChat,
   onOpenSection,
   onOpenGroup,
   onToggleMute,
   onBlockedChange,
+  access,
 }: DirectProfileProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [muting, setMuting] = useState(false);
@@ -66,17 +77,27 @@ export function DirectProfile({
 
   const tiles: ProfileTile[] = [
     { id: 'chat', icon: 'chat', label: 'Open Chat', onSelect: onOpenChat },
-    ...(onCall
-      ? ([['AUDIO', 'phone', 'Call'], ['VIDEO', 'video', 'Video Call']] as const).map(([type, icon, label]) => ({
-          id: type,
-          icon,
-          label,
-          title: `${type === 'AUDIO' ? 'Audio' : 'Video'} call ${name}`,
-          busy: callingType === type,
-          disabled: !chat.canSend || callingType !== null,
-          onSelect: () => onCall(type),
-        }))
-      : []),
+    ...(inCall && onReturnToCall
+      ? [
+          {
+            id: 'return-call',
+            icon: 'phone' as const,
+            label: 'Return to call',
+            title: 'Return to call',
+            onSelect: onReturnToCall,
+          },
+        ]
+      : onCall && access?.canCall !== false
+        ? ([['AUDIO', 'phone', 'Call'], ['VIDEO', 'video', 'Video Call']] as const).map(([type, icon, label]) => ({
+            id: type,
+            icon,
+            label,
+            title: `${type === 'AUDIO' ? 'Audio' : 'Video'} call ${name}`,
+            busy: callingType === type,
+            disabled: !(access?.canCall ?? chat.canSend) || callingType !== null,
+            onSelect: () => onCall(type),
+          }))
+        : []),
     ...(onToggleMute
       ? [
           {
@@ -107,6 +128,7 @@ export function DirectProfile({
       : []),
   ];
 
+  const refused = !block.blocked && refusalText(name, access) !== null;
   const others = (contact?.sharedGroupCount ?? 0) - 1;
 
   return (
@@ -139,13 +161,18 @@ export function DirectProfile({
             )}
           </div>
 
+          {refused && <FriendRefusal userId={chat.peerUserId} name={name} access={access} />}
+          {access && !(refused && (access.relation === 'NONE' || access.relation === 'INCOMING')) && (
+            <FriendshipActions key={access.relation} name={name} access={access} />
+          )}
+
           {contact?.primarySharedGroupName && (
             <section className="cu-profile-info">
               <button
                 type="button"
                 className="cu-popup-item"
                 disabled={!onOpenGroup}
-                onClick={() => onOpenGroup?.(contact.primarySharedGroupId)}
+                onClick={() => contact.primarySharedGroupId && onOpenGroup?.(contact.primarySharedGroupId)}
               >
                 <Icon name="users" />
                 <span className="cu-popup-label">

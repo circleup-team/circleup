@@ -8,6 +8,7 @@ import {
   Spinner,
   useToast,
 } from '../../components/ui/index.ts';
+import { ConnectionNote } from './ConnectionNote.tsx';
 import { useNotifications } from './notificationsContext.ts';
 import { resolveNotificationTarget } from './notificationTarget.ts';
 import type { NotificationDto } from './types.ts';
@@ -88,12 +89,10 @@ export function NotificationsPage({ onNavigate }: NotificationsPageProps) {
     <div className="cu-notif-stack">
       <Card
         title="Notifications"
-        subtitle="Real-time group updates, invites, and activity delivered over WebSocket."
+        subtitle="Calls, invites and activity in your groups."
         actions={
           <div className="cu-notif-filters">
-            <Badge tone={socketStatus === 'connected' ? 'success' : 'warning'}>
-              {socketStatus === 'connected' ? 'Live connected' : `Stream: ${socketStatus}`}
-            </Badge>
+            <ConnectionNote status={socketStatus} />
             <Button variant="secondary" size="sm" onClick={() => void refresh()}>
               Refresh
             </Button>

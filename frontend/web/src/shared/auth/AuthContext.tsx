@@ -23,6 +23,8 @@ export function AuthProvider({ children, client = defaultAuthClient, initialSess
   });
   const snapshot = useCallback(() => client.getSession(), [client]);
   const session = useSyncExternalStore(client.subscribe, snapshot, snapshot);
+  const sessionExpired = useSyncExternalStore(client.subscribe, client.hasExpired, client.hasExpired);
+  const acknowledgeSessionExpired = useCallback(() => client.acknowledgeExpired(), [client]);
   const [isInitializing, setIsInitializing] = useState(() =>
     Boolean(session && isAccessTokenExpiring(session, 30)));
   const [notice, setNotice] = useState('');
@@ -39,7 +41,7 @@ export function AuthProvider({ children, client = defaultAuthClient, initialSess
   useEffect(() => {
     if (!session) return;
     const renew = () => {
-      client.refresh().catch(() => setNotice(previous => previous || 'Your session ended. Sign in again.'))
+      client.refresh().catch(() => undefined) // SessionExpiredDialog says so.
         .finally(() => setIsInitializing(false));
     };
     if (isInitializing && isAccessTokenExpiring(session, 30)) {
@@ -100,6 +102,8 @@ export function AuthProvider({ children, client = defaultAuthClient, initialSess
       isAuthenticated: Boolean(session?.accessToken && session.user && session.user.status === 'ACTIVE'),
       isAdmin: Boolean(session?.user && session.user.role === 'ADMIN' && session.user.status === 'ACTIVE'),
       isInitializing: Boolean(session && isInitializing),
+      sessionExpired,
+      acknowledgeSessionExpired,
       apiBaseUrl: client.apiBaseUrl,
       profile, changePassword, forgotPassword, resetPassword, rememberDestination, takeDestination,
       login,
@@ -110,7 +114,7 @@ export function AuthProvider({ children, client = defaultAuthClient, initialSess
       refreshSession,
       authorizedFetch,
     }),
-    [session, isInitializing, profile, changePassword, forgotPassword, resetPassword, rememberDestination, takeDestination, client.apiBaseUrl, login, register, googleSignIn, googleComplete, logout, refreshSession, authorizedFetch],
+    [session, isInitializing, sessionExpired, acknowledgeSessionExpired, profile, changePassword, forgotPassword, resetPassword, rememberDestination, takeDestination, client.apiBaseUrl, login, register, googleSignIn, googleComplete, logout, refreshSession, authorizedFetch],
   );
 
   return (

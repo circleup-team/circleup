@@ -3,6 +3,7 @@ import { Alert, Badge, Button, Card, EmptyState, Spinner, useToast } from '../..
 import { useAuth } from '../../shared/auth/index.ts';
 import { isFlagOn } from '../../shared/flags/index.ts';
 import { MemberPhotosContext, UserAvatar, memberPhotos } from '../../shared/photos/index.ts';
+import { useFriends } from '../friends/friendsContext.ts';
 import { createBlocksClient } from './blocksClient.ts';
 import type { BlockedUserDto } from './types.ts';
 import './blocks.css';
@@ -16,6 +17,7 @@ export interface BlockedUsersPageProps {
 export function BlockedUsersPage({ onNavigate, initialBlocked }: BlockedUsersPageProps) {
   const { authorizedFetch, apiBaseUrl } = useAuth();
   const { showToast } = useToast();
+  const { changed } = useFriends();
   const client = useMemo(
     () => createBlocksClient(authorizedFetch, apiBaseUrl),
     [authorizedFetch, apiBaseUrl],
@@ -64,6 +66,7 @@ export function BlockedUsersPage({ onNavigate, initialBlocked }: BlockedUsersPag
     setBusyId(item.userId);
     try {
       await client.unblockUser(item.userId);
+      changed();
       setBlocked((current) => (current ?? []).filter((entry) => entry.userId !== item.userId));
       showToast({
         tone: 'success',

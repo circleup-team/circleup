@@ -35,6 +35,7 @@ import com.circleup.call.calls.JoinCallResponse;
 import com.circleup.call.calls.ParticipantDto;
 import com.circleup.call.exception.CallException;
 import com.circleup.call.grpc.client.GroupServiceClient;
+import com.circleup.call.grpc.client.GroupServiceClient.DirectContact;
 import com.circleup.call.grpc.client.GroupServiceException;
 import com.circleup.call.livekit.LiveKitProperties;
 import com.circleup.call.livekit.LiveKitRoomClient;
@@ -89,8 +90,7 @@ class DirectCallServiceTest {
     void setUp() {
         when(ruleService.getEffectiveRules("org-1", "IN-KL"))
                 .thenReturn(new EffectiveCallRules(true, 8, 45, true, true));
-        when(groupService.sharesGroup(CALLER_ID, CALLEE_ID)).thenReturn(true);
-        when(groupService.isBlocked(CALLER_ID, CALLEE_ID)).thenReturn(false);
+        when(groupService.canDirectCall(CALLER_ID, CALLEE_ID)).thenReturn(new DirectContact(true, false));
         when(callRepository.findOpenDirectCall(any(), any())).thenReturn(Optional.empty());
         when(callRepository.saveAndFlush(any(CallEntity.class))).thenAnswer(inv -> {
             CallEntity row = inv.getArgument(0);
@@ -166,19 +166,20 @@ class DirectCallServiceTest {
 
         when(ruleService.getEffectiveRules("org-1", "IN-KL"))
                 .thenReturn(new EffectiveCallRules(true, 8, 45, true, true));
-        when(groupService.sharesGroup(CALLER_ID, CALLEE_ID)).thenReturn(false);
-        CallException noSharedGroup = catchThrowableOfType(CallException.class,
+        when(groupService.canDirectCall(CALLER_ID, CALLEE_ID)).thenReturn(new DirectContact(false, false));
+        CallException notAllowed = catchThrowableOfType(CallException.class,
                 () -> callService.startDirectCall(CALLER, CALLEE_ID, CallType.AUDIO, null));
-        assertThat(noSharedGroup.getReason()).isEqualTo(CallException.Reason.FORBIDDEN);
+        assertThat(notAllowed.getReason()).isEqualTo(CallException.Reason.FORBIDDEN);
+        assertThat(notAllowed.getCode()).isEqualTo("CALL_NOT_ALLOWED");
 
-        when(groupService.sharesGroup(CALLER_ID, CALLEE_ID)).thenReturn(true);
-        when(groupService.isBlocked(CALLER_ID, CALLEE_ID)).thenReturn(true);
+        when(groupService.canDirectCall(CALLER_ID, CALLEE_ID)).thenReturn(new DirectContact(false, true));
         CallException blocked = catchThrowableOfType(CallException.class,
                 () -> callService.startDirectCall(CALLER, CALLEE_ID, CallType.AUDIO, null));
         assertThat(blocked.getReason()).isEqualTo(CallException.Reason.FORBIDDEN);
+        assertThat(blocked.getCode()).isEqualTo("USER_BLOCKED");
 
-        when(groupService.isBlocked(CALLER_ID, CALLEE_ID))
-                .thenThrow(new GroupServiceException("IsBlocked", Status.UNAVAILABLE.asRuntimeException()));
+        when(groupService.canDirectCall(CALLER_ID, CALLEE_ID))
+                .thenThrow(new GroupServiceException("CanDirectCall", Status.UNAVAILABLE.asRuntimeException()));
         CallException unavailable = catchThrowableOfType(CallException.class,
                 () -> callService.startDirectCall(CALLER, CALLEE_ID, CallType.AUDIO, null));
         assertThat(unavailable.getReason()).isEqualTo(CallException.Reason.UNAVAILABLE);

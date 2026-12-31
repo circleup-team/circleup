@@ -1,4 +1,4 @@
-import type { CreateGroupRequest, CreateInviteRequest } from './types.ts';
+import type { CreateGroupRequest, CreateInviteRequest, InviteDto } from './types.ts';
 import { BRAND_NAME } from '../../shared/brand.ts';
 
 export type GroupFormField = 'name' | 'description';
@@ -74,6 +74,13 @@ export function buildInviteShareUrl(token: string): string {
     return path;
   }
   return `${window.location.origin}${path}`;
+}
+
+/** A link that can still be used, so that copying again does not make another one. */
+export function usableInviteLink(invites: readonly InviteDto[], now = Date.now()): InviteDto | undefined {
+  return invites.find(
+    (invite) => invite.channel === 'LINK' && invite.status === 'PENDING' && Date.parse(invite.expiresAt) > now,
+  );
 }
 
 /** An address that means "this computer": a link with it opens on no other device. */

@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.circleup.group.blocks.UserBlockRepository;
+import com.circleup.group.friends.DirectContactService;
 import com.circleup.group.group.GroupEntity;
 import com.circleup.group.group.GroupMemberEntity;
 import com.circleup.group.group.GroupMemberRepository;
@@ -18,6 +19,10 @@ import com.circleup.group.notifications.NotificationService;
 import com.circleup.group.permissions.GroupAccessMode;
 import com.circleup.group.permissions.GroupPermissionsDto;
 import com.circleup.group.permissions.GroupPermissionsService;
+import com.circleup.proto.group.AreFriendsRequest;
+import com.circleup.proto.group.CanDirectCallRequest;
+import com.circleup.proto.group.CanDirectMessageRequest;
+import com.circleup.proto.group.DirectContactResponse;
 import com.circleup.proto.group.GetChatMemberAccessRequest;
 import com.circleup.proto.group.GetChatMemberAccessResponse;
 import com.circleup.proto.group.GetGroupPermissionsRequest;
@@ -60,6 +65,7 @@ class GroupGrpcServiceTest {
     private NotificationService notificationService;
     private UserBlockRepository userBlockRepository;
     private GroupPermissionsService groupPermissionsService;
+    private DirectContactService directContactService;
     private Server server;
     private ManagedChannel channel;
     private GroupServiceGrpc.GroupServiceBlockingStub stub;
@@ -83,6 +89,8 @@ class GroupGrpcServiceTest {
                 true
         );
         service.setGroupPermissionsService(groupPermissionsService);
+        directContactService = mock(DirectContactService.class);
+        service.setDirectContactService(directContactService);
         String serverName = InProcessServerBuilder.generateName();
         server = InProcessServerBuilder.forName(serverName)
                 .directExecutor()
@@ -392,6 +400,32 @@ class GroupGrpcServiceTest {
     }
 
     @Test
+    void friendsAndDirectContactAreAnsweredInTheDirectionAsked() {
+        UUID a = UUID.randomUUID();
+        UUID b = UUID.randomUUID();
+        when(directContactService.areFriends(a, b)).thenReturn(true);
+        when(directContactService.canDirectMessage(a, b)).thenReturn(new DirectContactService.Decision(true, false));
+        when(directContactService.canDirectMessage(b, a)).thenReturn(new DirectContactService.Decision(false, false));
+        when(directContactService.canDirectCall(a, b)).thenReturn(new DirectContactService.Decision(false, true));
+
+        assertThat(stub.areFriends(AreFriendsRequest.newBuilder()
+                .setUserA(a.toString()).setUserB(b.toString()).build()).getAreFriends()).isTrue();
+        assertThat(stub.canDirectMessage(CanDirectMessageRequest.newBuilder()
+                .setSenderId(a.toString()).setTargetId(b.toString()).build()).getAllowed()).isTrue();
+        DirectContactResponse back = stub.canDirectMessage(CanDirectMessageRequest.newBuilder()
+                .setSenderId(b.toString()).setTargetId(a.toString()).build());
+        assertThat(back.getAllowed()).isFalse();
+        assertThat(back.getBlocked()).isFalse();
+        assertThat(stub.canDirectCall(CanDirectCallRequest.newBuilder()
+                .setCallerId(a.toString()).setTargetId(b.toString()).build()).getBlocked()).isTrue();
+
+        assertThatThrownBy(() -> stub.canDirectCall(CanDirectCallRequest.newBuilder()
+                .setCallerId(a.toString()).setTargetId("nope").build()))
+                .isInstanceOf(StatusRuntimeException.class)
+                .hasMessageContaining("target_id");
+    }
+
+    @Test
     void getGroupPermissionsReturnsConfiguredRulesAndMapsErrors() {
         UUID groupId = UUID.randomUUID();
         UUID missingGroupId = UUID.randomUUID();
@@ -406,6 +440,7 @@ class GroupGrpcServiceTest {
                 false,
                 false,
                 true,
+                false,
                 15
         ));
         when(groupPermissionsService.getPermissionsInternal(missingGroupId))
@@ -459,7 +494,7 @@ class GroupGrpcServiceTest {
         when(groupMemberRepository.findByGroupIdAndUserId(groupId, ownerId)).thenReturn(Optional.of(ownerMember));
         when(groupPermissionsService.getPermissionsInternal(groupId)).thenReturn(new GroupPermissionsDto(
                 groupId, GroupAccessMode.EVERYONE, GroupAccessMode.OWNER_ONLY, GroupAccessMode.OWNER_ONLY,
-                false, true, false, true, false, 15));
+                false, true, false, true, false, false, 15));
 
         GetChatMemberAccessResponse outsider = stub.getChatMemberAccess(GetChatMemberAccessRequest.newBuilder()
                 .setGroupId(groupId.toString())

@@ -154,10 +154,30 @@ public class GrpcAuthUserProfileLookup
         return findByContact(FindByEmailOrPhoneRequest.newBuilder().setPhone(phone).build());
     }
 
+    @Override
+    public Optional<UUID> requireByEmail(String email) {
+        return requireByContact(FindByEmailOrPhoneRequest.newBuilder().setEmail(email).build());
+    }
+
+    @Override
+    public Optional<UUID> requireByPhone(String phone) {
+        return requireByContact(FindByEmailOrPhoneRequest.newBuilder().setPhone(phone).build());
+    }
+
     private Optional<UUID> findByContact(FindByEmailOrPhoneRequest request) {
+        try {
+            return requireByContact(request);
+        } catch (StatusRuntimeException ex) {
+            log.warn("AuthService.FindByEmailOrPhone failed ({}); the invite is a link only",
+                    ex.getStatus().getCode());
+            return Optional.empty();
+        }
+    }
+
+    private Optional<UUID> requireByContact(FindByEmailOrPhoneRequest request) {
         AuthServiceGrpc.AuthServiceBlockingStub stub = resolveStub();
         if (stub == null) {
-            return Optional.empty();
+            throw Status.UNAVAILABLE.withDescription("Auth service is unavailable").asRuntimeException();
         }
         try {
             UserSummary user = stub
@@ -166,11 +186,10 @@ public class GrpcAuthUserProfileLookup
                     .getUser();
             return Optional.of(UUID.fromString(user.getUserId()));
         } catch (StatusRuntimeException ex) {
-            if (ex.getStatus().getCode() != Status.Code.NOT_FOUND) {
-                log.warn("AuthService.FindByEmailOrPhone failed ({}); the invite is a link only",
-                        ex.getStatus().getCode());
+            if (ex.getStatus().getCode() == Status.Code.NOT_FOUND) {
+                return Optional.empty();
             }
-            return Optional.empty();
+            throw Status.UNAVAILABLE.withDescription("Auth service is unavailable").withCause(ex).asRuntimeException();
         } catch (IllegalArgumentException ex) {
             log.warn("AuthService.FindByEmailOrPhone answered without a user ID");
             return Optional.empty();

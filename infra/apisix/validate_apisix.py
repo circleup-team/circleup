@@ -309,6 +309,12 @@ def main() -> int:
         ("GET", "/api/v1/blocks/u1/status", "group-protected-user", "group-service-upstream"),
         ("POST", "/api/v1/blocks/u1", "group-protected-user", "group-service-upstream"),
         ("DELETE", "/api/v1/blocks/u1", "group-protected-user", "group-service-upstream"),
+        ("GET", "/api/v1/friends", "group-protected-user", "group-service-upstream"),
+        ("POST", "/api/v1/friends/requests", "group-protected-user", "group-service-upstream"),
+        ("DELETE", "/api/v1/friends/requests/r1", "group-protected-user", "group-service-upstream"),
+        ("GET", "/api/v1/users/me/privacy", "group-user-privacy", "group-service-upstream"),
+        ("PUT", "/api/v1/users/me/privacy", "group-user-privacy", "group-service-upstream"),
+        ("GET", "/api/v1/users/me/sessions", "auth-protected-user", "auth-service-upstream"),
         # D-11: every REST endpoint of events-service (EventController, EventCallController,
         # EventRulesController) reaches events-service-upstream through the right route.
         ("GET", "/api/v1/groups/abc/events", "events-group-scoped", "events-service-upstream"),

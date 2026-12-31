@@ -1,4 +1,4 @@
-import { DisconnectReason } from 'livekit-client';
+import { ConnectionState, DisconnectReason } from 'livekit-client';
 import type { UpdateMediaRequest } from './types.ts';
 
 /** What the call screen does after LiveKit disconnects. */
@@ -18,6 +18,11 @@ export function classifyDisconnect(reason?: DisconnectReason): CallRoomDisconnec
     default:
       return 'lost';
   }
+}
+
+/** LiveKit first retries the signal alone, with the picture already frozen, and only then the whole connection. */
+export function isReconnecting(state: ConnectionState): boolean {
+  return state === ConnectionState.Reconnecting || state === ConnectionState.SignalReconnecting;
 }
 
 /** The fields that changed, or {@code null} when nothing did. */

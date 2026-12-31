@@ -1,0 +1,405 @@
+.cu-tour {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100dvh;
+  padding: 24px;
+  box-sizing: border-box;
+  background: var(--page-bg);
+  color: var(--text-h);
+}
+
+.cu-tour-panel {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 460px;
+  height: 100%;
+  max-height: 640px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+}
+
+/* The question about call alerts can wait until the steps are done. */
+body:has(.cu-tour, .cu-onboarding) .cu-ring-prompt {
+  display: none;
+}
+
+/* ---------- The picture ---------- */
+
+.cu-tour-stage {
+  position: relative;
+  display: flex;
+  flex: 1;
+  justify-content: center;
+  min-height: 0;
+  overflow: hidden;
+  border-bottom: 1px solid var(--border);
+  background: var(--chat-bg);
+}
+
+.cu-tour-back {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 2;
+  width: 44px;
+  height: 44px;
+  background: var(--panel);
+}
+
+.cu-tour-scene {
+  position: relative;
+  z-index: 1;
+  width: 256px;
+  height: calc(100% - 52px);
+  max-height: 400px;
+  margin-top: 28px;
+  animation: cu-tour-in 260ms var(--ease-pane) both;
+}
+
+.cu-tour-phone {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+  border: 6px solid var(--border);
+  border-radius: 28px;
+  background: var(--page-bg);
+  color: var(--text-h);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.cu-tour-phone small {
+  color: var(--text);
+  font-size: 11px;
+}
+
+.cu-tour-phone strong {
+  font-weight: 600;
+}
+
+.cu-tour-bar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+  font-size: 13px;
+}
+
+.cu-tour-screen {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding: 12px;
+}
+
+.cu-tour-two {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.cu-tour-field {
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--search-bg);
+}
+
+.cu-tour-btn,
+.cu-tour-btn-plain {
+  position: relative;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.cu-tour-btn {
+  background: var(--button);
+  color: var(--on-button);
+}
+
+.cu-tour-btn-plain {
+  border: 1px solid var(--border);
+}
+
+.cu-tour-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.cu-tour-row > .cu-tour-btn-plain {
+  padding: 5px 10px;
+}
+
+.cu-tour-faces {
+  display: flex;
+  gap: 8px;
+}
+
+.cu-tour-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 190px;
+  padding: 10px;
+  border-radius: 12px 12px 12px 4px;
+  background: var(--bubble-in);
+}
+
+.cu-tour-event {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+}
+
+.cu-tour-date {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 40px;
+  padding: 5px 0;
+  border-radius: 8px;
+  background: var(--accent-bg);
+}
+
+.cu-tour-date small {
+  color: var(--accent-text);
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 12px;
+}
+
+.cu-tour-date strong {
+  font-size: 16px;
+  line-height: 18px;
+}
+
+.cu-tour-sum {
+  display: flex;
+  justify-content: space-between;
+}
+
+.cu-tour-map {
+  position: relative;
+  padding: 4px 4px 8px;
+}
+
+.cu-tour-map svg:first-child {
+  display: block;
+  width: 100%;
+  height: 84px;
+  border-radius: 8px;
+  background: var(--search-bg);
+  fill: none;
+  stroke: var(--text);
+  stroke-opacity: 0.45;
+  stroke-width: 4;
+}
+
+.cu-tour-map > svg + svg {
+  position: absolute;
+  top: 26px;
+  left: calc(50% - 13px);
+  color: var(--accent-text);
+}
+
+.cu-tour-map small {
+  padding: 0 6px;
+}
+
+.cu-tour-foot {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cu-tour-menu {
+  align-self: flex-end;
+  width: 150px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+}
+
+.cu-tour-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+}
+
+.cu-tour-item svg {
+  color: var(--text);
+}
+
+.cu-tour-item-on {
+  background: var(--accent-bg);
+}
+
+.cu-tour-item-on svg {
+  color: var(--accent-text);
+}
+
+.cu-tour-write {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--text);
+}
+
+/* Where to press: a dot with a ring that opens. */
+.cu-tour-tap {
+  position: absolute;
+  top: calc(50% - 7px);
+  right: 14px;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--button);
+  border-radius: 50%;
+  background: #ffffff;
+}
+
+.cu-tour-tap::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border: 2px solid #ffffff;
+  border-radius: 50%;
+  animation: cu-tour-tap 1.8s ease-out infinite;
+}
+
+.cu-tour-item .cu-tour-tap::after {
+  border-color: var(--accent);
+}
+
+/* ---------- The words ---------- */
+
+.cu-tour-words {
+  /* The same height for every step, so nothing below it moves. */
+  min-height: 146px;
+  padding: 24px 32px 8px;
+  box-sizing: border-box;
+  text-align: center;
+}
+
+.cu-tour-words h1 {
+  margin: 0 0 8px;
+  color: var(--text-h);
+  font-size: 1.4rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 1.3;
+}
+
+.cu-tour-words p {
+  max-width: 360px;
+  margin: 0 auto;
+  color: var(--text);
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+
+.cu-tour-foot-row {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  padding: 12px 20px 20px;
+}
+
+.cu-tour-foot-row > .cu-btn {
+  min-width: 88px;
+  min-height: 44px;
+  justify-self: start;
+}
+
+.cu-tour-foot-row > :last-child {
+  justify-self: end;
+}
+
+.cu-tour-dots {
+  display: flex;
+  gap: 8px;
+}
+
+.cu-tour-dots > span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted-badge);
+}
+
+.cu-tour-dots > .cu-tour-dot-on {
+  background: var(--accent);
+}
+
+@keyframes cu-tour-in {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}
+
+@keyframes cu-tour-tap {
+  70%,
+  100% {
+    opacity: 0;
+    transform: scale(2.4);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cu-tour-scene,
+  .cu-tour-tap::after {
+    animation: none;
+  }
+}
+
+:root[data-reduced-motion='true'] .cu-tour-scene,
+:root[data-reduced-motion='true'] .cu-tour-tap::after {
+  animation: none;
+}
+
+@media (max-width: 640px) {
+  .cu-tour {
+    padding: 0;
+    background: var(--panel);
+  }
+
+  .cu-tour-panel {
+    max-width: none;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .cu-tour-words {
+    min-height: 170px;
+    padding: 24px 24px 8px;
+  }
+
+  .cu-tour-foot-row {
+    padding: 12px 16px calc(16px + env(safe-area-inset-bottom));
+  }
+}

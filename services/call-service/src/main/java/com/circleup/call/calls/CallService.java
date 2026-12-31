@@ -9,6 +9,7 @@ import com.circleup.call.livekit.LiveKitProperties;
 import com.circleup.call.livekit.LiveKitRoomClient;
 import com.circleup.call.rules.CallRuleService;
 import com.circleup.call.rules.EffectiveCallRules;
+import com.circleup.common.error.ErrorCodes;
 import com.circleup.common.security.CurrentUser;
 import java.time.Clock;
 import java.time.Duration;
@@ -46,7 +47,7 @@ public class CallService {
     static final String MSG_DIRECT_CALLS_DISABLED = "Direct calls are turned off";
     static final String MSG_VIDEO_NOT_ALLOWED = "Video calls are not allowed. Start an audio call instead";
     static final String MSG_NOT_MEMBER = "You are not a member of this group";
-    static final String MSG_NOT_SHARED_GROUP = "You can only call people you share a group with";
+    static final String MSG_CALL_NOT_ALLOWED = "This person only accepts calls from friends";
     static final String MSG_BLOCKED = "You cannot call this user right now";
     static final String MSG_CALL_IN_PROGRESS = "This group already has a call in progress";
     static final String MSG_DIRECT_CALL_IN_PROGRESS = "You already have a call with this person";
@@ -321,20 +322,18 @@ public class CallService {
     }
 
     private void requireDirectCallAllowed(UUID callerId, UUID targetUserId) {
-        boolean sharesGroup;
-        boolean blocked;
+        GroupServiceClient.DirectContact contact;
         try {
-            sharesGroup = groupService.sharesGroup(callerId, targetUserId);
-            if (!sharesGroup) {
-                throw new CallException(Reason.FORBIDDEN, MSG_NOT_SHARED_GROUP);
-            }
-            blocked = groupService.isBlocked(callerId, targetUserId);
+            contact = groupService.canDirectCall(callerId, targetUserId);
         } catch (GroupServiceException ex) {
             log.warn("Could not check direct call permission between {} and {}", callerId, targetUserId, ex);
             throw new CallException(Reason.UNAVAILABLE, MSG_GROUP_UNAVAILABLE, ex);
         }
-        if (blocked) {
-            throw new CallException(Reason.FORBIDDEN, MSG_BLOCKED);
+        if (contact.blocked()) {
+            throw new CallException(Reason.FORBIDDEN, ErrorCodes.USER_BLOCKED, MSG_BLOCKED);
+        }
+        if (!contact.allowed()) {
+            throw new CallException(Reason.FORBIDDEN, ErrorCodes.CALL_NOT_ALLOWED, MSG_CALL_NOT_ALLOWED);
         }
     }
 

@@ -3,6 +3,8 @@ package com.circleup.group.group;
 import com.circleup.common.error.ApiError;
 import com.circleup.group.admin.AdminGroupController;
 import com.circleup.group.blocks.UserBlockController;
+import com.circleup.group.friends.FriendController;
+import com.circleup.group.friends.PrivacyController;
 import com.circleup.group.invites.InviteController;
 import com.circleup.group.notifications.NotificationController;
 import com.circleup.group.reports.AdminReportController;
@@ -36,7 +38,9 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
         AdminReportController.class,
         AdminGroupController.class,
         AdminRulesController.class,
-        UserBlockController.class
+        UserBlockController.class,
+        FriendController.class,
+        PrivacyController.class
 })
 public class GroupRequestExceptionHandler {
 

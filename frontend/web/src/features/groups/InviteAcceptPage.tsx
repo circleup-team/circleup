@@ -9,6 +9,7 @@ import {
   useToast,
 } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
+import { onboardingInviteAccepted, pendingOnboarding } from '../friends/onboardingState.ts';
 import { createGroupsClient } from './groupsClient.ts';
 import { GroupsApiError, type InviteDto, type InvitePreviewDto } from './types.ts';
 import { extractInviteToken, formatApiErrorMessage } from './validation.ts';
@@ -58,6 +59,18 @@ export function InviteAcceptPage({ initialToken = '', onNavigate }: InviteAccept
   const [pendingApprovalGroup, setPendingApprovalGroup] = useState<string | null>(null);
   const [acting, setActing] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(0);
+
+  /** Just signed up through this link: the steps after signing up come next, not the group. */
+  const onboarding = pendingOnboarding(user?.id) !== null;
+
+  function openGroup(groupId: string) {
+    if (user && pendingOnboarding(user.id)) {
+      onboardingInviteAccepted(user.id, groupId);
+      onNavigate('/welcome');
+    } else {
+      onNavigate(`/groups/${groupId}`);
+    }
+  }
 
   const [myInvites, setMyInvites] = useState<InviteDto[]>([]);
   const [myInvitesLoading, setMyInvitesLoading] = useState(false);
@@ -166,6 +179,7 @@ export function InviteAcceptPage({ initialToken = '', onNavigate }: InviteAccept
       const accepted = await client.acceptInvite(activeToken);
       if (accepted.pendingApproval) {
         setPendingApprovalGroup(accepted.groupName);
+        if (onboarding) onboardingInviteAccepted(user.id);
         return;
       }
       showToast({
@@ -173,11 +187,11 @@ export function InviteAcceptPage({ initialToken = '', onNavigate }: InviteAccept
         title: 'Joined group',
         message: `You are now a member of "${accepted.groupName}".`,
       });
-      onNavigate(`/groups/${accepted.groupId}`);
+      openGroup(accepted.groupId);
     } catch (err) {
       if (preview && err instanceof GroupsApiError && err.status === 409) {
         showToast({ tone: 'info', title: 'Already a member', message: `You are in "${preview.groupName}".` });
-        onNavigate(`/groups/${preview.groupId}`);
+        openGroup(preview.groupId);
         return;
       }
       setActionError(toDetailedError(err, 'Unable to accept invite.'));
@@ -199,7 +213,8 @@ export function InviteAcceptPage({ initialToken = '', onNavigate }: InviteAccept
         title: 'Invite declined',
         message: 'You declined this group invitation.',
       });
-      onNavigate('/groups'); // A link stays open for others, so there is nothing new to show here.
+      // A link stays open for others, so there is nothing new to show here.
+      onNavigate(onboarding ? '/welcome' : '/groups');
     } catch (err) {
       setActionError(toDetailedError(err, 'Unable to decline invite.'));
     } finally {
@@ -215,9 +230,19 @@ export function InviteAcceptPage({ initialToken = '', onNavigate }: InviteAccept
         title="Group Invite"
         subtitle={`Preview a ${BRAND_NAME} group invitation before accepting or declining.`}
         actions={
-          <Button variant="ghost" size="sm" onClick={() => onNavigate('/groups')}>
-            My groups
-          </Button>
+          onboarding ? (
+            <Button
+              variant={pendingApprovalGroup || previewError ? 'primary' : 'ghost'}
+              size="sm"
+              onClick={() => onNavigate('/welcome')}
+            >
+              {pendingApprovalGroup || previewError ? 'Continue' : 'Skip'}
+            </Button>
+          ) : (
+            <Button variant="ghost" size="sm" onClick={() => onNavigate('/groups')}>
+              My groups
+            </Button>
+          )
         }
       >
         <form className="cu-groups-toolbar" onSubmit={handleLookup} noValidate>

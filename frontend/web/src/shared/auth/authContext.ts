@@ -8,6 +8,9 @@ export interface AuthContextValue {
   isAuthenticated: boolean;
   isAdmin: boolean;
   isInitializing: boolean;
+  /** The session ended by itself and the user has not been told yet. */
+  sessionExpired: boolean;
+  acknowledgeSessionExpired: () => void;
   apiBaseUrl: string;
   login: (request: LoginRequest) => Promise<AuthSession>;
   register: (request: RegisterRequest) => Promise<AuthSession>;

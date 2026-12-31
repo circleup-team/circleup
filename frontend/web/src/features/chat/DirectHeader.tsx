@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Icon, PopupMenu, useNarrow, type MenuItem } from '../../components/ui/index.ts';
+import { Button, Icon, PopupMenu, useNarrow, type MenuItem } from '../../components/ui/index.ts';
 import { UserAvatar } from '../../shared/photos/index.ts';
 import type { CallType } from '../calls/types.ts';
 import { COMPACT_WIDTH } from '../groups/headerWidth.ts';
@@ -16,6 +16,8 @@ export interface DirectHeaderProps {
   callingType: CallType | null;
   /** The chat can be read only. */
   canCall: boolean;
+  inCall?: boolean;
+  onReturnToCall?: () => void;
   onBack: () => void;
   onSearch: () => void;
   onOpenProfile: () => void;
@@ -31,6 +33,8 @@ export function DirectHeader({
   onCall,
   callingType,
   canCall,
+  inCall = false,
+  onReturnToCall,
   onBack,
   onSearch,
   onOpenProfile,
@@ -53,9 +57,11 @@ export function DirectHeader({
     </button>
   );
   const menuItems: MenuItem[] = [
-    ...(onCall && canCall
-      ? [{ id: 'video', label: 'Video call', icon: 'video' as const, onSelect: () => onCall('VIDEO') }]
-      : []),
+    ...(inCall && onReturnToCall
+      ? [{ id: 'return-call', label: 'Return to call', icon: 'phone' as const, onSelect: onReturnToCall }]
+      : onCall && canCall
+        ? [{ id: 'video', label: 'Video call', icon: 'video' as const, onSelect: () => onCall('VIDEO') }]
+        : []),
     { id: 'search', label: 'Search messages', icon: 'search', onSelect: onSearch },
     { id: 'profile', label: 'Profile', icon: 'user', onSelect: onOpenProfile },
   ];
@@ -74,11 +80,19 @@ export function DirectHeader({
           </span>
         </span>
       </button>
-      {onCall && (
-        <div className="cu-call-button-group" role="group" aria-label="Start a direct call">
-          {!compact && callButton('VIDEO')}
-          {callButton('AUDIO')}
+      {inCall && onReturnToCall ? (
+        <div className="cu-call-button-group" role="group" aria-label="Active call">
+          <Button variant="primary" size="sm" onClick={onReturnToCall}>
+            Return to call
+          </Button>
         </div>
+      ) : (
+        onCall && canCall && (
+          <div className="cu-call-button-group" role="group" aria-label="Start a direct call">
+            {!compact && callButton('VIDEO')}
+            {callButton('AUDIO')}
+          </div>
+        )
       )}
       {compact ? (
         <button

@@ -584,7 +584,7 @@ test('bearer requests stay on gateway, drop trusted headers, and refuse redirect
 });
 
 test('internal destinations and profile validation reject unsafe input', () => {
-  for (const value of ['//other.example', '/\\other.example', '/%2fexample', 'https://example.com', '/login', '/register']) {
+  for (const value of ['//other.example', '/\\other.example', '/%2fexample', 'https://example.com', '/login', '/register', '/settings', '/settings/privacy', '/account']) {
     assert.equal(safeDestination(value), null);
   }
   assert.equal(safeDestination('/groups/abc-123'), '/groups/abc-123');

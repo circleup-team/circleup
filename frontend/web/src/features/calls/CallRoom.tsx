@@ -29,7 +29,7 @@ import { classifyDeviceError, type DeviceKind, type DeviceProblem, type DevicePr
 import { AloneNotice, CallPeoplePanel } from './CallPeople.tsx';
 import type { CallsClient } from './callsClient.ts';
 import { CallStage } from './CallStage.tsx';
-import { classifyDisconnect, diffMediaState, type CallRoomDisconnect } from './callRoomLogic.ts';
+import { classifyDisconnect, diffMediaState, isReconnecting, type CallRoomDisconnect } from './callRoomLogic.ts';
 import { formatCallDuration } from './callSignals.ts';
 import { useCallPeople } from './useCallPeople.ts';
 import type { CallType, JoinCallResponse, UpdateMediaRequest } from './types.ts';
@@ -191,7 +191,7 @@ export default function CallRoom({
 }
 
 /** The device notices; each goes away by itself once its device works. */
-function DeviceProblemNotices({
+export function DeviceProblemNotices({
   problems,
   onProblem,
 }: {
@@ -219,16 +219,17 @@ function DeviceProblemNotices({
   );
 }
 
-interface CallHeaderProps {
+export interface CallHeaderProps {
   groupName: string;
   callType: CallType;
   startedAt: string;
   ringing: boolean;
+  leading?: ReactNode;
   children?: ReactNode;
 }
 
 /** The header with the People button, its panel, and the way to ring the others again. */
-function HeaderWithPeople({
+export function HeaderWithPeople({
   client,
   callId,
   memberIds,
@@ -236,6 +237,7 @@ function HeaderWithPeople({
   selfId,
   onRingError,
   ringing,
+  visible = true,
   ...header
 }: Omit<CallHeaderProps, 'children'> & {
   client: CallsClient;
@@ -244,12 +246,15 @@ function HeaderWithPeople({
   names: ReadonlyMap<string, string>;
   selfId: string;
   onRingError: (error: unknown) => void;
+  /** False while the call is minimised. */
+  visible?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const { people, known, alone, ringingIds, ring } = useCallPeople({
     client,
     callId,
     memberIds,
+    visible,
     watching: open,
     onError: onRingError,
   });
@@ -291,7 +296,7 @@ function HeaderWithPeople({
   );
 }
 
-function CallHeader({ groupName, callType, startedAt, ringing, children }: CallHeaderProps) {
+export function CallHeader({ groupName, callType, startedAt, ringing, leading, children }: CallHeaderProps) {
   const participants = useParticipants();
   const connectionState = useConnectionState();
   const [now, setNow] = useState(() => Date.now());
@@ -300,25 +305,27 @@ function CallHeader({ groupName, callType, startedAt, ringing, children }: CallH
     return () => clearInterval(timer);
   }, []);
   const startedMs = Date.parse(startedAt);
-  const connecting =
-    connectionState === ConnectionState.Connecting ||
-    connectionState === ConnectionState.Reconnecting;
+  const reconnecting = isReconnecting(connectionState);
+  const connecting = reconnecting || connectionState === ConnectionState.Connecting;
   const waiting = ringing && participants.length <= 1;
 
   return (
     <div className="cu-call-header">
-      <div className="cu-call-header-meta">
-        <h2 className="cu-call-header-title">{groupName}</h2>
-        <p className="cu-call-header-sub">
-          {callType === 'VIDEO' ? 'Video call' : 'Audio call'} · {participants.length}{' '}
-          {participants.length === 1 ? 'person' : 'people'}
-        </p>
+      <div className="cu-call-header-leading">
+        {leading}
+        <div className="cu-call-header-meta">
+          <h2 className="cu-call-header-title">{groupName}</h2>
+          <p className="cu-call-header-sub">
+            {callType === 'VIDEO' ? 'Video call' : 'Audio call'} · {participants.length}{' '}
+            {participants.length === 1 ? 'person' : 'people'}
+          </p>
+        </div>
       </div>
       <div className="cu-call-header-status">
         {connecting ? (
           <span className="cu-call-status-pill cu-call-status-connecting" role="status">
             <span className="cu-call-status-dot" aria-hidden="true" />
-            {connectionState === ConnectionState.Reconnecting ? 'Reconnecting…' : 'Connecting…'}
+            {reconnecting ? 'Reconnecting…' : 'Connecting…'}
           </span>
         ) : waiting ? (
           <Badge tone="accent">Ringing…</Badge>
@@ -335,7 +342,7 @@ function CallHeader({ groupName, callType, startedAt, ringing, children }: CallH
  * Loudspeaker / earpiece switch for phones. Shown only where the browser offers both routes (Chrome
  * on Android); video calls start on the loudspeaker unless a headset is connected.
  */
-function SpeakerToggle({
+export function SpeakerToggle({
   isVideo,
   micStartsOn,
   onDeviceError,
@@ -456,7 +463,7 @@ function SpeakerIcon({ on }: { on: boolean }) {
 const MEDIA_SYNC_DEBOUNCE_MS = 600;
 
 /** Tells Call Service when the local microphone or camera changes (FR-CALL-07). */
-function MediaStateSync({
+export function MediaStateSync({
   initial,
   onChange,
 }: {

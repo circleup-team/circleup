@@ -500,6 +500,29 @@
   animation: cu-toast-drop 260ms var(--ease-bounce, cubic-bezier(0.22, 1.35, 0.36, 1)) both;
 }
 
+/* A short confirmation such as "Saved". */
+.cu-notice-region {
+  position: fixed;
+  top: calc(78px + env(safe-area-inset-top));
+  right: 20px;
+  z-index: 60;
+  pointer-events: none;
+}
+
+.cu-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  box-shadow: var(--shadow);
+  color: var(--text-h);
+  font-size: 0.9rem;
+  animation: cu-lift-in var(--dur-base, 220ms) var(--ease-smooth, ease-out) both;
+}
+
 /* Modal */
 .cu-modal-backdrop {
   position: fixed;

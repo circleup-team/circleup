@@ -773,6 +773,8 @@ routes:
   - /api/v1/reports
   - /api/v1/blocks
   - /api/v1/blocks/*
+  - /api/v1/friends
+  - /api/v1/friends/*
   - /api/v1/group/rules/effective
   - /api/groups
   - /api/groups/*
@@ -787,6 +789,30 @@ routes:
   - DELETE
   - OPTIONS
   priority: 10
+  upstream_id: group-service-upstream
+  plugins:
+    forward-auth:
+      uri: https://auth-service:8081/api/v1/auth/verify
+      ssl_verify: true
+      request_headers:
+      - Authorization
+      upstream_headers:
+      - X-User-Id
+      - X-User-Role
+      - X-User-Region
+      - X-User-Org
+      client_headers:
+      - Content-Type
+      - WWW-Authenticate
+- id: group-user-privacy
+  name: group-user-privacy
+  uris:
+  - /api/v1/users/me/privacy
+  methods:
+  - GET
+  - PUT
+  - OPTIONS
+  priority: 45
   upstream_id: group-service-upstream
   plugins:
     forward-auth:

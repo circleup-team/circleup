@@ -17,6 +17,7 @@ public record GroupPermissionsDto(
         boolean allowMemberFiles,
         boolean allowMemberVoice,
         boolean allowMemberPolls,
+        boolean allowMemberPins,
         int slowModeSeconds
 ) {
 
@@ -33,6 +34,7 @@ public record GroupPermissionsDto(
                 true,
                 true,
                 true,
+                false,
                 0
         );
     }
@@ -49,6 +51,7 @@ public record GroupPermissionsDto(
                 entity.isAllowMemberFiles(),
                 entity.isAllowMemberVoice(),
                 entity.isAllowMemberPolls(),
+                entity.isAllowMemberPins(),
                 entity.getSlowModeSeconds()
         );
     }

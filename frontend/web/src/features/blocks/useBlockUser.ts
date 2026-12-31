@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useToast } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
 import { isFlagOn } from '../../shared/flags/index.ts';
+import { useFriends } from '../friends/friendsContext.ts';
 import { createBlocksClient } from './blocksClient.ts';
 
 export interface BlockUserOptions {
@@ -16,6 +17,7 @@ export interface BlockUserOptions {
 export function useBlockUser({ userId, displayName, onChanged, initial }: BlockUserOptions) {
   const { authorizedFetch, apiBaseUrl, user } = useAuth();
   const { showToast } = useToast();
+  const { changed } = useFriends();
   const client = useMemo(() => createBlocksClient(authorizedFetch, apiBaseUrl), [authorizedFetch, apiBaseUrl]);
   const available = isFlagOn('FEATURE_USER_BLOCKS') && user?.id !== userId;
   const [blocked, setBlocked] = useState(initial ?? false);
@@ -50,6 +52,7 @@ export function useBlockUser({ userId, displayName, onChanged, initial }: BlockU
       const next = blocked ? await client.unblockUser(userId) : await client.blockUser(userId);
       setBlocked(next.blockedByMe);
       onChanged?.(userId, next.blockedByMe);
+      changed();
       showToast({
         tone: 'success',
         title: next.blockedByMe ? 'User blocked' : 'User unblocked',

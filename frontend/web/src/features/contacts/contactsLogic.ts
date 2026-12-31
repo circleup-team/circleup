@@ -7,13 +7,14 @@ export function filterContacts(contacts: readonly ContactDto[], query: string): 
   return contacts.filter(
     (contact) =>
       contact.displayName.toLowerCase().includes(needle) ||
-      contact.primarySharedGroupName.toLowerCase().includes(needle),
+      (contact.primarySharedGroupName ?? '').toLowerCase().includes(needle),
   );
 }
 
 /** Formats the subtitle line under a contact's name. */
 export function sharedGroupSubtitle(contact: Pick<ContactDto, 'sharedGroupCount' | 'primarySharedGroupName'>): string {
   const count = contact.sharedGroupCount;
+  if (count === 0) return 'Friend';
   const noun = count === 1 ? 'shared group' : 'shared groups';
   return `${count} ${noun} · ${contact.primarySharedGroupName}`;
 }

@@ -67,6 +67,7 @@ class GroupPermissionsControllerTest {
                 false,
                 true,
                 false,
+                false,
                 30
         );
         when(permissionsService.getPermissions(groupId, ownerId)).thenReturn(GroupPermissionsDto.defaultsFor(groupId));

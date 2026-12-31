@@ -22,6 +22,8 @@ import com.circleup.call.livekit.LiveKitTokenSigner;
 import com.circleup.call.rules.CallRuleService;
 import com.circleup.call.rules.UpdateCallRulesRequest;
 import com.circleup.common.security.CurrentUser;
+import com.circleup.proto.group.CanDirectCallRequest;
+import com.circleup.proto.group.DirectContactResponse;
 import com.circleup.proto.group.GroupServiceGrpc;
 import com.circleup.proto.group.IsBlockedRequest;
 import com.circleup.proto.group.IsBlockedResponse;
@@ -30,8 +32,6 @@ import com.circleup.proto.group.IsMemberResponse;
 import com.circleup.proto.group.NotifyGroupRequest;
 import com.circleup.proto.group.NotifyResponse;
 import com.circleup.proto.group.NotifyUsersRequest;
-import com.circleup.proto.group.SharesGroupRequest;
-import com.circleup.proto.group.SharesGroupResponse;
 import io.grpc.Server;
 import io.grpc.inprocess.InProcessChannelBuilder;
 import io.grpc.inprocess.InProcessServerBuilder;
@@ -286,6 +286,23 @@ class DirectCallIntegrationTest {
                 .isEqualTo(CallEndReason.MAX_DURATION.name());
     }
 
+    @Test
+    void someoneWhoOnlyAcceptsCallsFromFriendsIsNotRungButGroupCallsAre() {
+        GROUPS.friendsOnly.add(CALLEE_ID);
+        CallException refused = catchThrowableOfType(CallException.class,
+                () -> callService.startDirectCall(CALLER, CALLEE_ID, CallType.AUDIO, null));
+        assertThat(refused.getReason()).isEqualTo(CallException.Reason.FORBIDDEN);
+        assertThat(refused.getCode()).isEqualTo("CALL_NOT_ALLOWED");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM calls", Integer.class)).isZero();
+        assertThat(GROUPS.userNotifications).isEmpty();
+
+        assertThat(callService.startCall(new StartCallCommand(GROUP, CALLER_ID, CallType.AUDIO, null, "IN-KL", "org-1"))
+                .status()).isEqualTo(CallStatus.RINGING);
+        // Their own setting does not stop them from calling, and the answer to that call is not asked again.
+        CallDto call = callService.startDirectCall(CALLEE, CALLER_ID, CallType.AUDIO, null);
+        lifecycle.join(call.callId(), CALLER, null);
+    }
+
     private JsonNode liveKitRoom(String name) {
         String response = RestClient.create()
                 .post()
@@ -312,12 +329,14 @@ class DirectCallIntegrationTest {
     static final class FakeGroupService extends GroupServiceGrpc.GroupServiceImplBase {
 
         final Set<UUID> sharedMembers = ConcurrentHashMap.newKeySet();
+        final Set<UUID> friendsOnly = ConcurrentHashMap.newKeySet();
         final AtomicBoolean blocked = new AtomicBoolean(false);
         final List<NotifyUsersRequest> userNotifications = new CopyOnWriteArrayList<>();
         final List<NotifyGroupRequest> groupNotifications = new CopyOnWriteArrayList<>();
 
         void reset() {
             sharedMembers.clear();
+            friendsOnly.clear();
             blocked.set(false);
             userNotifications.clear();
             groupNotifications.clear();
@@ -332,10 +351,14 @@ class DirectCallIntegrationTest {
         }
 
         @Override
-        public void sharesGroup(SharesGroupRequest request, StreamObserver<SharesGroupResponse> observer) {
-            boolean shares = sharedMembers.contains(UUID.fromString(request.getUserA()))
-                    && sharedMembers.contains(UUID.fromString(request.getUserB()));
-            observer.onNext(SharesGroupResponse.newBuilder().setSharesGroup(shares).build());
+        public void canDirectCall(CanDirectCallRequest request, StreamObserver<DirectContactResponse> observer) {
+            UUID target = UUID.fromString(request.getTargetId());
+            boolean shares = sharedMembers.contains(UUID.fromString(request.getCallerId()))
+                    && sharedMembers.contains(target);
+            observer.onNext(DirectContactResponse.newBuilder()
+                    .setAllowed(shares && !blocked.get() && !friendsOnly.contains(target))
+                    .setBlocked(blocked.get())
+                    .build());
             observer.onCompleted();
         }
 

@@ -50,6 +50,9 @@ public class GroupPermissionsEntity {
     @Column(name = "allow_member_polls", nullable = false)
     private boolean allowMemberPolls = true;
 
+    @Column(name = "allow_member_pins", nullable = false)
+    private boolean allowMemberPins = false;
+
     @Column(name = "slow_mode_seconds", nullable = false)
     private int slowModeSeconds = 0;
 
@@ -166,6 +169,14 @@ public class GroupPermissionsEntity {
 
     public void setAllowMemberPolls(boolean allowMemberPolls) {
         this.allowMemberPolls = allowMemberPolls;
+    }
+
+    public boolean isAllowMemberPins() {
+        return allowMemberPins;
+    }
+
+    public void setAllowMemberPins(boolean allowMemberPins) {
+        this.allowMemberPins = allowMemberPins;
     }
 
     public int getSlowModeSeconds() {
