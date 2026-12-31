@@ -91,7 +91,7 @@ public class MessageController {
     }
 
     /**
-     * 200 with the pinned message. Only group owners and admins can pin. {@code duration} is
+     * 200 with the pinned message. The owner can pin, and members when the owner lets them. {@code duration} is
      * {@code 24h}, {@code 7d} or {@code always}; without a body the pin stays.
      */
     @PostMapping("/messages/{messageId}/pin")
@@ -105,7 +105,7 @@ public class MessageController {
                 PinDuration.of(request == null ? null : request.duration()));
     }
 
-    /** 200 with the unpinned message. Only group owners and admins can unpin. */
+    /** 200 with the unpinned message. Whoever may pin can unpin. */
     @DeleteMapping("/messages/{messageId}/pin")
     public MessageDto unpin(
             @AuthenticationPrincipal CurrentUser user,
