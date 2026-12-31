@@ -1,8 +1,22 @@
 import { createContext, useContext } from 'react';
+import type { DeviceProblems } from './callDevices.ts';
 import type { CallsClient } from './callsClient.ts';
 import type { NotificationPayload } from './callSignals.ts';
+import type {
+  ActiveCallSession,
+  CallSessionStatus,
+  CallViewMode,
+  EndedCallSummary,
+} from './callSessionLogic.ts';
 import type { RingAlertPermission } from './ringAlerts.ts';
-import { CallsApiError, type CallSignal, type CallType, type IncomingCall } from './types.ts';
+import {
+  CallsApiError,
+  type CallDetailsDto,
+  type CallSignal,
+  type CallType,
+  type IncomingCall,
+  type JoinCallResponse,
+} from './types.ts';
 
 /** Ring alerts outside the page: system notifications and the ringtone (D-14). */
 export interface RingAlertsControls {
@@ -15,24 +29,66 @@ export interface RingAlertsControls {
   sendTest: () => Promise<boolean>;
 }
 
+export interface JoinCallOptions {
+  details?: CallDetailsDto | null;
+  groupName?: string;
+  memberIds?: readonly string[];
+  names?: ReadonlyMap<string, string>;
+  canEnd?: boolean;
+  deviceProblems?: DeviceProblems;
+}
+
 export interface CallsContextValue {
   client: CallsClient;
+  /** Whether persistent app-level calls are active (FEATURE_PERSISTENT_CALL). */
+  persistentCalls: boolean;
   /** The ring on screen now, if any. */
   incomingCall: IncomingCall | null;
   incomingGroupName: string | null;
   incomingCallerName: string | null;
   incomingBusy: boolean;
   acceptIncoming: () => void;
+  /** Alias for acceptIncoming. */
+  acceptCall: () => void;
   declineIncoming: () => Promise<void>;
+  /** Alias for declineIncoming. */
+  declineCall: () => Promise<void>;
   /** Hides the ring without answering it (the call keeps ringing for the others). */
   dismissIncoming: () => void;
   /** Starts a call in the group, ringing everyone or only {@code memberIds}, and opens the call screen. */
   startCall: (groupId: string, type: 'AUDIO' | 'VIDEO', memberIds?: readonly string[] | null) => Promise<void>;
   /** Starts a 1:1 personal call and opens the call screen. */
   startDirectCall: (targetUserId: string, type: 'AUDIO' | 'VIDEO', conversationId?: string | null) => Promise<void>;
-  /** Opens the call screen and joins straight away. */
+  /** Joins a call into the provider-owned LiveKit session (persistent mode). */
+  joinCall: (
+    callId: string,
+    choices: { micOn: boolean; cameraOn: boolean },
+    options?: JoinCallOptions,
+  ) => Promise<JoinCallResponse>;
+  /** Leaves the active call (POST /leave) and disconnects the room. */
+  endCall: () => Promise<void>;
+  /** Ends the active call for everyone (POST /end) and disconnects the room. */
+  endCallForEveryone: () => Promise<void>;
+  /** Active call session owned by the provider, if any. */
+  activeSession: ActiveCallSession | null;
+  callStatus: CallSessionStatus;
+  viewMode: CallViewMode;
+  micOn: boolean;
+  cameraOn: boolean;
+  participantCount: number;
+  reconnecting: boolean;
+  elapsedMs: number;
+  callBusy: boolean;
+  lastEnded: EndedCallSummary | null;
+  clearEnded: (callId?: string) => void;
+  toggleMic: () => Promise<void>;
+  toggleCamera: () => Promise<void>;
+  switchCamera: () => Promise<void>;
+  minimise: () => void;
+  maximise: () => void;
+  /** Opens the call screen and joins straight away (or maximises if already in this call). */
   openCall: (callId: string, options?: { autoJoin?: boolean }) => void;
-  /** The call this tab is in; rings for it are not shown. */
+  /** The call this tab is in; rings for it are not shown. (Used in legacy mode.) */
   setCurrentCallId: (callId: string | null) => void;
   /** Listens for call signals from the notification stream; returns the unsubscribe function. */
   subscribe: (listener: (signal: CallSignal) => void) => () => void;

@@ -50,7 +50,42 @@ export { buildDisplayNames, displayNameFor, initialsFor } from './callNames.ts';
 export { createCallsClient, resolveCallsApiRoot } from './callsClient.ts';
 export type { CallsClient } from './callsClient.ts';
 export { CallsContext, useCalls, useOptionalCalls } from './callsContext.ts';
-export type { CallsContextValue, RingAlertsControls } from './callsContext.ts';
+export type { CallsContextValue, JoinCallOptions, RingAlertsControls } from './callsContext.ts';
+export { useCallEntry } from './useCallEntry.ts';
+export type { CallEntry } from './useCallEntry.ts';
+export {
+  AUDIO_BAR_HEIGHT_PX,
+  buildKeepaliveLeaveRequest,
+  CallExitGuard,
+  clampPipPosition,
+  cornerPosition,
+  deriveCallStatus,
+  formatBusyMissedCallMessage,
+  isBusyForIncomingCall,
+  isInActiveCall,
+  minimisedEndAction,
+  nearestPipCorner,
+  pipInsetsForViewport,
+  pipSizeForViewport,
+  resolveCallBackTarget,
+  shouldAutoMinimise,
+  shouldEndOnLogout,
+} from './callSessionLogic.ts';
+export type {
+  ActiveCallSession,
+  CallConnectionStatus,
+  CallLeaveTarget,
+  CallRoomControls,
+  CallRuntimeSnapshot,
+  CallSessionStatus,
+  CallViewMode,
+  EndedCallSummary,
+  PipCorner,
+  PipInsets,
+  PipPosition,
+  PipSize,
+  ViewportSize,
+} from './callSessionLogic.ts';
 export {
   buildNotificationsSocketUrl,
   callPath,

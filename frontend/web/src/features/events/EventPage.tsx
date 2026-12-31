@@ -4,6 +4,7 @@ import { Alert, Badge, Button, Card, Modal, Spinner, useToast } from '../../comp
 import { useAuth } from '../../shared/auth/index.ts';
 import { buildDisplayNames, displayNameFor } from '../calls/callNames.ts';
 import { useOptionalCalls } from '../calls/callsContext.ts';
+import { useCallEntry } from '../calls/useCallEntry.ts';
 import { callPath } from '../calls/callSignals.ts';
 import { EventPlace } from './EventPlace.tsx';
 import type { ActiveCallDto, CallType } from '../calls/types.ts';
@@ -67,6 +68,7 @@ export function EventPage({ eventId, onNavigate, client: clientOverride }: Event
   const { showToast } = useToast();
   const router = useOptionalRouter();
   const calls = useOptionalCalls();
+  const callEntry = useCallEntry();
   const client = useEventsClient(clientOverride);
   const groupsClient = useMemo(() => createGroupsClient(authorizedFetch, apiBaseUrl), [authorizedFetch, apiBaseUrl]);
 
@@ -321,6 +323,10 @@ export function EventPage({ eventId, onNavigate, client: clientOverride }: Event
   }
 
   async function handleCall(type: CallType) {
+    if (callEntry.inCall) {
+      callEntry.returnToCall();
+      return;
+    }
     setCallBusy(type);
     try {
       const result = await client.callGroup(eventId, 'CALL', type);
@@ -481,9 +487,15 @@ export function EventPage({ eventId, onNavigate, client: clientOverride }: Event
                 callable={notOver}
                 activeCall={activeCall}
                 busy={callBusy}
+                inCall={callEntry.inCall}
+                onReturnToCall={callEntry.returnToCall}
                 onCall={(type) => void handleCall(type)}
                 onNotify={() => void handleNotify()}
-                onJoin={(callId) => (calls ? calls.openCall(callId, { autoJoin: true }) : onNavigate(callPath(callId)))}
+                onJoin={(callId) =>
+                  callEntry.guard(() =>
+                    calls ? calls.openCall(callId, { autoJoin: true }) : onNavigate(callPath(callId)),
+                  )
+                }
               />
             </Card>
           )}

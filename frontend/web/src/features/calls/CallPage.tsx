@@ -34,10 +34,24 @@ const ROLES_THAT_MAY_END = new Set(['OWNER', 'ADMIN']);
 
 /**
  * Call screen (FR-CALL-03 to FR-CALL-07): loads the call, joins it through Call Service and
- * connects to its LiveKit room. Leaving the page leaves the call.
+ * connects to its LiveKit room. When FEATURE_PERSISTENT_CALL is on, CallsProvider owns the LiveKit
+ * session so navigating away minimises the call instead of leaving it.
  */
 export function CallPage({ callId, onNavigate }: CallPageProps) {
-  const { client, setCurrentCallId, subscribe, startCall, startDirectCall } = useCalls();
+  const calls = useCalls();
+  const {
+    client,
+    persistentCalls,
+    activeSession,
+    lastEnded,
+    clearEnded,
+    joinCall,
+    maximise,
+    setCurrentCallId,
+    subscribe,
+    startCall,
+    startDirectCall,
+  } = calls;
   const { user, authorizedFetch, apiBaseUrl } = useAuth();
   const { showToast } = useToast();
   const groupsClient = useMemo(() => createGroupsClient(authorizedFetch, apiBaseUrl), [authorizedFetch, apiBaseUrl]);
@@ -73,7 +87,10 @@ export function CallPage({ callId, onNavigate }: CallPageProps) {
     phaseRef.current = phase;
   }, [phase]);
 
-  const call = join?.call ?? details?.call ?? null;
+  const isOwnedActive = persistentCalls && activeSession?.callId === callId;
+  const providerEnded = persistentCalls && !activeSession && lastEnded?.callId === callId ? lastEnded : null;
+
+  const call = (isOwnedActive ? activeSession.join.call : null) ?? join?.call ?? details?.call ?? null;
   const groupId = call?.groupId ?? null;
   const isDirectCall = Boolean(call && (call.callScope === 'DIRECT' || !call.groupId));
   const peerId =
@@ -82,6 +99,33 @@ export function CallPage({ callId, onNavigate }: CallPageProps) {
         ? call.targetUserId ?? null
         : call.startedBy
       : null;
+
+  const groupName = groupId ? (group?.name ?? 'Group call') : (directPeerName ?? 'Direct call');
+  const names = useMemo(() => {
+    const map = new Map(buildDisplayNames(members, user ? { id: user.id, name: user.name } : null));
+    if (peerId && directPeerName && !map.has(peerId)) {
+      map.set(peerId, directPeerName);
+    }
+    return map;
+  }, [members, user, peerId, directPeerName]);
+  const memberIds = useMemo(
+    () => (peerId && user ? [user.id, peerId] : members.map((member) => member.userId)),
+    [members, peerId, user],
+  );
+  const myRole = members.find((m) => m.userId === user?.id)?.role;
+  const canEnd = Boolean(
+    call &&
+      user &&
+      (isDirectCall
+        ? call.startedBy === user.id || call.targetUserId === user.id
+        : call.startedBy === user.id || group?.ownerId === user.id || (myRole && ROLES_THAT_MAY_END.has(myRole))),
+  );
+
+  // Refs so doJoin passes freshly resolved metadata into CallsProvider without re-creating callbacks.
+  const joinMetaRef = useRef({ groupName, names, memberIds, canEnd, details });
+  useEffect(() => {
+    joinMetaRef.current = { groupName, names, memberIds, canEnd, details };
+  }, [canEnd, details, groupName, memberIds, names]);
 
   const showEnded = useCallback((ended: CallDto | null, message?: string) => {
     joinedRef.current = false;
@@ -105,7 +149,11 @@ export function CallPage({ callId, onNavigate }: CallPageProps) {
   );
 
   const doJoin = useCallback(
-    async (choices: { micOn: boolean; cameraOn: boolean }, callType: CallDto['type'] | undefined) => {
+    async (
+      choices: { micOn: boolean; cameraOn: boolean },
+      callType: CallDto['type'] | undefined,
+      loadedDetails?: CallDetailsDto | null,
+    ) => {
       setError(null);
       const wantsCamera = callType === 'VIDEO' && choices.cameraOn;
       const devices: DeviceKind[] = [
@@ -126,9 +174,34 @@ export function CallPage({ callId, onNavigate }: CallPageProps) {
       }
       if (!onPageRef.current || phaseRef.current === 'ended') return;
       const works = (device: DeviceKind) => devices.includes(device) && problems !== 'skipped' && !problems[device];
-      setDeviceProblems(problems === 'skipped' ? {} : problems);
+      const resolvedProblems = problems === 'skipped' ? {} : problems;
+      setDeviceProblems(resolvedProblems);
       setPhase('joining');
       try {
+        if (persistentCalls) {
+          clearEnded(callId);
+          const meta = joinMetaRef.current;
+          const activeDetails = loadedDetails ?? meta.details;
+          const isDirect = Boolean(activeDetails?.call && (activeDetails.call.callScope === 'DIRECT' || !activeDetails.call.groupId));
+          const fallbackName = activeDetails?.call.groupId ? meta.groupName : (isDirect ? meta.groupName : undefined);
+          await joinCall(
+            callId,
+            {
+              micOn: works('microphone'),
+              cameraOn: callType === 'VIDEO' ? works('camera') : false,
+            },
+            {
+              details: activeDetails,
+              groupName: fallbackName !== 'Group call' && fallbackName !== 'Direct call' ? fallbackName : undefined,
+              memberIds: meta.memberIds.length > 0 ? meta.memberIds : undefined,
+              names: meta.names.size > 0 ? meta.names : undefined,
+              canEnd: meta.canEnd || undefined,
+              deviceProblems: resolvedProblems,
+            },
+          );
+          setPhase('in-call');
+          return;
+        }
         const response = await client.joinCall(callId, {
           muted: !works('microphone'),
           // Leave videoOn out to let Call Service turn the camera on when video is allowed.
@@ -146,11 +219,15 @@ export function CallPage({ callId, onNavigate }: CallPageProps) {
         setPhase('error');
       }
     },
-    [callId, client, refreshEnded],
+    [callId, clearEnded, client, joinCall, persistentCalls, refreshEnded],
   );
 
   // Load the call, then join straight away when the user came from Accept / Start / Join.
   useEffect(() => {
+    if (isOwnedActive || providerEnded) {
+      clearAutoJoin(callId);
+      return undefined;
+    }
     let cancelled = false;
     clearAutoJoin(callId);
     (async () => {
@@ -164,7 +241,7 @@ export function CallPage({ callId, onNavigate }: CallPageProps) {
         }
         setCameraOn(loaded.call.type === 'VIDEO');
         if (autoJoin) {
-          await doJoin({ micOn: true, cameraOn: loaded.call.type === 'VIDEO' }, loaded.call.type);
+          await doJoin({ micOn: true, cameraOn: loaded.call.type === 'VIDEO' }, loaded.call.type, loaded);
         } else {
           setPhase('prejoin');
         }
@@ -178,7 +255,7 @@ export function CallPage({ callId, onNavigate }: CallPageProps) {
     return () => {
       cancelled = true;
     };
-  }, [autoJoin, callId, client, doJoin, showEnded]);
+  }, [autoJoin, callId, client, doJoin, isOwnedActive, providerEnded, showEnded]);
 
   // Group name and member names for the tiles; or peer display name for a 1:1 call.
   useEffect(() => {
@@ -215,27 +292,39 @@ export function CallPage({ callId, onNavigate }: CallPageProps) {
     };
   }, [groupId, isDirectCall, peerId, groupsClient]);
 
-  // No rings for the call on screen, unless the user left it and is rung again.
+  // No rings for the call on screen, unless the user left it and is rung again (legacy mode only).
   const away = phase === 'left' || phase === 'error';
   useEffect(() => {
-    if (away) return undefined;
+    if (persistentCalls || away) return undefined;
     setCurrentCallId(callId);
     return () => setCurrentCallId(null);
-  }, [away, callId, setCurrentCallId]);
+  }, [away, callId, persistentCalls, setCurrentCallId]);
 
   // Such a ring is answered on this page, which is open already.
   useEffect(
     () =>
       onAutoJoin((answered) => {
-        if (answered !== callId || (phaseRef.current !== 'left' && phaseRef.current !== 'error')) return;
+        if (answered !== callId) return;
+        if (persistentCalls) {
+          if (activeSession?.callId === callId) {
+            clearAutoJoin(callId);
+            maximise();
+            return;
+          }
+          if (!providerEnded && phaseRef.current !== 'left' && phaseRef.current !== 'error') return;
+        } else if (phaseRef.current !== 'left' && phaseRef.current !== 'error') {
+          return;
+        }
         clearAutoJoin(callId);
         void doJoin({ micOn, cameraOn }, call?.type);
       }),
-    [call?.type, callId, cameraOn, doJoin, micOn],
+    [activeSession?.callId, call?.type, callId, cameraOn, doJoin, maximise, micOn, persistentCalls, providerEnded],
   );
 
-  // Leave the call when the page goes away.
+  // Legacy mode only: leave the call when the page goes away. In persistent mode CallsProvider
+  // handles pagehide keepalive leave and navigation keeps the call connected.
   useEffect(() => {
+    if (persistentCalls) return undefined;
     const leaveOnPageHide = () => {
       if (joinedRef.current) {
         joinedRef.current = false;
@@ -250,17 +339,18 @@ export function CallPage({ callId, onNavigate }: CallPageProps) {
         client.leaveCall(callId).catch(() => undefined);
       }
     };
-  }, [callId, client]);
+  }, [callId, client, persistentCalls]);
 
   // The call ended elsewhere (caller ended it, max duration, everyone declined).
   useEffect(
     () =>
       subscribe((signal) => {
+        if (persistentCalls) return;
         if (signal.kind === 'ended' && signal.callId === callId && phaseRef.current !== 'ended') {
           void refreshEnded(signal.endReason);
         }
       }),
-    [callId, refreshEnded, subscribe],
+    [callId, persistentCalls, refreshEnded, subscribe],
   );
 
   const handleLeave = useCallback(async () => {
@@ -362,26 +452,52 @@ export function CallPage({ callId, onNavigate }: CallPageProps) {
   const backToGroup = () =>
     onNavigate(groupId ? `/groups/${encodeURIComponent(groupId)}` : '/calls');
   const backLabel = groupId ? 'Back to group' : 'Back to calls';
-  const groupName = groupId ? (group?.name ?? 'Group call') : (directPeerName ?? 'Direct call');
-  const names = useMemo(() => {
-    const map = new Map(buildDisplayNames(members, user ? { id: user.id, name: user.name } : null));
-    if (peerId && directPeerName && !map.has(peerId)) {
-      map.set(peerId, directPeerName);
-    }
-    return map;
-  }, [members, user, peerId, directPeerName]);
-  const memberIds = useMemo(
-    () => (peerId && user ? [user.id, peerId] : members.map((member) => member.userId)),
-    [members, peerId, user],
-  );
-  const myRole = members.find((m) => m.userId === user?.id)?.role;
-  const canEnd = Boolean(
-    call &&
-      user &&
-      (isDirectCall
-        ? call.startedBy === user.id || call.targetUserId === user.id
-        : call.startedBy === user.id || group?.ownerId === user.id || (myRole && ROLES_THAT_MAY_END.has(myRole))),
-  );
+
+  if (isOwnedActive) {
+    return (
+      <Card title={activeSession.groupName}>
+        <EmptyState
+          icon={<Icon name={activeSession.callType === 'VIDEO' ? 'video' : 'phone'} size={34} />}
+          title="Call in progress"
+          description="Your call is still connected. Return to the call screen to view everyone and controls."
+          action={
+            <div className="cu-call-actions-row">
+              <Button variant="secondary" size="sm" onClick={() => onNavigate(activeSession.backUrl)}>
+                {activeSession.backLabel}
+              </Button>
+              <Button variant="primary" size="sm" onClick={maximise}>
+                Return to call
+              </Button>
+            </div>
+          }
+        />
+      </Card>
+    );
+  }
+
+  if (providerEnded) {
+    const ended = providerEnded.call;
+    const unanswered =
+      !providerEnded.left &&
+      ended?.startedBy === user?.id &&
+      (ended?.endReason === 'NO_ANSWER' || ended?.endReason === 'EVERYONE_DECLINED');
+    return (
+      <CallEndedView
+        call={ended}
+        groupName={providerEnded.groupName}
+        backLabel={providerEnded.backLabel}
+        left={providerEnded.left}
+        message={providerEnded.message}
+        onBack={() => {
+          clearEnded(callId);
+          onNavigate(providerEnded.backUrl);
+        }}
+        busy={busy}
+        onCallAgain={ended && unanswered ? () => void callAgain(ended) : undefined}
+        onRejoin={providerEnded.left && ended ? () => void doJoin({ micOn, cameraOn }, ended.type) : undefined}
+      />
+    );
+  }
 
   if (phase === 'permission') {
     return <CallPermissionView groupName={groupName} devices={askingFor} onSkip={() => skipAskingRef.current()} />;

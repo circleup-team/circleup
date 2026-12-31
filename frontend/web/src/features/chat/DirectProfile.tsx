@@ -20,6 +20,8 @@ export interface DirectProfileProps {
   callingType?: CallType | null;
   /** Without it calls are not offered. */
   onCall?: (type: CallType) => void;
+  inCall?: boolean;
+  onReturnToCall?: () => void;
   /** Back to where this page was opened from. */
   onBack: () => void;
   onOpenChat: () => void;
@@ -38,6 +40,8 @@ export function DirectProfile({
   contact,
   callingType = null,
   onCall,
+  inCall = false,
+  onReturnToCall,
   onBack,
   onOpenChat,
   onOpenSection,
@@ -66,17 +70,27 @@ export function DirectProfile({
 
   const tiles: ProfileTile[] = [
     { id: 'chat', icon: 'chat', label: 'Open Chat', onSelect: onOpenChat },
-    ...(onCall
-      ? ([['AUDIO', 'phone', 'Call'], ['VIDEO', 'video', 'Video Call']] as const).map(([type, icon, label]) => ({
-          id: type,
-          icon,
-          label,
-          title: `${type === 'AUDIO' ? 'Audio' : 'Video'} call ${name}`,
-          busy: callingType === type,
-          disabled: !chat.canSend || callingType !== null,
-          onSelect: () => onCall(type),
-        }))
-      : []),
+    ...(inCall && onReturnToCall
+      ? [
+          {
+            id: 'return-call',
+            icon: 'phone' as const,
+            label: 'Return to call',
+            title: 'Return to call',
+            onSelect: onReturnToCall,
+          },
+        ]
+      : onCall
+        ? ([['AUDIO', 'phone', 'Call'], ['VIDEO', 'video', 'Video Call']] as const).map(([type, icon, label]) => ({
+            id: type,
+            icon,
+            label,
+            title: `${type === 'AUDIO' ? 'Audio' : 'Video'} call ${name}`,
+            busy: callingType === type,
+            disabled: !chat.canSend || callingType !== null,
+            onSelect: () => onCall(type),
+          }))
+        : []),
     ...(onToggleMute
       ? [
           {
