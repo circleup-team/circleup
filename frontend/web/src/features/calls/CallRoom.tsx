@@ -29,7 +29,7 @@ import { classifyDeviceError, type DeviceKind, type DeviceProblem, type DevicePr
 import { AloneNotice, CallPeoplePanel } from './CallPeople.tsx';
 import type { CallsClient } from './callsClient.ts';
 import { CallStage } from './CallStage.tsx';
-import { classifyDisconnect, diffMediaState, type CallRoomDisconnect } from './callRoomLogic.ts';
+import { classifyDisconnect, diffMediaState, isReconnecting, type CallRoomDisconnect } from './callRoomLogic.ts';
 import { formatCallDuration } from './callSignals.ts';
 import { useCallPeople } from './useCallPeople.ts';
 import type { CallType, JoinCallResponse, UpdateMediaRequest } from './types.ts';
@@ -237,6 +237,7 @@ export function HeaderWithPeople({
   selfId,
   onRingError,
   ringing,
+  visible = true,
   ...header
 }: Omit<CallHeaderProps, 'children'> & {
   client: CallsClient;
@@ -245,12 +246,15 @@ export function HeaderWithPeople({
   names: ReadonlyMap<string, string>;
   selfId: string;
   onRingError: (error: unknown) => void;
+  /** False while the call is minimised. */
+  visible?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const { people, known, alone, ringingIds, ring } = useCallPeople({
     client,
     callId,
     memberIds,
+    visible,
     watching: open,
     onError: onRingError,
   });
@@ -301,9 +305,8 @@ export function CallHeader({ groupName, callType, startedAt, ringing, leading, c
     return () => clearInterval(timer);
   }, []);
   const startedMs = Date.parse(startedAt);
-  const connecting =
-    connectionState === ConnectionState.Connecting ||
-    connectionState === ConnectionState.Reconnecting;
+  const reconnecting = isReconnecting(connectionState);
+  const connecting = reconnecting || connectionState === ConnectionState.Connecting;
   const waiting = ringing && participants.length <= 1;
 
   return (
@@ -322,7 +325,7 @@ export function CallHeader({ groupName, callType, startedAt, ringing, leading, c
         {connecting ? (
           <span className="cu-call-status-pill cu-call-status-connecting" role="status">
             <span className="cu-call-status-dot" aria-hidden="true" />
-            {connectionState === ConnectionState.Reconnecting ? 'Reconnecting…' : 'Connecting…'}
+            {reconnecting ? 'Reconnecting…' : 'Connecting…'}
           </span>
         ) : waiting ? (
           <Badge tone="accent">Ringing…</Badge>

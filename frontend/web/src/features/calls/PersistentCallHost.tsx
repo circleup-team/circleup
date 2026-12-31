@@ -1,5 +1,4 @@
 import {
-  ConnectionStateToast,
   LayoutContextProvider,
   RoomAudioRenderer,
   RoomContext,
@@ -26,6 +25,7 @@ import type {
 } from './callSessionLogic.ts';
 import { MinimisedAudioBar, MinimisedVideoWindow } from './MinimisedCallView.tsx';
 import type { UpdateMediaRequest } from './types.ts';
+import { usePipPlacement } from './usePipPlacement.ts';
 import './calls.css';
 
 export interface PersistentCallHostProps {
@@ -87,6 +87,8 @@ export default function PersistentCallHost({
   onEndFromMinimised,
 }: PersistentCallHostProps) {
   const isVideo = session.callType === 'VIDEO';
+  const full = viewMode === 'full';
+  const pip = usePipPlacement();
   const [room] = useState(() => new Room());
   const [gridOnly, setGridOnly] = useState(false);
   const [backCamera, setBackCamera] = useState(false);
@@ -236,28 +238,32 @@ export default function PersistentCallHost({
         {/* Remote audio stays mounted regardless of full vs minimised view or current route. */}
         <RoomAudioRenderer />
         <StartAudio label="Click to allow call audio" className="cu-call-start-audio cu-call-start-audio-floating" />
-        <ConnectionStateToast />
 
-        {viewMode === 'full' ? (
-          <CallOverlay
-            session={session}
-            selfId={selfId}
-            client={client}
-            busy={busy}
-            gridOnly={gridOnly}
-            backCamera={backCamera}
-            problems={problems}
-            onToggleGrid={() => setGridOnly((v) => !v)}
-            onBackCameraChange={setBackCamera}
-            onProblem={setProblem}
-            onDeviceError={onDeviceError}
-            onRingError={onRingError}
-            onMinimise={onMinimise}
-            onLeave={onLeave}
-            onEnd={onEnd}
-          />
-        ) : isVideo ? (
+        {/* Both views stay mounted and only one is shown: the <video> elements keep playing, and one
+            view can turn into the other. */}
+        <CallOverlay
+          shown={full}
+          minimisedTo={isVideo ? pip.awayTransform : undefined}
+          session={session}
+          selfId={selfId}
+          client={client}
+          busy={busy}
+          gridOnly={gridOnly}
+          backCamera={backCamera}
+          problems={problems}
+          onToggleGrid={() => setGridOnly((v) => !v)}
+          onBackCameraChange={setBackCamera}
+          onProblem={setProblem}
+          onDeviceError={onDeviceError}
+          onRingError={onRingError}
+          onMinimise={onMinimise}
+          onLeave={onLeave}
+          onEnd={onEnd}
+        />
+        {isVideo ? (
           <MinimisedVideoWindow
+            shown={!full}
+            placement={pip}
             session={session}
             selfId={selfId}
             backCamera={backCamera}
@@ -268,6 +274,7 @@ export default function PersistentCallHost({
           />
         ) : (
           <MinimisedAudioBar
+            shown={!full}
             session={session}
             elapsedMs={elapsedMs}
             busy={busy}

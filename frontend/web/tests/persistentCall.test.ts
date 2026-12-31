@@ -18,6 +18,7 @@ import {
   isInActiveCall,
   minimisedEndAction,
   nearestPipCorner,
+  pipAwayTransform,
   pipInsetsForViewport,
   pipSizeForViewport,
   resolveCallBackTarget,
@@ -354,6 +355,88 @@ test('MinimisedVideoWindowView renders active speaker, reconnecting pill, mute a
   assert.match(html, />AM</);
 });
 
+test('minimising and maximising keep both views, and their videos, mounted', async () => {
+  const { default: PersistentCallHost } = await vite.ssrLoadModule('/src/features/calls/PersistentCallHost.tsx');
+  const { ToastProvider } = await vite.ssrLoadModule('/src/components/ui/index.ts');
+  const render = (viewMode: 'full' | 'minimised', callType: 'VIDEO' | 'AUDIO') =>
+    renderToStaticMarkup(
+      React.createElement(
+        ToastProvider,
+        null,
+        React.createElement(PersistentCallHost, {
+          session: {
+            callId: CALL_ID,
+            join: {
+              call: { callId: CALL_ID, type: callType, status: 'ACTIVE', startedAt: '2026-12-31T10:00:00Z' },
+              participant: { muted: false, videoOn: true },
+              token: 't',
+              url: 'ws://localhost:7880',
+            },
+            callType,
+            callScope: 'GROUP',
+            groupId: GROUP_ID,
+            conversationId: null,
+            peerId: null,
+            groupName: 'Weekend Trekkers',
+            memberIds: [],
+            names: new Map(),
+            canEnd: true,
+            deviceProblems: {},
+            backUrl: '/groups',
+            backLabel: 'Back to group',
+            startedAtMs: 0,
+          },
+          selfId: SESSION.user.id,
+          viewMode,
+          busy: false,
+          elapsedMs: 0,
+          client: {},
+          controlsRef: { current: null },
+          onSnapshot: noop,
+          onDisconnected: noop,
+          onMediaChange: noop,
+          onDeviceError: noop,
+          onRingError: noop,
+          onMinimise: noop,
+          onMaximise: noop,
+          onLeave: noop,
+          onEnd: noop,
+          onEndFromMinimised: noop,
+        }),
+      ),
+    );
+  // The same elements in both modes; only which one is out of reach changes.
+  const tags = (html: string) => (html.match(/<[a-z0-9]+/g) ?? []).join('');
+  for (const [type, small] of [['VIDEO', 'cu-call-pip'], ['AUDIO', 'cu-call-bar']] as const) {
+    const full = render('full', type);
+    const minimised = render('minimised', type);
+    assert.equal(tags(full), tags(minimised));
+    assert.match(full, /class="cu-call-overlay"(?![^>]*inert)/);
+    assert.match(full, new RegExp(`class="${small} is-away"[^>]*inert`));
+    assert.match(minimised, /class="cu-call-overlay is-away"[^>]*inert/);
+    assert.match(minimised, new RegExp(`class="${small}"(?![^>]*inert)`));
+  }
+});
+
+test('the full view shrinks onto the resting place of the small window', () => {
+  const viewport = { width: 1200, height: 800 };
+  assert.equal(
+    pipAwayTransform({ x: 940, y: 548 }, { width: 240, height: 160 }, viewport),
+    'translate(940px, 548px) scale(0.2000, 0.2000)',
+  );
+});
+
+test('call ended and left show an icon, not a character', async () => {
+  const { CallEndedView } = await vite.ssrLoadModule('/src/features/calls/CallPage.tsx');
+  for (const left of [false, true]) {
+    const html = renderToStaticMarkup(
+      React.createElement(CallEndedView, { call: null, groupName: 'Weekend Trekkers', left, onBack: noop }),
+    );
+    assert.match(html, /cu-empty-icon[^>]*><svg/);
+    assert.doesNotMatch(html, /[■↩]/);
+  }
+});
+
 test('CallsProvider renders incoming call screen over any route in persistent mode', async () => {
   const { AuthClient, AuthProvider } = await vite.ssrLoadModule('/src/shared/auth/index.ts');
   const { ToastProvider } = await vite.ssrLoadModule('/src/components/ui/index.ts');
@@ -398,6 +481,8 @@ test('calls.css defines overlay, audio bar, phone/desktop PiP, safe areas, and r
   assert.match(callsCss, /\.cu-call-pip\s*\{[^}]*width:\s*240px;[^}]*height:\s*160px/s);
   assert.match(callsCss, /\.cu-call-pip\s*\{[^}]*width:\s*160px;[^}]*height:\s*220px/s);
   assert.match(callsCss, /data-reduced-motion='true'/);
+  assert.match(callsCss, /\.cu-call-mini-btn\s*\{[^}]*width:\s*44px;[^}]*height:\s*44px/s);
+  assert.doesNotMatch(callsCss, /gradient/);
   assert.match(appLayoutCss, /--call-bar-height/);
   // Unused type import guard check kept clean.
   const sample: CallDto | null = null;

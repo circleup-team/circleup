@@ -10,6 +10,33 @@
   overflow: hidden;
   background: var(--page-bg);
   color: var(--text);
+  transition: padding-top var(--dur-base) var(--ease-smooth);
+}
+
+/* Behind the call bar: when the call ends the bar is gone at once, and this slides away with the page. */
+.cu-shell::before {
+  content: '';
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 1049;
+  height: var(--call-bar-height, 0px);
+  background: var(--accent-primary);
+  pointer-events: none;
+  transition: height var(--dur-base) var(--ease-smooth);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cu-shell,
+  .cu-shell::before {
+    transition: none;
+  }
+}
+
+:root[data-reduced-motion='true'] .cu-shell,
+:root[data-reduced-motion='true'] .cu-shell::before {
+  transition: none;
 }
 
 .cu-left-panel {

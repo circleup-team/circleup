@@ -43,6 +43,7 @@ import {
   type NotificationPayload,
   type WebSocketLike,
 } from './callSignals.ts';
+import { CallOpeningScreen } from './CallOpeningScreen.tsx';
 import { IncomingCallScreen } from './IncomingCallScreen.tsx';
 import {
   buildMissedNotification,
@@ -1258,7 +1259,7 @@ export function CallsProvider({
         <RingAlertsPrompt onEnable={() => void enableRingAlerts()} onDismiss={dismissRingAlertsPrompt} />
       )}
       {persistentCalls && activeSession && isAuthenticated && user && (
-        <Suspense fallback={null}>
+        <Suspense fallback={viewMode === 'full' ? <CallOpeningScreen /> : null}>
           <PersistentCallHost
             key={`${activeSession.callId}:${activeSession.join.token}`}
             session={activeSession}

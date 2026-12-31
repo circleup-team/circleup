@@ -1,6 +1,6 @@
 import { ControlBar } from '@livekit/components-react';
 import { Track } from 'livekit-client';
-import { useEffect } from 'react';
+import { useEffect, useRef, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { Button, Icon } from '../../components/ui/index.ts';
 import { isFlagOn } from '../../shared/flags/index.ts';
@@ -11,8 +11,13 @@ import { CallHeader, DeviceProblemNotices, HeaderWithPeople, SpeakerToggle } fro
 import { CallStage } from './CallStage.tsx';
 import type { CallsClient } from './callsClient.ts';
 import type { ActiveCallSession } from './callSessionLogic.ts';
+import { useFocusWhenShown } from './useFocusWhenShown.ts';
 
 export interface CallOverlayProps {
+  /** False while the call is minimised: the overlay stays mounted, out of sight and out of reach. */
+  shown?: boolean;
+  /** Transform that puts the overlay over the small video window, where it goes when minimised. */
+  minimisedTo?: string;
   session: ActiveCallSession;
   selfId: string;
   client: CallsClient;
@@ -35,6 +40,8 @@ export interface CallOverlayProps {
  * RoomContext so minimising never disconnects the room or interrupts remote audio.
  */
 export function CallOverlay({
+  shown = true,
+  minimisedTo,
   session,
   selfId,
   client,
@@ -56,7 +63,11 @@ export function CallOverlay({
   const screenShare = isVideo && canShareScreen();
   const micStartsOn = !session.join.participant.muted;
 
+  const minimiseRef = useRef<HTMLButtonElement | null>(null);
+  useFocusWhenShown(minimiseRef, shown);
+
   useEffect(() => {
+    if (!shown) return undefined;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         onMinimise();
@@ -64,10 +75,11 @@ export function CallOverlay({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onMinimise]);
+  }, [onMinimise, shown]);
 
   const minimiseButton = (
     <button
+      ref={minimiseRef}
       type="button"
       className="cu-call-minimise-btn"
       aria-label="Minimise call"
@@ -80,7 +92,9 @@ export function CallOverlay({
 
   const content = (
     <div
-      className="cu-call-overlay"
+      className={`cu-call-overlay${shown ? '' : ' is-away'}`}
+      style={minimisedTo ? ({ '--call-away': minimisedTo } as CSSProperties) : undefined}
+      inert={!shown}
       role="dialog"
       aria-modal="true"
       aria-label={`${isVideo ? 'Video' : 'Audio'} call with ${session.groupName}`}
@@ -97,6 +111,7 @@ export function CallOverlay({
             startedAt={session.join.call.startedAt}
             ringing={session.join.call.status === 'RINGING'}
             leading={minimiseButton}
+            visible={shown}
             client={client}
             callId={session.callId}
             memberIds={session.memberIds}

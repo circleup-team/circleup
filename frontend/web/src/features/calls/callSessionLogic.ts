@@ -297,6 +297,13 @@ export function cornerPosition(
   }
 }
 
+/** CSS transform (origin top left) that shrinks a screen-sized box onto the small window. */
+export function pipAwayTransform(position: PipPosition, size: PipSize, viewport: ViewportSize): string {
+  const scaleX = size.width / Math.max(1, viewport.width);
+  const scaleY = size.height / Math.max(1, viewport.height);
+  return `translate(${position.x}px, ${position.y}px) scale(${scaleX.toFixed(4)}, ${scaleY.toFixed(4)})`;
+}
+
 export function nearestPipCorner(
   pos: PipPosition,
   size: PipSize,

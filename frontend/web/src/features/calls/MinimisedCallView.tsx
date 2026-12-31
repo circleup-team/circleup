@@ -8,33 +8,36 @@ import {
   type TrackReferenceOrPlaceholder,
 } from '@livekit/components-react';
 import { ConnectionState, Track } from 'livekit-client';
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+  type Ref,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from '../../components/ui/index.ts';
 import { displayNameFor, initialsFor } from './callNames.ts';
+import { isReconnecting } from './callRoomLogic.ts';
 import { formatCallDuration } from './callSignals.ts';
 import {
   AUDIO_BAR_HEIGHT_PX,
   clampPipPosition,
-  cornerPosition,
   nearestPipCorner,
-  pipInsetsForViewport,
-  pipSizeForViewport,
   type ActiveCallSession,
-  type PipCorner,
   type PipPosition,
-  type PipSize,
-  type ViewportSize,
 } from './callSessionLogic.ts';
-
-function readViewport(): ViewportSize {
-  if (typeof window === 'undefined') return { width: 1280, height: 800 };
-  return { width: window.innerWidth, height: window.innerHeight };
-}
+import { useFocusWhenShown } from './useFocusWhenShown.ts';
+import type { PipPlacement } from './usePipPlacement.ts';
 
 /* ---------- Pure presentational views (testable without LiveKit room) ---------- */
 
 export interface MinimisedAudioBarViewProps {
+  /** False while the call is full screen: the bar waits above the top edge. */
+  shown?: boolean;
+  mainRef?: Ref<HTMLButtonElement>;
   callId: string;
   groupName: string;
   elapsedMs: number;
@@ -50,6 +53,8 @@ export interface MinimisedAudioBarViewProps {
 
 /** Slim top bar shown while an audio call is minimised. */
 export function MinimisedAudioBarView({
+  shown = true,
+  mainRef,
   callId,
   groupName,
   elapsedMs,
@@ -62,21 +67,20 @@ export function MinimisedAudioBarView({
   onToggleMic,
   onEnd,
 }: MinimisedAudioBarViewProps) {
-  const statusText = reconnecting
-    ? 'Reconnecting…'
-    : connecting
-      ? 'Connecting…'
-      : `In call · ${formatCallDuration(elapsedMs)}`;
+  // Read out when it changes, so without the seconds.
+  const statusText = reconnecting ? 'Reconnecting…' : connecting ? 'Connecting…' : 'In call';
   const endLabel = isDirect ? 'End call' : 'Leave call';
 
   return (
     <div
-      className={`cu-call-bar${reconnecting ? ' is-reconnecting' : ''}`}
+      className={`cu-call-bar${reconnecting ? ' is-reconnecting' : ''}${shown ? '' : ' is-away'}`}
+      inert={!shown}
       role="region"
       aria-label={`Active audio call with ${groupName}`}
       data-call-id={callId}
     >
       <button
+        ref={mainRef}
         type="button"
         className="cu-call-bar-main"
         onClick={onMaximise}
@@ -125,6 +129,9 @@ export function MinimisedAudioBarView({
 }
 
 export interface MinimisedVideoWindowViewProps {
+  /** False while the call is full screen: the window stays mounted, out of sight. */
+  shown?: boolean;
+  tapRef?: Ref<HTMLButtonElement>;
   callId: string;
   groupName: string;
   speakerName: string;
@@ -148,6 +155,8 @@ export interface MinimisedVideoWindowViewProps {
 
 /** Floating draggable corner window shown while a video call is minimised. */
 export function MinimisedVideoWindowView({
+  shown = true,
+  tapRef,
   callId,
   groupName,
   speakerName,
@@ -172,7 +181,8 @@ export function MinimisedVideoWindowView({
 
   return (
     <div
-      className={`cu-call-pip${dragging ? ' is-dragging' : ''}`}
+      className={`cu-call-pip${dragging ? ' is-dragging' : ''}${shown ? '' : ' is-away'}`}
+      inert={!shown}
       role="region"
       aria-label={`Minimised video call with ${groupName}`}
       data-call-id={callId}
@@ -184,6 +194,7 @@ export function MinimisedVideoWindowView({
       onPointerCancel={onPointerCancel}
     >
       <button
+        ref={tapRef}
         type="button"
         className="cu-call-pip-tap"
         aria-label={`Return to video call with ${groupName}`}
@@ -197,6 +208,7 @@ export function MinimisedVideoWindowView({
         <span className="cu-call-pip-label">{speakerName || groupName}</span>
         {(reconnecting || connecting) && (
           <span className="cu-call-pip-status" role="status">
+            <span className="cu-call-status-dot" aria-hidden="true" />
             {reconnecting ? 'Reconnecting…' : 'Connecting…'}
           </span>
         )}
@@ -243,6 +255,7 @@ export function MinimisedVideoWindowView({
 /* ---------- LiveKit-connected portals ---------- */
 
 export interface MinimisedAudioBarProps {
+  shown: boolean;
   session: ActiveCallSession;
   elapsedMs: number;
   busy: boolean;
@@ -252,6 +265,7 @@ export interface MinimisedAudioBarProps {
 }
 
 export function MinimisedAudioBar({
+  shown,
   session,
   elapsedMs,
   busy,
@@ -262,8 +276,12 @@ export function MinimisedAudioBar({
   const { isMicrophoneEnabled } = useLocalParticipant();
   const connectionState = useConnectionState();
 
+  const mainRef = useRef<HTMLButtonElement | null>(null);
+  useFocusWhenShown(mainRef, shown);
+
+  // The page moves down for the bar and back up without it (AppLayout.css).
   useEffect(() => {
-    if (typeof document === 'undefined') return undefined;
+    if (!shown || typeof document === 'undefined') return undefined;
     document.documentElement.style.setProperty(
       '--call-bar-height',
       `calc(${AUDIO_BAR_HEIGHT_PX}px + env(safe-area-inset-top, 0px))`,
@@ -271,15 +289,17 @@ export function MinimisedAudioBar({
     return () => {
       document.documentElement.style.removeProperty('--call-bar-height');
     };
-  }, []);
+  }, [shown]);
 
   const node = (
     <MinimisedAudioBarView
+      shown={shown}
+      mainRef={mainRef}
       callId={session.callId}
       groupName={session.groupName}
       elapsedMs={elapsedMs}
       micOn={isMicrophoneEnabled}
-      reconnecting={connectionState === ConnectionState.Reconnecting}
+      reconnecting={isReconnecting(connectionState)}
       connecting={connectionState === ConnectionState.Connecting}
       busy={busy}
       isDirect={session.callScope === 'DIRECT'}
@@ -293,6 +313,8 @@ export function MinimisedAudioBar({
 }
 
 export interface MinimisedVideoWindowProps {
+  shown: boolean;
+  placement: PipPlacement;
   session: ActiveCallSession;
   selfId: string;
   backCamera: boolean;
@@ -324,6 +346,8 @@ function pickActiveTrack(
 }
 
 export function MinimisedVideoWindow({
+  shown,
+  placement,
   session,
   selfId,
   backCamera,
@@ -343,8 +367,9 @@ export function MinimisedVideoWindow({
     { onlySubscribed: false },
   );
 
-  const [viewport, setViewport] = useState<ViewportSize>(readViewport);
-  const [corner, setCorner] = useState<PipCorner>('bottom-right');
+  const { viewport, size, insets, position: snappedPos, setCorner } = placement;
+  const tapRef = useRef<HTMLButtonElement | null>(null);
+  useFocusWhenShown(tapRef, shown);
   const [dragPos, setDragPos] = useState<PipPosition | null>(null);
   const dragRef = useRef<{
     pointerId: number;
@@ -356,30 +381,16 @@ export function MinimisedVideoWindow({
   } | null>(null);
   const suppressClickRef = useRef(false);
 
-  useEffect(() => {
-    if (typeof window === 'undefined') return undefined;
-    const onResize = () => setViewport(readViewport());
-    window.addEventListener('resize', onResize);
-    window.addEventListener('orientationchange', onResize);
-    return () => {
-      window.removeEventListener('resize', onResize);
-      window.removeEventListener('orientationchange', onResize);
-    };
-  }, []);
-
-  const size: PipSize = pipSizeForViewport(viewport.width);
-  const insets = pipInsetsForViewport(viewport.width);
-  const snappedPos = cornerPosition(corner, size, viewport, insets);
   const activePos = dragPos ? clampPipPosition(dragPos, size, viewport, insets) : snappedPos;
 
-  const shown = pickActiveTrack(tracks, speaking);
+  const active = pickActiveTrack(tracks, speaking);
   const showVideo = Boolean(
-    shown && isTrackReference(shown) && shown.publication.track && !shown.publication.isMuted,
+    active && isTrackReference(active) && active.publication.track && !active.publication.isMuted,
   );
-  const speakerName = shown
-    ? displayNameFor(shown.participant.identity, session.names, selfId)
+  const speakerName = active
+    ? displayNameFor(active.participant.identity, session.names, selfId)
     : session.groupName;
-  const isSelfBack = Boolean(shown?.participant.isLocal && backCamera);
+  const isSelfBack = Boolean(active?.participant.isLocal && backCamera);
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 && event.pointerType === 'mouse') return;
@@ -453,17 +464,18 @@ export function MinimisedVideoWindow({
   const style: CSSProperties = {
     width: `${size.width}px`,
     height: `${size.height}px`,
-    left: `${activePos.x}px`,
-    top: `${activePos.y}px`,
+    transform: `translate3d(${activePos.x}px, ${activePos.y}px, 0)`,
   };
 
   const node = (
     <MinimisedVideoWindowView
+      shown={shown}
+      tapRef={tapRef}
       callId={session.callId}
       groupName={session.groupName}
       speakerName={speakerName}
       micOn={isMicrophoneEnabled}
-      reconnecting={connectionState === ConnectionState.Reconnecting}
+      reconnecting={isReconnecting(connectionState)}
       connecting={connectionState === ConnectionState.Connecting}
       busy={busy}
       isDirect={session.callScope === 'DIRECT'}
@@ -471,8 +483,8 @@ export function MinimisedVideoWindow({
       backCamera={isSelfBack}
       style={style}
       media={
-        showVideo && shown && isTrackReference(shown) ? (
-          <VideoTrack trackRef={shown} className="cu-call-pip-video" />
+        showVideo && active && isTrackReference(active) ? (
+          <VideoTrack trackRef={active} className="cu-call-pip-video" />
         ) : undefined
       }
       onMaximise={handleMaximise}

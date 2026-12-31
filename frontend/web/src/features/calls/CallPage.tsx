@@ -730,7 +730,7 @@ export function CallEndedView({
   return (
     <Card title={groupName}>
       <EmptyState
-        icon={ended ? '■' : '↩'}
+        icon={<Icon name={ended ? 'phone' : 'leave'} size={24} />}
         title={ended ? 'Call ended' : 'You left the call'}
         description={duration && ended ? `${description} Duration ${duration}.` : description}
         action={
