@@ -125,6 +125,7 @@ message GetGroupPermissionsResponse {
   bool allow_member_voice = 8;
   bool allow_member_polls = 9;
   int32 slow_mode_seconds = 10;
+  bool allow_member_pins = 11;
 }
 
 message GetChatMemberAccessRequest {
@@ -144,4 +145,5 @@ message GetChatMemberAccessResponse {
   bool allow_member_polls = 9;
   int32 slow_mode_seconds = 10;
   bool frozen = 11;
+  bool allow_member_pins = 12;
 }

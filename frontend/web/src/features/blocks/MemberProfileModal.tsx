@@ -4,6 +4,7 @@ import { useAuth } from '../../shared/auth/index.ts';
 import { isFlagOn } from '../../shared/flags/index.ts';
 import { UserAvatar } from '../../shared/photos/index.ts';
 import { startOrOpenDirectCall, useOptionalCalls } from '../calls/callsContext.ts';
+import { useCallEntry } from '../calls/useCallEntry.ts';
 import { type CallType } from '../calls/types.ts';
 import { useOpenDirectChat } from '../chat/useOpenDirectChat.ts';
 import { formatApiErrorMessage } from '../groups/validation.ts';
@@ -39,6 +40,7 @@ function MemberProfileContent({
 }: Omit<MemberProfileModalProps, 'member'> & { member: ProfileSubject }) {
   const { user } = useAuth();
   const calls = useOptionalCalls();
+  const callEntry = useCallEntry();
   const isSelf = user?.id === member.userId;
   const block = useBlockUser({
     userId: member.userId,
@@ -53,6 +55,11 @@ function MemberProfileContent({
 
   async function startDirectCall(type: CallType) {
     if (!calls || callingType) return;
+    if (callEntry.inCall) {
+      callEntry.returnToCall();
+      onClose();
+      return;
+    }
     setCallingType(type);
     setCallError(null);
     try {
@@ -78,16 +85,29 @@ function MemberProfileContent({
       });
     }
     if (calls && isFlagOn('FEATURE_DIRECT_CALLS')) {
-      for (const [type, icon, label] of [['AUDIO', 'phone', 'Call'], ['VIDEO', 'video', 'Video']] as const) {
+      if (callEntry.inCall) {
         tiles.push({
-          id: type,
-          icon,
-          label,
-          title: `${type === 'AUDIO' ? 'Audio' : 'Video'} call ${member.displayName}`,
-          busy: callingType === type,
-          disabled: callingType !== null,
-          onSelect: () => void startDirectCall(type),
+          id: 'return-call',
+          icon: 'phone',
+          label: callEntry.returnLabel,
+          title: callEntry.returnLabel,
+          onSelect: () => {
+            callEntry.returnToCall();
+            onClose();
+          },
         });
+      } else {
+        for (const [type, icon, label] of [['AUDIO', 'phone', 'Call'], ['VIDEO', 'video', 'Video']] as const) {
+          tiles.push({
+            id: type,
+            icon,
+            label,
+            title: `${type === 'AUDIO' ? 'Audio' : 'Video'} call ${member.displayName}`,
+            busy: callingType === type,
+            disabled: callingType !== null,
+            onSelect: () => void startDirectCall(type),
+          });
+        }
       }
     }
   }

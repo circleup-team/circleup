@@ -217,6 +217,7 @@ public class GroupServiceClient {
                     response.getAllowMemberFiles(),
                     response.getAllowMemberVoice(),
                     response.getAllowMemberPolls(),
+                    response.getAllowMemberPins(),
                     response.getSlowModeSeconds()
             ));
         } catch (StatusRuntimeException ex) {
@@ -258,6 +259,7 @@ public class GroupServiceClient {
                     response.getAllowMemberFiles(),
                     response.getAllowMemberVoice(),
                     response.getAllowMemberPolls(),
+                    response.getAllowMemberPins(),
                     Math.max(0, response.getSlowModeSeconds()),
                     response.getFrozen()
             ));
@@ -279,11 +281,12 @@ public class GroupServiceClient {
             boolean allowMemberFiles,
             boolean allowMemberVoice,
             boolean allowMemberPolls,
+            boolean allowMemberPins,
             int slowModeSeconds,
             boolean frozen
     ) {
         public static final ChatMemberAccessSnapshot NON_MEMBER = new ChatMemberAccessSnapshot(
-                false, "", false, null, "OWNER_ONLY", false, false, false, false, 0, false);
+                false, "", false, null, "OWNER_ONLY", false, false, false, false, false, 0, false);
     }
 
     public record GroupPermissionsSnapshot(
@@ -295,6 +298,7 @@ public class GroupServiceClient {
             boolean allowMemberFiles,
             boolean allowMemberVoice,
             boolean allowMemberPolls,
+            boolean allowMemberPins,
             int slowModeSeconds
     ) {
         public static final GroupPermissionsSnapshot DEFAULTS = new GroupPermissionsSnapshot(
@@ -306,6 +310,7 @@ public class GroupServiceClient {
                 true,
                 true,
                 true,
+                false,
                 0
         );
     }

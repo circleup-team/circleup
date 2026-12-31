@@ -306,6 +306,8 @@ export interface EventCallPanelViewProps {
   /** The group's ringing or active call, if any. */
   activeCall: ActiveCallDto | null;
   busy?: EventCallBusy;
+  inCall?: boolean;
+  onReturnToCall?: () => void;
   onCall: (type: CallType) => void;
   onNotify: () => void;
   onJoin: (callId: string) => void;
@@ -317,11 +319,40 @@ export function EventCallPanelView({
   callable,
   activeCall,
   busy = null,
+  inCall = false,
+  onReturnToCall,
   onCall,
   onNotify,
   onJoin,
 }: EventCallPanelViewProps) {
   const liveCall = activeCall && activeCall.status !== 'ENDED' ? activeCall : null;
+
+  if (inCall && onReturnToCall) {
+    return (
+      <div className="cu-events-stack-tight">
+        <div className="cu-event-call-live" role="status">
+          <Badge tone="success">You are in a call</Badge>
+          <Button variant="primary" size="sm" onClick={onReturnToCall}>
+            Return to call
+          </Button>
+        </div>
+        {isManager && callable && (
+          <div className="cu-event-call-buttons">
+            <Button
+              variant="ghost"
+              size="sm"
+              loading={busy === 'NOTIFY'}
+              disabled={busy !== null}
+              onClick={onNotify}
+              aria-label="Notify members to join now"
+            >
+              Notify members
+            </Button>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="cu-events-stack-tight">

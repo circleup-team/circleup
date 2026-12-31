@@ -17,12 +17,13 @@ public record ChatAccess(
         boolean allowMemberFiles,
         boolean allowMemberVoice,
         boolean allowMemberPolls,
+        boolean allowMemberPins,
         int slowModeSeconds,
         boolean frozen
 ) {
 
     public static final ChatAccess DIRECT = new ChatAccess(
-            true, "MEMBER", false, false, null, "EVERYONE", true, true, true, true, 0, false);
+            true, "MEMBER", false, false, null, "EVERYONE", true, true, true, true, true, 0, false);
 
     public static ChatAccess permissiveFallback(String role) {
         boolean isOwner = "OWNER".equalsIgnoreCase(role);
@@ -37,6 +38,7 @@ public record ChatAccess(
                 true,
                 true,
                 true,
+                false,
                 0,
                 false
         );

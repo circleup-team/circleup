@@ -17,6 +17,7 @@ export interface GroupPermissionsDto {
   allowMemberFiles: boolean;
   allowMemberVoice: boolean;
   allowMemberPolls: boolean;
+  allowMemberPins: boolean;
   slowModeSeconds: SlowModeSeconds;
 }
 

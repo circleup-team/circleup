@@ -93,6 +93,15 @@
   color: var(--text-h);
 }
 
+.cu-notif-popover-header .cu-btn {
+  margin-left: auto;
+}
+
+.cu-notif-connection {
+  font-size: 0.8rem;
+  color: var(--text);
+}
+
 .cu-notif-popover-list {
   flex: 1 1 auto;
   min-height: 0;

@@ -25,12 +25,15 @@ export function useCallPeople({
   client,
   callId,
   memberIds,
+  visible = true,
   watching,
   onError,
 }: {
   client: CallsClient;
   callId: string;
   memberIds: readonly string[];
+  /** False while the call is minimised and nobody can see the answer. */
+  visible?: boolean;
   watching: boolean;
   onError: (error: unknown) => void;
 }): CallPeopleState {
@@ -40,7 +43,7 @@ export function useCallPeople({
   const [away, setAway] = useState<AwayMemberDto[] | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [ringingIds, setRingingIds] = useState<ReadonlySet<string>>(new Set());
-  const active = watching || alone;
+  const active = visible && (watching || alone);
 
   const load = useCallback(async () => {
     try {

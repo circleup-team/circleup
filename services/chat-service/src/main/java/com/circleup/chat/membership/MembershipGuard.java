@@ -121,6 +121,7 @@ public class MembershipGuard {
                 resolved.allowMemberFiles(),
                 resolved.allowMemberVoice(),
                 resolved.allowMemberPolls(),
+                resolved.allowMemberPins(),
                 resolved.slowModeSeconds(),
                 resolved.frozen()
         );
@@ -284,32 +285,15 @@ public class MembershipGuard {
     }
 
     /**
-     * Requires the caller to be the group {@code OWNER}, or either participant in a
-     * direct conversation.
+     * Requires the caller to be allowed to pin and unpin: the group {@code OWNER}, a member who may
+     * write while the owner lets members pin, or either participant in a direct conversation.
      *
-     * @throws ChatException FORBIDDEN for non-members or plain group members, UNAVAILABLE when Group Service cannot answer
+     * @throws ChatException FORBIDDEN for everyone else, UNAVAILABLE when Group Service cannot answer
      */
-    public void requireAdminOrOwner(UUID groupId, UUID userId) {
-        Optional<DirectConversationStore.Pair> direct = directConversations == null
-                ? Optional.empty()
-                : directConversations.findParticipants(groupId);
-        if (direct.isPresent()) {
-            if (!direct.get().includes(userId)) {
-                throw new ChatException(Reason.FORBIDDEN, "You are not a participant of this conversation");
-            }
-            return;
-        }
-        String role;
-        try {
-            role = groupServiceClient.memberRole(groupId, userId).orElse(null);
-        } catch (GroupServiceException ex) {
-            log.warn("Could not check membership role of group {}", groupId, ex);
-            throw new ChatException(Reason.UNAVAILABLE, "Chat is not available right now; try again", ex);
-        }
-        if (role == null) {
-            throw new ChatException(Reason.FORBIDDEN, "You are not a member of this group");
-        }
-        if (!"OWNER".equals(role)) {
+    public void requireCanPin(UUID groupId, UUID userId) {
+        ChatAccess access = requireChatAccess(groupId, userId);
+        requireCanSendInGroup(access);
+        if (!access.directConversation() && !access.owner() && !access.allowMemberPins()) {
             throw new ChatException(Reason.FORBIDDEN, "Only the group owner can pin or unpin messages");
         }
     }

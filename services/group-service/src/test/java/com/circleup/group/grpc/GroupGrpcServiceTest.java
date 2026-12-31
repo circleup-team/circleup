@@ -406,6 +406,7 @@ class GroupGrpcServiceTest {
                 false,
                 false,
                 true,
+                false,
                 15
         ));
         when(groupPermissionsService.getPermissionsInternal(missingGroupId))
@@ -459,7 +460,7 @@ class GroupGrpcServiceTest {
         when(groupMemberRepository.findByGroupIdAndUserId(groupId, ownerId)).thenReturn(Optional.of(ownerMember));
         when(groupPermissionsService.getPermissionsInternal(groupId)).thenReturn(new GroupPermissionsDto(
                 groupId, GroupAccessMode.EVERYONE, GroupAccessMode.OWNER_ONLY, GroupAccessMode.OWNER_ONLY,
-                false, true, false, true, false, 15));
+                false, true, false, true, false, false, 15));
 
         GetChatMemberAccessResponse outsider = stub.getChatMemberAccess(GetChatMemberAccessRequest.newBuilder()
                 .setGroupId(groupId.toString())

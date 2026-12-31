@@ -61,9 +61,9 @@ export interface ChatClient {
   uploadVideoPreview(attachmentId: string, picture: Blob): Promise<void>;
   /** Sends your edit for one of your own text messages. */
   editMessage(groupId: string, messageId: string, body: string): Promise<ChatMessageDto>;
-  /** Pins a message in a group (owner/admin only); pinning again starts the time anew. */
+  /** Pins a message in a group (the owner, or members the owner lets pin); pinning again starts the time anew. */
   pinMessage(groupId: string, messageId: string, duration: PinDuration): Promise<ChatMessageDto>;
-  /** Unpins a message in a group (owner/admin only). */
+  /** Unpins a message in a group (whoever may pin). */
   unpinMessage(groupId: string, messageId: string): Promise<ChatMessageDto>;
   /** Currently pinned messages of a group, newest pinned first. */
   listPinned(groupId: string): Promise<ChatMessageDto[]>;

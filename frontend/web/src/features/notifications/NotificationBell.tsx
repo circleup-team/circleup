@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Badge, Button, Spinner, useToast } from '../../components/ui/index.ts';
+import { Button, Spinner, useToast } from '../../components/ui/index.ts';
+import { ConnectionNote } from './ConnectionNote.tsx';
 import { useNotifications } from './notificationsContext.ts';
 import { resolveNotificationTarget } from './notificationTarget.ts';
 import type { NotificationDto } from './types.ts';
@@ -133,12 +134,8 @@ export function NotificationBell({ onNavigate }: NotificationBellProps) {
           aria-label="Recent notifications"
         >
           <div className="cu-notif-popover-header">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <h2 className="cu-notif-popover-title">Notifications</h2>
-              <Badge tone={socketStatus === 'connected' ? 'success' : 'neutral'}>
-                {socketStatus === 'connected' ? 'Live' : socketStatus}
-              </Badge>
-            </div>
+            <h2 className="cu-notif-popover-title">Notifications</h2>
+            <ConnectionNote status={socketStatus} />
             {unreadCount > 0 && (
               <Button
                 variant="ghost"

@@ -94,7 +94,7 @@ class SlowModeIntegrationTest {
         when(groups.isMember(GROUP, MEMBER_ID)).thenReturn(true);
         when(groups.chatMemberAccess(GROUP, MEMBER_ID)).thenReturn(Optional.of(
                 new ChatMemberAccessSnapshot(true, "MEMBER", false, null, "EVERYONE",
-                        true, true, true, true, 5, false)));
+                        true, true, true, true, false, 5, false)));
     }
 
     @Test
@@ -115,7 +115,7 @@ class SlowModeIntegrationTest {
         // Set head due in DB by triggering cancel/enqueue or disabling slow mode? Even better: flip slowMode to 0s, run 1 tick -> releases 1 ONLY!
         when(groups.chatMemberAccess(GROUP, MEMBER_ID)).thenReturn(Optional.of(
                 new ChatMemberAccessSnapshot(true, "MEMBER", false, null, "EVERYONE",
-                        true, true, true, true, 0, false)));
+                        true, true, true, true, false, 0, false)));
         slowModeQueueService.processDueQueues();
         assertThat(slowModeQueueService.listQueued(MEMBER_ID, GROUP)).hasSize(1);
         assertThat(messageService.history(MEMBER_ID, GROUP, null, 10).items())

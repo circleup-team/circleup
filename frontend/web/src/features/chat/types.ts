@@ -249,6 +249,7 @@ export interface ChatAccessDto {
   allowMemberFiles: boolean;
   allowMemberVoice: boolean;
   allowMemberPolls: boolean;
+  allowMemberPins?: boolean;
   slowModeSeconds: number;
   canSend: boolean;
   nextAllowedAt?: string | null;

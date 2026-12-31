@@ -302,6 +302,7 @@ public class GroupGrpcService extends GroupServiceGrpc.GroupServiceImplBase {
                     .setAllowMemberFiles(permissions.allowMemberFiles())
                     .setAllowMemberVoice(permissions.allowMemberVoice())
                     .setAllowMemberPolls(permissions.allowMemberPolls())
+                    .setAllowMemberPins(permissions.allowMemberPins())
                     .setSlowModeSeconds(permissions.slowModeSeconds())
                     .build();
         });
@@ -349,6 +350,7 @@ public class GroupGrpcService extends GroupServiceGrpc.GroupServiceImplBase {
                     .setAllowMemberFiles(permissions.allowMemberFiles())
                     .setAllowMemberVoice(permissions.allowMemberVoice())
                     .setAllowMemberPolls(permissions.allowMemberPolls())
+                    .setAllowMemberPins(permissions.allowMemberPins())
                     .setSlowModeSeconds(permissions.slowModeSeconds())
                     .setFrozen(group.isFrozen())
                     .build();
