@@ -12,6 +12,7 @@ import { BlockedUsersPage } from '../features/blocks/index.ts';
 import { CallPage, CallsHomePage } from '../features/calls/index.ts';
 import { DirectChatPage } from '../features/chat/index.ts';
 import { ContactsPage, ExploreFriendsPage } from '../features/contacts/index.ts';
+import { FriendsPage, OnboardingPage, pathAfterSignIn } from '../features/friends/index.ts';
 import { EventPage, EventsHomePage } from '../features/events/index.ts';
 import { GroupHomePage, GroupsListPage, InviteAcceptPage } from '../features/groups/index.ts';
 import { groupTabPath } from '../features/groups/groupTabs.ts';
@@ -65,7 +66,7 @@ const authRoutes: readonly AppRouteDefinition[] = AUTH_ROUTES.map((route) => {
         <LoginPage
           onNavigateRegister={() => navigate('/register')}
           onForgotPassword={() => navigate('/forgot-password')}
-          onSuccess={() => navigate('/')}
+          onSuccess={(session) => navigate(pathAfterSignIn(session.user.id))}
         />
       ),
     };
@@ -81,7 +82,7 @@ const authRoutes: readonly AppRouteDefinition[] = AUTH_ROUTES.map((route) => {
       render: ({ navigate }) => (
         <RegisterPage
           onNavigateLogin={() => navigate('/login')}
-          onSuccess={() => navigate('/explore')}
+          onSuccess={(session) => navigate(pathAfterSignIn(session.user.id))}
         />
       ),
     };
@@ -146,6 +147,26 @@ export const FEATURE_MODULE_ROUTES: Record<FeatureModuleId, readonly AppRouteDef
           onOpenInvites={() => navigate('/invites')}
         />
       ),
+    },
+    ...([['friends', '/friends', 'friends'], ['friends-requests', '/friends/requests', 'pending']] as const).map(
+      ([id, path, tab]): AppRouteDefinition => ({
+        id,
+        path,
+        label: 'Friends',
+        section: 'workspace',
+        showInNav: id === 'friends',
+        requiresAuth: true,
+        render: ({ navigate }) => <FriendsPage tab={tab} onNavigate={navigate} />,
+      }),
+    ),
+    {
+      id: 'welcome',
+      path: '/welcome',
+      label: 'Welcome',
+      section: 'workspace',
+      showInNav: false,
+      requiresAuth: true,
+      render: ({ navigate }) => <OnboardingPage onNavigate={navigate} />,
     },
     {
       id: 'contacts',

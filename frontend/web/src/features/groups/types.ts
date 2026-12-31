@@ -86,9 +86,10 @@ export interface MuteMemberRequest {
 export interface ContactDto {
   userId: string;
   displayName: string;
+  /** 0 for a friend who is in none of my groups. */
   sharedGroupCount: number;
-  primarySharedGroupId: string;
-  primarySharedGroupName: string;
+  primarySharedGroupId: string | null;
+  primarySharedGroupName: string | null;
 }
 
 export interface PagedResponseDto<T> {

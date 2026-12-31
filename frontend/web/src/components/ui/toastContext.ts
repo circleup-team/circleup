@@ -14,7 +14,7 @@ export interface ToastItem extends Required<Pick<ToastInput, 'id' | 'tone' | 'me
 }
 
 /** The only messages that still pop up; every other toast stays off (#306). */
-export type NoticeText = 'Saved' | 'Group created' | 'Link copied';
+export type NoticeText = 'Saved' | 'Group created' | 'Link copied' | 'Request sent' | 'Friend added';
 
 export interface ToastContextValue {
   toasts: readonly ToastItem[];

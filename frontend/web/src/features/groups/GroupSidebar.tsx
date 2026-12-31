@@ -9,6 +9,7 @@ import { groupSort, timeFormat, usePreference } from '../../shared/preferences/i
 import { formatUnreadBadge, sidebarTypingLabel } from '../chat/chatLogic.ts';
 import { NewDirectChatModal } from '../chat/NewDirectChatModal.tsx';
 import type { DirectChatDto } from '../chat/types.ts';
+import { useFriends } from '../friends/friendsContext.ts';
 import { useNotifications } from '../notifications/notificationsContext.ts';
 import { GroupFormModal } from './GroupFormModal.tsx';
 import { onGroupListEvent } from './groupListEvents.ts';
@@ -40,6 +41,7 @@ export function GroupSidebar({ currentPath, navItems, onNavigate, actions }: Gro
   const client = useMemo(() => createGroupsClient(authorizedFetch, apiBaseUrl), [authorizedFetch, apiBaseUrl]);
   const chatClient = useMemo(() => createChatClient(authorizedFetch, apiBaseUrl), [authorizedFetch, apiBaseUrl]);
   const { notifications, unreadCount } = useNotifications();
+  const { incomingCount } = useFriends();
   const newestNotification = notifications[0]?.id;
   const directChatEnabled = isFlagOn('FEATURE_DIRECT_CHAT');
 
@@ -75,7 +77,9 @@ export function GroupSidebar({ currentPath, navItems, onNavigate, actions }: Gro
       ? chatClient.listDirectChats().catch(() => [] as DirectChatDto[])
       : Promise.resolve([] as DirectChatDto[]);
     const contactsPromise = directChatEnabled
-      ? client.listContacts().catch(() => [] as ContactDto[])
+      ? directsPromise
+          .then((directs) => client.listContacts(directs.map((chat) => chat.peerUserId)))
+          .catch(() => [] as ContactDto[])
       : Promise.resolve([] as ContactDto[]);
 
     Promise.all([groupsPromise, directsPromise, contactsPromise])
@@ -272,6 +276,7 @@ export function GroupSidebar({ currentPath, navItems, onNavigate, actions }: Gro
         <MainMenu
           navItems={navItems}
           unreadNotifications={unreadCount}
+          friendRequests={incomingCount}
           onNavigate={onNavigate}
           onNewGroup={() => setCreateOpen(true)}
           onNewChat={directChatEnabled ? () => setNewChatOpen(true) : undefined}

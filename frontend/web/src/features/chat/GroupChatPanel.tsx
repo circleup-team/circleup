@@ -177,6 +177,8 @@ export interface ChatViewProps {
   conversationKind?: 'GROUP' | 'DIRECT';
   /** Neutral explanation shown above the disabled composer when sending is blocked. */
   readOnlyReason?: string | null;
+  /** Shown in place of {@code readOnlyReason}. */
+  readOnlyNote?: ReactNode;
   /** Empty-state description override. */
   emptyDescription?: string;
   /** Shown above the empty state while there are no messages. */
@@ -265,6 +267,7 @@ export function ChatView({
   onOpenPinned,
   conversationKind = 'GROUP',
   readOnlyReason = null,
+  readOnlyNote,
   emptyDescription,
   emptyTop,
   onShowPinnedList,
@@ -879,12 +882,13 @@ export function ChatView({
           )}
         </form>
       ) : (
-        <p className="cu-chat-readonly">
-          {readOnlyReason?.trim() ||
+        <div className="cu-chat-readonly">
+          {(readOnlyReason && readOnlyNote) ||
+            readOnlyReason?.trim() ||
             (!rules.chatEnabled
               ? 'Sending messages is turned off for your region or organization. You can still read the chat.'
               : 'Direct messages are turned off for your region or organization. You can still read the chat.')}
-        </p>
+        </div>
       )}
     </section>
   );
@@ -909,6 +913,8 @@ export interface GroupChatPanelProps {
   canSendVoice?: boolean;
   conversationKind?: 'GROUP' | 'DIRECT';
   readOnlyReason?: string | null;
+  /** Shown in place of {@code readOnlyReason}. */
+  readOnlyNote?: ReactNode;
   emptyDescription?: string;
   /** Shown at the top of the chat while it has no messages. */
   emptyTop?: ReactNode;
@@ -957,6 +963,7 @@ export function GroupChatPanel({
   canSendVoice = true,
   conversationKind = 'GROUP',
   readOnlyReason = null,
+  readOnlyNote,
   emptyDescription,
   emptyTop,
   onWriteForbidden,
@@ -2121,6 +2128,7 @@ export function GroupChatPanel({
         onOpenQuote={jumpToMessage}
         conversationKind={conversationKind}
         readOnlyReason={accessReadOnlyReason}
+        readOnlyNote={readOnlyNote}
         canModerateDelete={canModerateDelete || Boolean(chatAccess?.isOwner)}
         canVotePoll={canVotePoll}
         canSendVoice={effectiveCanSendVoice}

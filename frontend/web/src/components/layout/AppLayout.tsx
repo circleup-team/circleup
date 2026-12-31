@@ -31,6 +31,7 @@ function parentPath(path: string): string {
   const [first, id, rest] = path.split('/').filter(Boolean);
   if ((first === 'groups' || first === 'chats') && id && rest) return `/${first}/${id}/info`;
   if ((first === 'events' || first === 'calls' || first === 'settings') && id) return `/${first}`;
+  if (first === 'explore') return '/friends';
   if (first === 'blocked-users') return '/settings/privacy';
   return '/groups';
 }

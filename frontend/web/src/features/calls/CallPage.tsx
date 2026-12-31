@@ -263,7 +263,7 @@ export function CallPage({ callId, onNavigate }: CallPageProps) {
       if (!isDirectCall || !peerId) return;
       let cancelled = false;
       groupsClient
-        .listContacts()
+        .listContacts([peerId])
         .then((contacts) => {
           if (cancelled) return;
           const match = contacts.find((c) => c.userId === peerId);

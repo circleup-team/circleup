@@ -1,3 +1,5 @@
+import { isFlagOn } from '../../shared/flags/index.ts';
+import { createFriendsClient } from '../friends/friendsClient.ts';
 import type { ApiErrorPayload } from '../../shared/auth/index.ts';
 import {
   GroupsApiError,
@@ -57,7 +59,8 @@ async function parseJsonOrThrow<T>(response: Response, fallbackMessage: string):
 
 export interface GroupsClient {
   listGroups(params?: ListGroupsParams): Promise<PagedResponseDto<GroupDto>>;
-  listContacts(): Promise<ContactDto[]>;
+  /** People in my groups and my friends; {@code alsoNamed} adds others by id, such as whom I have a chat with. */
+  listContacts(alsoNamed?: readonly string[]): Promise<ContactDto[]>;
   getGroup(groupId: string): Promise<GroupDto>;
   createGroup(request: CreateGroupRequest): Promise<GroupDto>;
   updateGroup(groupId: string, request: UpdateGroupRequest): Promise<GroupDto>;
@@ -124,9 +127,18 @@ export function createGroupsClient(
       return parseJsonOrThrow<PagedResponseDto<GroupDto>>(response, 'Unable to load groups.');
     },
 
-    async listContacts() {
+    async listContacts(alsoNamed = []) {
       const response = await authorizedFetch(`${root}/api/groups/contacts`);
-      return parseJsonOrThrow<ContactDto[]>(response, 'Unable to load contacts.');
+      const contacts = await parseJsonOrThrow<ContactDto[]>(response, 'Unable to load contacts.');
+      const missing = [...new Set(alsoNamed)].filter((id) => id && !contacts.some((contact) => contact.userId === id));
+      if (missing.length === 0 || !isFlagOn('FEATURE_FRIENDS')) return contacts;
+      const others = await createFriendsClient(authorizedFetch).access(missing).catch(() => []);
+      return [
+        ...contacts,
+        ...others.map(({ userId, displayName }) => ({
+          userId, displayName, sharedGroupCount: 0, primarySharedGroupId: null, primarySharedGroupName: null,
+        })),
+      ];
     },
 
     async getGroup(groupId) {

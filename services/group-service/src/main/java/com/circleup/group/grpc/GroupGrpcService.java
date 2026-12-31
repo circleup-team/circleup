@@ -1,6 +1,7 @@
 package com.circleup.group.grpc;
 
 import com.circleup.group.blocks.UserBlockRepository;
+import com.circleup.group.friends.DirectContactService;
 import com.circleup.group.group.GroupEntity;
 import com.circleup.group.group.GroupMemberEntity;
 import com.circleup.group.group.GroupMemberRepository;
@@ -9,6 +10,11 @@ import com.circleup.group.notifications.NotificationResponse;
 import com.circleup.group.notifications.NotificationService;
 import com.circleup.group.permissions.GroupPermissionsDto;
 import com.circleup.group.permissions.GroupPermissionsService;
+import com.circleup.proto.group.AreFriendsRequest;
+import com.circleup.proto.group.AreFriendsResponse;
+import com.circleup.proto.group.CanDirectCallRequest;
+import com.circleup.proto.group.CanDirectMessageRequest;
+import com.circleup.proto.group.DirectContactResponse;
 import com.circleup.proto.group.GetChatMemberAccessRequest;
 import com.circleup.proto.group.GetChatMemberAccessResponse;
 import com.circleup.proto.group.GetGroupPermissionsRequest;
@@ -59,6 +65,7 @@ public class GroupGrpcService extends GroupServiceGrpc.GroupServiceImplBase {
     private final boolean sharesGroupEnabled;
     private final boolean blocksEnabled;
     private GroupPermissionsService groupPermissionsService;
+    private DirectContactService directContactService;
 
     @Autowired
     public GroupGrpcService(
@@ -85,6 +92,11 @@ public class GroupGrpcService extends GroupServiceGrpc.GroupServiceImplBase {
     @Autowired(required = false)
     public void setGroupPermissionsService(GroupPermissionsService groupPermissionsService) {
         this.groupPermissionsService = groupPermissionsService;
+    }
+
+    @Autowired(required = false)
+    public void setDirectContactService(DirectContactService directContactService) {
+        this.directContactService = directContactService;
     }
 
     public GroupGrpcService(
@@ -226,6 +238,57 @@ public class GroupGrpcService extends GroupServiceGrpc.GroupServiceImplBase {
                     .setBlockedByB(byB)
                     .build();
         });
+    }
+
+    @Override
+    public void areFriends(AreFriendsRequest request, StreamObserver<AreFriendsResponse> responseObserver) {
+        executeUnary(responseObserver, "Unexpected failure executing AreFriends over gRPC", () -> {
+            AreFriendsRequest safeRequest = requireRequest(request);
+            UUID userA = parseUuid(safeRequest.getUserA(), "user_a");
+            UUID userB = parseUuid(safeRequest.getUserB(), "user_b");
+            return AreFriendsResponse.newBuilder()
+                    .setAreFriends(requireDirectContactService().areFriends(userA, userB))
+                    .build();
+        });
+    }
+
+    @Override
+    public void canDirectMessage(
+            CanDirectMessageRequest request,
+            StreamObserver<DirectContactResponse> responseObserver
+    ) {
+        executeUnary(responseObserver, "Unexpected failure executing CanDirectMessage over gRPC", () -> {
+            CanDirectMessageRequest safeRequest = requireRequest(request);
+            return toResponse(requireDirectContactService().canDirectMessage(
+                    parseUuid(safeRequest.getSenderId(), "sender_id"),
+                    parseUuid(safeRequest.getTargetId(), "target_id")));
+        });
+    }
+
+    @Override
+    public void canDirectCall(CanDirectCallRequest request, StreamObserver<DirectContactResponse> responseObserver) {
+        executeUnary(responseObserver, "Unexpected failure executing CanDirectCall over gRPC", () -> {
+            CanDirectCallRequest safeRequest = requireRequest(request);
+            return toResponse(requireDirectContactService().canDirectCall(
+                    parseUuid(safeRequest.getCallerId(), "caller_id"),
+                    parseUuid(safeRequest.getTargetId(), "target_id")));
+        });
+    }
+
+    private static DirectContactResponse toResponse(DirectContactService.Decision decision) {
+        return DirectContactResponse.newBuilder()
+                .setAllowed(decision.allowed())
+                .setBlocked(decision.blocked())
+                .build();
+    }
+
+    private DirectContactService requireDirectContactService() {
+        if (directContactService == null) {
+            throw Status.UNIMPLEMENTED
+                    .withDescription("DirectContactService is not configured")
+                    .asRuntimeException();
+        }
+        return directContactService;
     }
 
     @Override

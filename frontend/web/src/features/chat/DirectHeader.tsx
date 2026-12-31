@@ -87,7 +87,7 @@ export function DirectHeader({
           </Button>
         </div>
       ) : (
-        onCall && (
+        onCall && canCall && (
           <div className="cu-call-button-group" role="group" aria-label="Start a direct call">
             {!compact && callButton('VIDEO')}
             {callButton('AUDIO')}

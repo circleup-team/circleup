@@ -364,7 +364,7 @@ export function CallsProvider({
       const lookupNames = async (): Promise<{ callerName: string | null; groupName: string | null }> => {
         if (!call.groupId) {
           try {
-            const contacts = await groupsClient.listContacts();
+            const contacts = await groupsClient.listContacts([call.startedBy]);
             const match = contacts.find((c) => c.userId === call.startedBy);
             return { callerName: match?.displayName ?? null, groupName: null };
           } catch {
@@ -567,7 +567,7 @@ export function CallsProvider({
       setRingNames((prev) => ({ ...(prev?.callId === callId ? prev : {}), callId, ...patch }));
     if (!incomingCall.groupId) {
       groupsClient
-        .listContacts()
+        .listContacts([incomingCall.startedBy])
         .then((contacts) => {
           if (cancelled) return;
           const caller = contacts.find((c) => c.userId === incomingCall.startedBy);
@@ -851,7 +851,7 @@ export function CallsProvider({
           });
         } else if (peerId) {
           void groupsClient
-            .listContacts()
+            .listContacts([peerId])
             .then((contacts) => {
               const match = contacts.find((c) => c.userId === peerId);
               if (!match || activeSessionRef.current?.callId !== call.callId) return;

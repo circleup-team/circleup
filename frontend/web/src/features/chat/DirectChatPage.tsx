@@ -19,6 +19,9 @@ import { GroupExpensesPanel } from '../expenses/GroupExpensesPanel.tsx';
 import { LiveShareBar, LocationModal } from '../location/LocationModal.tsx';
 import { GroupMap } from '../location/GroupMap.tsx';
 import { GroupPaymentsPanel } from '../payments/GroupPaymentsPanel.tsx';
+import { FriendRefusal } from '../friends/FriendRefusal.tsx';
+import { useFriends } from '../friends/friendsContext.ts';
+import { useFriendAccess } from '../friends/useFriendAccess.ts';
 import { SectionHeader } from '../groups/GroupHeader.tsx';
 import { emitGroupListEvent } from '../groups/groupListEvents.ts';
 import { createGroupsClient } from '../groups/groupsClient.ts';
@@ -86,6 +89,9 @@ export function DirectChatPage({
   const [reloadNonce, setReloadNonce] = useState(0);
 
   const presence = useGroupPresence(conversationId);
+  const { version: friendsVersion, changed: friendsChanged } = useFriends();
+  const peerIds = useMemo(() => (directChat ? [directChat.peerUserId] : []), [directChat]);
+  const access = useFriendAccess(peerIds).access.get(directChat?.peerUserId ?? '');
 
   const refreshDirectChat = useCallback(() => {
     setReloadNonce((n) => n + 1);
@@ -93,9 +99,10 @@ export function DirectChatPage({
 
   useEffect(() => {
     let cancelled = false;
+    const loadingChat = chatClient.getDirectChat(conversationId);
     Promise.all([
-      chatClient.getDirectChat(conversationId),
-      groupsClient.listContacts().catch(() => [] as ContactDto[]),
+      loadingChat,
+      loadingChat.then((chat) => groupsClient.listContacts([chat.peerUserId])).catch(() => [] as ContactDto[]),
     ])
       .then(([loadedChat, loadedContacts]) => {
         if (cancelled) return;
@@ -114,7 +121,8 @@ export function DirectChatPage({
     return () => {
       cancelled = true;
     };
-  }, [chatClient, groupsClient, conversationId, reloadNonce]);
+    // Becoming friends or being blocked changes whether I can write.
+  }, [chatClient, groupsClient, conversationId, reloadNonce, friendsVersion]);
 
   const contact = useMemo(
     () => contacts.find((item) => item.userId === directChat?.peerUserId) ?? null,
@@ -215,6 +223,7 @@ export function DirectChatPage({
         title: 'Could not start call',
         message: formatApiErrorMessage(err, 'Unable to start the direct call.'),
       });
+      friendsChanged(); // They may no longer accept calls from me.
     } finally {
       setCallingType(null);
     }
@@ -264,6 +273,8 @@ export function DirectChatPage({
 
   const locationsAvailable = directChat.canSend && isFlagOn('FEATURE_DIRECT_CARDS');
   const directCallsAvailable = Boolean(calls && isFlagOn('FEATURE_DIRECT_CALLS'));
+  const canCall = access?.canCall ?? directChat.canSend;
+  const friendsOnly = directChat.readOnlyCode === 'DM_NOT_ALLOWED';
   const readOnlyReason = directChat.canSend
     ? null
     : (directChat.readOnlyReason?.trim() || DEFAULT_BLOCKED_NOTE);
@@ -280,6 +291,7 @@ export function DirectChatPage({
         onCall={directCallsAvailable ? (type) => void handleStartCall(type) : undefined}
         inCall={callEntry.inCall}
         onReturnToCall={callEntry.returnToCall}
+        access={access}
         onBack={backToChat}
         onOpenChat={() => openView('chat')}
         onOpenSection={
@@ -342,7 +354,7 @@ export function DirectChatPage({
           online={peerPresence?.online}
           onCall={directCallsAvailable ? (type) => void handleStartCall(type) : undefined}
           callingType={callingType}
-          canCall={directChat.canSend}
+          canCall={canCall}
           inCall={callEntry.inCall}
           onReturnToCall={callEntry.returnToCall}
           onBack={onBackToGroups}
@@ -359,6 +371,16 @@ export function DirectChatPage({
           conversationKind="DIRECT"
           members={members}
           readOnlyReason={readOnlyReason}
+          readOnlyNote={
+            friendsOnly && (
+              <FriendRefusal
+                userId={directChat.peerUserId}
+                name={peerName}
+                access={access}
+                text={`${peerName} only accepts messages from friends`}
+              />
+            )
+          }
           emptyDescription={`Send a message to start chatting with ${peerName}.`}
           onUnreadChange={(count) =>
             emitGroupListEvent({
@@ -385,7 +407,7 @@ export function DirectChatPage({
           onOpenEvent={(eventId) => onNavigate?.(eventPath(eventId))}
           onOpenLocation={locationsAvailable ? () => setLocationOpen(true) : undefined}
           refreshSignal={locationsSent}
-          onCall={directCallsAvailable ? (video) => void handleStartCall(video ? 'VIDEO' : 'AUDIO') : undefined}
+          onCall={directCallsAvailable && canCall ? (video) => void handleStartCall(video ? 'VIDEO' : 'AUDIO') : undefined}
         />
       </div>
       <ChatForms form={form} groupId={directChat.conversationId} members={members} onChange={setForm} />

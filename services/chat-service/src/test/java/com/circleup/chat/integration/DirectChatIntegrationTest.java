@@ -11,6 +11,7 @@ import com.circleup.chat.direct.DirectConversationStore;
 import com.circleup.chat.exception.ChatException;
 import com.circleup.chat.exception.ChatException.Reason;
 import com.circleup.chat.grpc.client.GroupServiceClient;
+import com.circleup.chat.grpc.client.GroupServiceClient.DirectContact;
 import com.circleup.chat.messages.AttachmentRequest;
 import com.circleup.chat.messages.CallInfo;
 import com.circleup.chat.messages.MessageDto;
@@ -60,6 +61,10 @@ class DirectChatIntegrationTest {
     private static final UUID OUTSIDER_ID = UUID.fromString("83333333-3333-4333-8333-333333333333");
     private static final UUID GROUP_ID = UUID.randomUUID();
     private static final UUID ADMIN_ID = UUID.randomUUID();
+
+    private static final DirectContact ALLOWED = new DirectContact(true, false);
+    private static final DirectContact NOT_ALLOWED = new DirectContact(false, false);
+    private static final DirectContact BLOCKED = new DirectContact(false, true);
 
     private static final CurrentUser ASHA = new CurrentUser(ASHA_ID, "USER", "IN-KL", "org-1");
     private static final CurrentUser RAVI = new CurrentUser(RAVI_ID, "USER", "IN-KL", "org-1");
@@ -117,8 +122,8 @@ class DirectChatIntegrationTest {
             return null;
         });
 
-        when(groupServiceClient.sharesGroup(ASHA_ID, RAVI_ID)).thenReturn(true);
-        when(groupServiceClient.sharesGroup(RAVI_ID, ASHA_ID)).thenReturn(true);
+        when(groupServiceClient.canDirectMessage(ASHA_ID, RAVI_ID)).thenReturn(ALLOWED);
+        when(groupServiceClient.canDirectMessage(RAVI_ID, ASHA_ID)).thenReturn(ALLOWED);
         when(groupServiceClient.isMember(GROUP_ID, ASHA_ID)).thenReturn(true);
         when(groupServiceClient.isMember(GROUP_ID, RAVI_ID)).thenReturn(true);
     }
@@ -279,16 +284,40 @@ class DirectChatIntegrationTest {
     }
 
     @Test
+    void someoneWhoOnlyAcceptsFriendsIsNotMessagedButTheChatAndTheGroupStay() {
+        UUID convId = directChatService.openOrCreate(ASHA, RAVI_ID).conversationId();
+        messageService.send(ASHA, convId, "Before", null);
+
+        // Ravi now only accepts friends; Asha accepts everyone.
+        when(groupServiceClient.canDirectMessage(ASHA_ID, RAVI_ID)).thenReturn(NOT_ALLOWED);
+        ChatException refused = catchThrowableOfType(ChatException.class,
+                () -> messageService.send(ASHA, convId, "After", null));
+        assertThat(refused.getReason()).isEqualTo(Reason.FORBIDDEN);
+        assertThat(refused.getCode()).isEqualTo("DM_NOT_ALLOWED");
+        assertThat(messageService.history(ASHA_ID, convId, null, null).items()).hasSize(1);
+        DirectChatDto readOnly = directChatService.getForUser(ASHA, convId);
+        assertThat(readOnly.canSend()).isFalse();
+        assertThat(readOnly.readOnlyCode()).isEqualTo("DM_NOT_ALLOWED");
+
+        assertThat(messageService.send(RAVI, convId, "I can still write", null).created()).isTrue();
+        assertThat(messageService.send(ASHA, GROUP_ID, "In the group as before", null).created()).isTrue();
+
+        // Nor is a new conversation created.
+        when(groupServiceClient.canDirectMessage(OUTSIDER_ID, RAVI_ID)).thenReturn(NOT_ALLOWED);
+        assertThat(catchThrowableOfType(ChatException.class,
+                () -> directChatService.openOrCreate(OUTSIDER, RAVI_ID)).getCode()).isEqualTo("DM_NOT_ALLOWED");
+        assertThat(store.findByPair(OUTSIDER_ID, RAVI_ID)).isEmpty();
+    }
+
+    @Test
     void blockingLeavesHistoryReadableWhileBlockingWritesInBothDirectionsAndRespectsRule() {
         DirectChatDto dm = directChatService.openOrCreate(ASHA, RAVI_ID);
         UUID convId = dm.conversationId();
         MessageDto m = messageService.send(ASHA, convId, "Before block", null).message();
         UUID srcMsgInGroup = messageService.send(RAVI, GROUP_ID, "Forward test", null).message().messageId();
 
-        DirectConversationStore.Pair pair = DirectConversationStore.canonicalPair(ASHA_ID, RAVI_ID);
-        when(groupServiceClient.isBlocked(pair.low(), pair.high())).thenReturn(true);
-        when(groupServiceClient.isBlocked(ASHA_ID, RAVI_ID)).thenReturn(true);
-        when(groupServiceClient.isBlocked(RAVI_ID, ASHA_ID)).thenReturn(true);
+        when(groupServiceClient.canDirectMessage(ASHA_ID, RAVI_ID)).thenReturn(BLOCKED);
+        when(groupServiceClient.canDirectMessage(RAVI_ID, ASHA_ID)).thenReturn(BLOCKED);
 
         // History remains readable and reopening returns canSend=false.
         assertThat(messageService.history(RAVI_ID, convId, null, null).items()).hasSize(1);
@@ -319,7 +348,7 @@ class DirectChatIntegrationTest {
                 () -> messageService.forward(RAVI, GROUP_ID, srcMsgInGroup, convId)).getReason()).isEqualTo(Reason.FORBIDDEN);
 
         // Unblocked, but directMessagesEnabled=false blocks only DMs while group chat continues.
-        when(groupServiceClient.isBlocked(pair.low(), pair.high())).thenReturn(false);
+        when(groupServiceClient.canDirectMessage(ASHA_ID, RAVI_ID)).thenReturn(ALLOWED);
         ruleService.updateRules(ADMIN_ID, "ORG", "org-1", new UpdateChatRulesRequest(null, null, null, false));
 
         assertThat(catchThrowableOfType(ChatException.class,

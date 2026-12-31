@@ -39,6 +39,7 @@ public class CallExceptionHandler extends GlobalExceptionHandler {
     @ExceptionHandler(CallException.class)
     public ResponseEntity<ApiError> handleCallException(CallException ex, HttpServletRequest request) {
         HttpStatus status = ex.getReason().httpStatus();
-        return ResponseEntity.status(status).body(ApiError.of(status, ex.getMessage(), request.getRequestURI()));
+        return ResponseEntity.status(status)
+                .body(ApiError.of(status, ex.getCode(), ex.getMessage(), request.getRequestURI()));
     }
 }
