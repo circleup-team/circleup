@@ -2,6 +2,7 @@ import { BrandLogo, Button, Card, EmptyState } from '../components/ui/index.ts';
 import { BRAND_NAME } from '../shared/brand.ts';
 import { RequireAuth } from '../shared/auth/index.ts';
 import { NotFoundPage } from './NotFoundPage.tsx';
+import { useOptionalRouter } from './routerContext.ts';
 import { matchRoute } from './routes.tsx';
 
 export interface AppRouteViewProps {
@@ -10,6 +11,7 @@ export interface AppRouteViewProps {
 }
 
 export function AppRouteView({ currentPath, onNavigate }: AppRouteViewProps) {
+  const router = useOptionalRouter();
   const matched = matchRoute(currentPath);
 
   if (!matched) {
@@ -19,6 +21,7 @@ export function AppRouteView({ currentPath, onNavigate }: AppRouteViewProps) {
   const { route, params } = matched;
   const content = route.render({
     navigate: onNavigate,
+    back: router?.back ?? ((fallback) => onNavigate(fallback)),
     currentPath,
     params,
   });

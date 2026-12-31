@@ -189,11 +189,16 @@ export interface ChatReadFrame {
   lastReadAt: string;
 }
 
-/** A member is writing; sent again every few seconds while they do. */
+/** What someone is actively composing in a chat. */
+export type ChatTypingActivity = 'typing' | 'recording';
+
+/** A member is writing or recording; sent again every few seconds while they do. */
 export interface ChatTypingFrame {
   type: 'TYPING';
   groupId: string;
   userId: string;
+  activity?: ChatTypingActivity;
+  active?: boolean;
 }
 
 /** A member's emoji on a message now; without {@code emoji} they took it off. */
@@ -215,6 +220,49 @@ export interface ChatPollUpdatedFrame {
   selectedOptionIds?: string[];
 }
 
+/** Live per-group capability, mute status, slow-mode cooldown, and stacked queue. */
+export interface SlowModeQueueDto {
+  queueId: string;
+  groupId: string;
+  senderId: string;
+  body?: string | null;
+  replyToId?: string | null;
+  attachmentId?: string | null;
+  attachmentKind?: ChatAttachmentKind | null;
+  attachmentFileName?: string | null;
+  attachmentContentType?: string | null;
+  attachmentSizeBytes?: number | null;
+  attachmentDurationMs?: number | null;
+  scheduledReleaseAt: string;
+  createdAt: string;
+  position: number;
+}
+
+export interface ChatAccessDto {
+  groupId: string;
+  isOwner: boolean;
+  role: string;
+  chatMuted: boolean;
+  mutedUntil?: string | null;
+  sendMessagesMode: 'EVERYONE' | 'OWNER_ONLY';
+  allowMemberMedia: boolean;
+  allowMemberFiles: boolean;
+  allowMemberVoice: boolean;
+  allowMemberPolls: boolean;
+  slowModeSeconds: number;
+  canSend: boolean;
+  nextAllowedAt?: string | null;
+  remainingSeconds: number;
+  frozen: boolean;
+  queuedMessages: SlowModeQueueDto[];
+}
+
+export interface ChatQueueUpdatedFrame {
+  type: 'QUEUE_UPDATED';
+  groupId: string;
+  userId?: string;
+}
+
 /** The service that owns this type of card has new data for this group. */
 export interface ChatCardsChangedFrame {
   type: 'CARDS_CHANGED';
@@ -230,6 +278,7 @@ export type ChatServerFrame =
   | ChatReactionFrame
   | ChatPollUpdatedFrame
   | ChatCardsChangedFrame
+  | ChatQueueUpdatedFrame
   | { type: 'SUBSCRIBED' | 'UNSUBSCRIBED'; groupId: string }
   | { type: 'PONG' }
   | { type: 'ERROR'; groupId?: string; message: string };

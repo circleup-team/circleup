@@ -36,7 +36,9 @@ public record ChatEvent(
         String emoji,
         PollDto poll,
         List<UUID> selectedOptionIds,
-        MessageType cardType
+        MessageType cardType,
+        String activity,
+        Boolean active
 ) {
 
     public static final String MESSAGE = "MESSAGE";
@@ -49,6 +51,22 @@ public record ChatEvent(
     public static final String REACTION = "REACTION";
     public static final String POLL_UPDATED = "POLL_UPDATED";
     public static final String CARDS_CHANGED = "CARDS_CHANGED";
+    public static final String QUEUE_UPDATED = "QUEUE_UPDATED";
+
+    public ChatEvent(
+            String type,
+            UUID groupId,
+            MessageDto message,
+            UUID userId,
+            Instant lastReadAt,
+            UUID messageId,
+            String emoji,
+            PollDto poll,
+            List<UUID> selectedOptionIds,
+            MessageType cardType
+    ) {
+        this(type, groupId, message, userId, lastReadAt, messageId, emoji, poll, selectedOptionIds, cardType, null, null);
+    }
 
     public ChatEvent(
             String type,
@@ -61,7 +79,7 @@ public record ChatEvent(
             PollDto poll,
             List<UUID> selectedOptionIds
     ) {
-        this(type, groupId, message, userId, lastReadAt, messageId, emoji, poll, selectedOptionIds, null);
+        this(type, groupId, message, userId, lastReadAt, messageId, emoji, poll, selectedOptionIds, null, null, null);
     }
 
     public ChatEvent(
@@ -104,7 +122,16 @@ public record ChatEvent(
     }
 
     public static ChatEvent typing(UUID groupId, UUID userId) {
-        return new ChatEvent(TYPING, groupId, null, userId, null, null, null, null, null);
+        return typing(groupId, userId, null, null);
+    }
+
+    public static ChatEvent typing(UUID groupId, UUID userId, String activity, Boolean active) {
+        String normalizedActivity = "recording".equalsIgnoreCase(activity) ? "recording" : null;
+        Boolean normalizedActive = Boolean.FALSE.equals(active) ? Boolean.FALSE : null;
+        return new ChatEvent(
+                TYPING, groupId, null, userId, null, null, null, null, null, null,
+                normalizedActivity, normalizedActive
+        );
     }
 
     public static ChatEvent reaction(UUID groupId, UUID messageId, UUID userId, String emoji) {
@@ -123,5 +150,9 @@ public record ChatEvent(
             List<UUID> selectedOptionIds
     ) {
         return new ChatEvent(POLL_UPDATED, groupId, null, userId, null, messageId, null, poll, selectedOptionIds);
+    }
+
+    public static ChatEvent queueUpdated(UUID groupId, UUID userId) {
+        return new ChatEvent(QUEUE_UPDATED, groupId, null, userId, null, null, null, null, null, null, null, null);
     }
 }

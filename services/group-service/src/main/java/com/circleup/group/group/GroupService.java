@@ -2,7 +2,11 @@ package com.circleup.group.group;
 
 import com.circleup.group.cleanup.GroupCleanupClient;
 import com.circleup.group.grpc.GroupMemberCache;
+import com.circleup.group.permissions.GroupAccessMode;
+import com.circleup.group.permissions.GroupPermissionsDto;
+import com.circleup.group.permissions.GroupPermissionsService;
 import io.grpc.Status;
+import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -15,6 +19,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
@@ -28,12 +34,16 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class GroupService {
 
+    private static final Pattern GROUP_AVATAR_PATH_PATTERN =
+            Pattern.compile("^/api/v1/avatars/groups/([0-9a-fA-F-]{36})/([0-9a-fA-F-]{36})$");
+
     private final GroupRepository groupRepository;
     private final GroupMemberRepository groupMemberRepository;
     private final GroupMemberCache groupMemberCache;
     private final GroupCleanupClient groupCleanupClient;
     private final UserProfileLookup userProfileLookup;
     private final Clock clock;
+    private GroupPermissionsService groupPermissionsService;
 
     @Autowired
     public GroupService(
@@ -137,6 +147,11 @@ public class GroupService {
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
     }
 
+    @Autowired(required = false)
+    public void setGroupPermissionsService(GroupPermissionsService groupPermissionsService) {
+        this.groupPermissionsService = groupPermissionsService;
+    }
+
     /**
      * Creates a new group and registers the creator as {@link GroupRole#OWNER} in
      * {@code group_members} within a single transaction.
@@ -157,7 +172,10 @@ public class GroupService {
         ownerMembership.setJoinedAt(now);
         groupMemberRepository.save(ownerMembership);
 
-        return GroupResponse.from(savedGroup, 1L);
+        GroupPermissionsDto permissions = groupPermissionsService != null
+                ? groupPermissionsService.initializeDefaults(savedGroup.getId(), actorId)
+                : null;
+        return GroupResponse.from(savedGroup, 1L, permissions);
     }
 
     /**
@@ -203,8 +221,15 @@ public class GroupService {
                         GroupMemberRepository.GroupMemberCount::getGroupId,
                         GroupMemberRepository.GroupMemberCount::getMemberCount
                 ));
+        Map<UUID, GroupPermissionsDto> permissionsByGroupId = groupPermissionsService != null
+                ? groupPermissionsService.getPermissionsForGroups(groupIds)
+                : Map.of();
 
-        return page.map(group -> GroupResponse.from(group, countsByGroupId.getOrDefault(group.getId(), 0L)));
+        return page.map(group -> GroupResponse.from(
+                group,
+                countsByGroupId.getOrDefault(group.getId(), 0L),
+                permissionsByGroupId.get(group.getId())
+        ));
     }
 
     private static String toLikePattern(String search) {
@@ -223,7 +248,7 @@ public class GroupService {
         Objects.requireNonNull(groupId, "groupId must not be null");
         GroupEntity group = findGroupOrThrow(groupId);
         long memberCount = groupMemberRepository.countByGroupId(groupId);
-        return GroupResponse.from(group, memberCount);
+        return toGroupResponse(group, memberCount);
     }
 
     /**
@@ -327,7 +352,7 @@ public class GroupService {
     }
 
     /**
-     * Updates editable group fields after verifying that {@code actorId} owns the group.
+     * Updates editable group fields after verifying permissions under {@code editInfoMode} (#2).
      */
     @Transactional
     public GroupResponse updateGroup(UUID groupId, UpdateGroupRequest request, UUID actorId) {
@@ -341,7 +366,7 @@ public class GroupService {
 
         GroupEntity group = findGroupOrThrow(groupId);
         requireNotFrozen(group);
-        requireOwner(group, actorId, "update");
+        requireCanEditGroupInfo(group, actorId, "update this group");
 
         if (request.name() != null) {
             group.setName(requireNonBlankName(request.name()));
@@ -356,7 +381,64 @@ public class GroupService {
 
         GroupEntity saved = groupRepository.save(group);
         long memberCount = groupMemberRepository.countByGroupId(groupId);
-        return GroupResponse.from(saved, memberCount);
+        return toGroupResponse(saved, memberCount);
+    }
+
+    /**
+     * Sets or clears a group's profile photo URL after verifying permissions under
+     * {@code editInfoMode} (#2).
+     */
+    @Transactional
+    public GroupResponse updateGroupAvatar(UUID groupId, UpdateGroupAvatarRequest request, UUID actorId) {
+        Objects.requireNonNull(groupId, "groupId must not be null");
+        Objects.requireNonNull(actorId, "actorId must not be null");
+
+        GroupEntity group = findGroupOrThrow(groupId);
+        requireNotFrozen(group);
+        requireCanEditGroupInfo(group, actorId, "change the group profile photo");
+
+        String normalizedAvatarUrl = request == null ? null : normalizeGroupAvatarUrl(groupId, request.avatarUrl());
+        group.setAvatarUrl(normalizedAvatarUrl);
+        group.setUpdatedAt(Instant.now(clock));
+
+        GroupEntity saved = groupRepository.save(group);
+        long memberCount = groupMemberRepository.countByGroupId(groupId);
+        return toGroupResponse(saved, memberCount);
+    }
+
+    private static String normalizeGroupAvatarUrl(UUID groupId, String rawAvatarUrl) {
+        if (rawAvatarUrl == null || rawAvatarUrl.isBlank()) {
+            return null;
+        }
+        String trimmed = rawAvatarUrl.trim();
+        if (trimmed.length() > 512) {
+            throw new IllegalArgumentException("avatarUrl must not exceed 512 characters");
+        }
+        URI uri;
+        try {
+            uri = URI.create(trimmed);
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalArgumentException("Invalid group avatarUrl", ex);
+        }
+        if (uri.getScheme() != null) {
+            String scheme = uri.getScheme().toLowerCase(Locale.ROOT);
+            boolean isLoopbackHttp = "http".equals(scheme)
+                    && ("localhost".equalsIgnoreCase(uri.getHost()) || "127.0.0.1".equals(uri.getHost()));
+            if (!"https".equals(scheme) && !isLoopbackHttp) {
+                throw new IllegalArgumentException("Group avatarUrl must use https or a relative CircleUp path");
+            }
+        }
+        String path = uri.getPath();
+        Matcher matcher = path == null ? null : GROUP_AVATAR_PATH_PATTERN.matcher(path);
+        if (matcher == null || !matcher.matches()) {
+            throw new IllegalArgumentException("Invalid group avatarUrl path");
+        }
+        UUID pathGroupId = UUID.fromString(matcher.group(1));
+        UUID.fromString(matcher.group(2));
+        if (!pathGroupId.equals(groupId)) {
+            throw new IllegalArgumentException("avatarUrl does not belong to this group");
+        }
+        return trimmed;
     }
 
     /**
@@ -377,8 +459,8 @@ public class GroupService {
     }
 
     /**
-     * Removes a non-owner member from the group after verifying the actor is the owner or an admin
-     * (FR-GRP-07), and updates the Redis membership cache.
+     * Removes a non-owner member from the group after verifying the actor is the group owner
+     * and updates the Redis membership cache.
      */
     @Transactional
     public void removeMember(UUID groupId, UUID targetUserId, UUID actorId) {
@@ -388,7 +470,7 @@ public class GroupService {
 
         GroupEntity group = findGroupOrThrow(groupId);
         requireNotFrozen(group);
-        requireOwnerOrAdmin(group, actorId, "remove members from this group");
+        requireOwner(group, actorId, "remove members from");
 
         if (group.getOwnerId().equals(targetUserId)) {
             throw Status.FAILED_PRECONDITION
@@ -440,7 +522,7 @@ public class GroupService {
                         .asRuntimeException());
 
         groupMemberRepository.findByGroupIdAndUserId(groupId, actorId).ifPresent(currentOwnerMembership -> {
-            currentOwnerMembership.setRole(GroupRole.ADMIN);
+            currentOwnerMembership.setRole(GroupRole.MEMBER);
             groupMemberRepository.save(currentOwnerMembership);
         });
 
@@ -452,7 +534,7 @@ public class GroupService {
         GroupEntity savedGroup = groupRepository.save(group);
 
         long memberCount = groupMemberRepository.countByGroupId(groupId);
-        return GroupResponse.from(savedGroup, memberCount);
+        return toGroupResponse(savedGroup, memberCount);
     }
 
     /**
@@ -489,6 +571,13 @@ public class GroupService {
         groupCleanupClient.stopUserShares(groupId, actorId);
     }
 
+    private GroupResponse toGroupResponse(GroupEntity group, long memberCount) {
+        GroupPermissionsDto permissions = groupPermissionsService != null
+                ? groupPermissionsService.getPermissionsInternal(group.getId())
+                : null;
+        return GroupResponse.from(group, memberCount, permissions);
+    }
+
     private GroupEntity findGroupOrThrow(UUID groupId) {
         return groupRepository.findById(groupId)
                 .orElseThrow(() -> Status.NOT_FOUND
@@ -504,18 +593,21 @@ public class GroupService {
         }
     }
 
-    private void requireOwnerOrAdmin(GroupEntity group, UUID actorId, String action) {
+    private void requireCanEditGroupInfo(GroupEntity group, UUID actorId, String action) {
         if (group.getOwnerId().equals(actorId)) {
             return;
         }
-        boolean isPrivilegedMember = groupMemberRepository.findByGroupIdAndUserId(group.getId(), actorId)
-                .map(member -> member.getRole() == GroupRole.OWNER || member.getRole() == GroupRole.ADMIN)
-                .orElse(false);
-        if (!isPrivilegedMember) {
-            throw Status.PERMISSION_DENIED
-                    .withDescription("Only a group owner or admin can " + action)
-                    .asRuntimeException();
+        GroupAccessMode mode = groupPermissionsService != null
+                ? groupPermissionsService.getPermissionsInternal(group.getId()).editInfoMode()
+                : GroupAccessMode.OWNER_ONLY;
+        if (mode == GroupAccessMode.EVERYONE
+                && groupMemberRepository.existsByGroupIdAndUserId(group.getId(), actorId)) {
+            return;
         }
+        String msg = mode == GroupAccessMode.EVERYONE
+                ? "Only group members can " + action
+                : "Only the group owner can " + action;
+        throw Status.PERMISSION_DENIED.withDescription(msg).asRuntimeException();
     }
 
     private static void requireOwner(GroupEntity group, UUID actorId, String action) {

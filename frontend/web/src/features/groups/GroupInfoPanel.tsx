@@ -1,15 +1,21 @@
-import { useState, type ReactNode, type UIEvent } from 'react';
-import { Avatar, Icon, PopupMenu, Tabs, type MenuItem } from '../../components/ui/index.ts';
-import { UserAvatar } from '../../shared/photos/index.ts';
+import { useRef, useState, type ChangeEvent, type ReactNode, type UIEvent } from 'react';
+import { Icon, PopupMenu, type MenuItem } from '../../components/ui/index.ts';
+import { isFlagOn } from '../../shared/flags/index.ts';
+import { GroupAvatar, PHOTO_TYPES, UserAvatar } from '../../shared/photos/index.ts';
 import { ProfileSections } from '../blocks/ProfileSections.tsx';
-import { ProfileTiles, type ProfileTile } from '../blocks/ProfileTiles.tsx';
 import { membersLabel, presenceLabel, type GroupPresence } from '../chat/presence.ts';
-import { SHARED_TABS, SharedList } from '../chat/SharedMedia.tsx';
-import type { SharedKind } from '../chat/types.ts';
 import { listMembers } from './groupMembers.ts';
+import { defaultGroupPermissions, summarizeGroupPermissions } from './groupPermissions.ts';
 import { groupSettingsMenu, type GroupSettingsChange } from './groupSettings.ts';
 import type { GroupTabId } from './groupTabs.ts';
-import type { GroupDto, GroupMemberDto, GroupSettingsDto } from './types.ts';
+import type {
+  GroupBanDto,
+  GroupDto,
+  GroupJoinRequestDto,
+  GroupMemberDto,
+  GroupPermissionsDto,
+  GroupSettingsDto,
+} from './types.ts';
 
 export interface GroupInfoPanelProps {
   group: GroupDto;
@@ -17,8 +23,12 @@ export interface GroupInfoPanelProps {
   memberName: (member: GroupMemberDto) => string;
   currentUserId?: string;
   isOwner: boolean;
-  /** Owners and admins: may invite and remove people. */
+  /** Group owner: may remove people or transfer ownership. */
   canManage: boolean;
+  /** Controlled by #2 (editInfoMode): defaults to isOwner. */
+  canEditInfo?: boolean;
+  /** Controlled by #3 (inviteMembersMode): defaults to canManage. */
+  canInvite?: boolean;
   pendingInvites: number;
   /** Who is online and when the others were last seen. */
   presence?: GroupPresence;
@@ -26,33 +36,42 @@ export interface GroupInfoPanelProps {
   problem?: ReactNode;
   /** Back to where this page was opened from. */
   onClose: () => void;
-  onOpenChat: () => void;
   /** Opens the chat with its search. */
   onSearch: () => void;
   onOpenSection: (tab: GroupTabId) => void;
   onOpenPhotos: () => void;
+  onOpenVideos: () => void;
+  onOpenFolders: () => void;
   onEdit: () => void;
   onInvite: () => void;
   onLeave: () => void;
   onDelete: () => void;
+  photoBusy?: boolean;
+  onChangePhoto?: (file: File) => void;
+  onRemovePhoto?: () => void;
   onSelectMember: (member: GroupMemberDto) => void;
   onMakeOwner: (userId: string) => void;
   onRemoveMember: (userId: string) => void;
+  onMuteMember?: (member: GroupMemberDto) => void;
+  onUnmuteMember?: (userId: string) => void;
+  onBanMember?: (userId: string) => void;
+  onUnbanMember?: (userId: string) => void;
+  bans?: readonly GroupBanDto[];
+  joinRequests?: readonly GroupJoinRequestDto[];
+  onApproveJoinRequest?: (requestId: string) => void;
+  onRejectJoinRequest?: (requestId: string) => void;
+  permissions?: GroupPermissionsDto;
+  onOpenPermissions?: () => void;
   settings?: GroupSettingsDto;
   /** Offers Mute and Archive. */
   onChangeSettings?: (change: GroupSettingsChange) => void;
-  /** Offers the photos, files and links of the chat. */
-  showShared?: boolean;
 }
 
-type InfoTab = 'MEMBERS' | SharedKind;
-
-const ROLE_LABELS = { OWNER: 'Owner', ADMIN: 'Admin', MEMBER: '' } as const;
-/** Height of the bar the name turns into, and of the photo above it; the same as in groupPage.css. */
-const BAR_HEIGHT = 56;
+const ROLE_LABELS = { OWNER: 'Owner', ADMIN: '', MEMBER: '' } as const;
+/** Height of the photo above the sticky name; the same as in groupPage.css. */
 const PHOTO_HEIGHT = 148;
 
-/** The page of a group, in the place of its chat: what can be done, its members and what was shared. */
+/** The page of a group, in the place of its chat: shortcuts to its sections and its members. */
 export function GroupInfoPanel({
   group,
   members,
@@ -60,44 +79,72 @@ export function GroupInfoPanel({
   currentUserId,
   isOwner,
   canManage,
+  canEditInfo,
+  canInvite,
   pendingInvites,
   presence = new Map(),
   problem,
   onClose,
-  onOpenChat,
   onSearch,
   onOpenSection,
   onOpenPhotos,
+  onOpenVideos,
+  onOpenFolders,
   onEdit,
   onInvite,
   onLeave,
   onDelete,
+  photoBusy = false,
+  onChangePhoto,
+  onRemovePhoto,
   onSelectMember,
   onMakeOwner,
   onRemoveMember,
+  onMuteMember,
+  onUnmuteMember,
+  onBanMember,
+  onUnbanMember,
+  bans = [],
+  joinRequests = [],
+  onApproveJoinRequest,
+  onRejectJoinRequest,
+  permissions,
+  onOpenPermissions,
   settings,
   onChangeSettings,
-  showShared = false,
 }: GroupInfoPanelProps) {
-  const [tab, setTab] = useState<InfoTab>('MEMBERS');
-  /** Null while the search is closed. */
-  const [search, setSearch] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [memberMenu, setMemberMenu] = useState<string | null>(null);
   const [small, setSmall] = useState(false);
-  const [tabsStuck, setTabsStuck] = useState(false);
+  const photoInputRef = useRef<HTMLInputElement>(null);
+  const allowEditInfo = canEditInfo ?? isOwner;
+  const allowInvite = canInvite ?? canManage;
+  const canEditPhoto = allowEditInfo && isFlagOn('FEATURE_PROFILE_PHOTO') && Boolean(onChangePhoto);
 
   function handleScroll({ currentTarget }: UIEvent<HTMLDivElement>) {
     setSmall(currentTarget.scrollTop >= PHOTO_HEIGHT);
-    const tabs = currentTarget.querySelector<HTMLElement>('.cu-info-tabs');
-    setTabsStuck(Boolean(tabs && tabs.getBoundingClientRect().top - currentTarget.getBoundingClientRect().top <= BAR_HEIGHT + 1));
+  }
+
+  function handlePhotoSelect(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (file && onChangePhoto) {
+      onChangePhoto(file);
+    }
   }
 
   const [mute, archive] = onChangeSettings ? groupSettingsMenu(settings, onChangeSettings) : [];
-  const muted = settings?.muted ?? false;
+  const canOpenPermissions = isOwner && Boolean(onOpenPermissions);
+  const effectivePermissions = permissions ?? defaultGroupPermissions(group.id);
 
   const menu: MenuItem[] = [
-    ...(canManage
+    { id: 'search', label: 'Search', icon: 'search', onSelect: onSearch },
+    ...(mute ? [mute] : []),
+    ...(archive ? [archive] : []),
+    ...(canOpenPermissions
+      ? [{ id: 'permissions', label: 'Group permissions', icon: 'lock' as const, onSelect: onOpenPermissions! }]
+      : []),
+    ...(allowInvite
       ? [
           {
             id: 'invites',
@@ -108,65 +155,54 @@ export function GroupInfoPanel({
           },
         ]
       : []),
-    ...(isOwner ? [{ id: 'edit', label: 'Edit group', icon: 'edit' as const, onSelect: onEdit }] : []),
-    ...(archive ? [archive] : []),
+    ...(canEditPhoto
+      ? [
+          {
+            id: 'photo',
+            label: group.avatarUrl ? 'Change group photo' : 'Add group photo',
+            icon: 'camera' as const,
+            onSelect: () => photoInputRef.current?.click(),
+          },
+          ...(group.avatarUrl && onRemovePhoto
+            ? [{ id: 'remove-photo', label: 'Remove group photo', icon: 'trash' as const, onSelect: onRemovePhoto }]
+            : []),
+        ]
+      : []),
+    ...(allowEditInfo ? [{ id: 'edit', label: 'Edit group', icon: 'edit' as const, onSelect: onEdit }] : []),
+    { id: 'leave', label: 'Leave group', icon: 'leave', divider: true, onSelect: onLeave },
     ...(isOwner
-      ? [{ id: 'delete', label: 'Delete group', icon: 'trash' as const, danger: true, divider: true, onSelect: onDelete }]
+      ? [{ id: 'delete', label: 'Delete group', icon: 'trash' as const, danger: true, onSelect: onDelete }]
       : []),
-  ];
-
-  const tiles: ProfileTile[] = [
-    { id: 'chat', icon: 'chat', label: 'Open Group', onSelect: onOpenChat },
-    { id: 'search', icon: 'search', label: 'Search', title: 'Search messages', onSelect: onSearch },
-    { id: 'leave', icon: 'leave', label: 'Leave', title: 'Leave group', onSelect: onLeave },
-    ...(mute
-      ? [
-          {
-            id: 'mute',
-            icon: muted ? ('bellOff' as const) : ('bell' as const),
-            label: mute.label,
-            title: muted ? 'Turn notifications on' : 'Turn notifications off',
-            onSelect: () => mute.onSelect?.(),
-          },
-        ]
-      : []),
-    ...(menu.length > 0
-      ? [
-          {
-            id: 'more',
-            icon: 'more' as const,
-            label: 'More',
-            title: 'More actions',
-            expanded: menuOpen,
-            onSelect: () => setMenuOpen(!menuOpen),
-          },
-        ]
-      : []),
-  ];
-
-  const tabs: { id: InfoTab; label: string }[] = [
-    { id: 'MEMBERS', label: 'Members' },
-    ...(showShared ? SHARED_TABS.map(({ id, label }) => ({ id, label })) : []),
   ];
 
   const owner = members.find((member) => member.userId === group.ownerId);
-  const query = search ?? '';
-  const shown = listMembers(members, memberName, presence, query);
+  const shown = listMembers(members, memberName, presence);
 
   function manageMenu(member: GroupMemberDto): MenuItem[] {
-    if (member.userId === group.ownerId || member.userId === currentUserId) return [];
+    if (!isOwner || member.userId === group.ownerId || member.userId === currentUserId) return [];
+    const muted = Boolean(member.chatMuted);
     return [
-      ...(isOwner
-        ? [{ id: 'owner', label: 'Make owner', icon: 'shield' as const, onSelect: () => onMakeOwner(member.userId) }]
-        : []),
-      ...(canManage
+      ...(muted && onUnmuteMember
+        ? [{ id: 'unmute', label: 'Unmute in chat', icon: 'bell' as const, onSelect: () => onUnmuteMember(member.userId) }]
+        : !muted && onMuteMember
+          ? [{ id: 'mute', label: 'Mute in chat', icon: 'lock' as const, onSelect: () => onMuteMember(member) }]
+          : []),
+      { id: 'owner', label: 'Make owner', icon: 'shield' as const, onSelect: () => onMakeOwner(member.userId) },
+      {
+        id: 'remove',
+        label: 'Remove from group',
+        icon: 'trash' as const,
+        danger: true,
+        onSelect: () => onRemoveMember(member.userId),
+      },
+      ...(onBanMember
         ? [
             {
-              id: 'remove',
-              label: 'Remove from group',
-              icon: 'trash' as const,
+              id: 'ban',
+              label: 'Ban from group',
+              icon: 'block' as const,
               danger: true,
-              onSelect: () => onRemoveMember(member.userId),
+              onSelect: () => onBanMember(member.userId),
             },
           ]
         : []),
@@ -178,19 +214,62 @@ export function GroupInfoPanel({
       <button type="button" className="cu-icon-btn cu-info-back" aria-label="Back" autoFocus onClick={onClose}>
         <Icon name="back" />
       </button>
+      <button
+        type="button"
+        className="cu-icon-btn cu-info-more"
+        aria-label="More"
+        title="More actions"
+        aria-haspopup="menu"
+        aria-expanded={menuOpen}
+        onClick={() => setMenuOpen(!menuOpen)}
+      >
+        <Icon name="more" />
+      </button>
+      {menuOpen && (
+        <PopupMenu label="More" className="cu-info-menu cu-info-top-menu" items={menu} onClose={() => setMenuOpen(false)} />
+      )}
       <div className="cu-info-scroll" onScroll={handleScroll}>
         <div className="cu-info-photo">
-          <Avatar id={group.id} name={group.name} size={112} />
+          <div className="cu-info-avatar-wrap">
+            <GroupAvatar id={group.id} name={group.name} avatarUrl={group.avatarUrl} size={112} />
+            {canEditPhoto && (
+              <>
+                <input
+                  ref={photoInputRef}
+                  type="file"
+                  accept={PHOTO_TYPES.join(',')}
+                  hidden
+                  onChange={handlePhotoSelect}
+                />
+                <button
+                  type="button"
+                  className="cu-info-photo-edit"
+                  aria-label={group.avatarUrl ? 'Change group photo' : 'Add group photo'}
+                  title={group.avatarUrl ? 'Change group photo' : 'Add group photo'}
+                  disabled={photoBusy}
+                  onClick={() => photoInputRef.current?.click()}
+                >
+                  <Icon name="camera" size={16} />
+                </button>
+                {group.avatarUrl && onRemovePhoto && (
+                  <button
+                    type="button"
+                    className="cu-info-photo-remove"
+                    aria-label="Remove group photo"
+                    title="Remove group photo"
+                    disabled={photoBusy}
+                    onClick={onRemovePhoto}
+                  >
+                    <Icon name="trash" size={14} />
+                  </button>
+                )}
+              </>
+            )}
+          </div>
         </div>
         <div className={small ? 'cu-info-name cu-info-name-small' : 'cu-info-name'}>
           <h1 title={group.name}>{group.name}</h1>
           <p>{membersLabel(group.memberCount, presence)}</p>
-        </div>
-        <div className="cu-info-actions">
-          <ProfileTiles tiles={tiles} />
-          {menuOpen && (
-            <PopupMenu label="More" className="cu-info-menu" items={menu} onClose={() => setMenuOpen(false)} />
-          )}
         </div>
 
         <div className="cu-info-cards">
@@ -211,102 +290,167 @@ export function GroupInfoPanel({
               <small>Created{owner && ` · Owner: ${memberName(owner)}`}</small>
             </span>
           </div>
+          {canOpenPermissions && (
+            <button type="button" className="cu-info-row cu-info-row-btn" onClick={onOpenPermissions}>
+              <Icon name="lock" />
+              <span className="cu-info-text">
+                <span>Group permissions</span>
+                <small>{summarizeGroupPermissions(effectivePermissions)}</small>
+              </span>
+            </button>
+          )}
           <ProfileSections
             label="Parts of this group"
-            onOpen={(section) => (section === 'photos' ? onOpenPhotos() : onOpenSection(section))}
+            onOpen={(section) =>
+              section === 'photos'
+                ? onOpenPhotos()
+                : section === 'videos'
+                  ? onOpenVideos()
+                  : section === 'folders'
+                    ? onOpenFolders()
+                    : onOpenSection(section)
+            }
           />
         </div>
 
-        <div className={tabsStuck ? 'cu-info-tabs cu-info-tabs-stuck' : 'cu-info-tabs'}>
-          <div className="cu-info-pill">
-            {search === null ? (
-              <Tabs items={tabs} value={tab} onChange={setTab} ariaLabel="Members and what was shared" />
-            ) : (
-              <input
-                type="search"
-                autoFocus
-                aria-label={tab === 'MEMBERS' ? 'Search members' : 'Search what was shared'}
-                placeholder={`Search ${tabs.find(({ id }) => id === tab)!.label.toLowerCase()}`}
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                onKeyDown={(event) => event.key === 'Escape' && setSearch(null)}
-              />
+        <div className="cu-info-list">
+          <h2 className="cu-info-members-head">
+            Members <span>{shown.length}</span>
+          </h2>
+          <ul aria-label="Members">
+            {allowInvite && (
+              <li className="cu-info-row">
+                <button type="button" className="cu-info-member-btn" onClick={onInvite}>
+                  <span className="cu-info-add">
+                    <Icon name="userAdd" />
+                  </span>
+                  <span className="cu-info-member-name">Add Members</span>
+                </button>
+              </li>
             )}
-            <button
-              type="button"
-              className="cu-icon-btn"
-              aria-label={search === null ? 'Search in this list' : 'Close search'}
-              onClick={() => setSearch(search === null ? '' : null)}
-            >
-              <Icon name={search === null ? 'search' : 'close'} size={20} />
-            </button>
-          </div>
+            {shown.map((member) => {
+              const manage = manageMenu(member);
+              const open = memberMenu === member.userId;
+              return (
+                <li key={member.userId} className="cu-info-row">
+                  <button type="button" className="cu-info-member-btn" onClick={() => onSelectMember(member)}>
+                    <UserAvatar
+                      id={member.userId}
+                      name={memberName(member)}
+                      size={42}
+                      online={presence.get(member.userId)?.online}
+                    />
+                    <span className="cu-info-member-name">
+                      {memberName(member)}
+                      <span className="cu-member-seen">{presenceLabel(presence.get(member.userId))}</span>
+                    </span>
+                    {ROLE_LABELS[member.role] && (
+                      <small className={`cu-info-role cu-info-role-${member.role.toLowerCase()}`}>
+                        {ROLE_LABELS[member.role]}
+                      </small>
+                    )}
+                    {member.chatMuted && (
+                      <small className="cu-info-role cu-info-role-muted">Muted</small>
+                    )}
+                  </button>
+                  {manage.length > 0 && (
+                    <button
+                      type="button"
+                      className="cu-icon-btn"
+                      aria-label={`Manage ${memberName(member)}`}
+                      aria-haspopup="menu"
+                      aria-expanded={open}
+                      onClick={() => setMemberMenu(open ? null : member.userId)}
+                    >
+                      <Icon name="more" size={20} />
+                    </button>
+                  )}
+                  {open && (
+                    <PopupMenu
+                      label={`Manage ${memberName(member)}`}
+                      className="cu-info-menu"
+                      items={manage}
+                      onClose={() => setMemberMenu(null)}
+                    />
+                  )}
+                </li>
+              );
+            })}
+          </ul>
         </div>
 
-        <div className="cu-info-list">
-          {tab === 'MEMBERS' ? (
-            <ul aria-label="Members">
-              {canManage && !query && (
-                <li className="cu-info-row">
-                  <button type="button" className="cu-info-member-btn" onClick={onInvite}>
-                    <span className="cu-info-add">
-                      <Icon name="userAdd" />
-                    </span>
-                    <span className="cu-info-member-name">Add Members</span>
-                  </button>
-                </li>
-              )}
-              {shown.map((member) => {
-                const manage = manageMenu(member);
-                const open = memberMenu === member.userId;
-                return (
-                  <li key={member.userId} className="cu-info-row">
-                    <button type="button" className="cu-info-member-btn" onClick={() => onSelectMember(member)}>
-                      <UserAvatar
-                        id={member.userId}
-                        name={memberName(member)}
-                        size={42}
-                        online={presence.get(member.userId)?.online}
-                      />
-                      <span className="cu-info-member-name">
-                        {memberName(member)}
-                        <span className="cu-member-seen">{presenceLabel(presence.get(member.userId))}</span>
+        {isOwner && joinRequests.length > 0 && (
+          <div className="cu-info-list">
+            <h2 className="cu-info-members-head">
+              Pending join requests <span>{joinRequests.length}</span>
+            </h2>
+            <ul aria-label="Pending join requests">
+              {joinRequests.map((req) => (
+                <li key={req.id} className="cu-info-row cu-info-mod-row">
+                  <div className="cu-info-member-btn">
+                    <UserAvatar id={req.userId} name={req.displayName ?? 'Applicant'} size={36} />
+                    <span className="cu-info-member-name">
+                      {req.displayName ?? 'Unknown user'}
+                      <span className="cu-member-seen">
+                        Requested {new Date(req.createdAt).toLocaleDateString()}
                       </span>
-                      {ROLE_LABELS[member.role] && (
-                        <small className={`cu-info-role cu-info-role-${member.role.toLowerCase()}`}>
-                          {ROLE_LABELS[member.role]}
-                        </small>
-                      )}
-                    </button>
-                    {manage.length > 0 && (
+                    </span>
+                  </div>
+                  <div className="cu-info-mod-actions">
+                    {onApproveJoinRequest && (
                       <button
                         type="button"
-                        className="cu-icon-btn"
-                        aria-label={`Manage ${memberName(member)}`}
-                        aria-haspopup="menu"
-                        aria-expanded={open}
-                        onClick={() => setMemberMenu(open ? null : member.userId)}
+                        className="cu-info-mod-btn cu-info-mod-approve"
+                        onClick={() => onApproveJoinRequest(req.id)}
                       >
-                        <Icon name="more" size={20} />
+                        Approve
                       </button>
                     )}
-                    {open && (
-                      <PopupMenu
-                        label={`Manage ${memberName(member)}`}
-                        className="cu-info-menu"
-                        items={manage}
-                        onClose={() => setMemberMenu(null)}
-                      />
+                    {onRejectJoinRequest && (
+                      <button
+                        type="button"
+                        className="cu-info-mod-btn cu-info-mod-danger"
+                        onClick={() => onRejectJoinRequest(req.id)}
+                      >
+                        Reject
+                      </button>
                     )}
-                  </li>
-                );
-              })}
-              {shown.length === 0 && <li className="cu-shared-note">Nobody matched “{query}”.</li>}
+                  </div>
+                </li>
+              ))}
             </ul>
-          ) : (
-            <SharedList key={tab} conversationId={group.id} kind={tab} query={query.trim().toLowerCase()} />
-          )}
-        </div>
+          </div>
+        )}
+
+        {isOwner && bans.length > 0 && (
+          <div className="cu-info-list">
+            <h2 className="cu-info-members-head">
+              Banned members <span>{bans.length}</span>
+            </h2>
+            <ul aria-label="Banned members">
+              {bans.map((ban) => (
+                <li key={ban.userId} className="cu-info-row cu-info-mod-row">
+                  <div className="cu-info-member-btn">
+                    <UserAvatar id={ban.userId} name={ban.displayName ?? 'Banned user'} size={36} />
+                    <span className="cu-info-member-name">
+                      {ban.displayName ?? 'Unknown user'}
+                      {ban.reason && <span className="cu-member-seen">Reason: {ban.reason}</span>}
+                    </span>
+                  </div>
+                  {onUnbanMember && (
+                    <button
+                      type="button"
+                      className="cu-info-mod-btn"
+                      onClick={() => onUnbanMember(ban.userId)}
+                    >
+                      Unban
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
     </section>
   );

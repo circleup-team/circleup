@@ -37,6 +37,9 @@ public class GroupEntity {
     @Column(name = "description")
     private String description;
 
+    @Column(name = "avatar_url", length = 512)
+    private String avatarUrl;
+
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "metadata", nullable = false, columnDefinition = "jsonb")
     private Map<String, Object> metadata = new LinkedHashMap<>();
@@ -118,6 +121,14 @@ public class GroupEntity {
 
     public void setDescription(String description) {
         this.description = description;
+    }
+
+    public String getAvatarUrl() {
+        return avatarUrl;
+    }
+
+    public void setAvatarUrl(String avatarUrl) {
+        this.avatarUrl = avatarUrl;
     }
 
     public Map<String, Object> getMetadata() {

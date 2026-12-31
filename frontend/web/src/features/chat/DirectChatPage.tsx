@@ -27,7 +27,7 @@ import { formatApiErrorMessage } from '../groups/validation.ts';
 import { createChatClient } from './chatClient.ts';
 import { ChatForms } from './ChatForms.tsx';
 import { chatFormItems, type ChatForm } from './chatFormItems.ts';
-import { typingLabel } from './chatLogic.ts';
+import { typingLabel, type TypingParticipant } from './chatLogic.ts';
 import { directChatPath, type DirectChatView } from './directChatNavigation.ts';
 import { DirectHeader } from './DirectHeader.tsx';
 import { DirectProfile } from './DirectProfile.tsx';
@@ -81,7 +81,7 @@ export function DirectChatPage({
   const [pollOpen, setPollOpen] = useState(false);
   const [locationOpen, setLocationOpen] = useState(false);
   const [locationsSent, setLocationsSent] = useState(0);
-  const [typingNames, setTypingNames] = useState<string[]>([]);
+  const [typingTypers, setTypingTypers] = useState<readonly TypingParticipant[]>([]);
   const [callingType, setCallingType] = useState<CallType | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
 
@@ -122,16 +122,16 @@ export function DirectChatPage({
   );
   const peerName = contact?.displayName ?? 'Direct chat';
   const peerPresence = directChat?.canSend ? presence.get(directChat.peerUserId) : undefined;
+  const typingStatus = directChat?.canSend ? typingLabel(typingTypers) : null;
   const statusText = useMemo(() => {
-    const typing = directChat?.canSend ? typingLabel(typingNames) : null;
-    if (typing) return typing;
+    if (typingStatus) return typingStatus;
     if (directChat && !directChat.canSend) return 'Read only';
     return (
       presenceLabel(peerPresence) ??
       contact?.primarySharedGroupName ??
       'Direct chat'
     );
-  }, [contact?.primarySharedGroupName, directChat, peerPresence, typingNames]);
+  }, [contact?.primarySharedGroupName, directChat, peerPresence, typingStatus]);
 
   const members = useMemo<ChatMember[]>(() => {
     const list: ChatMember[] = [];
@@ -142,10 +142,19 @@ export function DirectChatPage({
 
   const attachItems = useMemo<MenuItem[]>(() => {
     const items: MenuItem[] = [];
-    if (isFlagOn('FEATURE_CHAT_PHOTOS')) {
-      items.push({ id: 'chat-photo', label: 'Photo in chat', icon: 'image' });
+    const chatPhotosEnabled = isFlagOn('FEATURE_CHAT_PHOTOS');
+    const chatFilesEnabled = isFlagOn('FEATURE_CHAT_FILES');
+    if (chatPhotosEnabled && chatFilesEnabled) {
+      items.push({ id: 'chat-media', label: 'Photo / video', icon: 'image' });
+    } else {
+      if (chatPhotosEnabled) {
+        items.push({ id: 'chat-photo', label: 'Photo in chat', icon: 'image' });
+      }
+      if (chatFilesEnabled) {
+        items.push({ id: 'chat-video', label: 'Video in chat', icon: 'video' });
+      }
     }
-    if (isFlagOn('FEATURE_CHAT_FILES')) {
+    if (chatFilesEnabled) {
       items.push({ id: 'file', label: 'File', icon: 'file' });
     }
     if (isFlagOn('FEATURE_DIRECT_CARDS')) {
@@ -160,9 +169,21 @@ export function DirectChatPage({
 
   const openView = (next: DirectChatView) => onNavigate?.(directChatPath(conversationId, next));
 
-  function backTo(previous: DirectChatView) {
-    if (router) router.back(directChatPath(conversationId, previous));
-    else openView(previous);
+  function backToChat() {
+    const chatPath = directChatPath(conversationId, 'chat');
+    if (router) {
+      router.back(chatPath, {
+        onlyIfFrom: (from) => from === chatPath || from === '/groups',
+      });
+    } else {
+      openView('chat');
+    }
+  }
+
+  function backToInfo() {
+    const infoPath = directChatPath(conversationId, 'info');
+    if (router) router.back(infoPath, { onlyIfFrom: infoPath });
+    else openView('info');
   }
 
   async function toggleMute() {
@@ -259,7 +280,7 @@ export function DirectChatPage({
         onCall={directCallsAvailable ? (type) => void handleStartCall(type) : undefined}
         inCall={callEntry.inCall}
         onReturnToCall={callEntry.returnToCall}
-        onBack={() => backTo('chat')}
+        onBack={backToChat}
         onOpenChat={() => openView('chat')}
         onOpenSection={
           isFlagOn('FEATURE_DIRECT_CARDS')
@@ -276,14 +297,14 @@ export function DirectChatPage({
     );
   }
 
-  if (view !== 'chat' && view !== 'media') {
+  if (view !== 'chat' && view !== 'media' && view !== 'videos' && view !== 'folders') {
     return (
       <div className="cu-group-page">
         <div className="cu-group-main">
           <SectionHeader
             title={SECTION_TITLES[view]}
             groupName={peerName}
-            onBack={() => backTo('info')}
+            onBack={backToInfo}
           />
           <div className="cu-page-scroll">
             <div className="cu-page-inner">
@@ -317,6 +338,7 @@ export function DirectChatPage({
           userId={directChat.peerUserId}
           name={peerName}
           status={statusText}
+          typing={Boolean(typingStatus)}
           online={peerPresence?.online}
           onCall={directCallsAvailable ? (type) => void handleStartCall(type) : undefined}
           callingType={callingType}
@@ -352,7 +374,7 @@ export function DirectChatPage({
               message,
             })
           }
-          onTypingChange={setTypingNames}
+          onTypingChange={setTypingTypers}
           onWriteForbidden={refreshDirectChat}
           attachItems={attachItems.length > 0 ? attachItems : undefined}
           searchOpen={searchOpen}

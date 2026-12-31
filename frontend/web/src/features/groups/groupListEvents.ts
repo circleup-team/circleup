@@ -1,3 +1,4 @@
+import type { TypingParticipant } from '../chat/chatLogic.ts';
 import type { ChatMessageDto } from '../chat/types.ts';
 import type { GroupSettingsDto } from './types.ts';
 
@@ -6,7 +7,8 @@ export type GroupListEvent =
   | { type: 'groups-changed' }
   | { type: 'settings'; settings: GroupSettingsDto }
   | { type: 'unread'; groupId: string; count: number }
-  | { type: 'last-message'; groupId: string; message: ChatMessageDto };
+  | { type: 'last-message'; groupId: string; message: ChatMessageDto }
+  | { type: 'typing'; groupId: string; typers: readonly TypingParticipant[] };
 
 const listeners = new Set<(event: GroupListEvent) => void>();
 

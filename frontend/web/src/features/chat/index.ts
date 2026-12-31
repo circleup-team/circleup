@@ -33,8 +33,10 @@ export {
   parseChatFrame,
   pollOptionPercent,
   senderLabel,
+  sidebarTypingLabel,
   typingLabel,
 } from './chatLogic.ts';
+export type { TypingInput, TypingParticipant } from './chatLogic.ts';
 export { OnlineConnection } from './OnlineConnection.tsx';
 export { ChatSocket } from './chatSocket.ts';
 export type { ChatSocketOptions, ChatSocketTimers, ChatWebSocketLike } from './chatSocket.ts';
@@ -47,6 +49,8 @@ export type {
   ChatPollUpdatedFrame,
   ChatServerFrame,
   ChatSocketStatus,
+  ChatTypingActivity,
+  ChatTypingFrame,
   ChatUnreadDto,
   CreatePollRequest,
   DirectChatDto,

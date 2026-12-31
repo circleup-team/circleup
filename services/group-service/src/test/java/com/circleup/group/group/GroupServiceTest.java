@@ -8,6 +8,9 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.circleup.group.permissions.GroupAccessMode;
+import com.circleup.group.permissions.GroupPermissionsDto;
+import com.circleup.group.permissions.GroupPermissionsService;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import java.time.Clock;
@@ -144,6 +147,132 @@ class GroupServiceTest {
         assertThat(updated.memberCount()).isEqualTo(4L);
 
         assertThatThrownBy(() -> groupService.updateGroup(groupId, update, nonOwnerId))
+                .isInstanceOf(StatusRuntimeException.class)
+                .extracting(ex -> ((StatusRuntimeException) ex).getStatus().getCode())
+                .isEqualTo(Status.Code.PERMISSION_DENIED);
+    }
+
+    @Test
+    void updateGroupAvatarAllowsOwnerUnderDefaultRulesAndRespectsEditInfoModeEveryone() {
+        UUID groupId = UUID.randomUUID();
+        UUID ownerId = UUID.randomUUID();
+        UUID adminId = UUID.randomUUID();
+        UUID memberId = UUID.randomUUID();
+        UUID outsiderId = UUID.randomUUID();
+        String avatarPath = "/api/v1/avatars/groups/" + groupId + "/" + UUID.randomUUID();
+        String fullAvatarUrl = "https://localhost:9443" + avatarPath;
+
+        GroupEntity group = new GroupEntity("Goa Trip", ownerId, null, Map.of());
+        group.setId(groupId);
+
+        when(groupRepository.findById(groupId)).thenReturn(Optional.of(group));
+        when(groupRepository.save(any(GroupEntity.class))).thenAnswer(inv -> inv.getArgument(0, GroupEntity.class));
+        when(groupMemberRepository.countByGroupId(groupId)).thenReturn(3L);
+        when(groupMemberRepository.findByGroupIdAndUserId(groupId, adminId))
+                .thenReturn(Optional.of(new GroupMemberEntity(groupId, adminId, GroupRole.ADMIN)));
+        when(groupMemberRepository.findByGroupIdAndUserId(groupId, memberId))
+                .thenReturn(Optional.of(new GroupMemberEntity(groupId, memberId, GroupRole.MEMBER)));
+        when(groupMemberRepository.existsByGroupIdAndUserId(groupId, memberId)).thenReturn(true);
+        when(groupMemberRepository.existsByGroupIdAndUserId(groupId, outsiderId)).thenReturn(false);
+
+        GroupResponse savedByOwner = groupService.updateGroupAvatar(
+                groupId,
+                new UpdateGroupAvatarRequest(fullAvatarUrl),
+                ownerId
+        );
+        assertThat(savedByOwner.avatarUrl()).isEqualTo(fullAvatarUrl);
+
+        assertThatThrownBy(() -> groupService.updateGroupAvatar(
+                groupId,
+                new UpdateGroupAvatarRequest(null),
+                adminId
+        ))
+                .isInstanceOf(StatusRuntimeException.class)
+                .extracting(ex -> ((StatusRuntimeException) ex).getStatus().getCode())
+                .isEqualTo(Status.Code.PERMISSION_DENIED);
+
+        assertThatThrownBy(() -> groupService.updateGroupAvatar(
+                groupId,
+                new UpdateGroupAvatarRequest(fullAvatarUrl),
+                memberId
+        ))
+                .isInstanceOf(StatusRuntimeException.class)
+                .extracting(ex -> ((StatusRuntimeException) ex).getStatus().getCode())
+                .isEqualTo(Status.Code.PERMISSION_DENIED);
+
+        assertThatThrownBy(() -> groupService.updateGroupAvatar(
+                groupId,
+                new UpdateGroupAvatarRequest(null),
+                memberId
+        ))
+                .isInstanceOf(StatusRuntimeException.class)
+                .extracting(ex -> ((StatusRuntimeException) ex).getStatus().getCode())
+                .isEqualTo(Status.Code.PERMISSION_DENIED);
+
+        assertThatThrownBy(() -> groupService.updateGroupAvatar(
+                groupId,
+                new UpdateGroupAvatarRequest(fullAvatarUrl),
+                outsiderId
+        ))
+                .isInstanceOf(StatusRuntimeException.class)
+                .extracting(ex -> ((StatusRuntimeException) ex).getStatus().getCode())
+                .isEqualTo(Status.Code.PERMISSION_DENIED);
+
+        assertThatThrownBy(() -> groupService.updateGroupAvatar(
+                groupId,
+                new UpdateGroupAvatarRequest("https://evil.example/avatar.jpg"),
+                ownerId
+        )).isInstanceOf(IllegalArgumentException.class);
+
+        String otherGroupAvatar = "/api/v1/avatars/groups/" + UUID.randomUUID() + "/" + UUID.randomUUID();
+        assertThatThrownBy(() -> groupService.updateGroupAvatar(
+                groupId,
+                new UpdateGroupAvatarRequest(otherGroupAvatar),
+                ownerId
+        )).isInstanceOf(IllegalArgumentException.class);
+
+        // When editInfoMode = EVERYONE (#2), group members can edit info and group photo, while outsiders stay 403.
+        GroupPermissionsService permissionsService = mock(GroupPermissionsService.class);
+        when(permissionsService.getPermissionsInternal(groupId)).thenReturn(new GroupPermissionsDto(
+                groupId,
+                GroupAccessMode.OWNER_ONLY,
+                GroupAccessMode.EVERYONE,
+                GroupAccessMode.OWNER_ONLY,
+                false,
+                true,
+                true,
+                true,
+                true,
+                0
+        ));
+        groupService.setGroupPermissionsService(permissionsService);
+
+        GroupResponse editedByMember = groupService.updateGroup(
+                groupId,
+                new UpdateGroupRequest("Goa 2027", null, null),
+                memberId
+        );
+        assertThat(editedByMember.name()).isEqualTo("Goa 2027");
+
+        GroupResponse savedByMember = groupService.updateGroupAvatar(
+                groupId,
+                new UpdateGroupAvatarRequest(avatarPath),
+                memberId
+        );
+        assertThat(savedByMember.avatarUrl()).isEqualTo(avatarPath);
+
+        GroupResponse clearedByMember = groupService.updateGroupAvatar(
+                groupId,
+                new UpdateGroupAvatarRequest(null),
+                memberId
+        );
+        assertThat(clearedByMember.avatarUrl()).isNull();
+
+        assertThatThrownBy(() -> groupService.updateGroup(
+                groupId,
+                new UpdateGroupRequest("Nope", null, null),
+                outsiderId
+        ))
                 .isInstanceOf(StatusRuntimeException.class)
                 .extracting(ex -> ((StatusRuntimeException) ex).getStatus().getCode())
                 .isEqualTo(Status.Code.PERMISSION_DENIED);

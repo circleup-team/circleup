@@ -31,13 +31,12 @@ async function page(over: object = {}): Promise<string> {
         createdAt: '2026-12-01T09:00:00Z', updatedAt: '2026-12-01T09:00:00Z',
       },
       members: MEMBERS, memberName: nameOf, currentUserId: 'o', isOwner: true, canManage: true, pendingInvites: 0,
-      onClose: noop, onOpenChat: noop, onSearch: noop, onOpenSection: noop, onOpenPhotos: noop, onEdit: noop, onInvite: noop, onLeave: noop,
-      onDelete: noop, onSelectMember: noop, onMakeOwner: noop, onRemoveMember: noop, onChangeSettings: noop, showShared: true,
+      onClose: noop, onSearch: noop, onOpenSection: noop, onOpenPhotos: noop, onOpenVideos: noop, onOpenFolders: noop, onEdit: noop, onInvite: noop, onLeave: noop,
+      onDelete: noop, onSelectMember: noop, onMakeOwner: noop, onRemoveMember: noop, onChangeSettings: noop,
       ...over,
     }),
   );
 }
-const tiles = (html: string) => [...html.matchAll(/class="cu-tile".*?<span>(.*?)<\/span>/g)].map((found) => found[1]);
 const managed = (html: string) => [...html.matchAll(/aria-label="Manage (.*?)"/g)].map((found) => found[1]);
 
 test('members are listed by role, then who is online, then name, and can be searched', () => {
@@ -47,23 +46,93 @@ test('members are listed by role, then who is online, then name, and can be sear
   assert.deepEqual(names('nobody'), []);
 });
 
-test('the owner sees every action and can manage everyone else', async () => {
+test('the owner sees a top-right More menu instead of action tiles and can manage everyone else', async () => {
   const html = await page();
-  assert.deepEqual(tiles(html), ['Open Group', 'Search', 'Leave', 'Mute', 'More']);
+  assert.doesNotMatch(html, /class="cu-tile"/);
+  assert.doesNotMatch(html, /Open Group/);
+  assert.match(html, /class="cu-icon-btn cu-info-more"[^>]*aria-label="More"[^>]*aria-haspopup="menu"/);
   assert.match(html, /Beach and food/);
-  assert.match(html, /Members.*Media.*Files.*Links/s);
+  assert.match(html, /Photos.*Videos.*Folders.*Expenses.*Payments.*Events.*Map/s);
+  assert.match(html, /Members <span>4<\/span>/);
+  assert.doesNotMatch(html, /cu-info-pill/);
+  assert.doesNotMatch(html, /Search in this list/);
+  assert.doesNotMatch(html, />Media</);
+  assert.doesNotMatch(html, />Files</);
+  assert.doesNotMatch(html, />Links</);
   assert.match(html, /Add Members/);
   assert.deepEqual(managed(html), ['Meera', 'Bala', 'Zoya']);
 });
 
-test('a plain member cannot invite or manage, and hidden features leave no tiles or tabs', async () => {
-  const html = await page({ isOwner: false, canManage: false, currentUserId: 'b', onChangeSettings: undefined, showShared: false });
-  assert.deepEqual(tiles(html), ['Open Group', 'Search', 'Leave']);
+test('a plain member cannot invite or manage, and only sees the members list', async () => {
+  const html = await page({ isOwner: false, canManage: false, currentUserId: 'b', onChangeSettings: undefined });
+  assert.doesNotMatch(html, /class="cu-tile"/);
+  assert.match(html, /class="cu-icon-btn cu-info-more"[^>]*aria-label="More"/);
+  assert.match(html, /Members <span>4<\/span>/);
   assert.doesNotMatch(html, /Add Members/);
+  assert.doesNotMatch(html, /cu-info-pill/);
   assert.doesNotMatch(html, />Media</);
   assert.deepEqual(managed(html), []);
 });
 
-test('an admin can remove others but not the owner', async () => {
-  assert.deepEqual(managed(await page({ isOwner: false, currentUserId: 'm' })), ['Bala', 'Zoya']);
+test('only the owner sees management controls, while editInfo and invite flags open edit and invite actions', async () => {
+  assert.deepEqual(managed(await page({ isOwner: false, canManage: false, currentUserId: 'm' })), []);
+
+  const canInviteHtml = await page({
+    isOwner: false,
+    canManage: false,
+    canInvite: true,
+    currentUserId: 'b',
+  });
+  assert.match(canInviteHtml, /Add Members/);
+  assert.deepEqual(managed(canInviteHtml), []);
+});
+
+test('group profile photo controls respect editInfoMode (#2) instead of separate admin roles', async () => {
+  const withHandlers = { onChangePhoto: noop, onRemovePhoto: noop };
+
+  const ownerHtml = await page(withHandlers);
+  assert.match(ownerHtml, /aria-label="Add group photo"/);
+  assert.match(ownerHtml, /<input[^>]*type="file"/);
+
+  const memberAllowedHtml = await page({
+    ...withHandlers,
+    isOwner: false,
+    canManage: false,
+    canEditInfo: true,
+    currentUserId: 'b',
+    group: {
+      id: 'g',
+      name: 'Goa Trip',
+      description: 'Beach and food',
+      ownerId: 'o',
+      memberCount: 4,
+      createdAt: '2026-12-01T09:00:00Z',
+      updatedAt: '2026-12-01T09:00:00Z',
+      avatarUrl: '/api/v1/avatars/groups/g/photo',
+    },
+  });
+  assert.match(memberAllowedHtml, /aria-label="Change group photo"/);
+  assert.match(memberAllowedHtml, /aria-label="Remove group photo"/);
+
+  const adminLockedHtml = await page({
+    ...withHandlers,
+    isOwner: false,
+    canManage: false,
+    canEditInfo: false,
+    currentUserId: 'm',
+    group: {
+      id: 'g',
+      name: 'Goa Trip',
+      description: 'Beach and food',
+      ownerId: 'o',
+      memberCount: 4,
+      createdAt: '2026-12-01T09:00:00Z',
+      updatedAt: '2026-12-01T09:00:00Z',
+      avatarUrl: '/api/v1/avatars/groups/g/photo',
+    },
+  });
+  assert.doesNotMatch(adminLockedHtml, /Add group photo/);
+  assert.doesNotMatch(adminLockedHtml, /Change group photo/);
+  assert.doesNotMatch(adminLockedHtml, /Remove group photo/);
+  assert.doesNotMatch(adminLockedHtml, /<input[^>]*type="file"/);
 });

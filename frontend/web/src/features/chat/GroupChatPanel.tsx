@@ -61,22 +61,27 @@ import {
   senderLabel,
   typingNames,
   type ReadPositions,
+  type TypingParticipant,
 } from './chatLogic.ts';
 import { ChatSearch } from './ChatSearch.tsx';
-import { ChatSocket } from './chatSocket.ts';
+import { ChatSocket, TYPING_INTERVAL_MS } from './chatSocket.ts';
 import { CreatePollModal } from './CreatePollModal.tsx';
 import { EmojiPicker } from './EmojiPicker.tsx';
 import { ForwardMessageModal } from './ForwardMessageModal.tsx';
+import { emitGroupListEvent } from '../groups/groupListEvents.ts';
 import { PinDurationModal, PinnedListModal } from './PinModals.tsx';
 import {
   ChatApiError,
+  type ChatAccessDto,
   type ChatAttachmentKind,
   type ChatMessageDto,
   type ChatMessageType,
   type ChatSocketStatus,
+  type ChatTypingActivity,
   type CreatePollRequest,
   type EffectiveChatRulesDto,
   type PinDuration,
+  type SlowModeQueueDto,
 } from './types.ts';
 import { useChatSocketUrl } from './useChatSocketUrl.ts';
 import { useFileDrop } from './useFileDrop.ts';
@@ -93,6 +98,8 @@ export interface ChatMember {
 }
 
 /** A file selected from disk waiting to be uploaded and sent. */
+export type ChatAttachmentPickerKind = ChatAttachmentKind | 'VIDEO' | 'MEDIA';
+
 export interface StagedAttachment {
   id: string;
   file: File;
@@ -148,7 +155,7 @@ export interface ChatViewProps {
   /** Files and photos staged above the composer before sending, one message each. */
   stagedAttachments?: readonly StagedAttachment[];
   onUnstageAttachment?: (id: string) => void;
-  onPickAttachment?: (kind: ChatAttachmentKind) => void;
+  onPickAttachment?: (kind: ChatAttachmentPickerKind) => void;
   /** Recording voice messages; without it there is no microphone button. */
   voice?: VoiceControls;
   /** Newest pinned message shown in the banner under the chat header. */
@@ -175,11 +182,28 @@ export interface ChatViewProps {
   onShowPinnedList?: () => void;
   /** The members who are writing now, shown as a bubble after the newest message. */
   typing?: readonly ChatTyper[];
+  /** Group owner may delete any non-SYSTEM message (#8). */
+  canModerateDelete?: boolean;
+  /** Allows voting in active polls even when general chat is locked (disabled when muted). */
+  canVotePoll?: boolean;
+  /** Controls voice recording button per #10 allowMemberVoice. */
+  canSendVoice?: boolean;
+  /** Configured slow mode interval in seconds for non-owners (#13). */
+  slowModeSeconds?: number;
+  /** Remaining cooldown seconds until next direct send (#13). */
+  remainingCooldownSeconds?: number;
+  /** Stacked pending slow-mode messages waiting for 1-by-1 release (#13). */
+  queuedMessages?: readonly SlowModeQueueDto[];
+  /** Cancels one queued message from the sender's stack. */
+  onCancelQueued?: (queueId: string) => void;
+  /** Current epoch ms used to render live queue release timers. */
+  queueClockMs?: number;
 }
 
 export interface ChatTyper {
   userId: string;
   name: string;
+  activity?: ChatTypingActivity;
 }
 
 const NO_READS: ReadPositions = new Map();
@@ -242,6 +266,14 @@ export function ChatView({
   onShowPinnedList,
   typing = [],
   voice,
+  canModerateDelete = false,
+  canVotePoll,
+  canSendVoice = true,
+  slowModeSeconds = 0,
+  remainingCooldownSeconds = 0,
+  queuedMessages = [],
+  onCancelQueued,
+  queueClockMs,
 }: ChatViewProps) {
   const [menu, setMenu] = useState<'attach' | 'emoji' | null>(null);
   const [messageMenu, setMessageMenu] = useState<{ message: ChatMessageDto; x: number; y: number } | null>(null);
@@ -254,7 +286,8 @@ export function ChatView({
   const effectiveEdit = canWrite && !recording ? onEdit : undefined;
   const effectivePin = canWrite ? onPinToggle : undefined;
   const effectiveReact = canWrite ? onReact : undefined;
-  const effectiveVotePoll = canWrite ? onVotePoll : undefined;
+  const effectiveVotePoll = (canVotePoll ?? canWrite) ? onVotePoll : undefined;
+  const resolvedQueueClockMs = queueClockMs ?? now?.getTime() ?? 0;
   const check = checkDraft(draft, rules.maxMessageLength);
   const hasStaged = stagedAttachments.length > 0;
   const canSend = hasStaged ? (check.ok || check.error === null) : check.ok;
@@ -317,7 +350,7 @@ export function ChatView({
     if (effectiveEdit && canEditMessage(message, currentUserId)) {
       items.push({ id: 'edit', label: 'Edit', icon: 'edit', onSelect: () => effectiveEdit(message) });
     }
-    if (onDelete && canDeleteMessage(message, currentUserId)) {
+    if (onDelete && canDeleteMessage(message, currentUserId, canModerateDelete)) {
       items.push({ id: 'delete', label: 'Delete', icon: 'trash', danger: true, onSelect: () => onDelete(message) });
     }
     return items;
@@ -432,7 +465,7 @@ export function ChatView({
             >
               <Icon name="down" size={18} />
             </button>
-            {onDelete && canDeleteMessage(message, currentUserId) && (
+            {onDelete && canDeleteMessage(message, currentUserId, canModerateDelete) && (
               <button
                 type="button"
                 aria-label="Delete message"
@@ -544,23 +577,33 @@ export function ChatView({
         </ol>
 
         {/* The header says the same in words, for screen readers too. */}
-        {typing.length > 0 && (
-          <div className="cu-chat-typing" aria-hidden="true">
-            {conversationKind !== 'DIRECT' && <UserAvatar id={typing[0].userId} name={typing[0].name} size={34} />}
-            <span className="cu-chat-typing-bubble">
-              {conversationKind !== 'DIRECT' && (
-                <span className={`cu-chat-typing-name cu-name-${colourIndex(typing[0].userId)}`}>
-                  {typingNames(typing.map(({ name }) => name))}
-                </span>
-              )}
-              <span className="cu-chat-typing-dots">
-                <i />
-                <i />
-                <i />
+        {typing.length > 0 && (() => {
+          const allRecording = typing.every((item) => item.activity === 'recording');
+          return (
+            <div className="cu-chat-typing" aria-hidden="true">
+              {conversationKind !== 'DIRECT' && <UserAvatar id={typing[0].userId} name={typing[0].name} size={34} />}
+              <span className="cu-chat-typing-bubble">
+                {conversationKind !== 'DIRECT' && (
+                  <span className={`cu-chat-typing-name cu-name-${colourIndex(typing[0].userId)}`}>
+                    {typingNames(typing)}
+                  </span>
+                )}
+                {allRecording ? (
+                  <span className="cu-chat-typing-recording">
+                    <Icon name="mic" size={14} />
+                    <span>recording audio…</span>
+                  </span>
+                ) : (
+                  <span className="cu-chat-typing-dots">
+                    <i />
+                    <i />
+                    <i />
+                  </span>
+                )}
               </span>
-            </span>
-          </div>
-        )}
+            </div>
+          );
+        })()}
       </div>
 
       {scrolledUp && (
@@ -658,6 +701,56 @@ export function ChatView({
               ))}
             </div>
           )}
+          {slowModeSeconds > 0 && (remainingCooldownSeconds > 0 || queuedMessages.length > 0) && (
+            <div className="cu-chat-slowmode-bar" role="status" aria-live="polite">
+              <Icon name="info" size={16} />
+              <span>
+                Slow mode ({slowModeSeconds >= 60 ? `${Math.round(slowModeSeconds / 60)}m` : `${slowModeSeconds}s`}):{' '}
+                {remainingCooldownSeconds > 0
+                  ? `next slot in ${remainingCooldownSeconds}s · messages stack (${queuedMessages.length}/10)`
+                  : `${queuedMessages.length} stacked · releasing…`}
+              </span>
+            </div>
+          )}
+          {queuedMessages.length > 0 && (
+            <div className="cu-chat-queue-tray" aria-label="Queued slow-mode messages">
+              <div className="cu-chat-queue-head">
+                <strong>Queued stack ({queuedMessages.length}/10)</strong>
+                <span>Releasing 1 by 1 automatically</span>
+              </div>
+              <ul className="cu-chat-queue-list">
+                {queuedMessages.map((item) => {
+                  const secLeft = resolvedQueueClockMs > 0
+                    ? Math.max(0, Math.ceil((Date.parse(item.scheduledReleaseAt) - resolvedQueueClockMs) / 1000))
+                    : 0;
+                  const label =
+                    item.body?.trim() ||
+                    (item.attachmentKind === 'IMAGE'
+                      ? 'Photo'
+                      : item.attachmentKind === 'VOICE'
+                        ? 'Voice message'
+                        : item.attachmentFileName ?? 'Attachment');
+                  return (
+                    <li key={item.queueId} className="cu-chat-queue-item">
+                      <span className="cu-chat-queue-pos">#{item.position}</span>
+                      <span className="cu-chat-queue-body">{label}</span>
+                      <span className="cu-chat-queue-eta">{secLeft > 0 ? `in ${secLeft}s` : 'releasing…'}</span>
+                      {onCancelQueued && (
+                        <button
+                          type="button"
+                          className="cu-icon-btn"
+                          aria-label="Cancel queued message"
+                          onClick={() => onCancelQueued(item.queueId)}
+                        >
+                          <Icon name="close" size={16} />
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
           {editingMessage ? (
             <div className="cu-chat-reply cu-chat-editing-banner">
               <Icon name="edit" size={20} />
@@ -729,8 +822,14 @@ export function ChatView({
                     label="Attach"
                     className="cu-chat-attach-menu"
                     items={attachItems.map((item) => {
+                      if (item.id === 'chat-media' && onPickAttachment && !item.onSelect) {
+                        return { ...item, onSelect: () => onPickAttachment('MEDIA') };
+                      }
                       if (item.id === 'chat-photo' && onPickAttachment && !item.onSelect) {
                         return { ...item, onSelect: () => onPickAttachment('IMAGE') };
+                      }
+                      if (item.id === 'chat-video' && onPickAttachment && !item.onSelect) {
+                        return { ...item, onSelect: () => onPickAttachment('VIDEO') };
                       }
                       if (item.id === 'file' && onPickAttachment && !item.onSelect) {
                         return { ...item, onSelect: () => onPickAttachment('FILE') };
@@ -742,11 +841,17 @@ export function ChatView({
                 )}
                 {menu === 'emoji' && <EmojiPicker onPick={insertEmoji} onClose={() => setMenu(null)} />}
               </div>
-              {draft.trim() || hasStaged || editingMessage || !voice ? (
+              {draft.trim() || hasStaged || editingMessage || !voice || !canSendVoice ? (
                 <button
                   type="submit"
                   className="cu-chat-send"
-                  aria-label={editingMessage ? 'Save edit' : 'Send message'}
+                  aria-label={
+                    editingMessage
+                      ? 'Save edit'
+                      : slowModeSeconds > 0 && remainingCooldownSeconds > 0
+                        ? 'Stack message in queue'
+                        : 'Send message'
+                  }
                   aria-busy={sending}
                   disabled={!canSend || sending}
                 >
@@ -786,14 +891,16 @@ export interface GroupChatPanelProps {
   onUnreadChange?: (count: number) => void;
   /** Called with the newest message whenever it changes, for the group list. */
   onLastMessage?: (message: ChatMessageDto) => void;
-  /** Called with the names of the members who are writing now. */
-  onTypingChange?: (names: string[]) => void;
+  /** Called with the members who are writing or recording now. */
+  onTypingChange?: (typers: readonly TypingParticipant[]) => void;
   attachItems?: readonly MenuItem[];
   searchOpen?: boolean;
   onCloseSearch?: () => void;
   createPollOpen?: boolean;
   onCloseCreatePoll?: () => void;
   canPin?: boolean;
+  canModerateDelete?: boolean;
+  canSendVoice?: boolean;
   conversationKind?: 'GROUP' | 'DIRECT';
   readOnlyReason?: string | null;
   emptyDescription?: string;
@@ -838,6 +945,8 @@ export function GroupChatPanel({
   createPollOpen = false,
   onCloseCreatePoll,
   canPin = false,
+  canModerateDelete = false,
+  canSendVoice = true,
   conversationKind = 'GROUP',
   readOnlyReason = null,
   emptyDescription,
@@ -859,6 +968,9 @@ export function GroupChatPanel({
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [rules, setRules] = useState<EffectiveChatRulesDto>(DEFAULT_CHAT_RULES);
+  const [chatAccess, setChatAccess] = useState<ChatAccessDto | null>(null);
+  const [queuedMessages, setQueuedMessages] = useState<SlowModeQueueDto[]>([]);
+  const [queueClockMs, setQueueClockMs] = useState(() => Date.now());
   const [paymentRule, setPaymentRule] = useState<PaymentRuleState>(null);
   const [status, setStatus] = useState<ChatSocketStatus>('connecting');
   const draftKey = `${currentUserId}:${groupId}`;
@@ -880,6 +992,8 @@ export function GroupChatPanel({
   const [reloadNonce, setReloadNonce] = useState(0);
 
   const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const mediaInputRef = useRef<HTMLInputElement | null>(null);
+  const videoInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const previewUrlsRef = useRef(new Set<string>());
@@ -929,8 +1043,31 @@ export function GroupChatPanel({
     }
   }
 
+  function stageMediaFiles(files: readonly File[]) {
+    const chosen: { kind: ChatAttachmentKind; file: File }[] = [];
+    let unsupported = false;
+    for (const file of files) {
+      if (PHOTO_TYPES.includes(file.type)) {
+        chosen.push({ kind: 'IMAGE', file });
+      } else if (videoMimeType({ kind: 'FILE', contentType: file.type, fileName: file.name })) {
+        chosen.push({ kind: 'FILE', file });
+      } else {
+        unsupported = true;
+      }
+    }
+    if (chosen.length > 0) stageFiles(chosen);
+    if (unsupported) {
+      setSendError('Only JPEG, PNG, WebP, GIF photos and MP4 or WebM videos can be sent with Photo / video.');
+    }
+  }
+
   const [reads, setReads] = useState<ReadPositions>(NO_READS);
-  const [typingIds, setTypingIds] = useState<readonly string[]>([]);
+  const [typingMembers, setTypingMembers] = useState<readonly { userId: string; activity: ChatTypingActivity }[]>([]);
+  const draftRef = useRef(draft);
+
+  useEffect(() => {
+    draftRef.current = draft;
+  }, [draft]);
 
   const logRef = useRef<HTMLDivElement | null>(null);
   const stickToBottomRef = useRef(true);
@@ -1052,8 +1189,21 @@ export function GroupChatPanel({
   };
 
   useEffect(() => {
-    onTypingChangeRef.current?.(typingIds.map((id) => namesById.get(id) ?? 'Someone'));
-  }, [typingIds, namesById]);
+    const typers: TypingParticipant[] = typingMembers.map(({ userId, activity }) => ({
+      name: namesById.get(userId) ?? 'Someone',
+      activity,
+    }));
+    onTypingChangeRef.current?.(typers);
+    emitGroupListEvent({ type: 'typing', groupId, typers });
+  }, [typingMembers, namesById, groupId]);
+
+  useEffect(
+    () => () => {
+      onTypingChangeRef.current?.([]);
+      emitGroupListEvent({ type: 'typing', groupId, typers: [] });
+    },
+    [groupId],
+  );
 
   const markRead = useCallback(
     (list: readonly ChatMessageDto[]) => {
@@ -1083,6 +1233,24 @@ export function GroupChatPanel({
     }
   }, [client]);
 
+  const refreshChatAccess = useCallback(async () => {
+    if (typeof client.getChatAccess !== 'function') return;
+    try {
+      const access = await client.getChatAccess(groupId);
+      setChatAccess(access);
+      setQueuedMessages(access.queuedMessages ?? []);
+      setQueueClockMs(Date.now());
+    } catch {
+      // Ignore if offline or stubbed in unit tests.
+    }
+  }, [client, groupId]);
+
+  useEffect(() => {
+    if (queuedMessages.length === 0 && !chatAccess?.nextAllowedAt) return;
+    const timer = window.setInterval(() => setQueueClockMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [queuedMessages.length, chatAccess?.nextAllowedAt]);
+
   // The newest page and the rules that apply to this user; again after a reconnect.
   useEffect(() => {
     let cancelled = false;
@@ -1093,6 +1261,7 @@ export function GroupChatPanel({
           client.listMessages(groupId, { limit: PAGE_SIZE }),
           isFlagOn('FEATURE_PIN_MESSAGE') ? client.listPinned(groupId).catch(() => []) : Promise.resolve([]),
           refreshRules(),
+          refreshChatAccess(),
         ]);
         if (cancelled) return;
         setMessages((previous) => mergeMessages(previous, history.items));
@@ -1162,7 +1331,9 @@ export function GroupChatPanel({
     const stopTyping = (userId: string) => {
       clearTimeout(typingTimers.get(userId));
       typingTimers.delete(userId);
-      setTypingIds((ids) => (ids.includes(userId) ? ids.filter((id) => id !== userId) : ids));
+      setTypingMembers((members) =>
+        members.some((item) => item.userId === userId) ? members.filter((item) => item.userId !== userId) : members,
+      );
     };
     const socket = new ChatSocket({
       groupId,
@@ -1195,14 +1366,28 @@ export function GroupChatPanel({
         }
       },
       onRead: ({ userId, lastReadAt }) => setReads((previous) => advanceRead(previous, userId, lastReadAt)),
-      onTyping: ({ userId }) => {
+      onTyping: ({ userId, activity, active }) => {
+        if (active === false) {
+          stopTyping(userId);
+          return;
+        }
+        const resolvedActivity: ChatTypingActivity = activity ?? 'typing';
         clearTimeout(typingTimers.get(userId));
         typingTimers.set(userId, setTimeout(() => stopTyping(userId), TYPING_SHOWN_MS));
-        setTypingIds((ids) => (ids.includes(userId) ? ids : [...ids, userId]));
+        setTypingMembers((members) => {
+          const existing = members.find((item) => item.userId === userId);
+          if (existing && existing.activity === resolvedActivity) return members;
+          return existing
+            ? members.map((item) => (item.userId === userId ? { userId, activity: resolvedActivity } : item))
+            : [...members, { userId, activity: resolvedActivity }];
+        });
       },
       onReaction: (event) => setMessages((previous) => applyReaction(previous, event)),
       onPollUpdated: (event) => setMessages((previous) => applyPollUpdate(previous, event, currentUserIdRef.current)),
       onCardsChanged: ({ cardType }) => refreshCards(cardType),
+      onQueueUpdated: () => {
+        void refreshChatAccess();
+      },
       onStatus: setStatus,
       onServerError: (message) => setLoadError(message),
       onResubscribed: () => {
@@ -1216,7 +1401,7 @@ export function GroupChatPanel({
       socketRef.current = null;
       socket.stop();
       typingTimers.forEach((timer) => clearTimeout(timer));
-      setTypingIds([]);
+      setTypingMembers([]);
     };
   }, [groupId, getSocketUrl, refreshCards]);
 
@@ -1243,7 +1428,7 @@ export function GroupChatPanel({
   useLayoutEffect(() => {
     const log = logRef.current;
     if (log && stickToBottomRef.current) log.scrollTop = log.scrollHeight;
-  }, [typingIds]);
+  }, [typingMembers]);
 
   useEffect(() => {
     const onVisible = () => {
@@ -1350,25 +1535,86 @@ export function GroupChatPanel({
   async function sendVoice({ file, durationMs }: VoiceClip, clientMessageId: string) {
     try {
       const uploaded = await client.uploadAttachment(groupId, file, 'VOICE');
-      const sent = await client.sendMessage(groupId, '', clientMessageId, replyingTo?.messageId, {
+      const att = {
         attachmentId: uploaded.attachmentId,
         kind: uploaded.kind,
         fileName: uploaded.fileName,
         contentType: uploaded.contentType,
         sizeBytes: uploaded.sizeBytes,
         durationMs,
-      });
+      };
+      if (shouldStackInSlowMode && typeof client.enqueueMessage === 'function') {
+        const queued = await client.enqueueMessage(groupId, '', replyingTo?.messageId, att);
+        setQueuedMessages((previous) => [...previous, queued]);
+        setReplyingTo(null);
+        void refreshChatAccess();
+        return;
+      }
+      let sent: ChatMessageDto;
+      try {
+        sent = await client.sendMessage(groupId, '', clientMessageId, replyingTo?.messageId, att);
+      } catch (innerErr) {
+        if (
+          innerErr instanceof ChatApiError &&
+          innerErr.status === 429 &&
+          innerErr.message.startsWith('Slow mode') &&
+          typeof client.enqueueMessage === 'function'
+        ) {
+          const queued = await client.enqueueMessage(groupId, '', replyingTo?.messageId, att);
+          setQueuedMessages((previous) => [...previous, queued]);
+          setReplyingTo(null);
+          void refreshChatAccess();
+          return;
+        }
+        throw innerErr;
+      }
       stickToBottomRef.current = true;
       setMessages((previous) => mergeMessages(previous, [sent]));
       setReplyingTo(null);
+      markSlowModeCooldownLocal();
     } catch (err) {
       if (err instanceof ChatApiError && err.status === 403) {
         await refreshRules();
+        await refreshChatAccess();
         onWriteForbidden?.();
       }
       throw err;
     }
   }
+
+  async function cancelQueued(queueId: string) {
+    try {
+      const updated = await client.cancelQueuedMessage(groupId, queueId);
+      setQueuedMessages(updated);
+      void refreshChatAccess();
+    } catch (err) {
+      setSendError(err instanceof Error ? err.message : 'Unable to cancel queued message.');
+    }
+  }
+
+  function markSlowModeCooldownLocal() {
+    if (!chatAccess || chatAccess.isOwner || chatAccess.slowModeSeconds <= 0) return;
+    const nextIso = new Date(Date.now() + chatAccess.slowModeSeconds * 1000).toISOString();
+    setChatAccess((prev) => (prev ? { ...prev, nextAllowedAt: nextIso, remainingSeconds: prev.slowModeSeconds } : prev));
+    setQueueClockMs(Date.now());
+  }
+
+  const remainingCooldownSeconds = useMemo(() => {
+    if (!chatAccess || chatAccess.isOwner || chatAccess.slowModeSeconds <= 0 || !chatAccess.nextAllowedAt) {
+      return 0;
+    }
+    const diffMs = Date.parse(chatAccess.nextAllowedAt) - queueClockMs;
+    return diffMs > 0 ? Math.ceil(diffMs / 1000) : 0;
+  }, [chatAccess, queueClockMs]);
+
+  const shouldStackInSlowMode =
+    conversationKind !== 'DIRECT' &&
+    Boolean(
+      chatAccess &&
+        !chatAccess.isOwner &&
+        chatAccess.slowModeSeconds > 0 &&
+        (remainingCooldownSeconds > 0 || queuedMessages.length > 0),
+    );
 
   async function send() {
     const check = checkDraft(draft, rules.maxMessageLength);
@@ -1404,22 +1650,51 @@ export function GroupChatPanel({
       setSending(true);
       setSendError(null);
       try {
+        let stackedActive = shouldStackInSlowMode;
         for (const item of staged) {
           const uploaded = await client.uploadAttachment(groupId, item.file, item.kind);
           const picture = await videoFramesRef.current.get(item.id);
           // Before the message, so nobody sees the video without it. A video also goes without a preview.
           if (picture) await client.uploadVideoPreview(uploaded.attachmentId, picture).catch(() => undefined);
-          const sent = await client.sendMessage(groupId, caption, crypto.randomUUID(), replyToId, {
+          const att = {
             attachmentId: uploaded.attachmentId,
             kind: uploaded.kind,
             fileName: uploaded.fileName,
             contentType: uploaded.contentType,
             sizeBytes: uploaded.sizeBytes,
-          });
-          stickToBottomRef.current = true;
-          setMessages((previous) => mergeMessages(previous, [sent]));
+          };
+          if (stackedActive && typeof client.enqueueMessage === 'function') {
+            const queued = await client.enqueueMessage(groupId, caption, replyToId, att);
+            setQueuedMessages((previous) => [...previous, queued]);
+            void refreshChatAccess();
+          } else {
+            try {
+              const sent = await client.sendMessage(groupId, caption, crypto.randomUUID(), replyToId, att);
+              stickToBottomRef.current = true;
+              setMessages((previous) => mergeMessages(previous, [sent]));
+              markSlowModeCooldownLocal();
+              if (chatAccess && !chatAccess.isOwner && chatAccess.slowModeSeconds > 0) {
+                stackedActive = true;
+              }
+            } catch (innerErr) {
+              if (
+                innerErr instanceof ChatApiError &&
+                innerErr.status === 429 &&
+                innerErr.message.startsWith('Slow mode') &&
+                typeof client.enqueueMessage === 'function'
+              ) {
+                const queued = await client.enqueueMessage(groupId, caption, replyToId, att);
+                setQueuedMessages((previous) => [...previous, queued]);
+                stackedActive = true;
+                void refreshChatAccess();
+              } else {
+                throw innerErr;
+              }
+            }
+          }
           setDraft('');
           setReplyingTo(null);
+          socketRef.current?.stopTyping();
           unstage(item);
           caption = '';
           replyToId = undefined;
@@ -1428,6 +1703,7 @@ export function GroupChatPanel({
         setSendError(err instanceof Error ? err.message : 'Unable to send the attachment.');
         if (err instanceof ChatApiError && err.status === 403) {
           await refreshRules();
+          await refreshChatAccess();
           onWriteForbidden?.();
         }
       } finally {
@@ -1436,6 +1712,28 @@ export function GroupChatPanel({
       return;
     }
     if (!check.ok) return;
+    if (shouldStackInSlowMode && typeof client.enqueueMessage === 'function') {
+      setSending(true);
+      setSendError(null);
+      try {
+        const queued = await client.enqueueMessage(groupId, check.body, replyingTo?.messageId);
+        setQueuedMessages((previous) => [...previous, queued]);
+        setDraft('');
+        setReplyingTo(null);
+        socketRef.current?.stopTyping();
+        void refreshChatAccess();
+      } catch (err) {
+        setSendError(err instanceof Error ? err.message : 'Unable to queue the message.');
+        if (err instanceof ChatApiError && err.status === 403) {
+          await refreshRules();
+          await refreshChatAccess();
+          onWriteForbidden?.();
+        }
+      } finally {
+        setSending(false);
+      }
+      return;
+    }
     // A retry of the same text after a failure reuses its ID, so it is never stored twice.
     const pending =
       pendingSendRef.current?.body === check.body && pendingSendRef.current.replyToId === replyingTo?.messageId
@@ -1449,13 +1747,36 @@ export function GroupChatPanel({
       pendingSendRef.current = null;
       stickToBottomRef.current = true;
       setMessages((previous) => mergeMessages(previous, [sent]));
+      markSlowModeCooldownLocal();
       setDraft('');
       setReplyingTo(null);
+      socketRef.current?.stopTyping();
     } catch (err) {
+      if (
+        err instanceof ChatApiError &&
+        err.status === 429 &&
+        err.message.startsWith('Slow mode') &&
+        typeof client.enqueueMessage === 'function'
+      ) {
+        try {
+          const queued = await client.enqueueMessage(groupId, pending.body, pending.replyToId);
+          pendingSendRef.current = null;
+          setQueuedMessages((previous) => [...previous, queued]);
+          setDraft('');
+          setReplyingTo(null);
+          socketRef.current?.stopTyping();
+          void refreshChatAccess();
+          return;
+        } catch (queueErr) {
+          setSendError(queueErr instanceof Error ? queueErr.message : 'Unable to queue the message.');
+          return;
+        }
+      }
       setSendError(err instanceof Error ? err.message : 'Unable to send the message.');
       // Refused: chat may have just been turned off, so show it as read only right away.
       if (err instanceof ChatApiError && err.status === 403) {
         await refreshRules();
+        await refreshChatAccess();
         onWriteForbidden?.();
       }
     } finally {
@@ -1573,26 +1894,74 @@ export function GroupChatPanel({
     }
   }
 
+  const accessReadOnlyReason = useMemo(() => {
+    if (readOnlyReason?.trim()) return readOnlyReason.trim();
+    if (!chatAccess || conversationKind === 'DIRECT' || chatAccess.isOwner) return null;
+    if (chatAccess.frozen) return 'This group is frozen and read-only.';
+    if (chatAccess.chatMuted) {
+      return chatAccess.mutedUntil
+        ? `You are muted in this chat until ${new Date(chatAccess.mutedUntil).toLocaleString()}.`
+        : 'You are muted from sending messages in this group.';
+    }
+    if (chatAccess.sendMessagesMode === 'OWNER_ONLY') {
+      return 'Only the group owner can send messages in this group.';
+    }
+    return null;
+  }, [readOnlyReason, chatAccess, conversationKind]);
+
   const rulesWritable =
     rules.chatEnabled && (conversationKind !== 'DIRECT' || rules.directMessagesEnabled !== false);
-  const canWrite = rulesWritable && !readOnlyReason;
-  const voice = useVoiceRecorder({ enabled: canWrite, send: sendVoice, onError: setSendError });
+  const canWrite = rulesWritable && !accessReadOnlyReason;
+  const canVotePoll = rulesWritable && !chatAccess?.chatMuted && !chatAccess?.frozen;
+  const liveMediaAllowed = !chatAccess || conversationKind === 'DIRECT' || chatAccess.isOwner || chatAccess.allowMemberMedia;
+  const liveFilesAllowed = !chatAccess || conversationKind === 'DIRECT' || chatAccess.isOwner || chatAccess.allowMemberFiles;
+  const liveVoiceAllowed = !chatAccess || conversationKind === 'DIRECT' || chatAccess.isOwner || chatAccess.allowMemberVoice;
+  const livePollsAllowed = !chatAccess || conversationKind === 'DIRECT' || chatAccess.isOwner || chatAccess.allowMemberPolls;
+  const effectiveAttachItems = useMemo(() => {
+    if (!attachItems) return undefined;
+    return attachItems.filter((item) => {
+      if (item.id === 'chat-media' || item.id === 'chat-photo' || item.id === 'chat-video') return liveMediaAllowed;
+      if (item.id === 'file') return liveFilesAllowed;
+      if (item.id === 'poll') return livePollsAllowed;
+      return true;
+    });
+  }, [attachItems, liveMediaAllowed, liveFilesAllowed, livePollsAllowed]);
+  const effectiveCanSendVoice = canSendVoice && liveVoiceAllowed;
+  const voice = useVoiceRecorder({ enabled: canWrite && effectiveCanSendVoice, send: sendVoice, onError: setSendError });
 
-  const offered = (id: string) => Boolean(attachItems?.some((item) => item.id === id && !item.soon));
-  const takesPhotos = offered('chat-photo');
+  useEffect(() => {
+    if (!canWrite || !isFlagOn('FEATURE_TYPING_INDICATOR')) return undefined;
+    if (voice.phase !== 'starting' && voice.phase !== 'recording') return undefined;
+    socketRef.current?.typing(Date.now(), 'recording');
+    const timer = window.setInterval(() => {
+      socketRef.current?.typing(Date.now(), 'recording');
+    }, TYPING_INTERVAL_MS);
+    return () => {
+      window.clearInterval(timer);
+      if (draftRef.current.trim()) socketRef.current?.typing(Date.now(), 'typing');
+      else socketRef.current?.stopTyping();
+    };
+  }, [voice.phase, canWrite]);
+
+  const offered = (id: string) => Boolean(effectiveAttachItems?.some((item) => item.id === id && !item.soon));
+  const takesMedia = offered('chat-media');
+  const takesPhotos = offered('chat-photo') || takesMedia;
   const takesFiles = offered('file');
+  const takesVideos = offered('chat-video') || takesMedia;
   const panelRef = useRef<HTMLDivElement | null>(null);
   const dropping = useFileDrop(
     panelRef,
-    canWrite && !sending && !editingMessage && voice.phase === 'idle' && (takesPhotos || takesFiles),
+    canWrite && !sending && !editingMessage && voice.phase === 'idle' && (takesPhotos || takesFiles || takesVideos),
     ({ files, folders }) => {
       const chosen = files.flatMap((file): { kind: ChatAttachmentKind; file: File }[] => {
-        if (takesPhotos && PHOTO_TYPES.includes(file.type)) return [{ kind: 'IMAGE', file }];
+        const isVideo = videoMimeType({ kind: 'FILE', contentType: file.type, fileName: file.name });
+        if (PHOTO_TYPES.includes(file.type)) return takesPhotos ? [{ kind: 'IMAGE', file }] : [];
+        if (isVideo) return takesVideos ? [{ kind: 'FILE', file }] : [];
         return takesFiles ? [{ kind: 'FILE', file }] : [];
       });
       stageFiles(chosen);
       if (folders) setSendError('Folders cannot be sent. Drop the files inside instead.');
-      else if (chosen.length < files.length) setSendError('Only photos can be sent here.');
+      else if (chosen.length < files.length) setSendError('Some selected file types are currently disabled by group permissions.');
     },
   );
 
@@ -1620,6 +1989,18 @@ export function GroupChatPanel({
         />
       )}
       <input
+        ref={mediaInputRef}
+        type="file"
+        multiple
+        accept={[...PHOTO_TYPES, 'video/mp4', 'video/webm', '.mp4', '.webm'].join(',')}
+        className="cu-sr-only"
+        aria-label="Choose a photo or video to send in chat"
+        onChange={(event) => {
+          stageMediaFiles([...(event.target.files ?? [])]);
+          event.target.value = '';
+        }}
+      />
+      <input
         ref={photoInputRef}
         type="file"
         accept={PHOTO_TYPES.join(',')}
@@ -1627,6 +2008,17 @@ export function GroupChatPanel({
         aria-label="Choose a photo to send in chat"
         onChange={(event) => {
           stageFiles([...(event.target.files ?? [])].map((file) => ({ kind: 'IMAGE', file })));
+          event.target.value = '';
+        }}
+      />
+      <input
+        ref={videoInputRef}
+        type="file"
+        accept="video/mp4,video/webm,.mp4,.webm"
+        className="cu-sr-only"
+        aria-label="Choose a video to send in chat"
+        onChange={(event) => {
+          stageFiles([...(event.target.files ?? [])].map((file) => ({ kind: 'FILE', file })));
           event.target.value = '';
         }}
       />
@@ -1649,7 +2041,9 @@ export function GroupChatPanel({
           if (item) unstage(item);
         }}
         onPickAttachment={(kind) => {
-          if (kind === 'IMAGE') photoInputRef.current?.click();
+          if (kind === 'MEDIA') mediaInputRef.current?.click();
+          else if (kind === 'IMAGE') photoInputRef.current?.click();
+          else if (kind === 'VIDEO') videoInputRef.current?.click();
           else fileInputRef.current?.click();
         }}
         onLogScroll={(event) => {
@@ -1661,7 +2055,7 @@ export function GroupChatPanel({
           scrollTopRef.current = log.scrollTop;
           setScrolledUp(fromBottom > 300);
         }}
-        attachItems={attachItems}
+        attachItems={effectiveAttachItems}
         highlightedId={foundId}
         scrolledUp={scrolledUp}
         onJumpToNewest={jumpToNewest}
@@ -1691,7 +2085,11 @@ export function GroupChatPanel({
         }}
         typing={
           isFlagOn('FEATURE_TYPING_INDICATOR')
-            ? typingIds.map((userId) => ({ userId, name: namesById.get(userId) ?? 'Someone' }))
+            ? typingMembers.map(({ userId, activity }) => ({
+                userId,
+                name: namesById.get(userId) ?? 'Someone',
+                activity,
+              }))
             : undefined
         }
         onForward={isFlagOn('FEATURE_FORWARD_MESSAGE') ? setForwardTarget : undefined}
@@ -1704,14 +2102,22 @@ export function GroupChatPanel({
             : undefined
         }
         onVotePoll={
-          (conversationKind !== 'DIRECT' || isFlagOn('FEATURE_DIRECT_CARDS')) && isFlagOn('FEATURE_POLLS') && canWrite
+          (conversationKind !== 'DIRECT' || isFlagOn('FEATURE_DIRECT_CARDS')) && isFlagOn('FEATURE_POLLS') && canVotePoll
             ? (message, optionId) => void votePoll(message, optionId)
             : undefined
         }
         cardHost={cardHost}
         onOpenQuote={jumpToMessage}
         conversationKind={conversationKind}
-        readOnlyReason={readOnlyReason}
+        readOnlyReason={accessReadOnlyReason}
+        canModerateDelete={canModerateDelete || Boolean(chatAccess?.isOwner)}
+        canVotePoll={canVotePoll}
+        canSendVoice={effectiveCanSendVoice}
+        slowModeSeconds={chatAccess && !chatAccess.isOwner ? chatAccess.slowModeSeconds : 0}
+        remainingCooldownSeconds={remainingCooldownSeconds}
+        queuedMessages={queuedMessages}
+        onCancelQueued={(queueId) => void cancelQueued(queueId)}
+        queueClockMs={queueClockMs}
         emptyDescription={emptyDescription}
         messages={messages}
         namesById={namesById}
@@ -1729,7 +2135,10 @@ export function GroupChatPanel({
         onLoadOlder={() => void loadOlder()}
         onDraftChange={(text) => {
           setDraft(text);
-          if (canWrite && text.trim() && isFlagOn('FEATURE_TYPING_INDICATOR')) socketRef.current?.typing();
+          if (canWrite && isFlagOn('FEATURE_TYPING_INDICATOR')) {
+            if (text.trim()) socketRef.current?.typing(Date.now(), 'typing');
+            else if (voice.phase === 'idle') socketRef.current?.stopTyping();
+          }
         }}
         onSend={() => void send()}
         onDelete={setConfirmDelete}

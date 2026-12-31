@@ -1,8 +1,26 @@
 import type { ApiErrorPayload } from '../../shared/auth/index.ts';
 
 export type GroupRole = 'OWNER' | 'ADMIN' | 'MEMBER';
+export type GroupAccessMode = 'EVERYONE' | 'OWNER_ONLY';
+export type SlowModeSeconds = 0 | 5 | 15 | 30 | 60 | 300;
 export type InviteChannel = 'LINK' | 'EMAIL' | 'PHONE';
 export type InviteStatus = 'PENDING' | 'ACCEPTED' | 'DECLINED' | 'REVOKED' | 'EXPIRED';
+export type GroupJoinRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+
+export interface GroupPermissionsDto {
+  groupId: string;
+  sendMessagesMode: GroupAccessMode;
+  editInfoMode: GroupAccessMode;
+  inviteMembersMode: GroupAccessMode;
+  approveNewMembers: boolean;
+  allowMemberMedia: boolean;
+  allowMemberFiles: boolean;
+  allowMemberVoice: boolean;
+  allowMemberPolls: boolean;
+  slowModeSeconds: SlowModeSeconds;
+}
+
+export type UpdateGroupPermissionsRequest = Partial<Omit<GroupPermissionsDto, 'groupId'>>;
 
 export interface GroupDto {
   id: string;
@@ -13,6 +31,8 @@ export interface GroupDto {
   memberCount: number;
   createdAt: string;
   updatedAt: string;
+  avatarUrl?: string | null;
+  permissions?: GroupPermissionsDto;
 }
 
 /** How you keep a group in your own list; the other members do not see it. */
@@ -32,6 +52,34 @@ export interface GroupMemberDto {
   /** Address of the member's profile photo; absent without one. */
   avatarUrl?: string | null;
   joinedAt?: string | null;
+  chatMuted?: boolean;
+  chatMutedUntil?: string | null;
+}
+
+export interface GroupBanDto {
+  groupId: string;
+  userId: string;
+  bannedBy: string;
+  reason?: string | null;
+  createdAt: string;
+  displayName?: string | null;
+  avatarUrl?: string | null;
+}
+
+export interface GroupJoinRequestDto {
+  id: string;
+  groupId: string;
+  userId: string;
+  inviteId?: string | null;
+  status: GroupJoinRequestStatus;
+  createdAt: string;
+  displayName?: string | null;
+  avatarUrl?: string | null;
+}
+
+export interface MuteMemberRequest {
+  durationSeconds?: number | null;
+  permanent?: boolean;
 }
 
 export interface ContactDto {
@@ -80,6 +128,7 @@ export interface InviteDto {
   status: InviteStatus;
   expiresAt: string;
   createdAt: string;
+  pendingApproval?: boolean;
 }
 
 export interface InvitePreviewDto {

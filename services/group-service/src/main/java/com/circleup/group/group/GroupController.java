@@ -127,6 +127,23 @@ public class GroupController {
         return groupService.updateGroup(groupId, request, requireActorId(currentUser));
     }
 
+    @PutMapping("/{groupId}/avatar")
+    public GroupResponse updateGroupAvatar(
+            @PathVariable UUID groupId,
+            @Valid @RequestBody UpdateGroupAvatarRequest request,
+            @AuthenticationPrincipal CurrentUser currentUser
+    ) {
+        return groupService.updateGroupAvatar(groupId, request, requireActorId(currentUser));
+    }
+
+    @DeleteMapping("/{groupId}/avatar")
+    public GroupResponse deleteGroupAvatar(
+            @PathVariable UUID groupId,
+            @AuthenticationPrincipal CurrentUser currentUser
+    ) {
+        return groupService.updateGroupAvatar(groupId, new UpdateGroupAvatarRequest(null), requireActorId(currentUser));
+    }
+
     @DeleteMapping("/{groupId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteGroup(

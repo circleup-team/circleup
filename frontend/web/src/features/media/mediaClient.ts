@@ -33,12 +33,12 @@ export function createMediaClient(authorizedFetch: AuthorizedFetch, apiBaseUrl: 
   const base = resolveV1Base(apiBaseUrl);
 
   return {
-    async listAlbums(groupId: string): Promise<{ items: AlbumDto[]; total: number }> {
+    async listFolders(groupId: string): Promise<{ items: AlbumDto[]; total: number }> {
       const res = await authorizedFetch(`${base}/groups/${encodeURIComponent(groupId)}/albums`);
-      return parseJsonOrThrow(res, 'Failed to load albums.');
+      return parseJsonOrThrow(res, 'Failed to load folders.');
     },
 
-    async createAlbum(
+    async createFolder(
       groupId: string,
       payload: { name: string; description?: string | null },
     ): Promise<AlbumDto> {
@@ -47,7 +47,7 @@ export function createMediaClient(authorizedFetch: AuthorizedFetch, apiBaseUrl: 
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      return parseJsonOrThrow(res, 'Failed to create album.');
+      return parseJsonOrThrow(res, 'Failed to create folder.');
     },
 
     async getStorageUsage(groupId: string): Promise<StorageUsageDto> {
@@ -55,8 +55,8 @@ export function createMediaClient(authorizedFetch: AuthorizedFetch, apiBaseUrl: 
       return parseJsonOrThrow(res, 'Failed to load storage usage.');
     },
 
-    async listAlbumPhotos(albumId: string): Promise<{ items: PhotoDto[]; total: number }> {
-      const res = await authorizedFetch(`${base}/albums/${encodeURIComponent(albumId)}/photos`);
+    async listFolderPhotos(folderId: string): Promise<{ items: PhotoDto[]; total: number }> {
+      const res = await authorizedFetch(`${base}/albums/${encodeURIComponent(folderId)}/photos`);
       return parseJsonOrThrow(res, 'Failed to load photos.');
     },
 
@@ -77,7 +77,7 @@ export function createMediaClient(authorizedFetch: AuthorizedFetch, apiBaseUrl: 
 
     async confirmUpload(
       groupId: string,
-      payload: { albumId: string; objectKey: string; contentType: string },
+      payload: { albumId: string; objectKey: string; contentType: string; fileName?: string },
     ): Promise<PhotoDto> {
       const res = await authorizedFetch(
         `${base}/groups/${encodeURIComponent(groupId)}/photos/confirm`,
@@ -111,11 +111,12 @@ export function uploadFileWithProgress(
   uploadUrl: string,
   file: File,
   onProgress: (percent: number) => void,
+  contentType?: string,
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('PUT', uploadUrl);
-    xhr.setRequestHeader('Content-Type', file.type);
+    xhr.setRequestHeader('Content-Type', contentType || file.type || 'application/octet-stream');
 
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable && event.total > 0) {

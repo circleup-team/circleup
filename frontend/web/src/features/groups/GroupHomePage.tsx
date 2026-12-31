@@ -5,6 +5,7 @@ import {
   Button,
   Card,
   EmptyState,
+  Input,
   Modal,
   Table,
   useToast,
@@ -14,16 +15,22 @@ import {
 import { useOptionalRouter } from '../../app/routerContext.ts';
 import { useAuth } from '../../shared/auth/index.ts';
 import { isFlagOn } from '../../shared/flags/index.ts';
-import { MemberPhotosContext, memberPhotos } from '../../shared/photos/index.ts';
+import {
+  deleteGroupPhoto,
+  MemberPhotosContext,
+  memberPhotos,
+  photoProblem,
+  uploadGroupPhoto,
+} from '../../shared/photos/index.ts';
 import { MemberProfileModal, type ProfileSubject } from '../blocks/index.ts';
 import { GroupMap } from '../location/GroupMap.tsx';
 import { LiveShareBar, LocationModal } from '../location/LocationModal.tsx';
-import { CreateAlbumModal } from '../media/CreateAlbumModal.tsx';
+import { CreateFolderModal } from '../media/CreateFolderModal.tsx';
 import { useGroupCall } from '../calls/useGroupCall.ts';
 import { GroupExpensesPanel } from '../expenses/GroupExpensesPanel.tsx';
 import { GroupPaymentsPanel } from '../payments/GroupPaymentsPanel.tsx';
 import { GroupEventsPanel } from '../events/GroupEventsPanel.tsx';
-import { typingLabel } from '../chat/chatLogic.ts';
+import { typingLabel, type TypingParticipant } from '../chat/chatLogic.ts';
 import { membersLabel, presenceLabel } from '../chat/presence.ts';
 import { useGroupPresence } from '../chat/useGroupPresence.ts';
 import { GroupChatPanel } from '../chat/GroupChatPanel.tsx';
@@ -34,12 +41,20 @@ import { directChatPath } from '../chat/directChatNavigation.ts';
 import { GroupFormModal } from './GroupFormModal.tsx';
 import { GroupHeader, SectionHeader } from './GroupHeader.tsx';
 import { GroupInfoPanel } from './GroupInfoPanel.tsx';
+import { GroupPermissionsModal } from './GroupPermissionsModal.tsx';
+import { defaultGroupPermissions } from './groupPermissions.ts';
 import { emitGroupListEvent } from './groupListEvents.ts';
 import { createGroupsClient } from './groupsClient.ts';
 import { groupTabPath, type GroupTabId } from './groupTabs.ts';
 import { useGroupSettings } from './useGroupSettings.ts';
 import { InviteSheetModal } from './InviteSheetModal.tsx';
-import type { GroupDto, GroupMemberDto, InviteDto } from './types.ts';
+import type {
+  GroupBanDto,
+  GroupDto,
+  GroupJoinRequestDto,
+  GroupMemberDto,
+  InviteDto,
+} from './types.ts';
 import { buildInviteShareUrl, formatApiErrorMessage } from './validation.ts';
 import './groups.css';
 import './groupPage.css';
@@ -52,8 +67,12 @@ export interface GroupHomePageProps {
   /** What of the group is open; the route says it. */
   tab?: GroupTabId;
   onTabChange?: (tab: GroupTabId) => void;
-  /** Opens the group's photo albums. */
+  /** Opens the group's shared chat photos. */
   onOpenPhotos: () => void;
+  /** Opens the group's shared chat videos. */
+  onOpenVideos: () => void;
+  /** Opens the group's photo folders. */
+  onOpenFolders: () => void;
 }
 
 const SECTION_TITLES: Record<Exclude<GroupTabId, 'overview' | 'chat' | 'info'>, string> = {
@@ -87,6 +106,8 @@ export function GroupHomePage({
   tab: activeTab = 'overview',
   onTabChange,
   onOpenPhotos,
+  onOpenVideos,
+  onOpenFolders,
 }: GroupHomePageProps) {
   const { authorizedFetch, apiBaseUrl, user } = useAuth();
   const { showToast } = useToast();
@@ -112,21 +133,30 @@ export function GroupHomePage({
   const [searchOpen, setSearchOpen] = useState(false);
   const presence = useGroupPresence(groupId);
   const groupCall = useGroupCall(groupId);
-  const [typingNames, setTypingNames] = useState<string[]>([]);
+  const [typingTypers, setTypingTypers] = useState<readonly TypingParticipant[]>([]);
+  const typingStatus = typingLabel(typingTypers);
   // The paperclip's form that is open over the chat.
   const [form, setForm] = useState<ChatForm | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
+  const [photoBusy, setPhotoBusy] = useState(false);
 
   const [editOpen, setEditOpen] = useState(false);
+  const [permissionsOpen, setPermissionsOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
-  const [createAlbumOpen, setCreateAlbumOpen] = useState(false);
+  const [createFolderOpen, setCreateFolderOpen] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false);
   const [confirmTransferTarget, setConfirmTransferTarget] = useState<string | null>(null);
   const [confirmRemoveTarget, setConfirmRemoveTarget] = useState<string | null>(null);
+  const [muteTarget, setMuteTarget] = useState<GroupMemberDto | null>(null);
+  const [muteDurationChoice, setMuteDurationChoice] = useState<string>('3600');
+  const [confirmBanTarget, setConfirmBanTarget] = useState<{ userId: string; reason: string } | null>(null);
+  const [bans, setBans] = useState<GroupBanDto[]>([]);
+  const [joinRequests, setJoinRequests] = useState<GroupJoinRequestDto[]>([]);
+  const [chatAccessRefreshNonce, setChatAccessRefreshNonce] = useState(0);
   const [selectedMember, setSelectedMember] = useState<GroupMemberDto | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
 
@@ -146,10 +176,13 @@ export function GroupHomePage({
         setMembers(loadedMembers);
         setError(null);
 
-        const myRole = loadedMembers.find((member) => member.userId === currentUserId)?.role;
+        const isLoadedOwner = Boolean(currentUserId && currentUserId === loadedGroup.ownerId);
+        const isLoadedMember = Boolean(
+          currentUserId && loadedMembers.some((member) => member.userId === currentUserId),
+        );
         const canViewInvites =
-          Boolean(currentUserId) &&
-          (currentUserId === loadedGroup.ownerId || myRole === 'OWNER' || myRole === 'ADMIN');
+          isLoadedOwner ||
+          (isLoadedMember && loadedGroup.permissions?.inviteMembersMode === 'EVERYONE');
 
         if (canViewInvites) {
           try {
@@ -167,6 +200,20 @@ export function GroupHomePage({
         } else {
           setInvites([]);
           setInvitesError(null);
+        }
+
+        if (isLoadedOwner) {
+          const [loadedBans, loadedRequests] = await Promise.all([
+            client.listBans(groupId).catch(() => []),
+            client.listJoinRequests(groupId).catch(() => []),
+          ]);
+          if (!cancelled) {
+            setBans(loadedBans);
+            setJoinRequests(loadedRequests);
+          }
+        } else {
+          setBans([]);
+          setJoinRequests([]);
         }
       } catch (err) {
         // Services name a personal chat where they name a group, so a notification can lead here.
@@ -194,9 +241,22 @@ export function GroupHomePage({
     onTabChange?.(tab);
   }
 
-  function backTo(tab: GroupTabId) {
-    if (router) router.back(groupTabPath(groupId, tab));
-    else onTabChange?.(tab);
+  function backToChat() {
+    const chatPath = groupTabPath(groupId, 'chat');
+    const overviewPath = groupTabPath(groupId, 'overview');
+    if (router) {
+      router.back(chatPath, {
+        onlyIfFrom: (from) => from === chatPath || from === overviewPath || from === '/groups',
+      });
+    } else {
+      onTabChange?.('chat');
+    }
+  }
+
+  function backToInfo() {
+    const infoPath = groupTabPath(groupId, 'info');
+    if (router) router.back(infoPath, { onlyIfFrom: infoPath });
+    else onTabChange?.('info');
   }
 
   function refreshGroupData() {
@@ -240,7 +300,10 @@ export function GroupHomePage({
   const photos = useMemo(() => memberPhotos(effectiveMembers), [effectiveMembers]);
 
   const myMembership = effectiveMembers.find((member) => member.userId === user?.id);
-  const canManageInvites = isOwner || myMembership?.role === 'ADMIN';
+  const effectivePermissions = group?.permissions ?? defaultGroupPermissions(groupId);
+  const isMember = Boolean(myMembership);
+  const canEditGroupInfo = isOwner || (isMember && effectivePermissions.editInfoMode === 'EVERYONE');
+  const canManageInvites = isOwner || (isMember && effectivePermissions.inviteMembersMode === 'EVERYONE');
 
   async function handleDeleteGroup() {
     if (!group) return;
@@ -302,6 +365,132 @@ export function GroupHomePage({
       setActionError(formatApiErrorMessage(err, 'Unable to transfer ownership.'));
     } finally {
       setActionBusy(false);
+    }
+  }
+
+  async function handleMuteMember() {
+    if (!muteTarget) return;
+    setActionBusy(true);
+    setActionError(null);
+    try {
+      const permanent = muteDurationChoice === 'PERMANENT';
+      const durationSeconds = permanent ? undefined : Number(muteDurationChoice);
+      await client.muteMember(groupId, muteTarget.userId, permanent ? { permanent: true } : { durationSeconds });
+      setMuteTarget(null);
+      setChatAccessRefreshNonce((n) => n + 1);
+      refreshGroupData();
+    } catch (err) {
+      setMuteTarget(null);
+      setActionError(formatApiErrorMessage(err, 'Unable to mute member.'));
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  async function handleUnmuteMember(targetUserId: string) {
+    setActionBusy(true);
+    setActionError(null);
+    try {
+      await client.unmuteMember(groupId, targetUserId);
+      setChatAccessRefreshNonce((n) => n + 1);
+      refreshGroupData();
+    } catch (err) {
+      setActionError(formatApiErrorMessage(err, 'Unable to unmute member.'));
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  async function handleBanMember() {
+    if (!confirmBanTarget) return;
+    setActionBusy(true);
+    setActionError(null);
+    try {
+      await client.banMember(groupId, confirmBanTarget.userId, confirmBanTarget.reason);
+      setConfirmBanTarget(null);
+      setChatAccessRefreshNonce((n) => n + 1);
+      refreshGroupData();
+    } catch (err) {
+      setConfirmBanTarget(null);
+      setActionError(formatApiErrorMessage(err, 'Unable to ban member.'));
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  async function handleUnbanMember(targetUserId: string) {
+    setActionBusy(true);
+    setActionError(null);
+    try {
+      await client.unbanMember(groupId, targetUserId);
+      refreshGroupData();
+    } catch (err) {
+      setActionError(formatApiErrorMessage(err, 'Unable to unban member.'));
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  async function handleApproveJoinRequest(requestId: string) {
+    setActionBusy(true);
+    setActionError(null);
+    try {
+      await client.approveJoinRequest(groupId, requestId);
+      refreshGroupData();
+    } catch (err) {
+      setActionError(formatApiErrorMessage(err, 'Unable to approve join request.'));
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  async function handleRejectJoinRequest(requestId: string) {
+    setActionBusy(true);
+    setActionError(null);
+    try {
+      await client.rejectJoinRequest(groupId, requestId);
+      refreshGroupData();
+    } catch (err) {
+      setActionError(formatApiErrorMessage(err, 'Unable to reject join request.'));
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  async function handleChangeGroupPhoto(file: File) {
+    if (!group || photoBusy) return;
+    const problem = photoProblem(file);
+    if (problem) {
+      setActionError(problem);
+      return;
+    }
+    setActionError(null);
+    setPhotoBusy(true);
+    try {
+      const avatarUrl = await uploadGroupPhoto(group.id, file, apiBaseUrl, authorizedFetch);
+      const updated = await client.updateGroupAvatar(group.id, avatarUrl);
+      setGroup(updated);
+      emitGroupListEvent({ type: 'groups-changed' });
+    } catch (err) {
+      setActionError(formatApiErrorMessage(err, 'Could not update the group photo.'));
+    } finally {
+      setPhotoBusy(false);
+    }
+  }
+
+  async function handleRemoveGroupPhoto() {
+    if (!group || photoBusy) return;
+    setActionError(null);
+    setPhotoBusy(true);
+    try {
+      await deleteGroupPhoto(group.id, authorizedFetch);
+      const updated = await client.deleteGroupAvatar(group.id);
+      setGroup(updated);
+      emitGroupListEvent({ type: 'groups-changed' });
+    } catch (err) {
+      setActionError(formatApiErrorMessage(err, 'Could not remove the group photo.'));
+    } finally {
+      setPhotoBusy(false);
     }
   }
 
@@ -446,7 +635,7 @@ export function GroupHomePage({
           <Button variant="secondary" size="sm" onClick={() => void handleCopyInviteLink(row.token)}>
             Copy link
           </Button>
-          {row.status === 'PENDING' && (
+          {row.status === 'PENDING' && (isOwner || row.invitedBy === user?.id) && (
             <Button
               variant="danger"
               size="sm"
@@ -463,15 +652,27 @@ export function GroupHomePage({
 
   const chatShown = activeTab === 'chat' || activeTab === 'overview' || infoOpen || (activeTab === 'events' && !onOpenEvent);
 
+  const canMemberMedia = isOwner || !isMember || effectivePermissions.allowMemberMedia;
+  const canMemberFiles = isOwner || !isMember || effectivePermissions.allowMemberFiles;
+  const canMemberVoice = isOwner || !isMember || effectivePermissions.allowMemberVoice;
+  const canMemberPolls = isOwner || !isMember || effectivePermissions.allowMemberPolls;
+  const chatPhotosEnabled = isFlagOn('FEATURE_CHAT_PHOTOS') && canMemberMedia;
+  const chatVideoEnabled = isFlagOn('FEATURE_CHAT_FILES') && canMemberMedia;
+  const chatFilesEnabled = isFlagOn('FEATURE_CHAT_FILES') && canMemberFiles;
   const attachItems: MenuItem[] = [
-    ...(isFlagOn('FEATURE_CHAT_PHOTOS') ? [{ id: 'chat-photo', label: 'Photo in chat', icon: 'image' as const }] : []),
-    ...(isFlagOn('FEATURE_CHAT_FILES') ? [{ id: 'file', label: 'File', icon: 'file' as const }] : []),
+    ...(chatPhotosEnabled && chatVideoEnabled
+      ? [{ id: 'chat-media', label: 'Photo / video', icon: 'image' as const }]
+      : [
+          ...(chatPhotosEnabled ? [{ id: 'chat-photo', label: 'Photo in chat', icon: 'image' as const }] : []),
+          ...(chatVideoEnabled ? [{ id: 'chat-video', label: 'Video in chat', icon: 'video' as const }] : []),
+        ]),
+    ...(chatFilesEnabled ? [{ id: 'file', label: 'File', icon: 'file' as const }] : []),
     { id: 'location', label: 'Location', icon: 'pin', onSelect: () => setLocationModalOpen(true) },
     ...chatFormItems(setForm),
-    ...(isFlagOn('FEATURE_POLLS')
+    ...(isFlagOn('FEATURE_POLLS') && canMemberPolls
       ? [{ id: 'poll', label: 'Poll or checklist', icon: 'poll' as const, onSelect: () => setPollModalOpen(true) }]
       : []),
-    { id: 'album', label: 'Create album', icon: 'archive', onSelect: () => setCreateAlbumOpen(true) },
+    { id: 'folder', label: 'Create folder', icon: 'archive', onSelect: () => setCreateFolderOpen(true) },
   ];
 
   const invitesPanel = canManageInvites ? (
@@ -536,7 +737,7 @@ export function GroupHomePage({
                     >
                       Copy link
                     </Button>
-                    {row.status === 'PENDING' && (
+                    {row.status === 'PENDING' && (isOwner || row.invitedBy === user?.id) && (
                       <Button
                         variant="danger"
                         size="sm"
@@ -554,8 +755,8 @@ export function GroupHomePage({
         </div>
       ) : (
         <EmptyState
-          title="Owner or admin required"
-          description="Only group owners and admins can view and manage group invites."
+          title="Owner only"
+          description="Only the group owner can view and manage group invites."
         />
       );
 
@@ -570,7 +771,7 @@ export function GroupHomePage({
       case 'payments':
         return <GroupPaymentsPanel groupId={open.id} members={effectiveMembers} currentUserId={user?.id} />;
       case 'map':
-        return open.id === groupId ? <GroupMap groupId={open.id} groupName={open.name} canDeletePins={canManageInvites} /> : null;
+        return open.id === groupId ? <GroupMap groupId={open.id} groupName={open.name} canDeletePins={isOwner} /> : null;
       case 'invites':
         return invitesPanel;
       default:
@@ -593,12 +794,12 @@ export function GroupHomePage({
           <GroupHeader
             id={group.id}
             name={group.name}
-            status={
-              typingLabel(typingNames) ?? membersLabel(group.memberCount, presence)
-            }
+            avatarUrl={group.avatarUrl}
+            status={typingStatus ?? membersLabel(group.memberCount, presence)}
+            typing={Boolean(typingStatus)}
             infoOpen={infoOpen}
             onBack={onBackToGroups}
-            onToggleInfo={() => (infoOpen ? backTo('chat') : openTab('info'))}
+            onToggleInfo={() => (infoOpen ? backToChat() : openTab('info'))}
             onSearch={() => setSearchOpen((open) => !open)}
             call={groupCall}
             callPicker={groupCall?.picker}
@@ -607,7 +808,7 @@ export function GroupHomePage({
           <SectionHeader
             title={SECTION_TITLES[activeTab as keyof typeof SECTION_TITLES]}
             groupName={group.name}
-            onBack={() => backTo('info')}
+            onBack={backToInfo}
           />
         )}
 
@@ -626,16 +827,18 @@ export function GroupHomePage({
                 // Someone who was not called hears of the call only through the chat.
                 if (message.type === 'SYSTEM' || message.type === 'CALL') groupCall?.reload();
               }}
-              onTypingChange={setTypingNames}
+              onTypingChange={setTypingTypers}
               attachItems={attachItems}
               searchOpen={searchOpen}
               onCloseSearch={() => setSearchOpen(false)}
               createPollOpen={pollModalOpen}
               onCloseCreatePoll={() => setPollModalOpen(false)}
-              canPin={canManageInvites}
+              canPin={isOwner}
+              canModerateDelete={isOwner}
+              canSendVoice={canMemberVoice}
               onOpenEvent={onOpenEvent}
               onOpenLocation={() => setLocationModalOpen(true)}
-              refreshSignal={locationRefreshNonce}
+              refreshSignal={locationRefreshNonce + chatAccessRefreshNonce}
             />
           </>
         ) : (
@@ -658,22 +861,28 @@ export function GroupHomePage({
           memberName={(member) => displayMemberName(member, user)}
           currentUserId={user?.id}
           isOwner={isOwner}
-          canManage={canManageInvites}
+          canManage={isOwner}
+          canEditInfo={canEditGroupInfo}
+          canInvite={canManageInvites}
           problem={problem}
           presence={presence}
           pendingInvites={invites.filter((inv) => inv.status === 'PENDING').length}
-          onClose={() => backTo('chat')}
-          onOpenChat={() => openTab('chat')}
+          onClose={backToChat}
           onSearch={() => {
             openTab('chat');
             setSearchOpen(true);
           }}
           onOpenSection={(tab) => openTab(tab)}
           onOpenPhotos={onOpenPhotos}
+          onOpenVideos={onOpenVideos}
+          onOpenFolders={onOpenFolders}
           onEdit={() => setEditOpen(true)}
           onInvite={() => setInviteOpen(true)}
           onLeave={() => setConfirmLeaveOpen(true)}
           onDelete={() => setConfirmDeleteOpen(true)}
+          photoBusy={photoBusy}
+          onChangePhoto={(file) => void handleChangeGroupPhoto(file)}
+          onRemovePhoto={() => void handleRemoveGroupPhoto()}
           settings={groupSettings.get(group.id)}
           onChangeSettings={
             isFlagOn('FEATURE_GROUP_MUTE_ARCHIVE')
@@ -688,17 +897,29 @@ export function GroupHomePage({
           onSelectMember={setSelectedMember}
           onMakeOwner={setConfirmTransferTarget}
           onRemoveMember={setConfirmRemoveTarget}
-          showShared={isFlagOn('FEATURE_SHARED_MEDIA')}
+          onMuteMember={(target) => {
+            setMuteDurationChoice('3600');
+            setMuteTarget(target);
+          }}
+          onUnmuteMember={(targetId) => void handleUnmuteMember(targetId)}
+          onBanMember={(targetId) => setConfirmBanTarget({ userId: targetId, reason: '' })}
+          onUnbanMember={(targetId) => void handleUnbanMember(targetId)}
+          bans={bans}
+          joinRequests={joinRequests}
+          onApproveJoinRequest={(reqId) => void handleApproveJoinRequest(reqId)}
+          onRejectJoinRequest={(reqId) => void handleRejectJoinRequest(reqId)}
+          permissions={group.permissions}
+          onOpenPermissions={isOwner ? () => setPermissionsOpen(true) : undefined}
         />
       )}
 
       <ChatForms form={form} groupId={group.id} members={effectiveMembers} onChange={setForm} />
 
-      <CreateAlbumModal
-        open={createAlbumOpen}
+      <CreateFolderModal
+        open={createFolderOpen}
         groupId={group.id}
-        onClose={() => setCreateAlbumOpen(false)}
-        onCreated={() => onOpenPhotos()}
+        onClose={() => setCreateFolderOpen(false)}
+        onCreated={() => onOpenFolders()}
       />
 
       <GroupFormModal
@@ -712,6 +933,20 @@ export function GroupHomePage({
           emitGroupListEvent({ type: 'groups-changed' });
         }}
       />
+
+      {isOwner && (
+        <GroupPermissionsModal
+          open={permissionsOpen}
+          onClose={() => setPermissionsOpen(false)}
+          client={client}
+          groupId={group.id}
+          initialPermissions={group.permissions}
+          onSaved={(updatedPermissions) => {
+            setGroup((prev) => (prev ? { ...prev, permissions: updatedPermissions } : prev));
+            setChatAccessRefreshNonce((n) => n + 1);
+          }}
+        />
+      )}
 
       <InviteSheetModal
         open={inviteOpen}
@@ -855,6 +1090,85 @@ export function GroupHomePage({
             })()}
           </strong>
         </p>
+      </Modal>
+
+      <Modal
+        open={Boolean(muteTarget)}
+        onClose={() => setMuteTarget(null)}
+        title="Mute member in chat"
+        subtitle="Select how long this member cannot send messages."
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setMuteTarget(null)} disabled={actionBusy}>
+              Cancel
+            </Button>
+            <Button variant="primary" loading={actionBusy} onClick={() => void handleMuteMember()}>
+              Mute member
+            </Button>
+          </>
+        }
+      >
+        <div className="cu-groups-stack">
+          <p className="cu-groups-desc">
+            Member:{' '}
+            <strong>{muteTarget ? displayMemberName(muteTarget, user) : 'Selected member'}</strong>
+          </p>
+          <div className="cu-perm-pills" role="radiogroup" aria-label="Mute duration">
+            {[
+              { value: '3600', label: '1 hour' },
+              { value: '86400', label: '24 hours' },
+              { value: '604800', label: '7 days' },
+              { value: 'PERMANENT', label: 'Permanent' },
+            ].map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                className={muteDurationChoice === opt.value ? 'cu-perm-pill active' : 'cu-perm-pill'}
+                aria-pressed={muteDurationChoice === opt.value}
+                onClick={() => setMuteDurationChoice(opt.value)}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(confirmBanTarget)}
+        onClose={() => setConfirmBanTarget(null)}
+        title="Ban member"
+        subtitle="This user will be removed and prevented from rejoining via any invite until unbanned."
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setConfirmBanTarget(null)} disabled={actionBusy}>
+              Cancel
+            </Button>
+            <Button variant="danger" loading={actionBusy} onClick={() => void handleBanMember()}>
+              Ban member
+            </Button>
+          </>
+        }
+      >
+        <div className="cu-groups-stack">
+          <p className="cu-groups-desc">
+            Target user:{' '}
+            <strong>
+              {(() => {
+                const target = effectiveMembers.find((m) => m.userId === confirmBanTarget?.userId);
+                return target ? displayMemberName(target, user) : 'Selected user';
+              })()}
+            </strong>
+          </p>
+          <Input
+            label="Reason (optional)"
+            placeholder="Reason for ban..."
+            value={confirmBanTarget?.reason ?? ''}
+            onChange={(e) =>
+              setConfirmBanTarget((prev) => (prev ? { ...prev, reason: e.target.value } : prev))
+            }
+          />
+        </div>
       </Modal>
 
       <MemberProfileModal

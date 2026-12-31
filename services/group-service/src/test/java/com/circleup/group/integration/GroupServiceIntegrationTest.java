@@ -12,8 +12,27 @@ import com.circleup.group.group.GroupMemberRepository;
 import com.circleup.group.group.GroupResponse;
 import com.circleup.group.group.GroupRole;
 import com.circleup.group.group.GroupService;
+import com.circleup.group.group.GrpcAuthUserProfileLookup;
 import com.circleup.group.group.UpdateGroupRequest;
 import com.circleup.group.grpc.GroupGrpcService;
+import com.circleup.group.invites.CreateInviteRequest;
+import com.circleup.group.invites.InviteChannel;
+import com.circleup.group.invites.InviteResponse;
+import com.circleup.group.invites.InviteService;
+import com.circleup.group.moderation.GroupBanDto;
+import com.circleup.group.moderation.GroupJoinRequestDto;
+import com.circleup.group.moderation.GroupJoinRequestStatus;
+import com.circleup.group.moderation.GroupModerationService;
+import com.circleup.group.moderation.MuteMemberRequest;
+import com.circleup.group.permissions.GroupAccessMode;
+import com.circleup.group.permissions.GroupPermissionsCache;
+import com.circleup.group.permissions.GroupPermissionsDto;
+import com.circleup.group.permissions.GroupPermissionsService;
+import com.circleup.group.permissions.UpdateGroupPermissionsRequest;
+import com.circleup.proto.group.GetChatMemberAccessRequest;
+import com.circleup.proto.group.GetChatMemberAccessResponse;
+import com.circleup.proto.group.GetGroupPermissionsRequest;
+import com.circleup.proto.group.GetGroupPermissionsResponse;
 import com.circleup.proto.group.IsBlockedRequest;
 import com.circleup.proto.group.IsBlockedResponse;
 import com.circleup.proto.group.SharesGroupRequest;
@@ -39,6 +58,7 @@ import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -84,6 +104,15 @@ class GroupServiceIntegrationTest {
     private GroupGrpcService groupGrpcService;
 
     @Autowired
+    private GroupPermissionsService groupPermissionsService;
+
+    @Autowired
+    private GroupModerationService groupModerationService;
+
+    @Autowired
+    private InviteService inviteService;
+
+    @Autowired
     private UserBlockService userBlockService;
 
     @Autowired
@@ -92,8 +121,17 @@ class GroupServiceIntegrationTest {
     @Autowired
     private StringRedisTemplate redisTemplate;
 
+    @MockitoBean
+    private GrpcAuthUserProfileLookup grpcAuthUserProfileLookup;
+
     @BeforeEach
     void flushRedis() {
+        org.mockito.Mockito.when(grpcAuthUserProfileLookup.getAccountCreatedAt(org.mockito.ArgumentMatchers.any()))
+                .thenReturn(java.time.Instant.parse("2025-01-01T00:00:00Z"));
+        org.mockito.Mockito.when(grpcAuthUserProfileLookup.findDisplayNames(org.mockito.ArgumentMatchers.any()))
+                .thenReturn(java.util.Map.of());
+        org.mockito.Mockito.when(grpcAuthUserProfileLookup.findAvatarUrls(org.mockito.ArgumentMatchers.any()))
+                .thenReturn(java.util.Map.of());
         redisTemplate.execute((RedisCallback<Void>) connection -> {
             connection.serverCommands().flushDb();
             return null;
@@ -220,6 +258,160 @@ class GroupServiceIntegrationTest {
         userBlockService.unblockUser(blocker, blocked);
         assertThat(userBlockService.isBlockedBy(blocker, blocked)).isFalse();
         assertThat(callIsBlocked(blocker, blocked).getBlocked()).isFalse();
+    }
+
+    @Test
+    void groupPermissionsPersistCacheAndSyncThroughGrpcInPostgres() {
+        UUID ownerId = UUID.randomUUID();
+        UUID memberId = UUID.randomUUID();
+        GroupResponse created = groupService.createGroup(
+                new CreateGroupRequest("Permissions Group", "Owner rules", Map.of()),
+                ownerId
+        );
+        groupMemberRepository.save(new GroupMemberEntity(created.id(), memberId, GroupRole.MEMBER));
+
+        GroupPermissionsDto defaults = groupPermissionsService.getPermissions(created.id(), memberId);
+        assertThat(defaults.sendMessagesMode()).isEqualTo(GroupAccessMode.OWNER_ONLY);
+        assertThat(defaults.editInfoMode()).isEqualTo(GroupAccessMode.OWNER_ONLY);
+        assertThat(defaults.inviteMembersMode()).isEqualTo(GroupAccessMode.OWNER_ONLY);
+        assertThat(redisTemplate.opsForValue().get(GroupPermissionsCache.cacheKey(created.id()))).isNotBlank();
+
+        assertThatThrownBy(() -> groupPermissionsService.updatePermissions(
+                created.id(),
+                new UpdateGroupPermissionsRequest(GroupAccessMode.EVERYONE, null, null, null, null, null, null, null, null),
+                memberId
+        )).isInstanceOf(StatusRuntimeException.class)
+                .satisfies(ex -> assertThat(((StatusRuntimeException) ex).getStatus().getCode())
+                        .isEqualTo(Status.Code.PERMISSION_DENIED));
+
+        GroupPermissionsDto updated = groupPermissionsService.updatePermissions(
+                created.id(),
+                new UpdateGroupPermissionsRequest(
+                        GroupAccessMode.EVERYONE,
+                        GroupAccessMode.OWNER_ONLY,
+                        GroupAccessMode.EVERYONE,
+                        true,
+                        false,
+                        true,
+                        false,
+                        true,
+                        30
+                ),
+                ownerId
+        );
+        assertThat(updated.sendMessagesMode()).isEqualTo(GroupAccessMode.EVERYONE);
+        assertThat(updated.slowModeSeconds()).isEqualTo(30);
+
+        GetGroupPermissionsResponse grpc = callGetGroupPermissions(created.id());
+        assertThat(grpc.getSendMessagesMode()).isEqualTo("EVERYONE");
+        assertThat(grpc.getInviteMembersMode()).isEqualTo("EVERYONE");
+        assertThat(grpc.getApproveNewMembers()).isTrue();
+        assertThat(grpc.getAllowMemberMedia()).isFalse();
+        assertThat(grpc.getAllowMemberVoice()).isFalse();
+        assertThat(grpc.getSlowModeSeconds()).isEqualTo(30);
+    }
+
+    @Test
+    void moderationBansJoinApprovalsAndMutesPersistAndSyncOverGrpcInPostgres() {
+        UUID ownerId = UUID.randomUUID();
+        UUID applicantId = UUID.randomUUID();
+        GroupResponse group = groupService.createGroup(
+                new CreateGroupRequest("Moderation PG", "Flyway V7/V8", Map.of()),
+                ownerId
+        );
+        groupPermissionsService.updatePermissions(
+                group.id(),
+                new UpdateGroupPermissionsRequest(
+                        GroupAccessMode.EVERYONE, null, null, true, true, true, true, true, 15),
+                ownerId
+        );
+
+        InviteResponse link = inviteService.createInvite(
+                group.id(), new CreateInviteRequest(InviteChannel.LINK, null, null, null, null), ownerId);
+        InviteResponse acceptedPending = inviteService.acceptInvite(
+                link.token(), applicantId, java.time.Instant.parse("2025-01-01T00:00:00Z"), null, null);
+        assertThat(acceptedPending.pendingApproval()).isTrue();
+
+        List<GroupJoinRequestDto> pendingList = groupModerationService.listJoinRequests(group.id(), ownerId);
+        assertThat(pendingList).hasSize(1);
+        GroupJoinRequestDto approved = groupModerationService.approveJoinRequest(
+                group.id(), pendingList.get(0).id(), ownerId);
+        assertThat(approved.status()).isEqualTo(GroupJoinRequestStatus.APPROVED);
+
+        groupModerationService.muteMember(group.id(), applicantId, new MuteMemberRequest(1800, false), ownerId);
+        GetChatMemberAccessResponse mutedAccess = callGetChatMemberAccess(group.id(), applicantId);
+        assertThat(mutedAccess.getIsMember()).isTrue();
+        assertThat(mutedAccess.getChatMuted()).isTrue();
+        assertThat(mutedAccess.getSlowModeSeconds()).isEqualTo(15);
+
+        groupModerationService.unmuteMember(group.id(), applicantId, ownerId);
+        GetChatMemberAccessResponse unmutedAccess = callGetChatMemberAccess(group.id(), applicantId);
+        assertThat(unmutedAccess.getChatMuted()).isFalse();
+
+        GroupBanDto ban = groupModerationService.banMember(group.id(), applicantId, "Spam", ownerId);
+        assertThat(ban.userId()).isEqualTo(applicantId);
+        assertThat(callGetChatMemberAccess(group.id(), applicantId).getIsMember()).isFalse();
+        assertThatThrownBy(() -> inviteService.acceptInvite(
+                link.token(), applicantId, java.time.Instant.parse("2025-01-01T00:00:00Z"), null, null))
+                .isInstanceOf(StatusRuntimeException.class)
+                .satisfies(ex -> assertThat(((StatusRuntimeException) ex).getStatus().getCode())
+                        .isEqualTo(Status.Code.PERMISSION_DENIED));
+
+        groupModerationService.unbanMember(group.id(), applicantId, ownerId);
+        assertThat(groupModerationService.listBans(group.id(), ownerId)).isEmpty();
+    }
+
+    private GetChatMemberAccessResponse callGetChatMemberAccess(UUID groupId, UUID userId) {
+        AtomicReference<GetChatMemberAccessResponse> responseRef = new AtomicReference<>();
+        AtomicReference<Throwable> errorRef = new AtomicReference<>();
+        groupGrpcService.getChatMemberAccess(
+                GetChatMemberAccessRequest.newBuilder()
+                        .setGroupId(groupId.toString())
+                        .setUserId(userId.toString())
+                        .build(),
+                new StreamObserver<>() {
+                    @Override
+                    public void onNext(GetChatMemberAccessResponse value) {
+                        responseRef.set(value);
+                    }
+
+                    @Override
+                    public void onError(Throwable t) {
+                        errorRef.set(t);
+                    }
+
+                    @Override
+                    public void onCompleted() {
+                    }
+                }
+        );
+        assertThat(errorRef.get()).isNull();
+        return responseRef.get();
+    }
+
+    private GetGroupPermissionsResponse callGetGroupPermissions(UUID groupId) {
+        AtomicReference<GetGroupPermissionsResponse> responseRef = new AtomicReference<>();
+        AtomicReference<Throwable> errorRef = new AtomicReference<>();
+        groupGrpcService.getGroupPermissions(
+                GetGroupPermissionsRequest.newBuilder().setGroupId(groupId.toString()).build(),
+                new StreamObserver<>() {
+                    @Override
+                    public void onNext(GetGroupPermissionsResponse value) {
+                        responseRef.set(value);
+                    }
+
+                    @Override
+                    public void onError(Throwable t) {
+                        errorRef.set(t);
+                    }
+
+                    @Override
+                    public void onCompleted() {
+                    }
+                }
+        );
+        assertThat(errorRef.get()).isNull();
+        return responseRef.get();
     }
 
     private IsBlockedResponse callIsBlocked(UUID userA, UUID userB) {

@@ -1,5 +1,9 @@
 package com.circleup.chat.grpc.client;
 
+import com.circleup.proto.group.GetChatMemberAccessRequest;
+import com.circleup.proto.group.GetChatMemberAccessResponse;
+import com.circleup.proto.group.GetGroupPermissionsRequest;
+import com.circleup.proto.group.GetGroupPermissionsResponse;
 import com.circleup.proto.group.GetGroupRequest;
 import com.circleup.proto.group.GetMemberIdsRequest;
 import com.circleup.proto.group.GroupServiceGrpc;
@@ -12,6 +16,7 @@ import com.circleup.proto.group.SharesGroupRequest;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
@@ -191,6 +196,118 @@ public class GroupServiceClient {
         } catch (StatusRuntimeException ex) {
             throw new GroupServiceException("IsBlocked", ex);
         }
+    }
+
+    /**
+     * @return the group's owner-managed permissions; empty if the group does not exist
+     * @throws GroupServiceException if Group Service cannot answer
+     */
+    public Optional<GroupPermissionsSnapshot> groupPermissions(UUID groupId) {
+        GetGroupPermissionsRequest request = GetGroupPermissionsRequest.newBuilder()
+                .setGroupId(groupId.toString())
+                .build();
+        try {
+            GetGroupPermissionsResponse response = stub().getGroupPermissions(request);
+            return Optional.of(new GroupPermissionsSnapshot(
+                    normalizeMode(response.getSendMessagesMode()),
+                    normalizeMode(response.getEditInfoMode()),
+                    normalizeMode(response.getInviteMembersMode()),
+                    response.getApproveNewMembers(),
+                    response.getAllowMemberMedia(),
+                    response.getAllowMemberFiles(),
+                    response.getAllowMemberVoice(),
+                    response.getAllowMemberPolls(),
+                    response.getSlowModeSeconds()
+            ));
+        } catch (StatusRuntimeException ex) {
+            if (ex.getStatus().getCode() == Status.Code.NOT_FOUND) {
+                return Optional.empty();
+            }
+            throw new GroupServiceException("GetGroupPermissions", ex);
+        }
+    }
+
+    private static String normalizeMode(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "OWNER_ONLY";
+        }
+        return raw.trim().toUpperCase(Locale.ROOT);
+    }
+
+    /**
+     * @return the user's effective chat access, permissions, and mute status for a group
+     * @throws GroupServiceException if Group Service cannot answer
+     */
+    public Optional<ChatMemberAccessSnapshot> chatMemberAccess(UUID groupId, UUID userId) {
+        GetChatMemberAccessRequest request = GetChatMemberAccessRequest.newBuilder()
+                .setGroupId(groupId.toString())
+                .setUserId(userId.toString())
+                .build();
+        try {
+            GetChatMemberAccessResponse response = stub().getChatMemberAccess(request);
+            Instant mutedUntil = response.getMutedUntil().isBlank()
+                    ? null
+                    : Instant.parse(response.getMutedUntil().trim());
+            return Optional.of(new ChatMemberAccessSnapshot(
+                    response.getIsMember(),
+                    response.getRole().isBlank() ? "" : response.getRole().trim().toUpperCase(Locale.ROOT),
+                    response.getChatMuted(),
+                    mutedUntil,
+                    normalizeMode(response.getSendMessagesMode()),
+                    response.getAllowMemberMedia(),
+                    response.getAllowMemberFiles(),
+                    response.getAllowMemberVoice(),
+                    response.getAllowMemberPolls(),
+                    Math.max(0, response.getSlowModeSeconds()),
+                    response.getFrozen()
+            ));
+        } catch (StatusRuntimeException ex) {
+            if (ex.getStatus().getCode() == Status.Code.NOT_FOUND) {
+                return Optional.of(ChatMemberAccessSnapshot.NON_MEMBER);
+            }
+            throw new GroupServiceException("GetChatMemberAccess", ex);
+        }
+    }
+
+    public record ChatMemberAccessSnapshot(
+            boolean member,
+            String role,
+            boolean chatMuted,
+            Instant mutedUntil,
+            String sendMessagesMode,
+            boolean allowMemberMedia,
+            boolean allowMemberFiles,
+            boolean allowMemberVoice,
+            boolean allowMemberPolls,
+            int slowModeSeconds,
+            boolean frozen
+    ) {
+        public static final ChatMemberAccessSnapshot NON_MEMBER = new ChatMemberAccessSnapshot(
+                false, "", false, null, "OWNER_ONLY", false, false, false, false, 0, false);
+    }
+
+    public record GroupPermissionsSnapshot(
+            String sendMessagesMode,
+            String editInfoMode,
+            String inviteMembersMode,
+            boolean approveNewMembers,
+            boolean allowMemberMedia,
+            boolean allowMemberFiles,
+            boolean allowMemberVoice,
+            boolean allowMemberPolls,
+            int slowModeSeconds
+    ) {
+        public static final GroupPermissionsSnapshot DEFAULTS = new GroupPermissionsSnapshot(
+                "OWNER_ONLY",
+                "OWNER_ONLY",
+                "OWNER_ONLY",
+                false,
+                true,
+                true,
+                true,
+                true,
+                0
+        );
     }
 
     private GroupServiceGrpc.GroupServiceBlockingStub stub() {

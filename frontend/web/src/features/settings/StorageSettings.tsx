@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Avatar, Button, Spinner } from '../../components/ui/index.ts';
+import { Alert, Button, Spinner } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
-import { clearCachedMedia } from '../../shared/photos/index.ts';
+import { clearCachedMedia, GroupAvatar } from '../../shared/photos/index.ts';
 import { createGroupsClient } from '../groups/groupsClient.ts';
 import { formatBytes } from '../media/formatBytes.ts';
 import { createMediaClient } from '../media/mediaClient.ts';
@@ -85,7 +85,7 @@ export function StorageSettings() {
             const used = usage.get(group.id);
             return (
               <li key={group.id}>
-                <Avatar id={group.id} name={group.name} size={36} />
+                <GroupAvatar id={group.id} name={group.name} avatarUrl={group.avatarUrl} size={36} />
                 <span className="cu-settings-storage-name">{group.name}</span>
                 <span className="cu-settings-item-value">
                   {used ? formatBytes(used.totalBytes) : used === null ? 'not available' : '…'}

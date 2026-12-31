@@ -7,6 +7,12 @@ import com.circleup.group.group.GroupMemberRepository;
 import com.circleup.group.group.GroupRepository;
 import com.circleup.group.notifications.NotificationResponse;
 import com.circleup.group.notifications.NotificationService;
+import com.circleup.group.permissions.GroupPermissionsDto;
+import com.circleup.group.permissions.GroupPermissionsService;
+import com.circleup.proto.group.GetChatMemberAccessRequest;
+import com.circleup.proto.group.GetChatMemberAccessResponse;
+import com.circleup.proto.group.GetGroupPermissionsRequest;
+import com.circleup.proto.group.GetGroupPermissionsResponse;
 import com.circleup.proto.group.GetGroupRequest;
 import com.circleup.proto.group.GetGroupResponse;
 import com.circleup.proto.group.GetMemberIdsRequest;
@@ -52,6 +58,7 @@ public class GroupGrpcService extends GroupServiceGrpc.GroupServiceImplBase {
     private final UserBlockRepository userBlockRepository;
     private final boolean sharesGroupEnabled;
     private final boolean blocksEnabled;
+    private GroupPermissionsService groupPermissionsService;
 
     @Autowired
     public GroupGrpcService(
@@ -73,6 +80,11 @@ public class GroupGrpcService extends GroupServiceGrpc.GroupServiceImplBase {
         this.userBlockRepository = userBlockRepository;
         this.sharesGroupEnabled = sharesGroupEnabled;
         this.blocksEnabled = blocksEnabled;
+    }
+
+    @Autowired(required = false)
+    public void setGroupPermissionsService(GroupPermissionsService groupPermissionsService) {
+        this.groupPermissionsService = groupPermissionsService;
     }
 
     public GroupGrpcService(
@@ -257,6 +269,88 @@ public class GroupGrpcService extends GroupServiceGrpc.GroupServiceImplBase {
             return NotifyResponse.newBuilder()
                     .setSuccess(true)
                     .setNotifiedCount(created.size())
+                    .build();
+        });
+    }
+
+    @Override
+    public void getGroupPermissions(
+            GetGroupPermissionsRequest request,
+            StreamObserver<GetGroupPermissionsResponse> responseObserver
+    ) {
+        executeUnary(responseObserver, "Unexpected failure executing GetGroupPermissions over gRPC", () -> {
+            GetGroupPermissionsRequest safeRequest = requireRequest(request);
+            UUID groupId = parseUuid(safeRequest.getGroupId(), "group_id");
+            GroupPermissionsDto permissions;
+            if (groupPermissionsService != null) {
+                permissions = groupPermissionsService.getPermissionsInternal(groupId);
+            } else {
+                if (!groupRepository.existsById(groupId)) {
+                    throw Status.NOT_FOUND
+                            .withDescription("Group not found: " + groupId)
+                            .asRuntimeException();
+                }
+                permissions = GroupPermissionsDto.defaultsFor(groupId);
+            }
+            return GetGroupPermissionsResponse.newBuilder()
+                    .setGroupId(permissions.groupId().toString())
+                    .setSendMessagesMode(permissions.sendMessagesMode().name())
+                    .setEditInfoMode(permissions.editInfoMode().name())
+                    .setInviteMembersMode(permissions.inviteMembersMode().name())
+                    .setApproveNewMembers(permissions.approveNewMembers())
+                    .setAllowMemberMedia(permissions.allowMemberMedia())
+                    .setAllowMemberFiles(permissions.allowMemberFiles())
+                    .setAllowMemberVoice(permissions.allowMemberVoice())
+                    .setAllowMemberPolls(permissions.allowMemberPolls())
+                    .setSlowModeSeconds(permissions.slowModeSeconds())
+                    .build();
+        });
+    }
+
+    @Override
+    public void getChatMemberAccess(
+            GetChatMemberAccessRequest request,
+            StreamObserver<GetChatMemberAccessResponse> responseObserver
+    ) {
+        executeUnary(responseObserver, "Unexpected failure executing GetChatMemberAccess over gRPC", () -> {
+            GetChatMemberAccessRequest safeRequest = requireRequest(request);
+            UUID groupId = parseUuid(safeRequest.getGroupId(), "group_id");
+            UUID userId = parseUuid(safeRequest.getUserId(), "user_id");
+
+            GroupEntity group = groupRepository.findById(groupId)
+                    .orElseThrow(() -> Status.NOT_FOUND
+                            .withDescription("Group not found: " + groupId)
+                            .asRuntimeException());
+
+            GroupMemberEntity member = groupMemberRepository.findByGroupIdAndUserId(groupId, userId).orElse(null);
+            if (member == null) {
+                return GetChatMemberAccessResponse.newBuilder()
+                        .setIsMember(false)
+                        .build();
+            }
+
+            GroupPermissionsDto permissions = groupPermissionsService != null
+                    ? groupPermissionsService.getPermissionsInternal(groupId)
+                    : GroupPermissionsDto.defaultsFor(groupId);
+            Instant now = Instant.now();
+            boolean isOwner = group.getOwnerId().equals(userId) || member.getRole() == com.circleup.group.group.GroupRole.OWNER;
+            boolean chatMuted = !isOwner && member.isChatMutedAt(now);
+            String mutedUntil = (!isOwner && chatMuted && !member.isChatMutedForever() && member.getChatMutedUntil() != null)
+                    ? member.getChatMutedUntil().toString()
+                    : "";
+
+            return GetChatMemberAccessResponse.newBuilder()
+                    .setIsMember(true)
+                    .setRole(member.getRole().name())
+                    .setChatMuted(chatMuted)
+                    .setMutedUntil(mutedUntil)
+                    .setSendMessagesMode(permissions.sendMessagesMode().name())
+                    .setAllowMemberMedia(permissions.allowMemberMedia())
+                    .setAllowMemberFiles(permissions.allowMemberFiles())
+                    .setAllowMemberVoice(permissions.allowMemberVoice())
+                    .setAllowMemberPolls(permissions.allowMemberPolls())
+                    .setSlowModeSeconds(permissions.slowModeSeconds())
+                    .setFrozen(group.isFrozen())
                     .build();
         });
     }

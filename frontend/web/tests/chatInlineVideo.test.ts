@@ -114,3 +114,93 @@ test('non-video files and images retain existing rendering', async () => {
   assert.match(photoHtml, /cu-chat-photo/);
   assert.doesNotMatch(photoHtml, /cu-chat-video-frame/);
 });
+
+test('filterVideoMessages keeps only MP4 and WebM FILE messages', async () => {
+  const { filterVideoMessages } = await vite.ssrLoadModule('/src/features/media/GroupVideosPage.tsx');
+  const mk = (id: string, kind: string, contentType: string, fileName: string) => ({
+    messageId: id,
+    groupId: 'grp-1',
+    senderId: 'usr-1',
+    type: kind === 'IMAGE' ? 'PHOTO' : 'FILE',
+    body: '',
+    createdAt: '2026-12-27T01:00:00Z',
+    deleted: false,
+    attachment: {
+      attachmentId: `att-${id}`,
+      groupId: 'grp-1',
+      uploadedBy: 'usr-1',
+      kind,
+      fileName,
+      contentType,
+      sizeBytes: 1024,
+      url: `/api/v1/chat-attachments/att-${id}`,
+      thumbnailUrl: null,
+      createdAt: '2026-12-27T01:00:00Z',
+    },
+  });
+
+  const filtered = filterVideoMessages([
+    mk('1', 'FILE', 'video/mp4', 'trip.mp4'),
+    mk('2', 'FILE', 'application/pdf', 'notes.pdf'),
+    mk('3', 'FILE', 'application/octet-stream', 'clip.webm'),
+    mk('4', 'IMAGE', 'image/jpeg', 'pic.jpg'),
+  ]);
+  assert.deepEqual(filtered.map((m: { messageId: string }) => m.messageId), ['1', '3']);
+});
+
+test('staged MP4 video renders staged thumbnail preview and Photo / video attach item', async () => {
+  const { ChatView } = await vite.ssrLoadModule('/src/features/chat/GroupChatPanel.tsx');
+  const noop = () => undefined;
+  const videoFile = new File(['video-bytes'], 'holiday.mp4', { type: 'video/mp4' });
+  const html = renderToStaticMarkup(
+    React.createElement(ChatView, {
+      messages: [],
+      namesById: new Map<string, string>(),
+      currentUserId: 'usr-1',
+      status: 'connected',
+      loading: false,
+      loadError: null,
+      loadingOlder: false,
+      hasMore: false,
+      draft: '',
+      rules: { chatEnabled: true, maxMessageLength: 4000, maxMessagesPerMinute: 30, directMessagesEnabled: true },
+      sending: false,
+      sendError: null,
+      onDraftChange: noop,
+      onSend: noop,
+      onLoadOlder: noop,
+      onRetryLoad: noop,
+      stagedAttachments: [
+        {
+          id: 'staged-1',
+          file: videoFile,
+          kind: 'FILE',
+          previewUrl: 'blob:staged-video-preview',
+        },
+      ],
+      attachItems: [
+        { id: 'chat-media', label: 'Photo / video', icon: 'image' },
+        { id: 'file', label: 'File', icon: 'file' },
+      ],
+    }),
+  );
+
+  assert.match(html, /cu-chat-staged-thumb/);
+  assert.match(html, /blob:staged-video-preview/);
+  assert.match(html, /holiday\.mp4/);
+  assert.match(html, /Video · /);
+});
+
+test('media default max file size supports 100 MB video uploads and poster fallback', async () => {
+  const { MEDIA_RULES_CONFIG } = await vite.ssrLoadModule('/src/features/admin/serviceRules.ts');
+  assert.equal(MEDIA_RULES_CONFIG.defaults.maxFileSizeMb, 100);
+
+  const largeVideoHtml = await renderAttachment({
+    ...baseAttachment,
+    attachmentId: 'att-large',
+    fileName: 'long-trip.mp4',
+    sizeBytes: 50 * 1024 * 1024,
+  });
+  assert.match(largeVideoHtml, /cu-chat-video-frame/);
+  assert.match(largeVideoHtml, /50\.0 MB · MP4/);
+});

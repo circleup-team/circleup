@@ -15,17 +15,24 @@ import { ContactsPage, ExploreFriendsPage } from '../features/contacts/index.ts'
 import { EventPage, EventsHomePage } from '../features/events/index.ts';
 import { GroupHomePage, GroupsListPage, InviteAcceptPage } from '../features/groups/index.ts';
 import { groupTabPath } from '../features/groups/groupTabs.ts';
-import { GroupMediaPage } from '../features/media/index.ts';
+import { GroupMediaPage, GroupPhotosPage, GroupVideosPage } from '../features/media/index.ts';
 import { NotificationsPage } from '../features/notifications/index.ts';
 import { SETTINGS_SECTIONS, SettingsPage } from '../features/settings/index.ts';
 import { HomePage } from './FeaturePlaceholderPage.tsx';
+import type { BackOptions, NavigateOptions } from './routerContext.ts';
 
 export type FeatureModuleId = 'groups' | 'calls' | 'events' | 'admin';
 
 export interface RouteRenderContext {
-  navigate: (path: string) => void;
+  navigate: (path: string, options?: NavigateOptions) => void;
+  back?: (fallback: string, options?: BackOptions) => void;
   currentPath: string;
   params: Record<string, string>;
+}
+
+/** Group and direct-chat workspace pages render their own header instead of AppLayout's outer bar. */
+export function isWorkspaceFillRoute(routeId: string | undefined): boolean {
+  return Boolean(routeId && (routeId.startsWith('groups-') || routeId.startsWith('chats-')));
 }
 
 export interface AppRouteDefinition {
@@ -166,6 +173,8 @@ export const FEATURE_MODULE_ROUTES: Record<FeatureModuleId, readonly AppRouteDef
             onOpenEvent={(eventId) => navigate(`/events/${encodeURIComponent(eventId)}`)}
             onTabChange={(next) => navigate(groupTabPath(params.groupId ?? '', next))}
             onOpenPhotos={() => navigate(`/groups/${encodeURIComponent(params.groupId ?? '')}/media`)}
+            onOpenVideos={() => navigate(`/groups/${encodeURIComponent(params.groupId ?? '')}/videos`)}
+            onOpenFolders={() => navigate(`/groups/${encodeURIComponent(params.groupId ?? '')}/folders`)}
           />
         ),
       }),
@@ -203,15 +212,32 @@ export const FEATURE_MODULE_ROUTES: Record<FeatureModuleId, readonly AppRouteDef
         />
       ),
     })),
-    ...(['groups', 'chats'] as const).map((kind): AppRouteDefinition => ({
-      id: `${kind}-media`,
-      path: `/${kind}/:id/media`,
-      label: 'Photos',
-      section: 'workspace',
-      showInNav: false,
-      requiresAuth: true,
-      render: ({ params }) => <GroupMediaPage key={params.id ?? ''} groupId={params.id ?? ''} />,
-    })),
+    ...(
+      [
+        ['media', 'Photos', GroupPhotosPage],
+        ['videos', 'Videos', GroupVideosPage],
+        ['folders', 'Folders', GroupMediaPage],
+      ] as const
+    ).flatMap(([segment, label, Page]) =>
+      (['groups', 'chats'] as const).map((kind): AppRouteDefinition => ({
+        id: `${kind}-${segment}`,
+        path: `/${kind}/:id/${segment}`,
+        label,
+        section: 'workspace',
+        showInNav: false,
+        requiresAuth: true,
+        render: ({ params, navigate, back }) => {
+          const infoPath = `/${kind}/${encodeURIComponent(params.id ?? '')}/info`;
+          return (
+            <Page
+              key={params.id ?? ''}
+              groupId={params.id ?? ''}
+              onBack={() => (back ? back(infoPath, { onlyIfFrom: infoPath }) : navigate(infoPath, { replace: true }))}
+            />
+          );
+        },
+      }))
+    ),
     {
       id: 'invites-entry',
       path: '/invites',

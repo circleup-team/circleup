@@ -3,9 +3,11 @@ import type {
   ChatCardsChangedFrame,
   ChatEventFrame,
   ChatPollUpdatedFrame,
+  ChatQueueUpdatedFrame,
   ChatReactionFrame,
   ChatReadFrame,
   ChatSocketStatus,
+  ChatTypingActivity,
   ChatTypingFrame,
 } from './types.ts';
 
@@ -30,6 +32,8 @@ export interface ChatSocketTimers {
 export interface ChatSocketOptions {
   /** Without a group the socket follows no chat; being connected shows the user as online. */
   groupId?: string;
+  /** Group or direct IDs watched in the sidebar for live typing/recording and message preview updates. */
+  watchGroupIds?: readonly string[];
   /** The {@code /ws/chat} URL with a fresh token, or null when signed out. */
   getUrl: () => Promise<string | null>;
   onEvent?: (event: ChatEventFrame) => void;
@@ -43,6 +47,8 @@ export interface ChatSocketOptions {
   onPollUpdated?: (event: ChatPollUpdatedFrame) => void;
   /** Cards of one type have new data in the service that owns them. */
   onCardsChanged?: (event: ChatCardsChangedFrame) => void;
+  /** The sender's slow-mode queued message stack changed or released an item. */
+  onQueueUpdated?: (event: ChatQueueUpdatedFrame) => void;
   onStatus?: (status: ChatSocketStatus) => void;
   /** An ERROR frame, e.g. "You are not a member of this group". */
   onServerError?: (message: string) => void;
@@ -75,9 +81,13 @@ export class ChatSocket {
   private subscribedOnce = false;
   private stopped = true;
   private lastTypingAt = 0;
+  private lastTypingActivity: ChatTypingActivity = 'typing';
+  private typingActive = false;
+  private watchedGroupIds: Set<string>;
 
   constructor(options: ChatSocketOptions) {
     this.options = options;
+    this.watchedGroupIds = new Set((options.watchGroupIds ?? []).filter(Boolean));
     this.timers = options.timers ?? {
       setTimeout: (handler, ms) => globalThis.setTimeout(handler, ms),
       clearTimeout: (handle) => globalThis.clearTimeout(handle as ReturnType<typeof setTimeout>),
@@ -92,11 +102,45 @@ export class ChatSocket {
     void this.connect();
   }
 
-  /** Tells the others that you are writing; call it on every key, it sends at most one in 3 s. */
-  typing(now: number = Date.now()): void {
-    if (!this.options.groupId || this.socket?.readyState !== OPEN || now - this.lastTypingAt < TYPING_INTERVAL_MS) return;
+  /** Tells the others that you are writing or recording; repeated keepalives of the same activity send at most every 3 s. */
+  typing(now: number = Date.now(), activity: ChatTypingActivity = 'typing'): void {
+    if (!this.options.groupId || this.socket?.readyState !== OPEN) return;
+    if (this.typingActive && activity === this.lastTypingActivity && now - this.lastTypingAt < TYPING_INTERVAL_MS) return;
     this.lastTypingAt = now;
-    this.socket.send(JSON.stringify({ type: 'TYPING', groupId: this.options.groupId }));
+    this.lastTypingActivity = activity;
+    this.typingActive = true;
+    this.socket.send(
+      JSON.stringify({
+        type: 'TYPING',
+        groupId: this.options.groupId,
+        ...(activity !== 'typing' ? { activity } : {}),
+      }),
+    );
+  }
+
+  /** Tells the others immediately when composing stops (e.g. cleared draft or cancelled recording). */
+  stopTyping(): void {
+    if (!this.typingActive || !this.options.groupId || this.socket?.readyState !== OPEN) {
+      this.typingActive = false;
+      this.lastTypingAt = 0;
+      this.lastTypingActivity = 'typing';
+      return;
+    }
+    this.typingActive = false;
+    this.lastTypingAt = 0;
+    this.lastTypingActivity = 'typing';
+    this.socket.send(JSON.stringify({ type: 'TYPING', groupId: this.options.groupId, active: false }));
+  }
+
+  /** Updates the set of sidebar chat IDs watched for live typing and message preview updates. */
+  setWatchGroupIds(groupIds: readonly string[]): void {
+    const next = new Set(groupIds.filter(Boolean));
+    const added = [...next].filter((id) => !this.watchedGroupIds.has(id));
+    const removed = [...this.watchedGroupIds].filter((id) => !next.has(id));
+    this.watchedGroupIds = next;
+    if (this.socket?.readyState !== OPEN) return;
+    if (added.length > 0) this.socket.send(JSON.stringify({ type: 'WATCH', groupIds: added }));
+    if (removed.length > 0) this.socket.send(JSON.stringify({ type: 'UNWATCH', groupIds: removed }));
   }
 
   stop(): void {
@@ -149,6 +193,9 @@ export class ChatSocket {
       // With no chat to follow, the PONG says the connection is up.
       const { groupId } = this.options;
       socket.send(JSON.stringify(groupId ? { type: 'SUBSCRIBE', groupId } : { type: 'PING' }));
+      if (this.watchedGroupIds.size > 0) {
+        socket.send(JSON.stringify({ type: 'WATCH', groupIds: [...this.watchedGroupIds] }));
+      }
       this.pingTimer = this.timers.setInterval(() => {
         if (this.socket === socket && socket.readyState === OPEN) {
           socket.send(JSON.stringify({ type: 'PING' }));
@@ -160,12 +207,15 @@ export class ChatSocket {
       if (this.socket !== socket) return;
       const frame = parseChatFrame(event.data);
       if (!frame) return;
-      if (frame.type === 'SUBSCRIBED' && frame.groupId === this.options.groupId) {
+      const activeGroupId = this.options.groupId;
+      const inFollowedOrWatched = (targetGroupId: string) =>
+        targetGroupId === activeGroupId || this.watchedGroupIds.has(targetGroupId);
+      if (frame.type === 'SUBSCRIBED' && frame.groupId === activeGroupId) {
         this.attempt = 0;
         this.options.onStatus?.('live');
         if (this.subscribedOnce) this.options.onResubscribed?.();
         this.subscribedOnce = true;
-      } else if (frame.type === 'PONG' && !this.options.groupId) {
+      } else if (frame.type === 'PONG' && !activeGroupId) {
         this.attempt = 0;
         this.options.onStatus?.('live');
       } else if (
@@ -174,19 +224,21 @@ export class ChatSocket {
           frame.type === 'MESSAGE_EDITED' ||
           frame.type === 'MESSAGE_PINNED' ||
           frame.type === 'MESSAGE_UNPINNED') &&
-        frame.groupId === this.options.groupId
+        inFollowedOrWatched(frame.groupId)
       ) {
         this.options.onEvent?.(frame);
-      } else if (frame.type === 'READ' && frame.groupId === this.options.groupId) {
+      } else if (frame.type === 'READ' && frame.groupId === activeGroupId) {
         this.options.onRead?.(frame);
-      } else if (frame.type === 'TYPING' && frame.groupId === this.options.groupId) {
+      } else if (frame.type === 'TYPING' && inFollowedOrWatched(frame.groupId)) {
         this.options.onTyping?.(frame);
-      } else if (frame.type === 'REACTION' && frame.groupId === this.options.groupId) {
+      } else if (frame.type === 'REACTION' && frame.groupId === activeGroupId) {
         this.options.onReaction?.(frame);
-      } else if (frame.type === 'POLL_UPDATED' && frame.groupId === this.options.groupId) {
+      } else if (frame.type === 'POLL_UPDATED' && frame.groupId === activeGroupId) {
         this.options.onPollUpdated?.(frame);
-      } else if (frame.type === 'CARDS_CHANGED' && frame.groupId === this.options.groupId) {
+      } else if (frame.type === 'CARDS_CHANGED' && frame.groupId === activeGroupId) {
         this.options.onCardsChanged?.(frame);
+      } else if (frame.type === 'QUEUE_UPDATED' && frame.groupId === activeGroupId) {
+        this.options.onQueueUpdated?.(frame);
       } else if (frame.type === 'ERROR') {
         this.options.onServerError?.(frame.message);
       }

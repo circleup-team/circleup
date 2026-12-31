@@ -40,7 +40,8 @@ export function createMediaGrpcServer(
   rulesService,
   protoPath = config.protoPath,
   albumsService = null,
-  photosService = null
+  photosService = null,
+  avatarsService = null
 ) {
   const serviceDef = loadMediaServiceDefinition(protoPath);
   const server = new grpc.Server();
@@ -148,6 +149,13 @@ export function createMediaGrpcServer(
       }
       try {
         const res = await photosService.deleteGroupMedia(groupId);
+        if (avatarsService?.deleteGroupAvatar) {
+          try {
+            await avatarsService.deleteGroupAvatar(groupId);
+          } catch (avatarErr) {
+            console.warn(`Could not delete group avatar for deleted group ${groupId}: ${avatarErr.message}`);
+          }
+        }
         callback(null, {
           deleted_albums_count: res.deletedAlbumsCount,
           deleted_items_count: res.deletedItemsCount,
