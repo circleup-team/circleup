@@ -7,6 +7,7 @@ import { formatApiErrorMessage } from '../groups/validation.ts';
 import type { CallButtonViewProps } from './CallButton.tsx';
 import { buildDisplayNames, displayNameFor } from './callNames.ts';
 import { StartCallModal } from './StartCallModal.tsx';
+import { useCallEntry } from './useCallEntry.ts';
 import { useOptionalCalls } from './callsContext.ts';
 import { CallsApiError, type ActiveCallDto, type CallType } from './types.ts';
 
@@ -22,6 +23,7 @@ export function useGroupCall(
   initialActiveCall?: ActiveCallDto | null,
 ): GroupCall | null {
   const calls = useOptionalCalls();
+  const callEntry = useCallEntry();
   const client = calls?.client;
   const subscribe = calls?.subscribe;
   const startCall = calls?.startCall;
@@ -72,6 +74,10 @@ export function useGroupCall(
   const handleStart = useCallback(
     async (type: CallType, memberIds: string[] | null = null) => {
       if (!startCall) return;
+      if (callEntry.inCall) {
+        callEntry.returnToCall();
+        return;
+      }
       setStarting(type);
       try {
         await startCall(groupId, type, memberIds);
@@ -95,12 +101,16 @@ export function useGroupCall(
         setPicking(null);
       }
     },
-    [groupId, showToast, startCall],
+    [callEntry, groupId, showToast, startCall],
   );
 
   /** Asks whom to call; with only one other member there is nothing to ask. */
   const askWhom = useCallback(
     async (type: CallType) => {
+      if (callEntry.inCall) {
+        callEntry.returnToCall();
+        return;
+      }
       if (!isFlagOn('FEATURE_CALL_MEMBERS')) return handleStart(type);
       setStarting(type);
       try {
@@ -121,7 +131,7 @@ export function useGroupCall(
         });
       }
     },
-    [groupId, groupsClient, handleStart, showToast, user?.id],
+    [callEntry, groupId, groupsClient, handleStart, showToast, user?.id],
   );
 
   if (!calls) return null;
@@ -129,7 +139,9 @@ export function useGroupCall(
     activeCall,
     loading,
     starting,
-    onStart: (type) => void askWhom(type),
+    inCall: callEntry.inCall,
+    onReturnToCall: callEntry.returnToCall,
+    onStart: (type) => void callEntry.guard(() => askWhom(type)),
     reload,
     picker: picking
       ? createElement(StartCallModal, {
@@ -139,6 +151,6 @@ export function useGroupCall(
           onClose: () => setPicking(null),
         })
       : null,
-    onJoin: (callId) => calls.openCall(callId, { autoJoin: true }),
+    onJoin: (callId) => callEntry.guard(() => calls.openCall(callId, { autoJoin: true })),
   };
 }

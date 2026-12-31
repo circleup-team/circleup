@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -16,10 +17,10 @@ test.after(async () => {
   await vite.close();
 });
 
-test('ToastProvider suppresses toast popups across the app', async () => {
+test('ToastProvider suppresses toast popups across the app, apart from the short notices', async () => {
   const { ToastProvider, useToast } = await vite.ssrLoadModule('/src/components/ui/index.ts');
 
-  let capturedContext: { toasts: unknown[]; showToast: (t: { tone: 'success'; title: string; message: string }) => string } | null = null;
+  let capturedContext: { toasts: unknown[]; showToast: (t: { tone: 'success'; title: string; message: string }) => string; showNotice: unknown } | null = null;
   function Probe() {
     const ctx = useToast();
     capturedContext = ctx;
@@ -39,6 +40,20 @@ test('ToastProvider suppresses toast popups across the app', async () => {
   });
   assert.equal(typeof id, 'string');
   assert.deepEqual((capturedContext as NonNullable<typeof capturedContext>).toasts, []);
+  assert.equal(typeof (capturedContext as NonNullable<typeof capturedContext>).showNotice, 'function');
+});
+
+test('only five short texts are shown as notices', () => {
+  const root = new URL('../src/', import.meta.url);
+  const texts = new Set<string>();
+  for (const file of readdirSync(root, { recursive: true, encoding: 'utf8' })) {
+    if (!/\.tsx?$/.test(file)) continue;
+    const source = readFileSync(new URL(file.replaceAll('\\', '/'), root), 'utf8');
+    for (const [, args = ''] of source.matchAll(/showNotice\(([^)]*)\)/g)) {
+      for (const [, text = ''] of args.matchAll(/'([^']+)'/g)) if (/^[A-Z]/.test(text)) texts.add(text);
+    }
+  }
+  assert.deepEqual([...texts].sort(), ['Friend added', 'Group created', 'Link copied', 'Request sent', 'Saved']);
 });
 
 test('GroupFormModal renders group form without toast hooks or popups', async () => {

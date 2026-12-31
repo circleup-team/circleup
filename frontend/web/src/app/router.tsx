@@ -26,7 +26,7 @@ function readWindowPath(): string {
 }
 
 /** Going back never leads to a page for signing in. */
-const SIGN_IN_PATH = /^\/(login|register|forgot-password|reset-password|admin\/login)(\/|$)/;
+export const SIGN_IN_PATH = /^\/(login|register|forgot-password|reset-password|admin\/login)(\/|$)/;
 
 export interface RouterProviderProps {
   initialPath?: string;

@@ -33,17 +33,33 @@ public class ChatException extends RuntimeException {
     }
 
     private final Reason reason;
+    private final String code;
 
     public ChatException(Reason reason, String message) {
-        this(reason, message, null);
+        this(reason, null, message, null);
     }
 
     public ChatException(Reason reason, String message, Throwable cause) {
+        this(reason, null, message, cause);
+    }
+
+    /** @param code one of {@code ErrorCodes}, for a client that has to tell refusals apart */
+    public ChatException(Reason reason, String code, String message) {
+        this(reason, code, message, null);
+    }
+
+    private ChatException(Reason reason, String code, String message, Throwable cause) {
         super(message, cause);
         this.reason = Objects.requireNonNull(reason, "reason must not be null");
+        this.code = code;
     }
 
     public Reason getReason() {
         return reason;
+    }
+
+    /** One of {@code ErrorCodes}, or null. */
+    public String getCode() {
+        return code;
     }
 }

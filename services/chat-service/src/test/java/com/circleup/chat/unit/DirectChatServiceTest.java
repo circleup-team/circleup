@@ -18,6 +18,7 @@ import com.circleup.chat.direct.DirectConversationStore.Pair;
 import com.circleup.chat.exception.ChatException;
 import com.circleup.chat.exception.ChatException.Reason;
 import com.circleup.chat.grpc.client.GroupServiceClient;
+import com.circleup.chat.grpc.client.GroupServiceClient.DirectContact;
 import com.circleup.chat.grpc.client.GroupServiceException;
 import com.circleup.chat.live.ChatPresence;
 import com.circleup.chat.membership.MembershipGuard;
@@ -48,6 +49,9 @@ class DirectChatServiceTest {
     private static final UUID OUTSIDER_ID = UUID.fromString("99999999-9999-4999-8999-999999999999");
     private static final UUID CONV_ID = UUID.randomUUID();
     private static final CurrentUser ASHA = new CurrentUser(ASHA_ID, "USER", "IN-KL", "org-1");
+    private static final DirectContact ALLOWED = new DirectContact(true, false);
+    private static final DirectContact NOT_ALLOWED = new DirectContact(false, false);
+    private static final DirectContact BLOCKED = new DirectContact(false, true);
     private static final Instant NOW = Instant.parse("2026-12-25T10:00:00Z");
 
     private final DirectConversationStore store = mock(DirectConversationStore.class);
@@ -61,14 +65,13 @@ class DirectChatServiceTest {
     void setUp() {
         when(ruleService.getEffectiveRules("org-1", "IN-KL"))
                 .thenReturn(new EffectiveChatRules(true, 2000, 30, true));
-        when(groupService.sharesGroup(ASHA_ID, RAVI_ID)).thenReturn(true);
-        when(groupService.isBlocked(ASHA_ID, RAVI_ID)).thenReturn(false);
+        when(groupService.canDirectMessage(ASHA_ID, RAVI_ID)).thenReturn(ALLOWED);
         when(store.findByPair(ASHA_ID, RAVI_ID)).thenReturn(Optional.empty());
         when(store.getOrCreate(ASHA_ID, RAVI_ID, NOW))
                 .thenReturn(new DirectConversation(CONV_ID, RAVI_ID, NOW));
 
-        service = new DirectChatService(store, groupService, ruleService, Clock.fixed(NOW, ZoneOffset.UTC));
         guard = new MembershipGuard(groupService, store);
+        service = new DirectChatService(store, guard, ruleService, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     @Test
@@ -81,17 +84,24 @@ class DirectChatServiceTest {
 
         when(store.findByPair(ASHA_ID, RAVI_ID))
                 .thenReturn(Optional.of(new DirectConversation(CONV_ID, RAVI_ID, NOW)));
-        when(groupService.isBlocked(ASHA_ID, RAVI_ID)).thenReturn(true);
+        when(groupService.canDirectMessage(ASHA_ID, RAVI_ID)).thenReturn(BLOCKED);
 
         DirectChatDto reopened = service.openOrCreate(ASHA, RAVI_ID);
         assertThat(reopened.conversationId()).isEqualTo(CONV_ID);
         assertThat(reopened.canSend()).isFalse();
-        assertThat(reopened.readOnlyReason()).isEqualTo(DirectChatService.MSG_BLOCKED);
+        assertThat(reopened.readOnlyReason()).isEqualTo(MembershipGuard.MSG_BLOCKED);
+        assertThat(reopened.readOnlyCode()).isEqualTo("USER_BLOCKED");
+
+        when(groupService.canDirectMessage(ASHA_ID, RAVI_ID)).thenReturn(NOT_ALLOWED);
+        DirectChatDto friendsOnly = service.openOrCreate(ASHA, RAVI_ID);
+        assertThat(friendsOnly.canSend()).isFalse();
+        assertThat(friendsOnly.readOnlyReason()).isEqualTo(MembershipGuard.MSG_NOT_ALLOWED);
+        assertThat(friendsOnly.readOnlyCode()).isEqualTo("DM_NOT_ALLOWED");
         verify(store, times(1)).getOrCreate(eq(ASHA_ID), eq(RAVI_ID), any());
     }
 
     @Test
-    void refusesNewDirectChatWithoutSharedGroupOrWhenBlockedOrDisabledOrUnavailable() {
+    void refusesNewDirectChatWhenNotAllowedOrBlockedOrDisabledOrUnavailable() {
         assertThat(catchThrowableOfType(ChatException.class,
                 () -> service.openOrCreate(ASHA, ASHA_ID)).getReason()).isEqualTo(Reason.BAD_REQUEST);
 
@@ -102,16 +112,19 @@ class DirectChatServiceTest {
 
         when(ruleService.getEffectiveRules("org-1", "IN-KL"))
                 .thenReturn(new EffectiveChatRules(true, 2000, 30, true));
-        when(groupService.sharesGroup(ASHA_ID, OUTSIDER_ID)).thenReturn(false);
-        assertThat(catchThrowableOfType(ChatException.class,
-                () -> service.openOrCreate(ASHA, OUTSIDER_ID)).getReason()).isEqualTo(Reason.FORBIDDEN);
+        when(groupService.canDirectMessage(ASHA_ID, OUTSIDER_ID)).thenReturn(NOT_ALLOWED);
+        ChatException notAllowed = catchThrowableOfType(ChatException.class,
+                () -> service.openOrCreate(ASHA, OUTSIDER_ID));
+        assertThat(notAllowed.getReason()).isEqualTo(Reason.FORBIDDEN);
+        assertThat(notAllowed.getCode()).isEqualTo("DM_NOT_ALLOWED");
 
-        when(groupService.isBlocked(ASHA_ID, RAVI_ID)).thenReturn(true);
-        assertThat(catchThrowableOfType(ChatException.class,
-                () -> service.openOrCreate(ASHA, RAVI_ID)).getReason()).isEqualTo(Reason.FORBIDDEN);
+        when(groupService.canDirectMessage(ASHA_ID, RAVI_ID)).thenReturn(BLOCKED);
+        ChatException blocked = catchThrowableOfType(ChatException.class, () -> service.openOrCreate(ASHA, RAVI_ID));
+        assertThat(blocked.getReason()).isEqualTo(Reason.FORBIDDEN);
+        assertThat(blocked.getCode()).isEqualTo("USER_BLOCKED");
 
-        when(groupService.isBlocked(ASHA_ID, RAVI_ID))
-                .thenThrow(new GroupServiceException("IsBlocked", Status.UNAVAILABLE.asRuntimeException()));
+        when(groupService.canDirectMessage(ASHA_ID, RAVI_ID))
+                .thenThrow(new GroupServiceException("CanDirectMessage", Status.UNAVAILABLE.asRuntimeException()));
         assertThat(catchThrowableOfType(ChatException.class,
                 () -> service.openOrCreate(ASHA, RAVI_ID)).getReason()).isEqualTo(Reason.UNAVAILABLE);
 
@@ -135,16 +148,24 @@ class DirectChatServiceTest {
         EffectiveChatRules enabled = new EffectiveChatRules(true, 2000, 30, true);
         guard.requireCanWriteDirect(CONV_ID, ASHA_ID, enabled);
 
-        when(groupService.isBlocked(pair.low(), pair.high())).thenReturn(true);
+        // The other way it is up to Asha, so her setting stops Ravi and not herself.
+        when(groupService.canDirectMessage(RAVI_ID, ASHA_ID)).thenReturn(NOT_ALLOWED);
         assertThat(catchThrowableOfType(ChatException.class,
-                () -> guard.requireCanWriteDirect(CONV_ID, RAVI_ID, enabled)).getReason()).isEqualTo(Reason.FORBIDDEN);
+                () -> guard.requireCanWriteDirect(CONV_ID, RAVI_ID, enabled)).getCode()).isEqualTo("DM_NOT_ALLOWED");
+        assertThat(guard.isSendRestricted(CONV_ID, RAVI_ID)).isTrue();
+        guard.requireCanWriteDirect(CONV_ID, ASHA_ID, enabled);
+        assertThat(guard.isSendRestricted(CONV_ID, ASHA_ID)).isFalse();
+
+        when(groupService.canDirectMessage(RAVI_ID, ASHA_ID)).thenReturn(BLOCKED);
+        assertThat(catchThrowableOfType(ChatException.class,
+                () -> guard.requireCanWriteDirect(CONV_ID, RAVI_ID, enabled)).getCode()).isEqualTo("USER_BLOCKED");
 
         assertThat(catchThrowableOfType(ChatException.class,
                 () -> guard.requireCanWriteDirect(CONV_ID, ASHA_ID,
                         new EffectiveChatRules(true, 2000, 30, false))).getReason()).isEqualTo(Reason.FORBIDDEN);
 
-        when(groupService.isBlocked(pair.low(), pair.high()))
-                .thenThrow(new GroupServiceException("IsBlocked", Status.UNAVAILABLE.asRuntimeException()));
+        when(groupService.canDirectMessage(ASHA_ID, RAVI_ID))
+                .thenThrow(new GroupServiceException("CanDirectMessage", Status.UNAVAILABLE.asRuntimeException()));
         assertThat(catchThrowableOfType(ChatException.class,
                 () -> guard.requireCanWriteDirect(CONV_ID, ASHA_ID, enabled)).getReason()).isEqualTo(Reason.UNAVAILABLE);
     }

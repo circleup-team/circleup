@@ -65,6 +65,21 @@ public record ApiError(
     }
 
     /**
+     * Creates an {@link ApiError} with one of the {@link ErrorCodes} in place of the reason phrase.
+     *
+     * @param status  HTTP status
+     * @param code    error code; the reason phrase is used when it is null
+     * @param message user-facing error message
+     * @param path    request URI path
+     * @return new {@link ApiError}
+     */
+    public static ApiError of(HttpStatus status, String code, String message, String path) {
+        Objects.requireNonNull(status, "status must not be null");
+        String error = code == null ? status.getReasonPhrase() : code;
+        return new ApiError(Instant.now(), status.value(), error, message, path, List.of());
+    }
+
+    /**
      * Creates a validation {@link ApiError} carrying field-level errors.
      *
      * @param timestamp   error timestamp

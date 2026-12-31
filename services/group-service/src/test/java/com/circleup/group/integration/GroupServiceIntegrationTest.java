@@ -278,7 +278,7 @@ class GroupServiceIntegrationTest {
 
         assertThatThrownBy(() -> groupPermissionsService.updatePermissions(
                 created.id(),
-                new UpdateGroupPermissionsRequest(GroupAccessMode.EVERYONE, null, null, null, null, null, null, null, null),
+                new UpdateGroupPermissionsRequest(GroupAccessMode.EVERYONE, null, null, null, null, null, null, null, null, null),
                 memberId
         )).isInstanceOf(StatusRuntimeException.class)
                 .satisfies(ex -> assertThat(((StatusRuntimeException) ex).getStatus().getCode())
@@ -295,6 +295,7 @@ class GroupServiceIntegrationTest {
                         true,
                         false,
                         true,
+                        null,
                         30
                 ),
                 ownerId
@@ -322,7 +323,7 @@ class GroupServiceIntegrationTest {
         groupPermissionsService.updatePermissions(
                 group.id(),
                 new UpdateGroupPermissionsRequest(
-                        GroupAccessMode.EVERYONE, null, null, true, true, true, true, true, 15),
+                        GroupAccessMode.EVERYONE, null, null, true, true, true, true, true, null, 15),
                 ownerId
         );
 

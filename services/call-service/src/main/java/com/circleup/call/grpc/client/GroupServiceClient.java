@@ -1,5 +1,7 @@
 package com.circleup.call.grpc.client;
 
+import com.circleup.proto.group.CanDirectCallRequest;
+import com.circleup.proto.group.DirectContactResponse;
 import com.circleup.proto.group.GetMemberIdsRequest;
 import com.circleup.proto.group.GroupServiceGrpc;
 import com.circleup.proto.group.IsBlockedRequest;
@@ -7,7 +9,6 @@ import com.circleup.proto.group.IsMemberRequest;
 import com.circleup.proto.group.IsMemberResponse;
 import com.circleup.proto.group.NotifyGroupRequest;
 import com.circleup.proto.group.NotifyUsersRequest;
-import com.circleup.proto.group.SharesGroupRequest;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import java.time.Duration;
@@ -86,22 +87,28 @@ public class GroupServiceClient {
     }
 
     /**
-     * @return whether {@code userA} and {@code userB} share membership in at least one group
+     * @return whether blocks and the privacy setting of {@code targetId} let {@code callerId} call them
      * @throws GroupServiceException if Group Service cannot answer
      */
-    public boolean sharesGroup(UUID userA, UUID userB) {
-        if (userA.equals(userB)) {
-            return false;
-        }
-        SharesGroupRequest request = SharesGroupRequest.newBuilder()
-                .setUserA(userA.toString())
-                .setUserB(userB.toString())
+    public DirectContact canDirectCall(UUID callerId, UUID targetId) {
+        CanDirectCallRequest request = CanDirectCallRequest.newBuilder()
+                .setCallerId(callerId.toString())
+                .setTargetId(targetId.toString())
                 .build();
         try {
-            return withDeadline().sharesGroup(request).getSharesGroup();
+            DirectContactResponse response = withDeadline().canDirectCall(request);
+            return new DirectContact(response.getAllowed(), response.getBlocked());
         } catch (StatusRuntimeException ex) {
-            throw new GroupServiceException("SharesGroup", ex);
+            throw new GroupServiceException("CanDirectCall", ex);
         }
+    }
+
+    /**
+     * Whether one person may contact another directly.
+     *
+     * @param blocked one of the two blocked the other, which is why it is refused
+     */
+    public record DirectContact(boolean allowed, boolean blocked) {
     }
 
     /**

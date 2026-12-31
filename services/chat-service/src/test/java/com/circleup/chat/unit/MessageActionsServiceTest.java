@@ -122,6 +122,32 @@ class MessageActionsServiceTest {
     }
 
     @Test
+    void membersPinOnlyWhileTheOwnerLetsThemAndTheyMayWrite() {
+        UUID msgId = UUID.randomUUID();
+        MessageEntity entity = textEntity(msgId, GROUP, OTHER_ID, "Meet at gate 2");
+        when(repository.findByIdAndGroupId(msgId, GROUP)).thenReturn(Optional.of(entity));
+
+        when(groups.chatMemberAccess(GROUP, SENDER_ID)).thenReturn(memberAccess(false, "EVERYONE", false));
+        assertReason(() -> service.pin(SENDER, GROUP, msgId, PinDuration.WEEK), Reason.FORBIDDEN);
+
+        when(groups.chatMemberAccess(GROUP, SENDER_ID)).thenReturn(memberAccess(false, "EVERYONE", true));
+        assertThat(service.pin(SENDER, GROUP, msgId, PinDuration.WEEK).pinnedBy()).isEqualTo(SENDER_ID);
+        assertThat(service.unpin(SENDER, GROUP, msgId).pinnedAt()).isNull();
+
+        when(groups.chatMemberAccess(GROUP, SENDER_ID)).thenReturn(memberAccess(true, "EVERYONE", true));
+        assertReason(() -> service.pin(SENDER, GROUP, msgId, PinDuration.WEEK), Reason.FORBIDDEN);
+
+        when(groups.chatMemberAccess(GROUP, SENDER_ID)).thenReturn(memberAccess(false, "OWNER_ONLY", true));
+        assertReason(() -> service.pin(SENDER, GROUP, msgId, PinDuration.WEEK), Reason.FORBIDDEN);
+    }
+
+    private static Optional<GroupServiceClient.ChatMemberAccessSnapshot> memberAccess(
+            boolean muted, String sendMessagesMode, boolean pins) {
+        return Optional.of(new GroupServiceClient.ChatMemberAccessSnapshot(
+                true, "MEMBER", muted, null, sendMessagesMode, true, true, true, true, pins, 0, false));
+    }
+
+    @Test
     void pinUnpinRequireOwnerAndBroadcastEvents() {
         UUID msgId = UUID.randomUUID();
         MessageEntity entity = textEntity(msgId, GROUP, SENDER_ID, "Meet at gate 2");

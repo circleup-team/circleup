@@ -106,6 +106,7 @@ class GroupPermissionsServiceTest {
                 true,
                 false,
                 false,
+                null,
                 15
         );
 
@@ -140,20 +141,20 @@ class GroupPermissionsServiceTest {
 
         assertThatThrownBy(() -> service.updatePermissions(
                 groupId,
-                new UpdateGroupPermissionsRequest(null, null, null, null, null, null, null, null, null),
+                new UpdateGroupPermissionsRequest(null, null, null, null, null, null, null, null, null, null),
                 ownerId
         )).isInstanceOf(IllegalArgumentException.class);
 
         assertThatThrownBy(() -> service.updatePermissions(
                 groupId,
-                new UpdateGroupPermissionsRequest(null, null, null, null, null, null, null, null, 25),
+                new UpdateGroupPermissionsRequest(null, null, null, null, null, null, null, null, null, 25),
                 ownerId
         )).isInstanceOf(IllegalArgumentException.class);
 
         group.setFrozen(true);
         assertThatThrownBy(() -> service.updatePermissions(
                 groupId,
-                new UpdateGroupPermissionsRequest(GroupAccessMode.EVERYONE, null, null, null, null, null, null, null, null),
+                new UpdateGroupPermissionsRequest(GroupAccessMode.EVERYONE, null, null, null, null, null, null, null, null, null),
                 ownerId
         )).isInstanceOf(StatusRuntimeException.class)
                 .satisfies(ex -> assertThat(((StatusRuntimeException) ex).getStatus().getCode())

@@ -33,4 +33,4 @@ export type { TabItem, TabsProps } from './Tabs.tsx';
 export { ToastProvider } from './Toast.tsx';
 export type { ToastProviderProps } from './Toast.tsx';
 export { useToast } from './toastContext.ts';
-export type { ToastContextValue, ToastInput, ToastItem } from './toastContext.ts';
+export type { NoticeText, ToastContextValue, ToastInput, ToastItem } from './toastContext.ts';

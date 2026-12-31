@@ -21,6 +21,7 @@ public record ChatAccessResponse(
         boolean allowMemberFiles,
         boolean allowMemberVoice,
         boolean allowMemberPolls,
+        boolean allowMemberPins,
         int slowModeSeconds,
         boolean canSend,
         Instant nextAllowedAt,

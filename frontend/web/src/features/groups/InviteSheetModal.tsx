@@ -44,7 +44,7 @@ function InviteSheetModalBody({
   groupName,
   onCreated,
 }: InviteSheetModalBodyProps) {
-  const { showToast } = useToast();
+  const { showToast, showNotice } = useToast();
   const [channel, setChannel] = useState<InviteChannel>('LINK');
   const [contact, setContact] = useState('');
   const [expiresInHours, setExpiresInHours] = useState('168');
@@ -58,7 +58,7 @@ function InviteSheetModalBody({
     try {
       await navigator.clipboard.writeText(text); // Not there at all on a page without HTTPS.
       setCopied(true);
-      showToast({ tone: 'success', title: 'Invite link copied', message: 'Ready to share.' });
+      showNotice('Link copied');
     } catch {
       showToast({
         tone: 'warning',

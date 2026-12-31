@@ -243,6 +243,7 @@ class GroupServiceTest {
                 true,
                 true,
                 true,
+                false,
                 0
         ));
         groupService.setGroupPermissionsService(permissionsService);

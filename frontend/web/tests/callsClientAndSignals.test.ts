@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildDisplayNames, displayNameFor, initialsFor } from '../src/features/calls/callNames.ts';
-import { classifyDisconnect, diffMediaState } from '../src/features/calls/callRoomLogic.ts';
+import { classifyDisconnect, diffMediaState, isReconnecting } from '../src/features/calls/callRoomLogic.ts';
 import { createCallsClient, resolveCallsApiRoot } from '../src/features/calls/callsClient.ts';
 import {
   buildNotificationsSocketUrl,
@@ -15,7 +15,7 @@ import {
   type WebSocketLike,
 } from '../src/features/calls/callSignals.ts';
 import { CallsApiError, type CallDto } from '../src/features/calls/types.ts';
-import { DisconnectReason } from 'livekit-client';
+import { ConnectionState, DisconnectReason } from 'livekit-client';
 
 const GROUP_ID = '22222222-2222-4222-8222-222222222222';
 const CALL_ID = '33333333-3333-4333-8333-333333333333';
@@ -462,4 +462,11 @@ test('participant names come from the member list, with a short-ID fallback', ()
   assert.equal(initialsFor('Riya Patel (You)'), 'RP');
   assert.equal(initialsFor('Solo'), 'S');
   assert.equal(initialsFor('   '), '?');
+});
+
+test('both stages of a reconnect count as reconnecting', () => {
+  assert.equal(isReconnecting(ConnectionState.SignalReconnecting), true);
+  assert.equal(isReconnecting(ConnectionState.Reconnecting), true);
+  assert.equal(isReconnecting(ConnectionState.Connecting), false);
+  assert.equal(isReconnecting(ConnectionState.Connected), false);
 });

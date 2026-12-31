@@ -1,0 +1,803 @@
+.cu-tour {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100dvh;
+  padding: 24px;
+  box-sizing: border-box;
+  background: var(--page-bg);
+  color: var(--text-h);
+}
+
+.cu-tour-panel {
+  /* Swiping sideways turns the pages of the tour, not those of the browser. */
+  touch-action: pan-y;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 460px;
+  height: 100%;
+  max-height: 680px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+}
+
+/* The question about call alerts can wait until the steps are done. */
+body:has(.cu-tour, .cu-onboarding) .cu-ring-prompt {
+  display: none;
+}
+
+/* ---------- The picture ---------- */
+
+.cu-tour-stage {
+  position: relative;
+  display: flex;
+  flex: 1;
+  justify-content: center;
+  min-height: 0;
+  overflow: hidden;
+  border-bottom: 1px solid var(--border);
+  background: var(--chat-bg);
+}
+
+.cu-tour-back {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 2;
+  width: 44px;
+  height: 44px;
+  background: var(--panel);
+}
+
+.cu-tour-player {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+}
+
+.cu-tour-play {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  z-index: 2;
+  width: 44px;
+  height: 44px;
+  background: var(--panel);
+}
+
+.cu-tour-scene {
+  position: relative;
+  z-index: 1;
+  animation: cu-tour-in 260ms var(--ease-pane) both;
+}
+
+.cu-tour-scaled {
+  position: relative;
+}
+
+.cu-tour-phone {
+  display: flex;
+  flex-direction: column;
+  width: 256px;
+  height: 372px;
+  overflow: hidden;
+  border: 6px solid var(--border);
+  border-radius: 28px;
+  box-sizing: border-box;
+  background: var(--page-bg);
+  color: var(--text-h);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.cu-tour-phone small {
+  color: var(--text);
+  font-size: 11px;
+  line-height: 15px;
+}
+
+.cu-tour-phone strong {
+  font-weight: 600;
+}
+
+.cu-tour-bar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--border);
+  box-sizing: border-box;
+  background: var(--panel);
+  font-size: 13px;
+}
+
+.cu-tour-screen {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding: 12px;
+}
+
+.cu-tour-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cu-tour-two {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.cu-tour-title {
+  margin-top: 4px;
+}
+
+.cu-tour-label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cu-tour-field {
+  display: flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-sizing: border-box;
+  background: var(--search-bg);
+}
+
+/* One letter after the other. */
+.cu-tour-typed {
+  animation: cu-tour-type calc(var(--letters) * 60ms) steps(var(--letters)) both;
+}
+
+.cu-tour-btn,
+.cu-tour-btn-plain {
+  flex: 1;
+  max-height: 34px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-sizing: border-box;
+  font-weight: 600;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.cu-tour-btn {
+  border-color: var(--button);
+  background: var(--button);
+  color: var(--on-button);
+}
+
+.cu-tour-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.cu-tour-row > svg {
+  flex-shrink: 0;
+  color: var(--accent-text);
+}
+
+.cu-tour-pair,
+.cu-tour-three,
+.cu-tour-faces {
+  display: flex;
+  gap: 8px;
+}
+
+.cu-tour-faces {
+  justify-content: center;
+}
+
+.cu-tour-tabs {
+  display: flex;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.cu-tour-tabs > span {
+  flex: 1;
+  padding: 2px 0 8px;
+  text-align: center;
+}
+
+.cu-tour-tabs > .cu-tour-tab-on {
+  box-shadow: inset 0 -2px var(--accent);
+  color: var(--accent-text);
+}
+
+.cu-tour-profile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 0;
+  font-size: 14px;
+}
+
+.cu-tour-calling {
+  margin: auto 0;
+}
+
+.cu-tour-tool,
+.cu-tour-answer {
+  flex: 1;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.cu-tour-tool {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 0;
+}
+
+.cu-tour-tool svg {
+  color: var(--accent-text);
+}
+
+.cu-tour-answer {
+  padding: 5px 0;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.cu-tour-answer-on {
+  border-color: var(--button);
+  background: var(--button);
+  color: var(--on-button);
+}
+
+.cu-tour-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+}
+
+.cu-tour-radio {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--text);
+  border-radius: 50%;
+  box-sizing: border-box;
+}
+
+.cu-tour-radio-on {
+  border: 4px solid var(--accent);
+}
+
+/* ---------- In a chat ---------- */
+
+.cu-tour-said,
+.cu-tour-card {
+  align-self: flex-start;
+  max-width: 190px;
+  padding: 8px 10px;
+  border-radius: 12px 12px 12px 4px;
+  background: var(--bubble-in);
+}
+
+.cu-tour-said-own {
+  align-self: flex-end;
+  border-radius: 12px 12px 4px;
+  background: var(--bubble-out);
+  color: var(--bubble-out-text);
+}
+
+.cu-tour-note {
+  align-self: center;
+  padding: 3px 10px;
+  border-radius: 10px;
+  background: var(--pill-bg);
+  color: var(--pill-text);
+  font-size: 11px;
+}
+
+.cu-tour-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+}
+
+.cu-tour-wide {
+  align-self: stretch;
+  max-width: none;
+  padding: 10px;
+}
+
+.cu-tour-date {
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  align-items: center;
+  width: 38px;
+  padding: 4px 0;
+  border-radius: 8px;
+  background: var(--accent-bg);
+}
+
+.cu-tour-date small {
+  color: var(--accent-text);
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 12px;
+}
+
+.cu-tour-date strong {
+  font-size: 16px;
+  line-height: 18px;
+}
+
+.cu-tour-place {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cu-tour-place svg {
+  color: var(--accent-text);
+}
+
+.cu-tour-place small {
+  color: var(--accent-text);
+}
+
+.cu-tour-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: auto;
+}
+
+.cu-tour-menu {
+  align-self: flex-end;
+  width: 150px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+}
+
+.cu-tour-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+}
+
+.cu-tour-item svg {
+  color: var(--text);
+}
+
+.cu-tour-item[data-press] {
+  background: var(--accent-bg);
+}
+
+.cu-tour-item[data-press] svg {
+  color: var(--accent-text);
+}
+
+.cu-tour-write {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 34px;
+  padding: 0 6px 0 12px;
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--text);
+}
+
+.cu-tour-clip {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+}
+
+.cu-tour-live {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: -12px -12px 0;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+}
+
+.cu-tour-live > svg {
+  color: var(--accent-text);
+}
+
+/* ---------- Maps ---------- */
+
+.cu-tour-map {
+  position: relative;
+  height: 104px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--search-bg);
+}
+
+.cu-tour-map-small {
+  flex-shrink: 0;
+  height: 76px;
+}
+
+.cu-tour-map > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: var(--text);
+  stroke-opacity: 0.45;
+  stroke-width: 4;
+}
+
+/* The point of the pin is on the spot. */
+.cu-tour-pin {
+  position: absolute;
+  height: 26px;
+  margin: -23px 0 0 -13px;
+  color: var(--accent-text);
+  transition:
+    left 1.1s linear,
+    top 1.1s linear;
+}
+
+.cu-tour-map-card {
+  gap: 6px;
+  padding: 4px 4px 8px;
+}
+
+.cu-tour-map-card > small {
+  padding: 0 6px;
+}
+
+.cu-tour-option {
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+}
+
+.cu-tour-option-on {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+}
+
+/* ---------- Expenses ---------- */
+
+.cu-tour-sum {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.cu-tour-amount {
+  font-size: 18px;
+}
+
+.cu-tour-big {
+  font-size: 32px;
+  line-height: 40px;
+}
+
+.cu-tour-modes {
+  display: flex;
+  gap: 4px;
+}
+
+.cu-tour-modes > span {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  padding: 4px 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-weight: 600;
+}
+
+.cu-tour-modes > span > span {
+  display: grid;
+  place-items: center;
+  height: 16px;
+}
+
+.cu-tour-modes > .cu-tour-mode-on {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+}
+
+.cu-tour-parts {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.cu-tour-parts > .cu-tour-row {
+  height: 32px;
+}
+
+.cu-tour-off {
+  opacity: 0.45;
+}
+
+.cu-tour-tick {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--text);
+  border-radius: 4px;
+  box-sizing: border-box;
+}
+
+.cu-tour-tick-on {
+  border-color: var(--button);
+  background: var(--button);
+  color: var(--on-button);
+}
+
+.cu-tour-value {
+  min-width: 46px;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-sizing: border-box;
+  background: var(--search-bg);
+  text-align: right;
+}
+
+/* Worked out by the app, not typed. */
+.cu-tour-rest {
+  color: var(--accent-text);
+}
+
+.cu-tour-stepper {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.cu-tour-stepper > * {
+  width: 22px;
+  line-height: 22px;
+  text-align: center;
+}
+
+.cu-tour-paid {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--search-bg);
+}
+
+.cu-tour-paid > span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--success);
+  transition: width 500ms var(--ease-pane);
+}
+
+/* ---------- Motion ---------- */
+
+.cu-tour-pop {
+  animation: cu-tour-pop 260ms var(--ease-pane) both;
+}
+
+/* The pointer goes to what is pressed, and a ring opens there. */
+.cu-tour-hand {
+  position: absolute;
+  top: 60%;
+  left: 60%;
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -9px;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  box-sizing: border-box;
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  opacity: 0;
+  transition:
+    top 600ms var(--ease-pane),
+    left 600ms var(--ease-pane),
+    opacity 200ms ease;
+}
+
+.cu-tour-hand-on {
+  opacity: 1;
+}
+
+.cu-tour-hand-on > span {
+  position: absolute;
+  inset: -2px;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  animation: cu-tour-ring 600ms 750ms ease-out both;
+}
+
+[data-playing='true'] [data-press] {
+  animation: cu-tour-press 300ms 750ms ease-in-out;
+}
+
+/* ---------- The words ---------- */
+
+.cu-tour-words {
+  /* The same height for every step, so nothing below it moves. */
+  min-height: 176px;
+  padding: 20px 32px 0;
+  box-sizing: border-box;
+  text-align: center;
+}
+
+.cu-tour-words h1 {
+  margin: 0 0 8px;
+  color: var(--text-h);
+  font-size: 1.4rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 1.3;
+}
+
+.cu-tour-words p {
+  max-width: 360px;
+  margin: 0 auto;
+  color: var(--text);
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+
+.cu-tour-topic {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--accent-text);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.cu-tour-more {
+  min-height: 44px;
+  margin-top: 4px;
+  color: var(--accent-text);
+}
+
+.cu-tour-foot-row {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  padding: 12px 20px 20px;
+}
+
+.cu-tour-foot-row > .cu-btn {
+  min-width: 88px;
+  min-height: 44px;
+  justify-self: start;
+}
+
+.cu-tour-foot-row > :last-child {
+  justify-self: end;
+}
+
+.cu-tour-dots {
+  display: flex;
+  gap: 8px;
+}
+
+.cu-tour-dots > span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted-badge);
+}
+
+.cu-tour-dots > .cu-tour-dot-on {
+  background: var(--accent);
+}
+
+@keyframes cu-tour-in {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}
+
+@keyframes cu-tour-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+@keyframes cu-tour-type {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+@keyframes cu-tour-press {
+  50% {
+    transform: scale(0.95);
+  }
+}
+
+@keyframes cu-tour-ring {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+    transform: scale(2.6);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cu-tour-stage * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+:root[data-reduced-motion='true'] .cu-tour-stage * {
+  animation: none !important;
+  transition: none !important;
+}
+
+@media (max-width: 640px) {
+  .cu-tour {
+    padding: 0;
+    background: var(--panel);
+  }
+
+  .cu-tour-panel {
+    max-width: none;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .cu-tour-words {
+    min-height: 200px;
+    padding: 20px 24px 0;
+  }
+
+  .cu-tour-foot-row {
+    padding: 12px 16px calc(16px + env(safe-area-inset-bottom));
+  }
+}

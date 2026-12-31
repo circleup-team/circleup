@@ -4,8 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.circleup.call.grpc.client.GroupServiceClient;
+import com.circleup.call.grpc.client.GroupServiceClient.DirectContact;
 import com.circleup.call.grpc.client.GroupServiceClientProperties;
 import com.circleup.call.grpc.client.GroupServiceException;
+import com.circleup.proto.group.CanDirectCallRequest;
+import com.circleup.proto.group.DirectContactResponse;
 import com.circleup.proto.group.GetMemberIdsRequest;
 import com.circleup.proto.group.GetMemberIdsResponse;
 import com.circleup.proto.group.GroupServiceGrpc;
@@ -16,8 +19,6 @@ import com.circleup.proto.group.IsMemberResponse;
 import com.circleup.proto.group.NotifyGroupRequest;
 import com.circleup.proto.group.NotifyResponse;
 import com.circleup.proto.group.NotifyUsersRequest;
-import com.circleup.proto.group.SharesGroupRequest;
-import com.circleup.proto.group.SharesGroupResponse;
 import io.grpc.ManagedChannel;
 import io.grpc.Server;
 import io.grpc.Status;
@@ -104,14 +105,16 @@ class GroupServiceClientTest {
             }
 
             @Override
-            public void sharesGroup(SharesGroupRequest request, StreamObserver<SharesGroupResponse> observer) {
+            public void canDirectCall(CanDirectCallRequest request, StreamObserver<DirectContactResponse> observer) {
                 if (failWith.get() != null) {
                     observer.onError(failWith.get().asRuntimeException());
                     return;
                 }
-                Set<String> shared = Set.of(MEMBER.toString(), ADMIN.toString());
-                boolean share = shared.contains(request.getUserA()) && shared.contains(request.getUserB());
-                observer.onNext(SharesGroupResponse.newBuilder().setSharesGroup(share).build());
+                observer.onNext(DirectContactResponse.newBuilder()
+                        .setAllowed(request.getCallerId().equals(MEMBER.toString())
+                                && request.getTargetId().equals(ADMIN.toString()))
+                        .setBlocked(request.getTargetId().equals(BLOCKED_USER.toString()))
+                        .build());
                 observer.onCompleted();
             }
 
@@ -218,18 +221,18 @@ class GroupServiceClientTest {
     }
 
     @Test
-    void checksSharedGroupAndBlocksOverGrpc() {
-        assertThat(client.sharesGroup(MEMBER, ADMIN)).isTrue();
-        assertThat(client.sharesGroup(MEMBER, UUID.randomUUID())).isFalse();
-        assertThat(client.sharesGroup(MEMBER, MEMBER)).isFalse();
+    void checksDirectCallsAndBlocksOverGrpc() {
+        assertThat(client.canDirectCall(MEMBER, ADMIN)).isEqualTo(new DirectContact(true, false));
+        assertThat(client.canDirectCall(ADMIN, MEMBER)).isEqualTo(new DirectContact(false, false));
+        assertThat(client.canDirectCall(MEMBER, BLOCKED_USER)).isEqualTo(new DirectContact(false, true));
 
         assertThat(client.isBlocked(MEMBER, ADMIN)).isFalse();
         assertThat(client.isBlocked(MEMBER, BLOCKED_USER)).isTrue();
         assertThat(client.isBlocked(BLOCKED_USER, BLOCKED_USER)).isFalse();
 
         failWith.set(Status.UNAVAILABLE);
-        assertThatThrownBy(() -> client.sharesGroup(MEMBER, ADMIN))
-                .isInstanceOf(GroupServiceException.class).hasMessageContaining("SharesGroup");
+        assertThatThrownBy(() -> client.canDirectCall(MEMBER, ADMIN))
+                .isInstanceOf(GroupServiceException.class).hasMessageContaining("CanDirectCall");
         assertThatThrownBy(() -> client.isBlocked(MEMBER, BLOCKED_USER))
                 .isInstanceOf(GroupServiceException.class).hasMessageContaining("IsBlocked");
     }

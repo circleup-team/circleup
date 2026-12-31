@@ -11,4 +11,14 @@ public interface UserContactLookup {
 
     /** Empty when nobody uses it, and also when {@code auth-service} cannot answer. */
     Optional<UUID> findByPhone(String phone);
+
+    /** Empty only when nobody uses it; throws UNAVAILABLE when {@code auth-service} cannot answer. */
+    default Optional<UUID> requireByEmail(String email) {
+        return findByEmail(email);
+    }
+
+    /** Empty only when nobody uses it; throws UNAVAILABLE when {@code auth-service} cannot answer. */
+    default Optional<UUID> requireByPhone(String phone) {
+        return findByPhone(phone);
+    }
 }

@@ -174,9 +174,9 @@ class GroupRulesAndSlowModeServiceTest {
     @Test
     void rule1SendMessagesOwnerOnlyBlocksMembersAllowsOwnerAndAllowsPollVotes() {
         when(groups.chatMemberAccess(GROUP, MEMBER_ID)).thenReturn(Optional.of(
-                new ChatMemberAccessSnapshot(true, "MEMBER", false, null, "OWNER_ONLY", true, true, true, true, 0, false)));
+                new ChatMemberAccessSnapshot(true, "MEMBER", false, null, "OWNER_ONLY", true, true, true, true, false, 0, false)));
         when(groups.chatMemberAccess(GROUP, OWNER_ID)).thenReturn(Optional.of(
-                new ChatMemberAccessSnapshot(true, "OWNER", false, null, "OWNER_ONLY", false, false, false, false, 0, false)));
+                new ChatMemberAccessSnapshot(true, "OWNER", false, null, "OWNER_ONLY", false, false, false, false, false, 0, false)));
 
         ChatException memberBlocked = catchThrowableOfType(ChatException.class,
                 () -> messageService.send(MEMBER, GROUP, "hi", null));
@@ -202,9 +202,9 @@ class GroupRulesAndSlowModeServiceTest {
     void rule7MutedMemberCannotSendVoteReactOrTypeAndRule8OwnerCanDeleteMemberMessages() {
         when(groups.chatMemberAccess(GROUP, MEMBER_ID)).thenReturn(Optional.of(
                 new ChatMemberAccessSnapshot(true, "MEMBER", true, clock.instant().plusSeconds(600),
-                        "EVERYONE", true, true, true, true, 0, false)));
+                        "EVERYONE", true, true, true, true, false, 0, false)));
         when(groups.chatMemberAccess(GROUP, OWNER_ID)).thenReturn(Optional.of(
-                new ChatMemberAccessSnapshot(true, "OWNER", false, null, "EVERYONE", true, true, true, true, 0, false)));
+                new ChatMemberAccessSnapshot(true, "OWNER", false, null, "EVERYONE", true, true, true, true, false, 0, false)));
 
         assertThat(catchThrowableOfType(ChatException.class,
                 () -> messageService.send(MEMBER, GROUP, "muted", null)).getReason()).isEqualTo(Reason.FORBIDDEN);
@@ -233,7 +233,7 @@ class GroupRulesAndSlowModeServiceTest {
     void rule10ContentPermissionsGateMediaVideosFilesVoiceAndPolls() {
         when(groups.chatMemberAccess(GROUP, MEMBER_ID)).thenReturn(Optional.of(
                 new ChatMemberAccessSnapshot(true, "MEMBER", false, null, "EVERYONE",
-                        false, true, false, false, 0, false)));
+                        false, true, false, false, false, 0, false)));
 
         AttachmentRequest photo = new AttachmentRequest(UUID.randomUUID(), "IMAGE", "pic.jpg", "image/jpeg", 1024L, null);
         AttachmentRequest video = new AttachmentRequest(UUID.randomUUID(), "FILE", "clip.mp4", "video/mp4", 4096L, null);
@@ -262,10 +262,10 @@ class GroupRulesAndSlowModeServiceTest {
     void rule13SlowModeStacksUpTo10ReleasesOneByOneInFifoAndAutoCancelsWhenRestricted() {
         when(groups.chatMemberAccess(GROUP, MEMBER_ID)).thenReturn(Optional.of(
                 new ChatMemberAccessSnapshot(true, "MEMBER", false, null, "EVERYONE",
-                        true, true, true, true, 15, false)));
+                        true, true, true, true, false, 15, false)));
         when(groups.chatMemberAccess(GROUP, OWNER_ID)).thenReturn(Optional.of(
                 new ChatMemberAccessSnapshot(true, "OWNER", false, null, "EVERYONE",
-                        true, true, true, true, 15, false)));
+                        true, true, true, true, false, 15, false)));
 
         // Direct send #1 starts 15s cooldown; owner remains exempt
         messageService.send(MEMBER, GROUP, "first live", null);
@@ -311,7 +311,7 @@ class GroupRulesAndSlowModeServiceTest {
         // Now mute member -> remaining stacked item auto-cancels and emits QUEUE_UPDATED
         when(groups.chatMemberAccess(GROUP, MEMBER_ID)).thenReturn(Optional.of(
                 new ChatMemberAccessSnapshot(true, "MEMBER", true, null, "EVERYONE",
-                        true, true, true, true, 15, false)));
+                        true, true, true, true, false, 15, false)));
         slowModeQueueService.processDueQueues();
         assertThat(slowModeQueueService.listQueued(MEMBER_ID, GROUP)).isEmpty();
 
@@ -323,7 +323,7 @@ class GroupRulesAndSlowModeServiceTest {
         // Also enforce max stack 10 limit
         when(groups.chatMemberAccess(GROUP, MEMBER_ID)).thenReturn(Optional.of(
                 new ChatMemberAccessSnapshot(true, "MEMBER", false, null, "EVERYONE",
-                        true, true, true, true, 15, false)));
+                        true, true, true, true, false, 15, false)));
         for (int i = 0; i < 10; i++) {
             slowModeQueueService.enqueue(MEMBER, GROUP, new EnqueueMessageRequest("item " + i, null, null));
         }

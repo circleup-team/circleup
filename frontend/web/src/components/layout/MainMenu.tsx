@@ -4,21 +4,15 @@ import { isFlagOn } from '../../shared/flags/index.ts';
 import { useInstallPrompt } from '../../shared/pwa/index.ts';
 import { setThemeMode, useTheme } from '../../shared/theme/index.ts';
 import { UserAvatar } from '../../shared/photos/index.ts';
-import { Icon, PopupMenu, type IconName, type MenuItem } from '../ui/index.ts';
+import { Icon, PopupMenu, type MenuItem } from '../ui/index.ts';
 import type { NavItem } from './AppLayout.tsx';
-
-const NAV_ICONS: Record<string, IconName> = {
-  contacts: 'user',
-  'invites-entry': 'link',
-  notifications: 'bell',
-  calls: 'phone',
-  events: 'calendar',
-  admin: 'shield',
-};
+import { menuPages } from './menuPages.ts';
 
 export interface MainMenuProps {
   navItems: readonly NavItem[];
   unreadNotifications: number;
+  /** Friend requests that wait for an answer. */
+  friendRequests?: number;
   onNavigate: (path: string) => void;
   onNewGroup: () => void;
   onNewChat?: () => void;
@@ -28,6 +22,7 @@ export interface MainMenuProps {
 export function MainMenu({
   navItems,
   unreadNotifications,
+  friendRequests = 0,
   onNavigate,
   onNewGroup,
   onNewChat,
@@ -37,23 +32,15 @@ export function MainMenu({
   const { dark } = useTheme();
   const { canInstall, install } = useInstallPrompt();
 
-  const pages: MenuItem[] = navItems
-    .filter(
-      (item) =>
-        NAV_ICONS[item.id] &&
-        (item.id !== 'contacts' || isFlagOn('FEATURE_CONTACTS')) &&
-        (!item.requiresAdmin || isAdmin),
-    )
-    .map((item) => ({
-      id: item.id,
-      label: item.id === 'admin' ? 'Admin portal' : item.label,
-      icon: NAV_ICONS[item.id]!,
-      onSelect: () => onNavigate(item.path),
-      badge:
-        item.id === 'notifications' && unreadNotifications > 0 ? (
-          <span className="cu-count">{unreadNotifications > 99 ? '99+' : unreadNotifications}</span>
-        ) : undefined,
-    }));
+  const pages: MenuItem[] = menuPages(navItems, { isAdmin, unreadNotifications, friendRequests }).map(
+    ({ id, label, icon, path, count }) => ({
+      id,
+      label,
+      icon,
+      onSelect: () => onNavigate(path),
+      badge: count > 0 ? <span className="cu-count">{count > 99 ? '99+' : count}</span> : undefined,
+    }),
+  );
 
   const showNewChat = Boolean(onNewChat && isFlagOn('FEATURE_DIRECT_CHAT'));
 

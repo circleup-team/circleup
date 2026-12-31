@@ -114,7 +114,7 @@ Synchronous service-to-service queries and lifecycle side-effects use **Proto3 g
 | `events.proto` (`circleup.events.v1.EventsService`) | `events-service` | `9084` | `GetRules`, `CancelGroupEvents` | `group-service` (cleanup on group delete) |
 | `location.proto` (`circleup.location.v1.LocationService`) | `location-service` | `9085` | `GetRules`, `StopUserShares` | `group-service` (cleanup on member remove/leave & group delete) |
 | `expense.proto` (`circleup.expense.v1.ExpenseService`) | `expense-service` | `9086` | `GetRules`, `HasUnsettledBalances`, `GetGroupBalanceSummary`, `CancelGroupExpenses` | `group-service` |
-| `group.proto` (`circleup.group.GroupService`) | `group-service` | `9087` | `IsMember`, `GetMemberIds`, `GetGroup`, `NotifyUsers`, `NotifyGroup`, `GetRules` | `call-service`, `events-service`, `location-service`, `media-service`, `expense-service` |
+| `group.proto` (`circleup.group.GroupService`) | `group-service` | `9087` | `IsMember`, `GetMemberIds`, `GetGroup`, `AreFriends`, `CanDirectMessage`, `CanDirectCall`, `NotifyUsers`, `NotifyGroup`, `GetRules` | `call-service`, `events-service`, `location-service`, `media-service`, `expense-service` |
 | `chat.proto` (`circleup.chat.v1.ChatService`) | `chat-service` | `9088` | `GetRules`, `PostSystemMessage`, `PostDirectCallSystemMessage`, `PostCardMessage`, `CardsChanged`, `IsDirectParticipant` | `call-service`, `expense-service`, `media-service` |
 
 ### Key Cross-Service Flows
@@ -127,3 +127,19 @@ Synchronous service-to-service queries and lifecycle side-effects use **Proto3 g
    - `GrpcGroupCleanupClient` in `group-service` performs best-effort mTLS gRPC cleanup calls (`StopUserShares` with `userId` on member remove/leave; `StopUserShares` without `userId`, `MediaService.DeleteGroupMedia`, and `EventsService.CancelGroupEvents` on group delete) without rolling back local PostgreSQL transactions if a downstream peer is temporarily unreachable.
 4. **Shared Error Semantics**:
    - `GrpcStatusHttpMapper` and `GlobalExceptionHandler` in `libs/common` translate gRPC `Status.Code` values (`INVALID_ARGUMENT`/`FAILED_PRECONDITION` -> `400`, `UNAUTHENTICATED` -> `401`, `PERMISSION_DENIED` -> `403`, `NOT_FOUND` -> `404`, `ALREADY_EXISTS`/`ABORTED` -> `409`, `DEADLINE_EXCEEDED` -> `504`, `UNAVAILABLE` -> `503`) into uniform `ApiError` JSON payloads without leaking stack traces.
+   - Where a client has to tell cases of one status apart, `ApiError.error` carries a code instead of the reason phrase. The shared ones are in `ErrorCodes` (`libs/common`):
+
+     | Status | Code | Sent by | Meaning |
+     |---|---|---|---|
+     | 403 | `DM_NOT_ALLOWED` | Chat | The other person does not accept direct messages from the caller |
+     | 403 | `CALL_NOT_ALLOWED` | Call | The other person does not accept direct calls from the caller |
+     | 403 | `USER_BLOCKED` | Group, Chat, Call | One of the two blocked the other |
+     | 409 | `REQUEST_ALREADY_PENDING` | Group | The caller already has an open friend request there |
+     | 409 | `ALREADY_FRIENDS` | Group | The two are friends already |
+     | 422 | `CANNOT_ADD_SELF` | Group | A friend request to oneself |
+     | 429 | `TOO_MANY_REQUESTS` | Auth, Group | Over the hourly limit |
+5. **Friends and Direct Contact**:
+   - Group Service owns friends, friend requests, blocks and the "who can message / call me" settings. `chat-service` asks `CanDirectMessage` before it creates a direct conversation and before every direct message; `call-service` asks `CanDirectCall` before it starts a direct call. A block of either side always refuses. Group chats and group calls never ask.
+   - The answer comes from two short-lived Redis keys (30 s): `circleup:contact:privacy:<user>` and `circleup:contact:pair:<low>:<high>`. A change of a friendship, block or setting clears its key after the commit. People with nothing in common are not cached.
+   - `GET /contacts` also lists friends who share no group with the caller (shared group count 0). `GET /friends/access` returns the display name and picture with each answer, so an old direct chat keeps its name after a friendship ends.
+   - A friend request to an email address or phone number gets the same answer, and the same row under Outgoing, whether or not somebody uses it.

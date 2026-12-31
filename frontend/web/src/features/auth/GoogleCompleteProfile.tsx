@@ -12,6 +12,7 @@ import {
   type GoogleProfileRequired,
 } from '../../shared/auth/index.ts';
 import { BRAND_NAME } from '../../shared/brand.ts';
+import { beginOnboarding } from '../friends/onboardingState.ts';
 import { AuthField, AuthFooter, FormError, PhoneField, SubmitButton } from './AuthFields.tsx';
 import { AuthLayout } from './AuthLayout.tsx';
 import { useFormFeedback } from './useFormFeedback.ts';
@@ -89,6 +90,7 @@ export function GoogleCompleteProfile({ info, onSession, onCancel }: GoogleCompl
         dateOfBirth,
         region: region.trim(),
       });
+      beginOnboarding(session.user.id);
       onSession(session);
     } catch (err) {
       if (err instanceof AuthApiError && (err.code === 'TOKEN_EXPIRED' || err.code === 'INVALID_TOKEN')) {

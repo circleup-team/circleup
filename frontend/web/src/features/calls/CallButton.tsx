@@ -14,14 +14,35 @@ export interface CallButtonViewProps {
   activeCall: ActiveCallDto | null;
   loading?: boolean;
   starting?: CallType | null;
+  inCall?: boolean;
+  onReturnToCall?: () => void;
   onStart: (type: CallType) => void;
   onJoin: (callId: string) => void;
-  /** Little room: only "Join call" is shown; starting a call is in the header's menu. */
+  /** Little room: only "Join call" / "Return to call" is shown; starting a call is in the header's menu. */
   compact?: boolean;
 }
 
-/** Presentational part of {@link CallButton}: start buttons, or Join when the group has a call. */
-export function CallButtonView({ activeCall, loading = false, starting = null, onStart, onJoin, compact = false }: CallButtonViewProps) {
+/** Presentational part of {@link CallButton}: start buttons, Join, or Return to call when busy. */
+export function CallButtonView({
+  activeCall,
+  loading = false,
+  starting = null,
+  inCall = false,
+  onReturnToCall,
+  onStart,
+  onJoin,
+  compact = false,
+}: CallButtonViewProps) {
+  if (inCall && onReturnToCall) {
+    return (
+      <div className="cu-call-button-group" role="group" aria-label="Active call">
+        <Button variant="primary" size="sm" onClick={onReturnToCall}>
+          Return to call
+        </Button>
+      </div>
+    );
+  }
+
   if (activeCall && activeCall.status !== 'ENDED') {
     const inCall = activeCall.participantIds.length;
     const label = activeCall.type === 'VIDEO' ? 'Video call' : 'Audio call';

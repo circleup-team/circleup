@@ -19,6 +19,11 @@ service GroupService {
   rpc GetRules(GetRulesRequest) returns (GetRulesResponse);
   rpc GetGroupPermissions(GetGroupPermissionsRequest) returns (GetGroupPermissionsResponse);
   rpc GetChatMemberAccess(GetChatMemberAccessRequest) returns (GetChatMemberAccessResponse);
+  rpc AreFriends(AreFriendsRequest) returns (AreFriendsResponse);
+  // Whether the privacy setting and the blocks of the two let the first person contact the second one.
+  // They are about people only: group chats and group calls never ask.
+  rpc CanDirectMessage(CanDirectMessageRequest) returns (DirectContactResponse);
+  rpc CanDirectCall(CanDirectCallRequest) returns (DirectContactResponse);
 }
 
 message IsMemberRequest {
@@ -57,6 +62,31 @@ message IsBlockedResponse {
   bool blocked = 1;
   bool blocked_by_a = 2;
   bool blocked_by_b = 3;
+}
+
+message AreFriendsRequest {
+  string user_a = 1;
+  string user_b = 2;
+}
+
+message AreFriendsResponse {
+  bool are_friends = 1;
+}
+
+message CanDirectMessageRequest {
+  string sender_id = 1;
+  string target_id = 2;
+}
+
+message CanDirectCallRequest {
+  string caller_id = 1;
+  string target_id = 2;
+}
+
+message DirectContactResponse {
+  bool allowed = 1;
+  // One of the two blocked the other, which is why it is not allowed.
+  bool blocked = 2;
 }
 
 message GetGroupRequest {
@@ -125,6 +155,7 @@ message GetGroupPermissionsResponse {
   bool allow_member_voice = 8;
   bool allow_member_polls = 9;
   int32 slow_mode_seconds = 10;
+  bool allow_member_pins = 11;
 }
 
 message GetChatMemberAccessRequest {
@@ -144,4 +175,5 @@ message GetChatMemberAccessResponse {
   bool allow_member_polls = 9;
   int32 slow_mode_seconds = 10;
   bool frozen = 11;
+  bool allow_member_pins = 12;
 }

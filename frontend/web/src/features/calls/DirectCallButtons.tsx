@@ -4,6 +4,7 @@ import { useAuth } from '../../shared/auth/index.ts';
 import { isFlagOn } from '../../shared/flags/index.ts';
 import { formatApiErrorMessage } from '../groups/validation.ts';
 import { startOrOpenDirectCall, useOptionalCalls } from './callsContext.ts';
+import { useCallEntry } from './useCallEntry.ts';
 import type { CallType } from './types.ts';
 
 export interface DirectCallButtonsProps {
@@ -20,10 +21,29 @@ export function DirectCallButtons({ targetUserId, displayName, compact = false }
   const { user } = useAuth();
   const { showToast } = useToast();
   const calls = useOptionalCalls();
+  const callEntry = useCallEntry();
   const [busyType, setBusyType] = useState<CallType | null>(null);
 
   if (!calls || !isFlagOn('FEATURE_DIRECT_CALLS') || user?.id === targetUserId) {
     return null;
+  }
+
+  if (callEntry.inCall) {
+    return (
+      <Button
+        variant="primary"
+        size="sm"
+        aria-label={callEntry.returnLabel}
+        title={callEntry.returnLabel}
+        onClick={(e) => {
+          e.stopPropagation();
+          callEntry.returnToCall();
+        }}
+      >
+        <Icon name="phone" size={14} />
+        <span>{callEntry.returnLabel}</span>
+      </Button>
+    );
   }
 
   async function launch(event: MouseEvent<HTMLButtonElement>, type: CallType) {

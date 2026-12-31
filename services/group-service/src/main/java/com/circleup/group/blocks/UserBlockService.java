@@ -1,5 +1,7 @@
 package com.circleup.group.blocks;
 
+import com.circleup.group.friends.DirectContactCache;
+import com.circleup.group.friends.FriendStore;
 import com.circleup.group.group.GroupMemberResponse;
 import com.circleup.group.group.UserProfileLookup;
 import java.time.Clock;
@@ -23,6 +25,8 @@ public class UserBlockService {
     private final UserBlockRepository repository;
     private final UserProfileLookup userProfileLookup;
     private final Clock clock;
+    private FriendStore friendStore;
+    private DirectContactCache contactCache;
 
     @Autowired
     public UserBlockService(UserBlockRepository repository, UserProfileLookup userProfileLookup) {
@@ -39,13 +43,25 @@ public class UserBlockService {
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
     }
 
-    /** Blocks {@code targetUserId} silently on behalf of {@code actorId}; returns true when newly created. */
+    @Autowired(required = false)
+    public void setFriends(FriendStore friendStore, DirectContactCache contactCache) {
+        this.friendStore = friendStore;
+        this.contactCache = contactCache;
+    }
+
+    /**
+     * Blocks {@code targetUserId} silently on behalf of {@code actorId}; returns true when newly created. It also
+     * ends their friendship and any open friend request between them.
+     */
     @Transactional
     public boolean blockUser(UUID actorId, UUID targetUserId) {
         Objects.requireNonNull(actorId, "actorId must not be null");
         Objects.requireNonNull(targetUserId, "targetUserId must not be null");
         if (actorId.equals(targetUserId)) {
             throw new IllegalArgumentException("You cannot block yourself");
+        }
+        if (friendStore != null) {
+            friendStore.separate(actorId, targetUserId);
         }
         UserBlockId id = new UserBlockId(actorId, targetUserId);
         if (repository.existsById(id)) {
@@ -64,6 +80,9 @@ public class UserBlockService {
             throw new IllegalArgumentException("You cannot unblock yourself");
         }
         repository.deleteByIdBlockerIdAndIdBlockedId(actorId, targetUserId);
+        if (contactCache != null) {
+            contactCache.clearPair(actorId, targetUserId);
+        }
     }
 
     public boolean isBlockedBy(UUID actorId, UUID targetUserId) {

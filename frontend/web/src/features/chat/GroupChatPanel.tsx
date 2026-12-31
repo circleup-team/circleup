@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
+  type ReactNode,
   type Ref,
   type UIEvent,
 } from 'react';
@@ -176,8 +177,12 @@ export interface ChatViewProps {
   conversationKind?: 'GROUP' | 'DIRECT';
   /** Neutral explanation shown above the disabled composer when sending is blocked. */
   readOnlyReason?: string | null;
+  /** Shown in place of {@code readOnlyReason}. */
+  readOnlyNote?: ReactNode;
   /** Empty-state description override. */
   emptyDescription?: string;
+  /** Shown above the empty state while there are no messages. */
+  emptyTop?: ReactNode;
   /** Opens the list of everything that is pinned. */
   onShowPinnedList?: () => void;
   /** The members who are writing now, shown as a bubble after the newest message. */
@@ -262,7 +267,9 @@ export function ChatView({
   onOpenPinned,
   conversationKind = 'GROUP',
   readOnlyReason = null,
+  readOnlyNote,
   emptyDescription,
+  emptyTop,
   onShowPinnedList,
   typing = [],
   voice,
@@ -551,8 +558,10 @@ export function ChatView({
 
         {loading && messages.length === 0 && <p className="cu-chat-hint cu-chat-note">Loading messages…</p>}
 
+        {!loading && !loadError && messages.length === 0 && emptyTop}
+
         {!loading && !loadError && messages.length === 0 && (
-          <div className="cu-chat-empty">
+          <div className={emptyTop ? 'cu-chat-empty cu-chat-empty-below' : 'cu-chat-empty'}>
             <EmptyState
               title="No messages yet"
               description={
@@ -873,12 +882,13 @@ export function ChatView({
           )}
         </form>
       ) : (
-        <p className="cu-chat-readonly">
-          {readOnlyReason?.trim() ||
+        <div className="cu-chat-readonly">
+          {(readOnlyReason && readOnlyNote) ||
+            readOnlyReason?.trim() ||
             (!rules.chatEnabled
               ? 'Sending messages is turned off for your region or organization. You can still read the chat.'
               : 'Direct messages are turned off for your region or organization. You can still read the chat.')}
-        </p>
+        </div>
       )}
     </section>
   );
@@ -903,7 +913,11 @@ export interface GroupChatPanelProps {
   canSendVoice?: boolean;
   conversationKind?: 'GROUP' | 'DIRECT';
   readOnlyReason?: string | null;
+  /** Shown in place of {@code readOnlyReason}. */
+  readOnlyNote?: ReactNode;
   emptyDescription?: string;
+  /** Shown at the top of the chat while it has no messages. */
+  emptyTop?: ReactNode;
   /** Notified when the backend refuses a write with 403 (e.g. a peer just blocked or DMs toggled off). */
   onWriteForbidden?: () => void;
   /** Opens the group's Map tab (the location card). */
@@ -949,7 +963,9 @@ export function GroupChatPanel({
   canSendVoice = true,
   conversationKind = 'GROUP',
   readOnlyReason = null,
+  readOnlyNote,
   emptyDescription,
+  emptyTop,
   onWriteForbidden,
   onOpenLocation,
   refreshSignal = 0,
@@ -1917,6 +1933,8 @@ export function GroupChatPanel({
   const liveFilesAllowed = !chatAccess || conversationKind === 'DIRECT' || chatAccess.isOwner || chatAccess.allowMemberFiles;
   const liveVoiceAllowed = !chatAccess || conversationKind === 'DIRECT' || chatAccess.isOwner || chatAccess.allowMemberVoice;
   const livePollsAllowed = !chatAccess || conversationKind === 'DIRECT' || chatAccess.isOwner || chatAccess.allowMemberPolls;
+  const livePinAllowed =
+    !chatAccess || conversationKind === 'DIRECT' ? canPin : chatAccess.isOwner || Boolean(chatAccess.allowMemberPins);
   const effectiveAttachItems = useMemo(() => {
     if (!attachItems) return undefined;
     return attachItems.filter((item) => {
@@ -2094,7 +2112,7 @@ export function GroupChatPanel({
         }
         onForward={isFlagOn('FEATURE_FORWARD_MESSAGE') ? setForwardTarget : undefined}
         pinnedMessage={activePinned}
-        canPin={canPin}
+        canPin={livePinAllowed}
         onOpenPinned={jumpToMessage}
         onReact={
           isFlagOn('FEATURE_MESSAGE_REACTIONS') && rules.chatEnabled
@@ -2110,6 +2128,7 @@ export function GroupChatPanel({
         onOpenQuote={jumpToMessage}
         conversationKind={conversationKind}
         readOnlyReason={accessReadOnlyReason}
+        readOnlyNote={readOnlyNote}
         canModerateDelete={canModerateDelete || Boolean(chatAccess?.isOwner)}
         canVotePoll={canVotePoll}
         canSendVoice={effectiveCanSendVoice}
@@ -2119,6 +2138,7 @@ export function GroupChatPanel({
         onCancelQueued={(queueId) => void cancelQueued(queueId)}
         queueClockMs={queueClockMs}
         emptyDescription={emptyDescription}
+        emptyTop={emptyTop}
         messages={messages}
         namesById={namesById}
         currentUserId={currentUserId}
@@ -2189,7 +2209,7 @@ export function GroupChatPanel({
         open={pinnedListOpen}
         messages={pinnedNow}
         senderName={(senderId) => senderLabel({ senderId }, namesById, currentUserId)}
-        canPin={canPin}
+        canPin={livePinAllowed}
         now={pinClock}
         onClose={() => setPinnedListOpen(false)}
         onOpen={jumpToMessage}

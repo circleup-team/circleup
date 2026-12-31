@@ -162,6 +162,8 @@ export interface DirectChatDto {
   createdAt: string;
   canSend: boolean;
   readOnlyReason?: string | null;
+  /** DM_NOT_ALLOWED: they only accept messages from friends. USER_BLOCKED: one blocked the other. */
+  readOnlyCode?: string | null;
   /** The user gets no notifications of this chat. */
   muted?: boolean;
 }
@@ -249,6 +251,7 @@ export interface ChatAccessDto {
   allowMemberFiles: boolean;
   allowMemberVoice: boolean;
   allowMemberPolls: boolean;
+  allowMemberPins?: boolean;
   slowModeSeconds: number;
   canSend: boolean;
   nextAllowedAt?: string | null;
