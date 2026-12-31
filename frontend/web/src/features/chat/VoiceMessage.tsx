@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Icon } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
+import { decryptMediaBytes } from '../e2ee/cryptoMedia.ts';
 import { resolveMediaUrl } from './mediaUrl.ts';
 import type { ChatAttachmentDto } from './types.ts';
 import { playVoice } from './voicePlayback.ts';
@@ -32,7 +33,14 @@ export function VoiceMessage({ attachment }: { attachment: ChatAttachmentDto }) 
     if (audioRef.current) return audioRef.current;
     const response = await authorizedFetch(resolveMediaUrl(apiBaseUrl, attachment.url));
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const blob = await response.blob();
+    let blob: Blob;
+    if (attachment.e2eeKeyB64 && attachment.e2eeIvB64) {
+      const cipher = await response.arrayBuffer();
+      const plain = await decryptMediaBytes(cipher, attachment.e2eeKeyB64, attachment.e2eeIvB64, attachment.e2eeSha256B64);
+      blob = new Blob([plain], { type: attachment.contentType || 'audio/webm' });
+    } else {
+      blob = await response.blob();
+    }
     if (!shownRef.current) return null;
     urlRef.current = URL.createObjectURL(blob);
     const audio = new Audio(urlRef.current);

@@ -1,6 +1,7 @@
 import { chatReconnectDelayMs, parseChatFrame } from './chatLogic.ts';
 import type {
   ChatCardsChangedFrame,
+  ChatE2eeEventFrame,
   ChatEventFrame,
   ChatPollUpdatedFrame,
   ChatQueueUpdatedFrame,
@@ -9,6 +10,7 @@ import type {
   ChatSocketStatus,
   ChatTypingActivity,
   ChatTypingFrame,
+  ChatViewOnceOpenedFrame,
 } from './types.ts';
 
 /** The parts of a browser WebSocket that {@link ChatSocket} uses, so tests can pass a fake. */
@@ -49,6 +51,10 @@ export interface ChatSocketOptions {
   onCardsChanged?: (event: ChatCardsChangedFrame) => void;
   /** The sender's slow-mode queued message stack changed or released an item. */
   onQueueUpdated?: (event: ChatQueueUpdatedFrame) => void;
+  /** The signed-in user opened a one-time photo or video in another tab. */
+  onViewOnceOpened?: (event: ChatViewOnceOpenedFrame) => void;
+  /** An MLS E2EE Commit or Welcome was published in this chat. */
+  onE2eeEvent?: (event: ChatE2eeEventFrame) => void;
   onStatus?: (status: ChatSocketStatus) => void;
   /** An ERROR frame, e.g. "You are not a member of this group". */
   onServerError?: (message: string) => void;
@@ -239,6 +245,10 @@ export class ChatSocket {
         this.options.onCardsChanged?.(frame);
       } else if (frame.type === 'QUEUE_UPDATED' && frame.groupId === activeGroupId) {
         this.options.onQueueUpdated?.(frame);
+      } else if (frame.type === 'VIEW_ONCE_OPENED' && frame.groupId === activeGroupId) {
+        this.options.onViewOnceOpened?.(frame);
+      } else if ((frame.type === 'E2EE_COMMIT' || frame.type === 'E2EE_WELCOME') && frame.groupId === activeGroupId) {
+        this.options.onE2eeEvent?.(frame);
       } else if (frame.type === 'ERROR') {
         this.options.onServerError?.(frame.message);
       }

@@ -33,6 +33,8 @@ export interface CardHost {
   payments?: ReadonlyMap<string, Settlement> | null;
   /** Calls the other person of a personal chat again. */
   onCall?: (video: boolean) => void;
+  /** Marks a one-time media message as opened by the signed-in recipient. */
+  onViewOnceOpened?: (messageId: string) => void;
 }
 
 /** What every message component gets. Load anything else in the card itself. */

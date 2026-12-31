@@ -60,6 +60,21 @@ public class MessageEntity {
     @Column(name = "attachment_duration_ms")
     private Integer attachmentDurationMs;
 
+    @Column(name = "attachment_view_once", nullable = false)
+    private boolean attachmentViewOnce;
+
+    @Column(name = "e2ee_version")
+    private Integer e2eeVersion;
+
+    @Column(name = "e2ee_epoch")
+    private Long e2eeEpoch;
+
+    @Column(name = "e2ee_ciphertext", columnDefinition = "TEXT")
+    private String e2eeCiphertext;
+
+    @Column(name = "e2ee_sender_device_id")
+    private UUID e2eeSenderDeviceId;
+
     @Column(name = "call_video", updatable = false)
     private Boolean callVideo;
 
@@ -156,6 +171,26 @@ public class MessageEntity {
             Integer durationMs,
             Instant now
     ) {
+        return attachment(
+                groupId, senderId, type, caption, clientMessageId, replyToId,
+                attachmentId, fileName, contentType, sizeBytes, durationMs, false, now);
+    }
+
+    public static MessageEntity attachment(
+            UUID groupId,
+            UUID senderId,
+            MessageType type,
+            String caption,
+            UUID clientMessageId,
+            UUID replyToId,
+            UUID attachmentId,
+            String fileName,
+            String contentType,
+            long sizeBytes,
+            Integer durationMs,
+            boolean viewOnce,
+            Instant now
+    ) {
         MessageEntity message = new MessageEntity(groupId, senderId, type, caption, clientMessageId, now);
         message.replyToId = replyToId;
         message.referenceId = attachmentId;
@@ -164,6 +199,7 @@ public class MessageEntity {
         message.attachmentContentType = contentType;
         message.attachmentSizeBytes = sizeBytes;
         message.attachmentDurationMs = durationMs;
+        message.attachmentViewOnce = viewOnce;
         return message;
     }
 
@@ -221,6 +257,53 @@ public class MessageEntity {
         return message;
     }
 
+    /**
+     * An end-to-end encrypted MLS message (optional encrypted attachment reference). Always stores
+     * {@code body = null}.
+     */
+    public static MessageEntity encrypted(
+            UUID groupId,
+            UUID senderId,
+            MessageType type,
+            UUID clientMessageId,
+            UUID replyToId,
+            UUID attachmentId,
+            long sizeBytes,
+            Integer durationMs,
+            boolean viewOnce,
+            int e2eeVersion,
+            Long e2eeEpoch,
+            String e2eeCiphertext,
+            UUID e2eeSenderDeviceId,
+            Instant now
+    ) {
+        MessageEntity message = new MessageEntity(groupId, senderId, type, null, clientMessageId, now);
+        message.replyToId = replyToId;
+        if (attachmentId != null) {
+            message.referenceId = attachmentId;
+            message.attachmentId = attachmentId;
+            message.attachmentFileName = "encrypted.bin";
+            message.attachmentContentType = "application/octet-stream";
+            message.attachmentSizeBytes = sizeBytes;
+            message.attachmentDurationMs = durationMs;
+            message.attachmentViewOnce = viewOnce;
+        }
+        message.e2eeVersion = e2eeVersion;
+        message.e2eeEpoch = e2eeEpoch;
+        message.e2eeCiphertext = e2eeCiphertext;
+        message.e2eeSenderDeviceId = e2eeSenderDeviceId;
+        return message;
+    }
+
+    public void editEncrypted(int e2eeVersion, Long e2eeEpoch, String e2eeCiphertext, UUID e2eeSenderDeviceId, Instant now) {
+        this.body = null;
+        this.e2eeVersion = e2eeVersion;
+        this.e2eeEpoch = e2eeEpoch;
+        this.e2eeCiphertext = e2eeCiphertext;
+        this.e2eeSenderDeviceId = e2eeSenderDeviceId;
+        this.editedAt = now;
+    }
+
     public void editBody(String nextBody, Instant now) {
         this.body = nextBody;
         this.editedAt = now;
@@ -250,6 +333,11 @@ public class MessageEntity {
         this.attachmentContentType = null;
         this.attachmentSizeBytes = null;
         this.attachmentDurationMs = null;
+        this.attachmentViewOnce = false;
+        this.e2eeVersion = null;
+        this.e2eeEpoch = null;
+        this.e2eeCiphertext = null;
+        this.e2eeSenderDeviceId = null;
         this.deletedAt = now;
         this.deletedBy = deletedBy;
         unpin();
@@ -309,6 +397,30 @@ public class MessageEntity {
     /** How long a voice message is; null for the others. */
     public Integer getAttachmentDurationMs() {
         return attachmentDurationMs;
+    }
+
+    public boolean isAttachmentViewOnce() {
+        return attachmentViewOnce;
+    }
+
+    public Integer getE2eeVersion() {
+        return e2eeVersion;
+    }
+
+    public Long getE2eeEpoch() {
+        return e2eeEpoch;
+    }
+
+    public String getE2eeCiphertext() {
+        return e2eeCiphertext;
+    }
+
+    public UUID getE2eeSenderDeviceId() {
+        return e2eeSenderDeviceId;
+    }
+
+    public boolean isEncrypted() {
+        return e2eeVersion != null;
     }
 
     /** Null for everything but a CALL. */

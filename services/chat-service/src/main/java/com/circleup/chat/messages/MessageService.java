@@ -1,5 +1,6 @@
 package com.circleup.chat.messages;
 
+import com.circleup.chat.e2ee.E2eeService;
 import com.circleup.chat.exception.ChatException;
 import com.circleup.chat.exception.ChatException.Reason;
 import com.circleup.chat.live.ChatEvent;
@@ -73,6 +74,7 @@ public class MessageService {
     private final Clock clock;
     private final PollStore pollStore;
     private SlowModeTracker slowModeTracker;
+    private E2eeService e2eeService;
     // Not constructor arguments, so that code built without Spring gets every feature.
     @Value("${FEATURE_MESSAGE_REPLIES:true}")
     private boolean replies = true;
@@ -136,6 +138,11 @@ public class MessageService {
     @Autowired(required = false)
     public void setSlowModeTracker(SlowModeTracker slowModeTracker) {
         this.slowModeTracker = slowModeTracker;
+    }
+
+    @Autowired(required = false)
+    public void setE2eeService(E2eeService e2eeService) {
+        this.e2eeService = e2eeService;
     }
 
     /**
@@ -271,6 +278,7 @@ public class MessageService {
                 spec.contentType(),
                 spec.sizeBytes(),
                 spec.durationMs(),
+                spec.viewOnce(),
                 now()
         );
         MessageDto stored;
@@ -291,6 +299,178 @@ public class MessageService {
         events.publish(ChatEvent.message(stored));
         notifier.messageSent(stored);
         return new SendResult(stored, true);
+    }
+
+    public static final int MAX_E2EE_CIPHERTEXT_LENGTH = 65_536;
+
+    /**
+     * Stores an end-to-end encrypted MLS message (and optional encrypted attachment reference).
+     * Rejects any non-blank plaintext {@code body}.
+     */
+    public SendResult sendEncrypted(CurrentUser sender, UUID groupId, SendMessageRequest request) {
+        if (request == null || !Integer.valueOf(1).equals(request.e2eeVersion())) {
+            throw new ChatException(Reason.BAD_REQUEST, "Unsupported e2eeVersion");
+        }
+        if (request.body() != null && !request.body().isBlank()) {
+            throw new ChatException(Reason.BAD_REQUEST, "Encrypted messages must not include plaintext body");
+        }
+        String ciphertext = request.e2eeCiphertext() == null ? "" : request.e2eeCiphertext().strip();
+        if (ciphertext.isEmpty() || ciphertext.length() > MAX_E2EE_CIPHERTEXT_LENGTH) {
+            throw new ChatException(Reason.BAD_REQUEST, "e2eeCiphertext must be 1 to " + MAX_E2EE_CIPHERTEXT_LENGTH + " characters");
+        }
+        if (e2eeService != null) {
+            e2eeService.requireActiveOwnedDevice(sender.userId(), request.e2eeSenderDeviceId());
+        } else if (request.e2eeSenderDeviceId() == null) {
+            throw new ChatException(Reason.BAD_REQUEST, "e2eeSenderDeviceId is required");
+        }
+
+        ChatAccess access = membership.requireChatAccess(groupId, sender.userId());
+        membership.requireCanSendInGroup(access);
+
+        AttachmentRequest att = request.attachment();
+        MessageType msgType = MessageType.TEXT;
+        UUID attachmentId = null;
+        long sizeBytes = 0L;
+        Integer durationMs = null;
+        boolean viewOnce = false;
+        if (att != null) {
+            if (att.attachmentId() == null) {
+                throw new ChatException(Reason.BAD_REQUEST, "attachmentId is required");
+            }
+            String rawKind = att.kind() == null ? "" : att.kind().strip().toUpperCase(Locale.ROOT);
+            msgType = switch (rawKind) {
+                case "IMAGE", "PHOTO" -> {
+                    if (!photosOn) throw new ChatException(Reason.NOT_FOUND, "Chat photos are turned off");
+                    yield MessageType.PHOTO;
+                }
+                case "VOICE" -> {
+                    if (!voiceOn) throw new ChatException(Reason.NOT_FOUND, "Voice messages are turned off");
+                    yield MessageType.VOICE;
+                }
+                case "FILE" -> {
+                    if (!filesOn) throw new ChatException(Reason.NOT_FOUND, "Chat files are turned off");
+                    yield MessageType.FILE;
+                }
+                default -> throw new ChatException(Reason.BAD_REQUEST, "attachment.kind must be IMAGE, PHOTO, FILE, or VOICE");
+            };
+            durationMs = msgType == MessageType.VOICE ? att.durationMs() : null;
+            if (msgType == MessageType.VOICE && (durationMs == null || durationMs < 1 || durationMs > MAX_VOICE_MS)) {
+                throw new ChatException(Reason.BAD_REQUEST, "A voice message can be at most 5 minutes long");
+            }
+            sizeBytes = att.sizeBytes() == null ? 0L : att.sizeBytes();
+            if (sizeBytes <= 0L) {
+                throw new ChatException(Reason.BAD_REQUEST, "attachment.sizeBytes must be positive");
+            }
+            viewOnce = Boolean.TRUE.equals(att.viewOnce());
+            if (viewOnce && msgType == MessageType.VOICE) {
+                throw new ChatException(Reason.BAD_REQUEST, "Only photos and videos can be sent as view once");
+            }
+            ChatContentKind contentKind = switch (msgType) {
+                case PHOTO -> ChatContentKind.MEDIA;
+                case VOICE -> ChatContentKind.VOICE;
+                default -> ChatContentKind.FILE;
+            };
+            membership.requireContentAllowed(access, contentKind);
+            attachmentId = att.attachmentId();
+        }
+
+        EffectiveChatRules rules = ruleService.getEffectiveRules(sender.orgId(), sender.region());
+        if (!rules.chatEnabled()) {
+            throw new ChatException(Reason.FORBIDDEN, "Chat is turned off");
+        }
+        membership.requireCanWriteDirect(groupId, sender.userId(), rules);
+
+        if (request.clientMessageId() != null) {
+            Optional<MessageEntity> stored = findRetry(groupId, sender.userId(), request.clientMessageId());
+            if (stored.isPresent()) {
+                return new SendResult(toDtos(List.of(stored.get()), sender.userId()).getFirst(), false);
+            }
+        }
+        MessageEntity answered = request.replyToId() == null ? null : findAnswered(groupId, request.replyToId());
+        requireSlowModeReady(access, groupId, sender.userId());
+        if (!rateLimiter.tryAcquire(groupId, sender.userId(), rules.maxMessagesPerMinute())) {
+            throw new ChatException(Reason.TOO_MANY_REQUESTS,
+                    "You can send " + rules.maxMessagesPerMinute() + " messages a minute; wait a moment");
+        }
+
+        MessageEntity entity = MessageEntity.encrypted(
+                groupId,
+                sender.userId(),
+                msgType,
+                request.clientMessageId(),
+                request.replyToId(),
+                attachmentId,
+                sizeBytes,
+                durationMs,
+                viewOnce,
+                1,
+                request.e2eeEpoch(),
+                ciphertext,
+                request.e2eeSenderDeviceId(),
+                now()
+        );
+        MessageDto stored;
+        try {
+            stored = MessageDto.from(messageRepository.saveAndFlush(entity),
+                    answered == null ? null : QuotedMessage.from(answered), null, null);
+        } catch (DataIntegrityViolationException ex) {
+            if (request.clientMessageId() != null) {
+                Optional<MessageEntity> first = findRetry(groupId, sender.userId(), request.clientMessageId());
+                if (first.isPresent()) {
+                    return new SendResult(toDtos(List.of(first.get()), sender.userId()).getFirst(), false);
+                }
+            }
+            throw ex;
+        }
+        markOwnMessageRead(stored);
+        markSlowModeSent(access, groupId, sender.userId(), stored.createdAt());
+        events.publish(ChatEvent.message(stored));
+        notifier.messageSent(stored);
+        return new SendResult(stored, true);
+    }
+
+    /** Edits an encrypted message by replacing its MLS ciphertext without storing plaintext. */
+    public MessageDto editEncrypted(
+            CurrentUser sender,
+            UUID groupId,
+            UUID messageId,
+            Integer e2eeVersion,
+            Long e2eeEpoch,
+            String rawCiphertext,
+            UUID senderDeviceId
+    ) {
+        if (!editEnabled) {
+            throw new ChatException(Reason.NOT_FOUND, "Message editing is switched off");
+        }
+        if (!Integer.valueOf(1).equals(e2eeVersion)) {
+            throw new ChatException(Reason.BAD_REQUEST, "Unsupported e2eeVersion");
+        }
+        String ciphertext = rawCiphertext == null ? "" : rawCiphertext.strip();
+        if (ciphertext.isEmpty() || ciphertext.length() > MAX_E2EE_CIPHERTEXT_LENGTH) {
+            throw new ChatException(Reason.BAD_REQUEST, "e2eeCiphertext must be 1 to " + MAX_E2EE_CIPHERTEXT_LENGTH + " characters");
+        }
+        if (e2eeService != null) {
+            e2eeService.requireActiveOwnedDevice(sender.userId(), senderDeviceId);
+        }
+        ChatAccess access = membership.requireChatAccess(groupId, sender.userId());
+        membership.requireCanSendInGroup(access);
+        EffectiveChatRules rules = ruleService.getEffectiveRules(sender.orgId(), sender.region());
+        if (!rules.chatEnabled()) {
+            throw new ChatException(Reason.FORBIDDEN, "Chat is turned off");
+        }
+        membership.requireCanWriteDirect(groupId, sender.userId(), rules);
+        MessageEntity message = messageRepository.findByIdAndGroupId(messageId, groupId)
+                .orElseThrow(() -> new ChatException(Reason.NOT_FOUND, "There is no such message in this group"));
+        if (message.isDeleted()) {
+            throw new ChatException(Reason.NOT_FOUND, "There is no such message in this group");
+        }
+        if (!sender.userId().equals(message.getSenderId())) {
+            throw new ChatException(Reason.FORBIDDEN, "You can only edit your own messages");
+        }
+        message.editEncrypted(1, e2eeEpoch, ciphertext, senderDeviceId, now());
+        MessageDto updated = toDtos(List.of(messageRepository.saveAndFlush(message)), sender.userId()).getFirst();
+        events.publish(ChatEvent.messageEdited(updated));
+        return updated;
     }
 
     /**
@@ -373,6 +553,9 @@ public class MessageService {
         }
         if (message.getType() == MessageType.SYSTEM) {
             throw new ChatException(Reason.BAD_REQUEST, "System messages cannot be pinned");
+        }
+        if (message.isAttachmentViewOnce()) {
+            throw new ChatException(Reason.BAD_REQUEST, "One-time media cannot be pinned");
         }
         Instant pinnedAt = now();
         message.pin(actor.userId(), pinnedAt, duration.endsAt(pinnedAt));
@@ -459,6 +642,9 @@ public class MessageService {
         membership.requireCanWriteDirect(targetGroupId, sender.userId(), rules);
         MessageEntity source = messageRepository.findByIdAndGroupId(messageId, groupId)
                 .orElseThrow(() -> new ChatException(Reason.NOT_FOUND, "There is no such message in this group"));
+        if (source.isEncrypted()) {
+            throw new ChatException(Reason.BAD_REQUEST, "Encrypted messages must be re-encrypted by the client before forwarding");
+        }
         if (source.isDeleted() || source.getType() != MessageType.TEXT || source.getBody() == null) {
             throw new ChatException(Reason.BAD_REQUEST, "Only active text messages can be forwarded");
         }
@@ -674,6 +860,7 @@ public class MessageService {
         return searchPage(switch (kind) {
             case MEDIA -> messageRepository.findShared(groupId, List.of(MessageType.PHOTO), beforeTime, beforeId, page);
             case FILES -> messageRepository.findShared(groupId, List.of(MessageType.FILE), beforeTime, beforeId, page);
+            case AUDIO -> messageRepository.findSharedAudio(groupId, beforeTime, beforeId, page);
             case LINKS -> messageRepository.search(groupId, "%http%://_%", beforeTime, beforeId, page);
         }, size, userId);
     }
@@ -708,7 +895,35 @@ public class MessageService {
                 .orElseThrow(() -> new ChatException(Reason.BAD_REQUEST, "The message you reply to is no longer there"));
     }
 
-    /** With the messages they answer, reactions, and poll data. In the same order, in a list that can change. */
+    /**
+     * Marks a one-time photo or video message as opened by {@code userId}. Idempotent so retries
+     * after the bytes were already read from Media Service return 200.
+     */
+    public ViewOnceOpenResponse openViewOnce(UUID userId, UUID groupId, UUID messageId) {
+        membership.requireMember(groupId, userId);
+        MessageEntity message = messageRepository.findByIdAndGroupId(messageId, groupId)
+                .orElseThrow(() -> new ChatException(Reason.NOT_FOUND, "There is no such message in this group"));
+        if (message.isDeleted()) {
+            throw new ChatException(Reason.NOT_FOUND, "There is no such message in this group");
+        }
+        if (!message.isAttachmentViewOnce()) {
+            throw new ChatException(Reason.BAD_REQUEST, "This message is not one-time media");
+        }
+        if (userId.equals(message.getSenderId())) {
+            throw new ChatException(Reason.FORBIDDEN, "The sender cannot open their own one-time media");
+        }
+        Instant openedAt = now();
+        int inserted = messageRepository.recordViewOnceOpen(messageId, userId, openedAt);
+        if (inserted > 0) {
+            events.publish(ChatEvent.viewOnceOpened(groupId, messageId, userId, openedAt));
+        }
+        return new ViewOnceOpenResponse(messageId, message.getAttachmentId(), true, openedAt);
+    }
+
+    public record ViewOnceOpenResponse(UUID messageId, UUID attachmentId, boolean opened, Instant openedAt) {
+    }
+
+    /** With the messages they answer, reactions, poll data, and viewer view-once state. In the same order. */
     private List<MessageDto> toDtos(List<MessageEntity> messages, UUID viewerUserId) {
         Set<UUID> answeredIds = messages.stream()
                 .filter(message -> replies && !message.isDeleted() && message.getReplyToId() != null)
@@ -720,13 +935,29 @@ public class MessageService {
                         .collect(Collectors.toMap(MessageEntity::getId, QuotedMessage::from));
         Map<UUID, List<ReactionDto>> reactionsById = reactionsOf(messages);
         Map<UUID, PollDto> pollsById = pollsOf(messages, viewerUserId);
+        Set<UUID> openedViewOnce = viewOnceOpenedBy(messages, viewerUserId);
         List<MessageDto> items = new ArrayList<>(messages.size());
         for (MessageEntity message : messages) {
             UUID replyToId = message.getReplyToId();
+            boolean viewedByMe = openedViewOnce.contains(message.getId());
             items.add(MessageDto.from(message, replyToId == null ? null : answered.get(replyToId),
-                    reactionsById.get(message.getId()), pollsById.get(message.getId())));
+                    reactionsById.get(message.getId()), pollsById.get(message.getId()), viewedByMe));
         }
         return items;
+    }
+
+    private Set<UUID> viewOnceOpenedBy(List<MessageEntity> messages, UUID viewerUserId) {
+        if (viewerUserId == null || messages.isEmpty()) {
+            return Set.of();
+        }
+        List<UUID> viewOnceIds = messages.stream()
+                .filter(message -> !message.isDeleted() && message.isAttachmentViewOnce())
+                .map(MessageEntity::getId)
+                .toList();
+        if (viewOnceIds.isEmpty()) {
+            return Set.of();
+        }
+        return Set.copyOf(messageRepository.findViewOnceOpenedByUser(viewerUserId, viewOnceIds));
     }
 
     private Map<UUID, PollDto> pollsOf(List<MessageEntity> messages, UUID viewerUserId) {
@@ -780,6 +1011,23 @@ public class MessageService {
             AttachmentRequest attachment,
             int maxMessagesPerMinute
     ) {
+        return releaseQueuedMessage(groupId, senderId, rawBody, replyToId, attachment,
+                null, null, null, null, maxMessagesPerMinute);
+    }
+
+    /** Releases a previously queued plaintext or E2EE slow-mode message once its cooldown expires. */
+    public MessageDto releaseQueuedMessage(
+            UUID groupId,
+            UUID senderId,
+            String rawBody,
+            UUID replyToId,
+            AttachmentRequest attachment,
+            Integer e2eeVersion,
+            Long e2eeEpoch,
+            String e2eeCiphertext,
+            UUID e2eeSenderDeviceId,
+            int maxMessagesPerMinute
+    ) {
         MessageEntity answered = replyToId == null ? null : findAnswered(groupId, replyToId);
         if (!rateLimiter.tryAcquire(groupId, senderId, maxMessagesPerMinute)) {
             throw new ChatException(Reason.TOO_MANY_REQUESTS,
@@ -787,7 +1035,33 @@ public class MessageService {
         }
         Instant timestamp = now();
         MessageEntity entity;
-        if (attachment != null) {
+        if (e2eeVersion != null) {
+            MessageType type = MessageType.TEXT;
+            UUID attachmentId = null;
+            long sizeBytes = 0L;
+            Integer durationMs = null;
+            boolean viewOnce = false;
+            if (attachment != null) {
+                if (attachment.attachmentId() == null) {
+                    throw new ChatException(Reason.BAD_REQUEST, "attachmentId is required");
+                }
+                String rawKind = attachment.kind() == null ? "" : attachment.kind().strip().toUpperCase(Locale.ROOT);
+                type = switch (rawKind) {
+                    case "IMAGE", "PHOTO" -> MessageType.PHOTO;
+                    case "VOICE" -> MessageType.VOICE;
+                    case "FILE" -> MessageType.FILE;
+                    default -> throw new ChatException(Reason.BAD_REQUEST, "attachment.kind must be IMAGE, PHOTO, FILE, or VOICE");
+                };
+                durationMs = type == MessageType.VOICE ? attachment.durationMs() : null;
+                sizeBytes = attachment.sizeBytes() == null ? 0L : attachment.sizeBytes();
+                viewOnce = Boolean.TRUE.equals(attachment.viewOnce()) && type != MessageType.VOICE;
+                attachmentId = attachment.attachmentId();
+            }
+            entity = MessageEntity.encrypted(
+                    groupId, senderId, type, null, replyToId, attachmentId, sizeBytes, durationMs,
+                    viewOnce, e2eeVersion, e2eeEpoch, e2eeCiphertext, e2eeSenderDeviceId, timestamp
+            );
+        } else if (attachment != null) {
             ValidatedAttachment spec = validateAttachment(attachment);
             String caption = rawBody == null ? "" : rawBody.strip();
             String storedCaption = caption.isEmpty() ? null : caption;
@@ -803,6 +1077,7 @@ public class MessageService {
                     spec.contentType(),
                     spec.sizeBytes(),
                     spec.durationMs(),
+                    spec.viewOnce(),
                     timestamp
             );
         } else {
@@ -871,15 +1146,30 @@ public class MessageService {
             throw new ChatException(Reason.BAD_REQUEST, "attachment.sizeBytes must be positive");
         }
         ChatContentKind contentKind;
+        String lowerContentType = contentType.toLowerCase(Locale.ROOT);
+        int semi = lowerContentType.indexOf(';');
+        String baseContentType = (semi >= 0 ? lowerContentType.substring(0, semi) : lowerContentType).strip();
+        String lowerFileName = fileName.toLowerCase(Locale.ROOT);
         if (type == MessageType.PHOTO
-                || (type == MessageType.FILE && contentType.toLowerCase(Locale.ROOT).startsWith("video/"))) {
+                || (type == MessageType.FILE && baseContentType.startsWith("video/"))) {
             contentKind = ChatContentKind.MEDIA;
         } else if (type == MessageType.VOICE) {
             contentKind = ChatContentKind.VOICE;
         } else {
             contentKind = ChatContentKind.FILE;
         }
-        return new ValidatedAttachment(type, contentKind, fileName, contentType, sizeBytes, durationMs);
+        boolean viewOnce = Boolean.TRUE.equals(attachment.viewOnce());
+        if (viewOnce) {
+            boolean supportedVideo = type == MessageType.FILE
+                    && ("video/mp4".equals(baseContentType)
+                            || "video/webm".equals(baseContentType)
+                            || lowerFileName.endsWith(".mp4")
+                            || lowerFileName.endsWith(".webm"));
+            if (type != MessageType.PHOTO && !supportedVideo) {
+                throw new ChatException(Reason.BAD_REQUEST, "Only photos and videos can be sent as view once");
+            }
+        }
+        return new ValidatedAttachment(type, contentKind, fileName, contentType, sizeBytes, durationMs, viewOnce);
     }
 
     public record ValidatedAttachment(
@@ -888,8 +1178,19 @@ public class MessageService {
             String fileName,
             String contentType,
             long sizeBytes,
-            Integer durationMs
+            Integer durationMs,
+            boolean viewOnce
     ) {
+        public ValidatedAttachment(
+                MessageType type,
+                ChatContentKind contentKind,
+                String fileName,
+                String contentType,
+                long sizeBytes,
+                Integer durationMs
+        ) {
+            this(type, contentKind, fileName, contentType, sizeBytes, durationMs, false);
+        }
     }
 
     private void requireSlowModeReady(ChatAccess access, UUID groupId, UUID userId) {

@@ -4,6 +4,7 @@ import { isFlagOn } from '../../shared/flags/index.ts';
 import { GroupAvatar, PHOTO_TYPES, UserAvatar } from '../../shared/photos/index.ts';
 import { ProfileSections } from '../blocks/ProfileSections.tsx';
 import { membersLabel, presenceLabel, type GroupPresence } from '../chat/presence.ts';
+import { SafetyNumberModal, useE2ee } from '../e2ee/index.ts';
 import { listMembers } from './groupMembers.ts';
 import { defaultGroupPermissions, summarizeGroupPermissions } from './groupPermissions.ts';
 import { groupSettingsMenu, type GroupSettingsChange } from './groupSettings.ts';
@@ -39,8 +40,7 @@ export interface GroupInfoPanelProps {
   /** Opens the chat with its search. */
   onSearch: () => void;
   onOpenSection: (tab: GroupTabId) => void;
-  onOpenPhotos: () => void;
-  onOpenVideos: () => void;
+  onOpenMedia: () => void;
   onOpenFolders: () => void;
   onEdit: () => void;
   onInvite: () => void;
@@ -87,8 +87,7 @@ export function GroupInfoPanel({
   onClose,
   onSearch,
   onOpenSection,
-  onOpenPhotos,
-  onOpenVideos,
+  onOpenMedia,
   onOpenFolders,
   onEdit,
   onInvite,
@@ -116,6 +115,8 @@ export function GroupInfoPanel({
   const [menuOpen, setMenuOpen] = useState(false);
   const [memberMenu, setMemberMenu] = useState<string | null>(null);
   const [small, setSmall] = useState(false);
+  const [verifyOpen, setVerifyOpen] = useState(false);
+  const e2ee = useE2ee();
   const photoInputRef = useRef<HTMLInputElement>(null);
   const allowEditInfo = canEditInfo ?? isOwner;
   const allowInvite = canInvite ?? canManage;
@@ -139,6 +140,9 @@ export function GroupInfoPanel({
 
   const menu: MenuItem[] = [
     { id: 'search', label: 'Search', icon: 'search', onSelect: onSearch },
+    ...(e2ee.ready
+      ? [{ id: 'verify-e2ee', label: 'Verify encryption', icon: 'lock' as const, onSelect: () => setVerifyOpen(true) }]
+      : []),
     ...(mute ? [mute] : []),
     ...(archive ? [archive] : []),
     ...(canOpenPermissions
@@ -302,13 +306,11 @@ export function GroupInfoPanel({
           <ProfileSections
             label="Parts of this group"
             onOpen={(section) =>
-              section === 'photos'
-                ? onOpenPhotos()
-                : section === 'videos'
-                  ? onOpenVideos()
-                  : section === 'folders'
-                    ? onOpenFolders()
-                    : onOpenSection(section)
+              section === 'media'
+                ? onOpenMedia()
+                : section === 'folders'
+                  ? onOpenFolders()
+                  : onOpenSection(section)
             }
           />
         </div>
@@ -452,6 +454,12 @@ export function GroupInfoPanel({
           </div>
         )}
       </div>
+      <SafetyNumberModal
+        open={verifyOpen}
+        title="Group encryption safety number"
+        loadFingerprint={() => e2ee.computeGroupSafetyNumber(group.id)}
+        onClose={() => setVerifyOpen(false)}
+      />
     </section>
   );
 }

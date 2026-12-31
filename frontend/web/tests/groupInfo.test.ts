@@ -31,7 +31,7 @@ async function page(over: object = {}): Promise<string> {
         createdAt: '2026-12-01T09:00:00Z', updatedAt: '2026-12-01T09:00:00Z',
       },
       members: MEMBERS, memberName: nameOf, currentUserId: 'o', isOwner: true, canManage: true, pendingInvites: 0,
-      onClose: noop, onSearch: noop, onOpenSection: noop, onOpenPhotos: noop, onOpenVideos: noop, onOpenFolders: noop, onEdit: noop, onInvite: noop, onLeave: noop,
+      onClose: noop, onSearch: noop, onOpenSection: noop, onOpenMedia: noop, onOpenFolders: noop, onEdit: noop, onInvite: noop, onLeave: noop,
       onDelete: noop, onSelectMember: noop, onMakeOwner: noop, onRemoveMember: noop, onChangeSettings: noop,
       ...over,
     }),
@@ -52,11 +52,12 @@ test('the owner sees a top-right More menu instead of action tiles and can manag
   assert.doesNotMatch(html, /Open Group/);
   assert.match(html, /class="cu-icon-btn cu-info-more"[^>]*aria-label="More"[^>]*aria-haspopup="menu"/);
   assert.match(html, /Beach and food/);
-  assert.match(html, /Photos.*Videos.*Folders.*Expenses.*Payments.*Events.*Map/s);
+  assert.match(html, /Media.*Folders.*Expenses.*Payments.*Events.*Map/s);
+  assert.doesNotMatch(html, />Photos</);
+  assert.doesNotMatch(html, />Videos</);
   assert.match(html, /Members <span>4<\/span>/);
   assert.doesNotMatch(html, /cu-info-pill/);
   assert.doesNotMatch(html, /Search in this list/);
-  assert.doesNotMatch(html, />Media</);
   assert.doesNotMatch(html, />Files</);
   assert.doesNotMatch(html, />Links</);
   assert.match(html, /Add Members/);
@@ -70,7 +71,7 @@ test('a plain member cannot invite or manage, and only sees the members list', a
   assert.match(html, /Members <span>4<\/span>/);
   assert.doesNotMatch(html, /Add Members/);
   assert.doesNotMatch(html, /cu-info-pill/);
-  assert.doesNotMatch(html, />Media</);
+  assert.doesNotMatch(html, />Files</);
   assert.deepEqual(managed(html), []);
 });
 

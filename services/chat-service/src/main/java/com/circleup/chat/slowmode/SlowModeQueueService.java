@@ -138,9 +138,17 @@ public class SlowModeQueueService {
             throw new ChatException(Reason.BAD_REQUEST, "Message request is required");
         }
         String rawBody = request.body() == null ? "" : request.body().strip();
-        String storedBody = rawBody.isEmpty() ? null : rawBody;
+        boolean isEncrypted = request.e2eeVersion() != null;
+        if (isEncrypted && !rawBody.isEmpty()) {
+            throw new ChatException(Reason.BAD_REQUEST, "Encrypted messages must not include plaintext body");
+        }
+        if (isEncrypted && (!Integer.valueOf(1).equals(request.e2eeVersion())
+                || request.e2eeCiphertext() == null || request.e2eeCiphertext().isBlank())) {
+            throw new ChatException(Reason.BAD_REQUEST, "Valid encrypted payload is required");
+        }
+        String storedBody = isEncrypted || rawBody.isEmpty() ? null : rawBody;
         AttachmentRequest attachment = request.attachment();
-        if (storedBody == null && attachment == null) {
+        if (!isEncrypted && storedBody == null && attachment == null) {
             throw new ChatException(Reason.BAD_REQUEST, "Message must not be empty");
         }
 
@@ -158,10 +166,18 @@ public class SlowModeQueueService {
             throw new ChatException(Reason.BAD_REQUEST,
                     (attachment == null ? "Message" : "Caption") + " must be at most " + rules.maxMessageLength() + " characters");
         }
+        boolean attachmentViewOnce = false;
         if (attachment != null) {
-            ValidatedAttachment spec = messageService.validateAttachment(attachment);
-            membership.requireContentAllowed(access, spec.contentKind());
+            if (isEncrypted) {
+                attachmentViewOnce = Boolean.TRUE.equals(attachment.viewOnce())
+                        && !"VOICE".equalsIgnoreCase(attachment.kind());
+            } else {
+                ValidatedAttachment spec = messageService.validateAttachment(attachment);
+                membership.requireContentAllowed(access, spec.contentKind());
+                attachmentViewOnce = spec.viewOnce();
+            }
         }
+        final boolean viewOnceFlag = attachmentViewOnce;
         if (request.replyToId() != null) {
             messageService.validateReplyTarget(groupId, request.replyToId());
         }
@@ -196,13 +212,17 @@ public class SlowModeQueueService {
                     request.replyToId(),
                     attachment == null ? null : attachment.attachmentId(),
                     attachment == null ? null : attachment.kind(),
-                    attachment == null ? null : attachment.fileName(),
-                    attachment == null ? null : attachment.contentType(),
+                    attachment == null ? null : (isEncrypted ? "encrypted.bin" : attachment.fileName()),
+                    attachment == null ? null : (isEncrypted ? "application/octet-stream" : attachment.contentType()),
                     attachment == null ? null : attachment.sizeBytes(),
                     attachment == null ? null : attachment.durationMs(),
+                    viewOnceFlag,
                     scheduledAt,
                     now
             );
+            if (isEncrypted) {
+                entry.setE2eePayload(1, request.e2eeEpoch(), request.e2eeCiphertext().strip(), request.e2eeSenderDeviceId());
+            }
             SlowModeQueueEntity saved = queueRepository.saveAndFlush(entry);
             return SlowModeQueueDto.from(saved, pending.size() + 1);
         });
@@ -318,7 +338,7 @@ public class SlowModeQueueService {
 
             AttachmentRequest attachment = toAttachmentRequest(head);
             try {
-                if (attachment != null) {
+                if (attachment != null && head.getE2eeVersion() == null) {
                     ValidatedAttachment spec = messageService.validateAttachment(attachment);
                     membership.requireContentAllowed(access, spec.contentKind());
                 }
@@ -349,6 +369,10 @@ public class SlowModeQueueService {
                         head.getBody(),
                         head.getReplyToId(),
                         attachment,
+                        head.getE2eeVersion(),
+                        head.getE2eeEpoch(),
+                        head.getE2eeCiphertext(),
+                        head.getE2eeSenderDeviceId(),
                         rules.maxMessagesPerMinute()
                 );
                 head.markReleased(released.messageId());
@@ -406,7 +430,8 @@ public class SlowModeQueueService {
                 entity.getAttachmentFileName(),
                 entity.getAttachmentContentType(),
                 entity.getAttachmentSizeBytes(),
-                entity.getAttachmentDurationMs()
+                entity.getAttachmentDurationMs(),
+                entity.isAttachmentViewOnce() ? Boolean.TRUE : null
         );
     }
 

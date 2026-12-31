@@ -154,6 +154,28 @@ export function parseChatFrame(raw: unknown): ChatServerFrame | null {
             userId: typeof frame.userId === 'string' ? frame.userId : undefined,
           }
         : null;
+    case 'VIEW_ONCE_OPENED':
+      return typeof frame.groupId === 'string' && typeof frame.messageId === 'string'
+        ? {
+            type: 'VIEW_ONCE_OPENED',
+            groupId: frame.groupId,
+            messageId: frame.messageId,
+            userId: typeof frame.userId === 'string' ? frame.userId : undefined,
+            lastReadAt: typeof frame.lastReadAt === 'string' ? frame.lastReadAt : undefined,
+          }
+        : null;
+    case 'E2EE_COMMIT':
+    case 'E2EE_WELCOME':
+      return typeof frame.groupId === 'string'
+        ? {
+            type: frame.type,
+            groupId: frame.groupId,
+            userId: typeof frame.userId === 'string' ? frame.userId : undefined,
+            e2eeEpoch: typeof frame.e2eeEpoch === 'number' ? frame.e2eeEpoch : undefined,
+            e2eeSeq: typeof frame.e2eeSeq === 'number' ? frame.e2eeSeq : undefined,
+            targetDeviceId: typeof frame.targetDeviceId === 'string' ? frame.targetDeviceId : undefined,
+          }
+        : null;
     case 'SUBSCRIBED':
     case 'UNSUBSCRIBED':
       return typeof frame.groupId === 'string' ? { type: frame.type, groupId: frame.groupId } : null;
@@ -224,9 +246,15 @@ export function callDuration(seconds: number): string {
 }
 
 /** Short label for a message when shown as a preview or reply quote. */
-export function messagePreviewText(message: Pick<ChatMessageDto, 'type' | 'body' | 'deleted' | 'attachment'>): string {
+export function messagePreviewText(
+  message: Pick<ChatMessageDto, 'type' | 'body' | 'deleted' | 'attachment' | 'e2eeVersion'>,
+): string {
   if (message.deleted) return 'Message deleted';
+  if (message.attachment?.viewOnce) {
+    return message.type === 'PHOTO' || message.attachment.kind === 'IMAGE' ? 'One-time photo' : 'One-time video';
+  }
   if (message.body?.trim()) return message.body;
+  if (message.e2eeVersion != null && !message.attachment) return 'Encrypted message';
   if (message.type === 'PHOTO' || message.attachment?.kind === 'IMAGE') return 'Photo';
   if (message.type === 'VOICE') return 'Voice message';
   if (message.type === 'FILE' || message.attachment?.kind === 'FILE') {
@@ -235,19 +263,29 @@ export function messagePreviewText(message: Pick<ChatMessageDto, 'type' | 'body'
   return '';
 }
 
+/** Marks a one-time media message as opened by the signed-in user. */
+export function applyViewOnceOpened(messages: readonly ChatMessageDto[], messageId: string): ChatMessageDto[] {
+  return messages.map((message) => {
+    if (message.messageId !== messageId || !message.attachment?.viewOnce || message.attachment.viewedByMe) {
+      return message;
+    }
+    return { ...message, attachment: { ...message.attachment, viewedByMe: true } };
+  });
+}
+
 /** Only the sender may edit their own active TEXT message. */
 export function canEditMessage(message: ChatMessageDto, currentUserId: string | null | undefined): boolean {
   return Boolean(currentUserId) && message.type === 'TEXT' && !message.deleted && message.senderId === currentUserId;
 }
 
-/** Active TEXT messages can be forwarded. */
+/** Active plaintext TEXT messages can be forwarded directly. */
 export function canForwardMessage(message: ChatMessageDto): boolean {
-  return message.type === 'TEXT' && !message.deleted && Boolean(message.body);
+  return message.type === 'TEXT' && !message.deleted && Boolean(message.body) && message.e2eeVersion == null;
 }
 
-/** Owners/admins can pin or unpin active non-SYSTEM messages. */
+/** Owners/admins can pin or unpin active non-SYSTEM messages (excluding one-time media). */
 export function canPinMessage(message: ChatMessageDto, canPin: boolean): boolean {
-  return canPin && !message.deleted && message.type !== 'SYSTEM';
+  return canPin && !message.deleted && message.type !== 'SYSTEM' && !message.attachment?.viewOnce;
 }
 
 /** Whether a message is pinned now: a pin with an end is over at that moment, also before the server says so. */

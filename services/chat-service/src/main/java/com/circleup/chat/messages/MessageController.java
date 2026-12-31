@@ -36,12 +36,14 @@ public class MessageController {
             @PathVariable UUID groupId,
             @RequestBody SendMessageRequest request
     ) {
-        SendResult result = request.attachment() != null
-                ? messageService.sendAttachment(
-                        user, groupId, request.body(), request.clientMessageId(), request.replyToId(), request.attachment())
-                : request.replyToId() == null
-                        ? messageService.send(user, groupId, request.body(), request.clientMessageId())
-                        : messageService.send(user, groupId, request.body(), request.clientMessageId(), request.replyToId());
+        SendResult result = request.e2eeVersion() != null
+                ? messageService.sendEncrypted(user, groupId, request)
+                : request.attachment() != null
+                        ? messageService.sendAttachment(
+                                user, groupId, request.body(), request.clientMessageId(), request.replyToId(), request.attachment())
+                        : request.replyToId() == null
+                                ? messageService.send(user, groupId, request.body(), request.clientMessageId())
+                                : messageService.send(user, groupId, request.body(), request.clientMessageId(), request.replyToId());
         return ResponseEntity.status(result.created() ? HttpStatus.CREATED : HttpStatus.OK).body(result.message());
     }
 
@@ -87,6 +89,11 @@ public class MessageController {
             @PathVariable UUID messageId,
             @RequestBody EditMessageRequest request
     ) {
+        if (request.e2eeVersion() != null) {
+            return messageService.editEncrypted(
+                    user, groupId, messageId, request.e2eeVersion(), request.e2eeEpoch(),
+                    request.e2eeCiphertext(), request.e2eeSenderDeviceId());
+        }
         return messageService.edit(user, groupId, messageId, request.body());
     }
 
@@ -136,6 +143,16 @@ public class MessageController {
         return ResponseEntity.status(HttpStatus.CREATED).body(forwarded);
     }
 
+    /** 200 after recording that the recipient opened a one-time photo or video. */
+    @PostMapping("/messages/{messageId}/view-once/open")
+    public MessageService.ViewOnceOpenResponse openViewOnce(
+            @AuthenticationPrincipal CurrentUser user,
+            @PathVariable UUID groupId,
+            @PathVariable UUID messageId
+    ) {
+        return messageService.openViewOnce(user.userId(), groupId, messageId);
+    }
+
     /** 200 with the message, now without its text. Only the sender can delete it. */
     @DeleteMapping("/messages/{messageId}")
     public MessageDto delete(
@@ -146,7 +163,16 @@ public class MessageController {
         return messageService.delete(user.userId(), groupId, messageId);
     }
 
-    public record EditMessageRequest(String body) {
+    public record EditMessageRequest(
+            String body,
+            Integer e2eeVersion,
+            Long e2eeEpoch,
+            String e2eeCiphertext,
+            UUID e2eeSenderDeviceId
+    ) {
+        public EditMessageRequest(String body) {
+            this(body, null, null, null, null);
+        }
     }
 
     public record PinMessageRequest(String duration) {

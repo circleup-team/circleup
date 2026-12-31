@@ -60,6 +60,21 @@ public class SlowModeQueueEntity {
     @Column(name = "attachment_duration_ms")
     private Integer attachmentDurationMs;
 
+    @Column(name = "attachment_view_once", nullable = false)
+    private boolean attachmentViewOnce;
+
+    @Column(name = "e2ee_version")
+    private Integer e2eeVersion;
+
+    @Column(name = "e2ee_epoch")
+    private Long e2eeEpoch;
+
+    @Column(name = "e2ee_ciphertext", columnDefinition = "TEXT")
+    private String e2eeCiphertext;
+
+    @Column(name = "e2ee_sender_device_id")
+    private UUID e2eeSenderDeviceId;
+
     @Column(name = "scheduled_release_at", nullable = false)
     private Instant scheduledReleaseAt;
 
@@ -95,6 +110,30 @@ public class SlowModeQueueEntity {
             Instant scheduledReleaseAt,
             Instant createdAt
     ) {
+        this(
+                groupId, senderId, orgId, region, body, replyToId, attachmentId,
+                attachmentKind, attachmentFileName, attachmentContentType,
+                attachmentSizeBytes, attachmentDurationMs, false, scheduledReleaseAt, createdAt
+        );
+    }
+
+    public SlowModeQueueEntity(
+            UUID groupId,
+            UUID senderId,
+            String orgId,
+            String region,
+            String body,
+            UUID replyToId,
+            UUID attachmentId,
+            String attachmentKind,
+            String attachmentFileName,
+            String attachmentContentType,
+            Long attachmentSizeBytes,
+            Integer attachmentDurationMs,
+            boolean attachmentViewOnce,
+            Instant scheduledReleaseAt,
+            Instant createdAt
+    ) {
         this.groupId = groupId;
         this.senderId = senderId;
         this.orgId = orgId;
@@ -107,6 +146,7 @@ public class SlowModeQueueEntity {
         this.attachmentContentType = attachmentContentType;
         this.attachmentSizeBytes = attachmentSizeBytes;
         this.attachmentDurationMs = attachmentDurationMs;
+        this.attachmentViewOnce = attachmentViewOnce;
         this.scheduledReleaseAt = scheduledReleaseAt;
         this.createdAt = createdAt;
         this.status = SlowModeQueueStatus.PENDING;
@@ -162,6 +202,33 @@ public class SlowModeQueueEntity {
 
     public Integer getAttachmentDurationMs() {
         return attachmentDurationMs;
+    }
+
+    public boolean isAttachmentViewOnce() {
+        return attachmentViewOnce;
+    }
+
+    public void setE2eePayload(Integer version, Long epoch, String ciphertext, UUID senderDeviceId) {
+        this.e2eeVersion = version;
+        this.e2eeEpoch = epoch;
+        this.e2eeCiphertext = ciphertext;
+        this.e2eeSenderDeviceId = senderDeviceId;
+    }
+
+    public Integer getE2eeVersion() {
+        return e2eeVersion;
+    }
+
+    public Long getE2eeEpoch() {
+        return e2eeEpoch;
+    }
+
+    public String getE2eeCiphertext() {
+        return e2eeCiphertext;
+    }
+
+    public UUID getE2eeSenderDeviceId() {
+        return e2eeSenderDeviceId;
     }
 
     public Instant getScheduledReleaseAt() {

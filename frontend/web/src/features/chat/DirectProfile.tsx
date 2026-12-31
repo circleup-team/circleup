@@ -6,6 +6,7 @@ import { ProfileSections, type ProfileSection } from '../blocks/ProfileSections.
 import { ProfileTiles, type ProfileTile } from '../blocks/ProfileTiles.tsx';
 import { useBlockUser } from '../blocks/useBlockUser.ts';
 import type { CallType } from '../calls/types.ts';
+import { SafetyNumberModal, useE2ee } from '../e2ee/index.ts';
 import type { ContactDto } from '../groups/types.ts';
 import { SharedMedia } from './SharedMedia.tsx';
 import type { DirectChatDto } from './types.ts';
@@ -47,10 +48,15 @@ export function DirectProfile({
 }: DirectProfileProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [muting, setMuting] = useState(false);
+  const [verifyOpen, setVerifyOpen] = useState(false);
+  const e2ee = useE2ee();
   const block = useBlockUser({ userId: chat.peerUserId, displayName: name, onChanged: onBlockedChange });
   const muted = chat.muted ?? false;
 
   const menu: MenuItem[] = [
+    ...(e2ee.ready
+      ? [{ id: 'verify-e2ee', label: 'Verify encryption', icon: 'lock' as const, onSelect: () => setVerifyOpen(true) }]
+      : []),
     ...(block.available && !block.loading
       ? [
           {
@@ -169,6 +175,12 @@ export function DirectProfile({
           {isFlagOn('FEATURE_SHARED_MEDIA') && <SharedMedia conversationId={chat.conversationId} />}
         </div>
       </div>
+      <SafetyNumberModal
+        open={verifyOpen}
+        title={`Safety number with ${name}`}
+        loadFingerprint={() => e2ee.computeContactSafetyNumber(chat.peerUserId)}
+        onClose={() => setVerifyOpen(false)}
+      />
     </div>
   );
 }

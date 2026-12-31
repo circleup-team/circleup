@@ -22,6 +22,15 @@ export interface ChatAttachmentDto {
   thumbnailUrl?: string | null;
   /** How long a voice message is; absent on the others. */
   durationMs?: number;
+  /** True when this photo or video may be opened only once per recipient. */
+  viewOnce?: boolean;
+  /** True when the signed-in recipient has already opened this one-time media. */
+  viewedByMe?: boolean;
+  /** Client-only E2EE attachment decryption metadata (never sent in plaintext to the server). */
+  e2eeKeyB64?: string;
+  e2eeIvB64?: string;
+  e2eeSha256B64?: string;
+  e2eeThumbIvB64?: string | null;
 }
 
 export interface PollOptionDto {
@@ -92,6 +101,13 @@ export interface ChatMessageDto {
   attachment?: ChatAttachmentDto | null;
   /** Only on a CALL. */
   call?: CallInfoDto;
+  /** End-to-end encryption metadata (1 = RFC 9420 MLS). */
+  e2eeVersion?: number | null;
+  e2eeEpoch?: number | null;
+  e2eeCiphertext?: string | null;
+  e2eeSenderDeviceId?: string | null;
+  /** Client-only marker when ciphertext could not be decrypted yet on this device. */
+  e2eeUndecryptable?: boolean;
 }
 
 /** One emoji on a message and who chose it. */
@@ -125,7 +141,7 @@ export interface ChatSearchDto {
 }
 
 /** What the profile of a chat lists. */
-export type SharedKind = 'MEDIA' | 'FILES' | 'LINKS';
+export type SharedKind = 'MEDIA' | 'FILES' | 'AUDIO' | 'LINKS';
 
 /** {@code GET .../messages/unread} and {@code PUT .../messages/read}. */
 export interface ChatUnreadDto {
@@ -233,6 +249,7 @@ export interface SlowModeQueueDto {
   attachmentContentType?: string | null;
   attachmentSizeBytes?: number | null;
   attachmentDurationMs?: number | null;
+  attachmentViewOnce?: boolean | null;
   scheduledReleaseAt: string;
   createdAt: string;
   position: number;
@@ -263,6 +280,25 @@ export interface ChatQueueUpdatedFrame {
   userId?: string;
 }
 
+/** Private sender-only sync event when the signed-in user opens a one-time photo or video. */
+export interface ChatViewOnceOpenedFrame {
+  type: 'VIEW_ONCE_OPENED';
+  groupId: string;
+  messageId: string;
+  userId?: string;
+  lastReadAt?: string;
+}
+
+/** MLS group state change broadcast so active clients apply the Commit/Welcome immediately. */
+export interface ChatE2eeEventFrame {
+  type: 'E2EE_COMMIT' | 'E2EE_WELCOME';
+  groupId: string;
+  userId?: string;
+  e2eeEpoch?: number;
+  e2eeSeq?: number;
+  targetDeviceId?: string;
+}
+
 /** The service that owns this type of card has new data for this group. */
 export interface ChatCardsChangedFrame {
   type: 'CARDS_CHANGED';
@@ -279,6 +315,8 @@ export type ChatServerFrame =
   | ChatPollUpdatedFrame
   | ChatCardsChangedFrame
   | ChatQueueUpdatedFrame
+  | ChatViewOnceOpenedFrame
+  | ChatE2eeEventFrame
   | { type: 'SUBSCRIBED' | 'UNSUBSCRIBED'; groupId: string }
   | { type: 'PONG' }
   | { type: 'ERROR'; groupId?: string; message: string };

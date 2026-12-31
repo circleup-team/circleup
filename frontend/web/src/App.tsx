@@ -6,6 +6,7 @@ import { AppLayout } from './components/layout/index.ts';
 import { ToastProvider } from './components/ui/index.ts';
 import { CallsProvider } from './features/calls/index.ts';
 import { OnlineConnection } from './features/chat/index.ts';
+import { E2eeProvider } from './features/e2ee/index.ts';
 import { EventNotices } from './features/events/index.ts';
 import { GroupSidebar } from './features/groups/index.ts';
 import { NotificationBell, NotificationsProvider } from './features/notifications/index.ts';
@@ -49,9 +50,11 @@ export function App() {
   return (
     <ToastProvider>
       <AuthProvider>
-        <RouterProvider>
-          <WebShell />
-        </RouterProvider>
+        <E2eeProvider>
+          <RouterProvider>
+            <WebShell />
+          </RouterProvider>
+        </E2eeProvider>
       </AuthProvider>
     </ToastProvider>
   );

@@ -232,7 +232,7 @@ class DirectChatIntegrationTest {
         MessageDto photo1 = sendAttachment(ASHA, convId, "IMAGE", null);
         MessageDto photo2 = sendAttachment(RAVI, convId, "IMAGE", null);
         MessageDto file = sendAttachment(RAVI, convId, "FILE", null);
-        sendAttachment(RAVI, convId, "VOICE", 900);
+        MessageDto voice = sendAttachment(RAVI, convId, "VOICE", 900);
         MessageDto link = messageService.send(ASHA, convId, "Look: HTTPS://example.com/a_b", null).message();
         messageService.send(ASHA, convId, "http is a protocol", null);
 
@@ -243,6 +243,8 @@ class DirectChatIntegrationTest {
                 .extracting(MessageDto::messageId).containsExactly(photo1.messageId());
         assertThat(messageService.shared(RAVI_ID, convId, "FILES", null, null).items())
                 .extracting(MessageDto::messageId).containsExactly(file.messageId());
+        assertThat(messageService.shared(RAVI_ID, convId, "AUDIO", null, null).items())
+                .extracting(MessageDto::messageId).containsExactly(voice.messageId());
         assertThat(messageService.shared(RAVI_ID, convId, "LINKS", null, null).items())
                 .extracting(MessageDto::messageId).containsExactly(link.messageId());
 
@@ -274,8 +276,18 @@ class DirectChatIntegrationTest {
     }
 
     private MessageDto sendAttachment(CurrentUser sender, UUID conversationId, String kind, Integer durationMs) {
+        String contentType = switch (kind) {
+            case "IMAGE" -> "image/jpeg";
+            case "VOICE" -> "audio/webm";
+            default -> "application/pdf";
+        };
+        String fileName = switch (kind) {
+            case "IMAGE" -> "photo.jpg";
+            case "VOICE" -> "voice.webm";
+            default -> "document.pdf";
+        };
         return messageService.sendAttachment(sender, conversationId, null, UUID.randomUUID(), null,
-                new AttachmentRequest(UUID.randomUUID(), kind, "name", "audio/webm", 100L, durationMs)).message();
+                new AttachmentRequest(UUID.randomUUID(), kind, fileName, contentType, 100L, durationMs)).message();
     }
 
     @Test
