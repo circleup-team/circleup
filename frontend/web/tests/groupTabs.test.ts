@@ -44,12 +44,12 @@ test('shouldPopHistory prevents back loops between section pages and info page',
   assert.equal(shouldPopHistory(undefined, isChatParent), false);
 });
 
-test('Photos, Videos, and Folders pages render a single Back button and wire onBack to Info', async () => {
+test('Media, Videos, and Folders pages render a single Back button, Media tabs, and wire onBack to Info', async () => {
   const { matchRoute } = await vite.ssrLoadModule('/src/app/routes.tsx');
   const { AuthClient, AuthProvider } = await vite.ssrLoadModule('/src/shared/auth/index.ts');
 
   for (const [path, title] of [
-    ['/groups/g1/media', 'Photos'],
+    ['/groups/g1/media', 'Media'],
     ['/groups/g1/videos', 'Videos'],
     ['/groups/g1/folders', 'Folders'],
   ] as const) {
@@ -76,5 +76,20 @@ test('Photos, Videos, and Folders pages render a single Back button and wire onB
     );
     const backMatches = html.match(/aria-label="Back"/g) ?? [];
     assert.equal(backMatches.length, 1, `${title} should render exactly one Back button`);
+    if (path === '/groups/g1/media' || path === '/groups/g1/videos') {
+      assert.match(html, /Photos.*Videos.*Audio/s, `${title} should offer Photos, Videos, and Audio tabs`);
+    }
+    if (path === '/groups/g1/videos') {
+      assert.match(html, /Shared videos/);
+    }
   }
+});
+
+test('isAudioAttachment matches voice notes and audio files while excluding view-once items', async () => {
+  const { isAudioAttachment } = await vite.ssrLoadModule('/src/features/chat/SharedMedia.tsx');
+  assert.equal(isAudioAttachment({ kind: 'VOICE', contentType: 'audio/webm', fileName: 'voice.webm' }), true);
+  assert.equal(isAudioAttachment({ kind: 'FILE', contentType: 'audio/mpeg', fileName: 'song.mp3' }), true);
+  assert.equal(isAudioAttachment({ kind: 'FILE', contentType: 'application/octet-stream', fileName: 'clip.m4a' }), true);
+  assert.equal(isAudioAttachment({ kind: 'FILE', contentType: 'video/mp4', fileName: 'clip.mp4' }), false);
+  assert.equal(isAudioAttachment({ kind: 'VOICE', contentType: 'audio/webm', fileName: 'voice.webm', viewOnce: true }), false);
 });

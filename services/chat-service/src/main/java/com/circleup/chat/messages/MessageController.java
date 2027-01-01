@@ -136,6 +136,16 @@ public class MessageController {
         return ResponseEntity.status(HttpStatus.CREATED).body(forwarded);
     }
 
+    /** 200 after recording that the recipient opened a one-time photo or video. */
+    @PostMapping("/messages/{messageId}/view-once/open")
+    public MessageService.ViewOnceOpenResponse openViewOnce(
+            @AuthenticationPrincipal CurrentUser user,
+            @PathVariable UUID groupId,
+            @PathVariable UUID messageId
+    ) {
+        return messageService.openViewOnce(user.userId(), groupId, messageId);
+    }
+
     /** 200 with the message, now without its text. Only the sender can delete it. */
     @DeleteMapping("/messages/{messageId}")
     public MessageDto delete(

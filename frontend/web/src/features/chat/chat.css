@@ -1556,6 +1556,127 @@
   color: var(--text-muted);
 }
 
+.cu-chat-staged-viewonce {
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1.5px dashed var(--text-muted);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+  font-weight: 700;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.cu-chat-staged-viewonce:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.cu-chat-staged-viewonce.active {
+  border-style: solid;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-button);
+}
+
+.cu-chat-staged-viewonce:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.cu-chat-viewonce-wrap {
+  margin-bottom: 2px;
+}
+
+.cu-chat-viewonce {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: min(210px, var(--card-room));
+  max-width: min(290px, var(--card-room));
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.14);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cu-chat-viewonce:hover:not(:disabled) {
+  background: rgba(0, 0, 0, 0.22);
+}
+
+.cu-chat-viewonce:disabled {
+  cursor: default;
+  opacity: 0.78;
+}
+
+.cu-chat-viewonce-badge {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1.5px dashed currentColor;
+  display: grid;
+  place-items: center;
+  font-size: 0.85rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.cu-chat-viewonce-opened .cu-chat-viewonce-badge {
+  border-style: solid;
+  opacity: 0.65;
+}
+
+.cu-chat-viewonce-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.cu-chat-viewonce-meta strong {
+  font-size: 0.92rem;
+}
+
+.cu-chat-viewonce-meta span {
+  font-size: 0.76rem;
+  opacity: 0.8;
+}
+
+.cu-chat-viewonce-icon {
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+
+.cu-chat-viewonce-msg-meta {
+  margin-top: 0;
+}
+
+.cu-chat-viewonce-caption {
+  margin: 12px 0 0;
+  max-width: 640px;
+  text-align: center;
+  font-size: 0.95rem;
+  color: var(--text-h);
+}
+
+.cu-chat-lightbox video {
+  max-width: 100%;
+  max-height: max(160px, calc(100svh - 290px));
+  border-radius: 8px;
+}
+
 /* Voice messages (FEATURE_VOICE_MESSAGES): the recorder in place of the message box, and the player. */
 .cu-chat-recording {
   align-items: center;
@@ -2505,6 +2626,37 @@ button.cu-chat-call-again {
 .cu-shared-rows .cu-chat-file-icon {
   background: var(--accent);
   color: var(--on-button);
+}
+
+.cu-shared-audio-entry {
+  padding: 6px 2px;
+}
+
+.cu-shared-audio-entry .cu-chat-voice {
+  width: 100%;
+  max-width: none;
+}
+
+.cu-shared-audio-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cu-shared-audio-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.cu-shared-audio-row .cu-chat-file-meta {
+  flex: 1;
+}
+
+.cu-shared-audio-player {
+  width: 100%;
+  max-width: 420px;
+  height: 36px;
 }
 
 .cu-shared-link {

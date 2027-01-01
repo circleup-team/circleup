@@ -15,14 +15,18 @@ public record QuotedMessage(UUID messageId, UUID senderId, String body, boolean 
         if (entity.isDeleted()) {
             return new QuotedMessage(entity.getId(), entity.getSenderId(), null, true);
         }
-        String text = entity.getBody();
+        String text = entity.isAttachmentViewOnce() ? null : entity.getBody();
         if (text == null || text.isBlank()) {
-            text = switch (entity.getType()) {
-                case PHOTO -> "Photo";
-                case VOICE -> "Voice message";
-                case FILE -> "File: " + (entity.getAttachmentFileName() == null ? "file" : entity.getAttachmentFileName());
-                default -> "";
-            };
+            if (entity.isAttachmentViewOnce()) {
+                text = entity.getType() == MessageType.PHOTO ? "One-time photo" : "One-time video";
+            } else {
+                text = switch (entity.getType()) {
+                    case PHOTO -> "Photo";
+                    case VOICE -> "Voice message";
+                    case FILE -> "File: " + (entity.getAttachmentFileName() == null ? "file" : entity.getAttachmentFileName());
+                    default -> "";
+                };
+            }
         }
         return new QuotedMessage(entity.getId(), entity.getSenderId(), preview(text), false);
     }

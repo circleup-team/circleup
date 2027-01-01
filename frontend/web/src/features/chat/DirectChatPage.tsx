@@ -284,7 +284,7 @@ export function DirectChatPage({
         onOpenChat={() => openView('chat')}
         onOpenSection={
           isFlagOn('FEATURE_DIRECT_CARDS')
-            ? (section) => openView(section === 'photos' ? 'media' : section)
+            ? (section) => openView(section)
             : undefined
         }
         onOpenGroup={(groupId) => onNavigate?.(`/groups/${encodeURIComponent(groupId)}/chat`)}

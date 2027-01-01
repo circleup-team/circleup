@@ -1,18 +1,136 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Button, Icon, Tabs } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
 import { ChatAttachmentView } from './ChatAttachmentView.tsx';
 import { createChatClient } from './chatClient.ts';
 import { linksIn, sharedByMonth } from './chatDisplay.ts';
-import type { ChatMessageDto, ChatSearchDto, SharedKind } from './types.ts';
+import { formatFileSize } from './chatLogic.ts';
+import { resolveMediaUrl } from './mediaUrl.ts';
+import type { ChatAttachmentDto, ChatMessageDto, ChatSearchDto, SharedKind } from './types.ts';
+import { VoiceMessage } from './VoiceMessage.tsx';
 
 export const SHARED_TABS: readonly { id: SharedKind; label: string; empty: string }[] = [
   { id: 'MEDIA', label: 'Media', empty: 'Photos sent in this chat show up here.' },
   { id: 'FILES', label: 'Files', empty: 'Files sent in this chat show up here.' },
   { id: 'LINKS', label: 'Links', empty: 'Links sent in this chat show up here.' },
+  { id: 'AUDIO', label: 'Audio', empty: 'Voice messages and audio files sent in this chat show up here.' },
 ];
 /** A search looks through at most this many. */
 const MAX_SEARCHED = 900;
+
+/** Recognizes voice messages and audio file attachments (excluding one-time media). */
+export function isAudioAttachment(
+  attachment: Pick<ChatAttachmentDto, 'kind' | 'contentType' | 'fileName' | 'viewOnce'>,
+): boolean {
+  if (attachment.viewOnce) return false;
+  if (attachment.kind === 'VOICE') return true;
+  if (attachment.kind !== 'FILE') return false;
+  const baseMime = (attachment.contentType ?? '').split(';')[0]?.trim().toLowerCase() ?? '';
+  if (baseMime.startsWith('audio/')) return true;
+  return /\.(mp3|m4a|ogg|wav|aac|flac|opus)$/i.test(attachment.fileName ?? '');
+}
+
+/** Inline player row for audio files (MP3, WAV, M4A, OGG, etc.) shared in chat. */
+function AudioFileAttachment({ attachment }: { attachment: ChatAttachmentDto }) {
+  const { authorizedFetch, apiBaseUrl } = useAuth();
+  const [audioUrl, setAudioUrl] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const urlRef = useRef<string | null>(null);
+
+  useEffect(() => () => {
+    if (urlRef.current) {
+      URL.revokeObjectURL(urlRef.current);
+      urlRef.current = null;
+    }
+  }, []);
+
+  async function loadAudio() {
+    if (audioUrl || loading) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const response = await authorizedFetch(resolveMediaUrl(apiBaseUrl, attachment.url));
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      if (urlRef.current) URL.revokeObjectURL(urlRef.current);
+      urlRef.current = url;
+      setAudioUrl(url);
+    } catch {
+      setError('Audio unavailable');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function downloadFile() {
+    if (downloading) return;
+    setDownloading(true);
+    setError(null);
+    try {
+      const response = await authorizedFetch(resolveMediaUrl(apiBaseUrl, attachment.url));
+      if (!response.ok) throw new Error('Unable to download file.');
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = attachment.fileName || 'audio';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      setError('Download failed');
+    } finally {
+      setDownloading(false);
+    }
+  }
+
+  return (
+    <div className="cu-shared-audio-item">
+      <div className="cu-shared-audio-row">
+        <button
+          type="button"
+          className="cu-chat-voice-play"
+          aria-label={`Play audio ${attachment.fileName}`}
+          aria-busy={loading}
+          onClick={() => void loadAudio()}
+        >
+          <Icon name="play" size={20} />
+        </button>
+        <span className="cu-chat-file-meta">
+          <strong title={attachment.fileName}>{attachment.fileName}</strong>
+          <span>
+            {formatFileSize(attachment.sizeBytes)}
+            {error ? ` · ${error}` : loading ? ' · Loading…' : ''}
+          </span>
+        </span>
+        <button
+          type="button"
+          className="cu-chat-video-action"
+          aria-label={`Download ${attachment.fileName}`}
+          title="Download"
+          disabled={downloading}
+          onClick={() => void downloadFile()}
+        >
+          <Icon name="download" size={16} />
+        </button>
+      </div>
+      {audioUrl && (
+        <audio
+          className="cu-shared-audio-player"
+          src={audioUrl}
+          controls
+          autoPlay
+          preload="metadata"
+          aria-label={attachment.fileName || 'Audio file'}
+        />
+      )}
+    </div>
+  );
+}
 
 function matches(message: ChatMessageDto, query: string): boolean {
   return `${message.body ?? ''} ${message.attachment?.fileName ?? ''}`.toLowerCase().includes(query);
@@ -108,6 +226,16 @@ export function SharedList({ conversationId, kind, query }: { conversationId: st
                     <p>{message.body}</p>
                   </div>
                 </li>
+              ) : kind === 'AUDIO' ? (
+                message.attachment && (
+                  <li key={message.messageId} className="cu-shared-audio-entry">
+                    {message.attachment.kind === 'VOICE' ? (
+                      <VoiceMessage attachment={message.attachment} />
+                    ) : (
+                      <AudioFileAttachment attachment={message.attachment} />
+                    )}
+                  </li>
+                )
               ) : (
                 message.attachment && (
                   <li key={message.messageId}>

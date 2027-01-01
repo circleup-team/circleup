@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Button, Icon, Modal, type ModalProps } from '../../components/ui/index.ts';
 import { useAuth } from '../../shared/auth/index.ts';
+import { resolveChatApiRoot } from './chatClient.ts';
 import { formatFileSize } from './chatLogic.ts';
 import { resolveMediaUrl } from './mediaUrl.ts';
 import type { ChatAttachmentDto } from './types.ts';
@@ -112,28 +113,132 @@ function ViewerModal(props: ModalProps) {
   return props.open && typeof document !== 'undefined' ? createPortal(<Modal {...props} />, document.body) : null;
 }
 
-export function ChatAttachmentView({ attachment }: { attachment: ChatAttachmentDto }) {
+export interface ChatAttachmentViewProps {
+  attachment: ChatAttachmentDto;
+  messageId?: string;
+  groupId?: string;
+  own?: boolean;
+  caption?: string | null;
+  onViewOnceOpened?: (messageId: string) => void;
+}
+
+export function ChatAttachmentView({
+  attachment,
+  messageId,
+  groupId,
+  own = false,
+  caption = null,
+  onViewOnceOpened,
+}: ChatAttachmentViewProps) {
   const { authorizedFetch, apiBaseUrl } = useAuth();
   const [viewerOpen, setViewerOpen] = useState(false);
   const [videoActivated, setVideoActivated] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
+  const [viewOnceOpened, setViewOnceOpened] = useState(Boolean(attachment.viewedByMe));
+  const [viewOnceState, setViewOnceState] = useState<{ url: string | null; loading: boolean; error: string | null }>({
+    url: null,
+    loading: false,
+    error: null,
+  });
   const inlineVideoRef = useRef<HTMLVideoElement | null>(null);
+  const viewOnceUrlRef = useRef<string | null>(null);
+  const viewOnceOpenRef = useRef(false);
+  const viewOnceReqRef = useRef(0);
 
+  const isViewOnce = Boolean(attachment.viewOnce);
   const isImage = attachment.kind === 'IMAGE';
   const playableVideoMime = videoMimeType(attachment);
-  const previewPath = isImage ? (attachment.thumbnailUrl || attachment.url) : null;
+  const previewPath = isImage && !isViewOnce ? (attachment.thumbnailUrl || attachment.url) : null;
   const preview = useAuthedObjectUrl(previewPath);
-  const full = useAuthedObjectUrl(isImage && viewerOpen ? attachment.url : null);
+  const full = useAuthedObjectUrl(isImage && !isViewOnce && viewerOpen ? attachment.url : null);
   const inlineVideo = useAuthedObjectUrl(
-    playableVideoMime && videoActivated ? attachment.url : null,
+    playableVideoMime && !isViewOnce && videoActivated ? attachment.url : null,
     playableVideoMime,
   );
-  const { ref: frameRef, poster } = useVideoPoster(playableVideoMime ? attachment : null, playableVideoMime);
+  const { ref: frameRef, poster } = useVideoPoster(
+    playableVideoMime && !isViewOnce ? attachment : null,
+    playableVideoMime,
+  );
   const modalVideo = useAuthedObjectUrl(
-    playableVideoMime && viewerOpen ? attachment.url : null,
+    playableVideoMime && !isViewOnce && viewerOpen ? attachment.url : null,
     playableVideoMime,
   );
+
+  useEffect(() => {
+    if (attachment.viewedByMe) setViewOnceOpened(true);
+  }, [attachment.viewedByMe]);
+
+  useEffect(() => () => {
+    viewOnceOpenRef.current = false;
+    if (viewOnceUrlRef.current) {
+      URL.revokeObjectURL(viewOnceUrlRef.current);
+      viewOnceUrlRef.current = null;
+    }
+  }, []);
+
+  function recordViewOnceOpen() {
+    setViewOnceOpened(true);
+    if (messageId) onViewOnceOpened?.(messageId);
+    if (groupId && messageId) {
+      const root = resolveChatApiRoot(apiBaseUrl);
+      void authorizedFetch(
+        `${root}/groups/${encodeURIComponent(groupId)}/messages/${encodeURIComponent(messageId)}/view-once/open`,
+        { method: 'POST' },
+      ).catch(() => undefined);
+    }
+  }
+
+  function closeViewOnceModal() {
+    viewOnceOpenRef.current = false;
+    viewOnceReqRef.current += 1;
+    setViewerOpen(false);
+    if (viewOnceUrlRef.current) {
+      URL.revokeObjectURL(viewOnceUrlRef.current);
+      viewOnceUrlRef.current = null;
+    }
+    setViewOnceState({ url: null, loading: false, error: null });
+  }
+
+  async function openViewOnce() {
+    if (own || viewOnceOpened || viewOnceState.loading) return;
+    const reqId = ++viewOnceReqRef.current;
+    viewOnceOpenRef.current = true;
+    setViewerOpen(true);
+    setViewOnceState({ url: null, loading: true, error: null });
+    try {
+      const response = await authorizedFetch(resolveMediaUrl(apiBaseUrl, attachment.url));
+      if (response.status === 410) {
+        recordViewOnceOpen();
+        if (viewOnceOpenRef.current && reqId === viewOnceReqRef.current) {
+          setViewOnceState({ url: null, loading: false, error: 'This one-time media has already been opened.' });
+        }
+        return;
+      }
+      if (!response.ok) {
+        const message =
+          response.status === 403
+            ? 'You cannot open this one-time media.'
+            : 'Could not load one-time media.';
+        if (viewOnceOpenRef.current && reqId === viewOnceReqRef.current) {
+          setViewOnceState({ url: null, loading: false, error: message });
+        }
+        return;
+      }
+      recordViewOnceOpen();
+      const raw = await response.blob();
+      if (!viewOnceOpenRef.current || reqId !== viewOnceReqRef.current) return;
+      const blob = playableVideoMime ? normalizeVideoBlob(raw, playableVideoMime) : raw;
+      const objectUrl = URL.createObjectURL(blob);
+      if (viewOnceUrlRef.current) URL.revokeObjectURL(viewOnceUrlRef.current);
+      viewOnceUrlRef.current = objectUrl;
+      setViewOnceState({ url: objectUrl, loading: false, error: null });
+    } catch {
+      if (viewOnceOpenRef.current && reqId === viewOnceReqRef.current) {
+        setViewOnceState({ url: null, loading: false, error: 'Could not load one-time media.' });
+      }
+    }
+  }
 
   function openVideoModal() {
     inlineVideoRef.current?.pause();
@@ -141,7 +246,7 @@ export function ChatAttachmentView({ attachment }: { attachment: ChatAttachmentD
   }
 
   async function downloadFile() {
-    if (downloading) return;
+    if (isViewOnce || downloading) return;
     setDownloading(true);
     setDownloadError(null);
     try {
@@ -161,6 +266,82 @@ export function ChatAttachmentView({ attachment }: { attachment: ChatAttachmentD
     } finally {
       setDownloading(false);
     }
+  }
+
+  if (isViewOnce) {
+    const noun = isImage ? 'Photo' : 'Video';
+    const disabled = own || viewOnceOpened;
+    const statusText = own
+      ? 'View once · Sent'
+      : viewOnceOpened
+        ? `Opened · One-time ${noun.toLowerCase()}`
+        : 'Tap to view once';
+    const label = own
+      ? `${noun} sent as view once`
+      : viewOnceOpened
+        ? `Opened one-time ${noun.toLowerCase()}`
+        : `Open one-time ${noun.toLowerCase()}`;
+
+    return (
+      <>
+        <div className="cu-chat-viewonce-wrap">
+          <button
+            type="button"
+            className={`cu-chat-viewonce${viewOnceOpened ? ' cu-chat-viewonce-opened' : ''}${own ? ' cu-chat-viewonce-sent' : ''}`}
+            aria-label={label}
+            disabled={disabled}
+            onClick={() => void openViewOnce()}
+          >
+            <span className="cu-chat-viewonce-badge" aria-hidden="true">
+              {viewOnceOpened && !own ? <Icon name="check" size={14} /> : '1'}
+            </span>
+            <span className="cu-chat-viewonce-meta">
+              <strong>{viewOnceOpened && !own ? 'Opened' : noun}</strong>
+              <span>{statusText}</span>
+            </span>
+            <span className="cu-chat-viewonce-icon" aria-hidden="true">
+              <Icon name={isImage ? 'image' : 'video'} size={18} />
+            </span>
+          </button>
+        </div>
+        <ViewerModal
+          open={viewerOpen}
+          onClose={closeViewOnceModal}
+          title={noun}
+          subtitle="View once · closes permanently when dismissed"
+          size="lg"
+        >
+          <div className="cu-chat-lightbox" onContextMenu={(event) => event.preventDefault()}>
+            {viewOnceState.loading && <p className="cu-chat-hint">Loading one-time {noun.toLowerCase()}…</p>}
+            {!viewOnceState.loading && viewOnceState.error && <p className="cu-chat-hint">{viewOnceState.error}</p>}
+            {!viewOnceState.loading && viewOnceState.url && isImage && (
+              <img
+                src={viewOnceState.url}
+                alt={`One-time ${noun.toLowerCase()}`}
+                draggable={false}
+                onContextMenu={(event) => event.preventDefault()}
+              />
+            )}
+            {!viewOnceState.loading && viewOnceState.url && !isImage && (
+              <video
+                src={viewOnceState.url}
+                controls
+                playsInline
+                autoPlay
+                preload="metadata"
+                controlsList="nodownload noplaybackrate"
+                disablePictureInPicture
+                onContextMenu={(event) => event.preventDefault()}
+                aria-label="One-time video"
+              />
+            )}
+            {!viewOnceState.loading && viewOnceState.url && caption?.trim() && (
+              <p className="cu-chat-viewonce-caption">{caption}</p>
+            )}
+          </div>
+        </ViewerModal>
+      </>
+    );
   }
 
   if (isImage) {

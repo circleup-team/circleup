@@ -52,6 +52,7 @@ public record ChatEvent(
     public static final String POLL_UPDATED = "POLL_UPDATED";
     public static final String CARDS_CHANGED = "CARDS_CHANGED";
     public static final String QUEUE_UPDATED = "QUEUE_UPDATED";
+    public static final String VIEW_ONCE_OPENED = "VIEW_ONCE_OPENED";
 
     public ChatEvent(
             String type,
@@ -154,5 +155,9 @@ public record ChatEvent(
 
     public static ChatEvent queueUpdated(UUID groupId, UUID userId) {
         return new ChatEvent(QUEUE_UPDATED, groupId, null, userId, null, null, null, null, null, null, null, null);
+    }
+
+    public static ChatEvent viewOnceOpened(UUID groupId, UUID messageId, UUID userId, Instant openedAt) {
+        return new ChatEvent(VIEW_ONCE_OPENED, groupId, null, userId, openedAt, messageId, null, null, null, null, null, null);
     }
 }
