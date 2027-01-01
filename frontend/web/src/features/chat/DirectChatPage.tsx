@@ -11,6 +11,7 @@ import {
 import { useAuth } from '../../shared/auth/index.ts';
 import { isFlagOn } from '../../shared/flags/index.ts';
 import { startOrOpenDirectCall, useOptionalCalls } from '../calls/callsContext.ts';
+import { useCallEntry } from '../calls/useCallEntry.ts';
 import type { CallType } from '../calls/types.ts';
 import { GroupEventsPanel } from '../events/GroupEventsPanel.tsx';
 import { eventPath } from '../events/eventLogic.ts';
@@ -61,6 +62,7 @@ export function DirectChatPage({
   const { showToast } = useToast();
   const router = useOptionalRouter();
   const calls = useOptionalCalls();
+  const callEntry = useCallEntry();
   const chatClient = useMemo(
     () => createChatClient(authorizedFetch, apiBaseUrl),
     [authorizedFetch, apiBaseUrl],
@@ -200,6 +202,10 @@ export function DirectChatPage({
 
   async function handleStartCall(type: CallType) {
     if (!calls || !directChat || callingType !== null) return;
+    if (callEntry.inCall) {
+      callEntry.returnToCall();
+      return;
+    }
     setCallingType(type);
     try {
       await startOrOpenDirectCall(calls, directChat.peerUserId, type, directChat.conversationId);
@@ -272,6 +278,8 @@ export function DirectChatPage({
         contact={contact}
         callingType={callingType}
         onCall={directCallsAvailable ? (type) => void handleStartCall(type) : undefined}
+        inCall={callEntry.inCall}
+        onReturnToCall={callEntry.returnToCall}
         onBack={backToChat}
         onOpenChat={() => openView('chat')}
         onOpenSection={
@@ -335,6 +343,8 @@ export function DirectChatPage({
           onCall={directCallsAvailable ? (type) => void handleStartCall(type) : undefined}
           callingType={callingType}
           canCall={directChat.canSend}
+          inCall={callEntry.inCall}
+          onReturnToCall={callEntry.returnToCall}
           onBack={onBackToGroups}
           onSearch={() => setSearchOpen((open) => !open)}
           onOpenProfile={() => openView('info')}

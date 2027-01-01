@@ -18,7 +18,7 @@ function WebShell() {
 
   return (
     <NotificationsProvider>
-      <CallsProvider onNavigate={navigate}>
+      <CallsProvider onNavigate={navigate} currentPath={currentPath}>
         <AppLayout
           pageTitle={matched?.route.label ?? 'Page not found'}
           currentPath={currentPath}

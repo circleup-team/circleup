@@ -38,8 +38,11 @@ export function GroupHeader({
   const headerRef = useRef<HTMLElement | null>(null);
   const compact = useNarrow(headerRef, COMPACT_WIDTH);
   const [menuOpen, setMenuOpen] = useState(false);
-  const canStart = call && !(call.activeCall && call.activeCall.status !== 'ENDED');
+  const canStart = call && !call.inCall && !(call.activeCall && call.activeCall.status !== 'ENDED');
   const menuItems: MenuItem[] = [
+    ...(call?.inCall && call.onReturnToCall
+      ? [{ id: 'return-call', label: 'Return to call', icon: 'phone' as const, onSelect: call.onReturnToCall }]
+      : []),
     ...(canStart
       ? [
           { id: 'video', label: 'Video call', icon: 'video' as const, onSelect: () => call.onStart('VIDEO') },

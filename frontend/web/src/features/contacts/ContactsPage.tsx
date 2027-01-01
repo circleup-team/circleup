@@ -15,6 +15,7 @@ import { useAuth } from '../../shared/auth/index.ts';
 import { isFlagOn } from '../../shared/flags/index.ts';
 import { CallsApiError, type CallType } from '../calls/types.ts';
 import { startOrOpenDirectCall, useOptionalCalls } from '../calls/callsContext.ts';
+import { useCallEntry } from '../calls/useCallEntry.ts';
 import { DirectChatButton } from '../chat/DirectChatButton.tsx';
 import { MemberProfileModal, type ProfileSubject } from '../blocks/index.ts';
 import { createGroupsClient } from '../groups/groupsClient.ts';
@@ -35,6 +36,7 @@ export function ContactsPage({ onNavigate, initialContacts, onCall }: ContactsPa
   const { authorizedFetch, apiBaseUrl } = useAuth();
   const { showToast } = useToast();
   const calls = useOptionalCalls();
+  const callEntry = useCallEntry();
   const client = useMemo(() => createGroupsClient(authorizedFetch, apiBaseUrl), [authorizedFetch, apiBaseUrl]);
 
   const [contacts, setContacts] = useState<ContactDto[]>(() => (initialContacts ? [...initialContacts] : []));
@@ -86,6 +88,10 @@ export function ContactsPage({ onNavigate, initialContacts, onCall }: ContactsPa
         onNavigate('/calls');
         return;
       }
+      if (callEntry.inCall) {
+        callEntry.returnToCall();
+        return;
+      }
       setCallingId(contact.userId);
       try {
         if (directCallsEnabled) {
@@ -118,7 +124,7 @@ export function ContactsPage({ onNavigate, initialContacts, onCall }: ContactsPa
         setCallingId(null);
       }
     },
-    [calls, directCallsEnabled, onCall, onNavigate, showToast],
+    [callEntry, calls, directCallsEnabled, onCall, onNavigate, showToast],
   );
 
   const visible = useMemo(() => filterContacts(contacts, search), [contacts, search]);
@@ -213,26 +219,35 @@ export function ContactsPage({ onNavigate, initialContacts, onCall }: ContactsPa
                         Chat
                       </Button>
                     )}
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      loading={callingId === contact.userId}
-                      disabled={callingId !== null}
-                      onClick={() => void handleStartCall(contact, 'AUDIO')}
-                    >
-                      <Icon name="phone" size={16} />
-                      <span>Call</span>
-                    </Button>
-                    {directCallsEnabled && calls && (
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        aria-label={`Video call ${contact.displayName}`}
-                        disabled={callingId !== null}
-                        onClick={() => void handleStartCall(contact, 'VIDEO')}
-                      >
-                        <Icon name="video" size={16} />
+                    {callEntry.inCall ? (
+                      <Button variant="primary" size="sm" onClick={callEntry.returnToCall}>
+                        <Icon name="phone" size={16} />
+                        <span>{callEntry.returnLabel}</span>
                       </Button>
+                    ) : (
+                      <>
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          loading={callingId === contact.userId}
+                          disabled={callingId !== null}
+                          onClick={() => void handleStartCall(contact, 'AUDIO')}
+                        >
+                          <Icon name="phone" size={16} />
+                          <span>Call</span>
+                        </Button>
+                        {directCallsEnabled && calls && (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            aria-label={`Video call ${contact.displayName}`}
+                            disabled={callingId !== null}
+                            onClick={() => void handleStartCall(contact, 'VIDEO')}
+                          >
+                            <Icon name="video" size={16} />
+                          </Button>
+                        )}
+                      </>
                     )}
                   </div>
                 </li>
